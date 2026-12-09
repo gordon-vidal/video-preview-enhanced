@@ -300,7 +300,7 @@ module.exports = [{
     await until((x) => x.synced === 'true', 15000);
     const s0 = nums((await report()).shown);
     act({ action: 'play' });
-    // Every tile draws while playing (a few frames: how many per second is speed, layer 4). Ends as soon as they do.
+    // Every tile draws while playing (a few frames: how many per second is speed, layer 5). Ends as soon as they do.
     let s1 = s0;
     for (const w0 = Date.now(); Date.now() - w0 < 20000;) {
       await h.sleep(200);
@@ -492,7 +492,7 @@ module.exports = [{
     await until((x) => x.synced === 'true', 20000);
     const s0 = nums((await report()).shown);
     act({ action: 'play' });
-    // Every tile draws while playing (a few frames: how many per second is speed, layer 4). Ends as soon as they do.
+    // Every tile draws while playing (a few frames: how many per second is speed, layer 5). Ends as soon as they do.
     let s1 = s0;
     for (const w0 = Date.now(); Date.now() - w0 < 20000;) {
       await h.sleep(200);

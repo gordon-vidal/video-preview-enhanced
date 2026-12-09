@@ -1,26 +1,27 @@
 # Testing strategy (2026-11-20)
 
-Four layers, each with one job. Lower layers carry the detail; real VS Code proves what a user sees.
+Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscode`, `perf`), each with one job. Lower layers carry the detail; real VS Code proves what a user sees.
 
 | Layer | What it checks | Runs in | Parallel | Target time |
 |---|---|---|---|---|
 | 1. Unit | Pure logic: decoder choice, playlist/manifest parsing, time and frame math, settings, caches. Logic lives in small modules (not inside the page root `media/page/` / `engine.js`) so it can be tested alone. | Node | yes (all cores) | seconds |
 | 2. Engine | The WebAssembly decoders in Node, no browser: frame-exact seeking, stepping, end of file, A-B loop, every format. Engine correctness may be proven here (2026-11-20). | Node | yes (all cores) | about a minute |
-| 3. VS Code | 20-30 user scenarios in real VS Code on a hidden desktop (GPU decoding, WebGL, panels, icons, native ffmpeg, URLs, compare). Each scenario checks many things in one instance. Scenarios check correctness only, never speed, so load can't fail them. | real VS Code | 2-3 instances if WebGL2 stays stable (serial for now: see below) | minutes |
-| 4. Performance | CPU, memory, start-up and frame rates, compared with the previous numbers. Not a pass/fail gate; run before a release or during performance work. | real VS Code | no: shares the VS Code lock with layer 3 and also holds the benchmark lock | as long as it takes |
+| 3. Webview twin | The production page (Svelte UI, `PageSession`, the page root `media/page/`) in headless Chromium over the real extension host: boot, host wiring, layout, focus, pointer, host round-trips. No VS Code, no GPU. | headless Chromium + Node | yes | about a minute |
+| 4. VS Code | User scenarios in real VS Code on a hidden desktop (GPU decoding, WebGL, panels, icons, native ffmpeg, URLs, compare). Each scenario checks many things in one instance. Scenarios check correctness only, never speed, so load can't fail them. | real VS Code | 2-3 instances if WebGL2 stays stable (serial for now: see below) | minutes |
+| 5. Performance | CPU, memory, start-up and frame rates, compared with the previous numbers. Not a pass/fail gate; run before a release or during performance work. | real VS Code | no: shares the VS Code lock with layer 4 and also holds the benchmark lock | as long as it takes |
 
 ## When what runs
 
 - **While working** (everyone): the thin local loop. `npm run verify:fast` and `node test/run.js unit engine --changed`;
   run only what fails until it passes.
-- **Before pushing a branch:** the thin loop again, plus **1–3 targeted layer-3 scenarios** only when the change
+- **Before pushing a branch:** the thin loop again, plus **1–3 targeted layer-4 scenarios** only when the change
   touches a real-VS-Code boundary (GPU decoding, WebGL, native ffmpeg, panels: see the table below) — aim for
   **~5 minutes** on small fixes and **10 minutes at most** on larger changes. Name each chosen scenario with a
-  one-line reason in your report or PR, so a reviewer can see what was left out. Rerun an individual layer-3 case or result with
+  one-line reason in your report or PR, so a reviewer can see what was left out. Rerun an individual layer-4 case or result with
   `--grep "^scenario/case$"` or `--grep "^scenario/case/result$"`. `--rerun-failed` selects failures from the newest
   saved report. The runner waits for CPU load to settle before each scenario. For a fast real-editor smoke pass (~3-4 min covering every real-VS-Code
   boundary: `seeking`, `multiview-native`, `picture-size`, `ui`), run `node test/run.js vscode --smoke`; keep the
-  full layer-3 run for releases. `node test/run.js vscode --thin` runs independent checks over the ten core real
+  full layer-4 run for releases. `node test/run.js vscode --thin` runs independent checks over the core real
   VS Code boundaries; add `--serve` (`--thin --serve --grep <re>`) to reuse one warm hidden VS Code profile across
   serial thin runs from the same worktree (stop it with `--serve-stop`; run without `--serve` after editing
   extension code, so the extension host is fresh). `--changed` is only a hint: it selects by file name, and the core player files
@@ -28,7 +29,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 - **Before a merge (CI, authoritative):** the pull request's required checks run the full static checks, layers 1-2
   on Linux and Windows, the twin and the `ui/` tests, the secret scan and the package dry run; `main` only accepts a
   pull request whose checks pass ([FACTORY.md](FACTORY.md) has the landing flow and the `main` ruleset).
-- **Before a release:** everything, including layer 4 against the last release's numbers. Only a release must have
+- **Before a release:** everything, including layer 5 against the last release's numbers. Only a release must have
   everything working (maintainer, 2026-11-21): a side effect missed between releases is acceptable, the full run before
   the release catches it.
 
@@ -52,7 +53,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
 - **GitHub Actions:** static checks, layers 1-2, the twin and the `ui/` tests on every pull request
-  ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Real-VS-Code layer 3 stays local (needs a GPU).
+  ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Real-VS-Code layer 4 stays local (needs a GPU).
 
 ## Test design and red-green-refactor
 
@@ -76,7 +77,7 @@ Four layers, each with one job. Lower layers carry the detail; real VS Code prov
 ### Test public behavior, not implementation details
 - **Target public seams only:** exported module functions, `WorkspaceModel` transitions, the page's
   session commands and host messages, the Svelte components in a real browser, `extension.js` commands/events over
-  `mock_vscode.js`, or real VS Code in Layer 3.
+  `mock_vscode.js`, or real VS Code in Layer 4.
 - **No change-detector tests:** do not export private helpers solely for tests, inspect private
   fields/caches, or assert that internal helpers were called N times in a specific order. A clean
   internal rewrite should leave tests untouched.
@@ -109,10 +110,11 @@ sees imports only, not `window` globals read by the remaining plain scripts in `
 | **1E** DecoderPort contract | One suite (`test/lib/decoder_port_contract.js`: open, seek / step landing, generation stamps, `canServe`, hidden, play / pause, end, loop, close) run against `FakeDecoderPort` and the frame player on the virtual clock, and in layer 2 against `media/engine.js` on WebAssembly (`test/engine/decoder_port.js`) | `test/unit/decoder_port_test.js` | seconds |
 | **1F** Engine host seam | One ByteSource suite (`test/lib/byte_source_contract.js`: ranges, end of file, invalid ranges, abort, dispose) run against the VS Code and Blob sources; the block cache on a ByteSource; every message `media/engine.js` sends the VS Code host pinned as JSON, plus a web host without native ffmpeg ([ADR 0008](adr/0008-engine-host-and-byte-source.md)) | `test/unit/byte_source_test.js`, `test/unit/block_cache_test.js`, `test/host/engine_host_protocol_test.js`, layer 2 `test/engine/host_seam.js` | under a second |
 | **2** Engine contract | Decoders, seeking, clocks, the frame stream, without the UI | `test/engine/` | seconds |
-| **3a** Webview UI / gestures | Real Chromium DOM: layout, focus, pointer capture, letterboxed picture rects, event bubbling in the real page | `ui`, `compare`, `folder-rail` scenarios | about a minute each |
-| **3b** Real-clip integration | Frame accuracy, decoder clocks, Compare sync across real videos, the decoders, real host messages (files, folder listing, Remote-SSH) | `playback`, `seeking`, `multiview`, `remote-stream`, ... | minutes |
+| **3** Webview twin | The production page and Svelte UI in headless Chromium over the real extension host: boot, wiring, layout, host round-trips | `test/twin/` (`node test/run.js twin`) | about a minute |
+| **4a** Webview UI / gestures | Real Chromium DOM: layout, focus, pointer capture, letterboxed picture rects, event bubbling in the real page | `ui`, `compare`, `folder-rail` scenarios | about a minute each |
+| **4b** Real-clip integration | Frame accuracy, decoder clocks, Compare sync across real videos, the decoders, real host messages (files, folder listing, Remote-SSH) | `playback`, `seeking`, `multiview`, `remote-stream`, ... | minutes |
 
-Layer 3a still opens real clips today (there is no fake-media webview yet); it is listed apart because what it
+Layer 4a still opens real clips today (there is no fake-media webview yet); it is listed apart because what it
 must prove is the real-webview half of a gesture, not decoding.
 
 ### What runs in production
@@ -121,14 +123,14 @@ The viewer's page (the root `media/page/`, bundled to `media/dist/page-entry.js`
 mounts the Svelte player (`media/dist/vpe-ui.js`) over the production adapters (`media/player-engine-adapter.js`,
 `media/session/VsCodeWebviewPort.ts`, `VsCodePagePlatform.ts`) for one video and for several; 1C holds the fakes and
 the production adapters to the same contract. What only a real webview shows (layout, focus, pointer capture,
-letterboxed picture rects, decoding) is the twin and layer 3.
+letterboxed picture rects, decoding) is the twin and layer 4.
 
 **New UI features from now on:**
 
 1. Put the state in the session (`media/session/`) as a command, or in `media/page/WorkspaceModel.ts`, and test it there.
 2. Build the control in `ui/src/` from the building blocks in [DESIGN.md](DESIGN.md) and test it in `ui/test/`.
 3. Look at it in the Svelte workbench (`node tools/mockup/render-svelte.js`, `.agents/skills/ui-mockup/SKILL.md`).
-4. Prove the page wiring in the twin (`node test/run.js twin`), then pick only the Layer 3 scenarios that cover the
+4. Prove the page wiring in the twin (`node test/run.js twin`), then pick only the layer-4 scenarios that cover the
    real-webview boundary of the change (usually `ui`, plus `compare` or `folder-rail` when those change).
 
 ## Slow-link & remote UX invariants
@@ -188,7 +190,7 @@ was waited for.
   its slowest passed run), from the history in `test/out/*.json`. A file that prints nothing for its `stall`
   limit (default 30 s) is killed and reported `STALLED: no output for N s after: <last line>`; past the timeout,
   `TIMEOUT after N s; last output: <last line>`. Both kill the process tree (Windows job object).
-- **Layer 3** (`test/vscode/budgets.js`): each scenario has a time budget, about 2.5 x its typical time + 30 s
+- **Layer 4** (`test/vscode/budgets.js`): each scenario has a time budget, about 2.5 x its typical time + 30 s
   (3.5 x for native, remote, URL, HDR and many-video scenarios; min 90 s). Past it the scenario ends and reports
   `TIMEOUT after N s in <scenario>/<case>; waiting for <thing>`. Waits: a hook answer 10 s, the extension
   activating 45 s, first-picture and other waits as the case sets them. A page error still ends a wait at once;
@@ -206,12 +208,12 @@ was waited for.
 npm run verify:fast                  # static checks, also run by CI
 node test/run.js unit engine --changed            # the thin local loop: layers 1-2 for the files changed against main
 node tools/arch-inputs.js            # on-demand Git history, typecheck coverage and file sizes
-node test/run.js                     # layers 1-3 (npm test)
+node test/run.js                     # layers 1-4 (npm test)
 node test/run.js unit engine         # layers 1-2 (npm run test:unit, test:engine): what CI runs
 node test/run.js twin                # the webview twin (headless Chromium): also run by CI
-node test/run.js vscode              # layer 3 (npm run test:vscode)
-node test/run.js vscode --smoke      # fast-merge layer-3 preset (~3-4 min, every real-VS-Code boundary)
-node test/run.js perf                # layer 4 (npm run test:perf)
+node test/run.js vscode              # layer 4 (npm run test:vscode)
+node test/run.js vscode --smoke      # fast-merge layer-4 preset (~3-4 min, every real-VS-Code boundary)
+node test/run.js perf                # layer 5 (npm run test:perf)
 node test/run.js unit engine vscode --changed     # only what covers the files changed against main
 node test/run.js engine --grep frames_            # only matching files / scenarios
 ```
@@ -228,19 +230,19 @@ exports against namespace and lazy consumers before removing them.
   summary; JSON in `test/out/<layer>-<time>.json`. `--changed` picks the files whose sources (named in
   `test/layers.js`, else read from the test file) contain a changed file; a changed `src/` or `media/` file
   that no test names runs the whole layer.
-- **Layer 3** (`test/vscode/scenarios.js`, `test/vscode/README.md`): the scenarios of
+- **Layer 4** (`test/vscode/scenarios.js`, `test/vscode/README.md`): the scenarios of
   `test/vscode/scenario_list.js`; `--changed` picks them by `test/vscode/scenario_map.js`, and `--smoke` runs
   the fast-merge preset (`SMOKE` in `test/vscode/scenario_map.js`; `--smoke --explain` prints what it picks
   without starting VS Code). The opt-in `--thin` suite runs checks as `scenario/check` with a fresh fixture
-  and a 60 s check budget (scaled like the other layer-3 budgets). Use `--grep '^scenario/check$'` for one
+  and a 60 s check budget (scaled like the other layer-4 budgets). Use `--grep '^scenario/check$'` for one
   check and `--release` with `--thin` to include file-icon checks.
-- **Layer 4** (`test/perf/run.js`): benches of `test/perf/benches.js`, compared with `test/perf/results/`.
+- **Layer 5** (`test/perf/run.js`): benches of `test/perf/benches.js`, compared with `test/perf/results/`.
 - **Svelte UI workspace** (`ui/`, [ADR 0010](adr/0010-svelte-ui-stack-and-verifiers.md)): its own package. It needs a
   Node version in the `engines` range of [`ui/package.json`](../ui/package.json) (Node 22.12+ for Vitest 5; the same floor applies to `npm run test:vitest` at the repo root). On a fresh machine run `npm ci` and then
   `npx playwright install chromium` inside `ui/` (headless Chromium only, no visible browser). `npm --prefix ui run check` (svelte-check: types, runes only, compiler a11y, warnings fail),
   `npm test` (Vitest Browser Mode in headless Chromium: geometry, keyboard, focus return, theme tokens, and no
   colour literals in `src/**/*.svelte`) and `npm run build`. CI runs the `ui/` tests; `verify:fast` does not.
-- Run layers 3 and 4 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
+- Run layers 4 and 5 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
   across worktrees. A waiting runner prints the holder and starts after it releases the lock.
 - CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin and the `ui/` tests; its job names
   are the required checks of [config/github-main-ruleset.json](../config/github-main-ruleset.json). The Publish
@@ -284,42 +286,29 @@ boundary while keeping the real engine and decoder worker. `frames_webcodecs_err
 next keyframe, uninterrupted sound, and the logged software fallback after three decode errors.
 `frames_webcodecs.js` checks the fake's codec lifecycle, the software path and host notice when support is
 declined, a decode error during playback, delayed output at EOF, a seek that supersedes a pending flush,
-and closure of all output frames and clones on disposal. Layer 3 covers real WebCodecs decoding,
+and closure of all output frames and clones on disposal. Layer 4 covers real WebCodecs decoding,
 browser presentation, and webview input.
 
-Layer 3's `playback` exercises H.264 and VP8 WebCodecs, device-dependent High 10 and 4:4:4 H.264 decoding,
+Layer 4's `playback` exercises H.264 and VP8 WebCodecs, device-dependent High 10 and 4:4:4 H.264 decoding,
 odd-sized WebGL textures, WebCodecs video with AC-3 sound, video without audio and variable frame rates.
 It also checks audio-only playback, rate changes, neighbour navigation, rotation, the fully decoded status, saved positions,
 damaged and truncated files, and multichannel WebAudio. The separate `open-formats` scenario checks host
 routing and playback across containers in the webview.
 
-Layer 3's `seeking` keeps the exact-picture checks for H.264 WebCodecs and the MJPEG frame player, plus
+Layer 4's `seeking` keeps the exact-picture checks for H.264 WebCodecs and the MJPEG frame player, plus
 HEVC seeking and stepping across a GOP on the real WebGL canvas. It also checks open-GOP fallback,
 rounded H.264 timestamps, the End and Home keys, VP8 decoder flush and A-B loop controls.
 
-## The layers as built
+## Run time and parallel instances
 
-Measured 2026-11-20 on the i7-9700K / RTX 4070 desktop **while a game was running** (other processes at
-20-40 % CPU, the GPU busy): the times are upper bounds, and the parallel question is still open (below).
+Layers 1-3 are the thin gate and layer 4 is the slow one: real VS Code runs its scenarios serially by default, and a
+full run takes tens of minutes, so it stays a release-time and targeted check. Current times: the summary line of a run
+and `test/out/`; the timeout limits are generated from them (see "Time limits").
 
-| Layer | What runs | Result | Wall time |
-|---|---|---|---|
-| 1. Unit | every file in `test/host`, `test/unit` and the engine / inspect / subtitles / timestretch / AVI logic folders, 8 at a time | all passed | 28 s |
-| 2. Engine | `test/engine` frame and format tests (the seeking checks of the WebAssembly path, every format of the test media), tracks, engine smoke, picture subtitles, X-ray index, pool, thumbnails | all passed | 74 s |
-| 3. VS Code | 21 scenarios, 225 results, 3 instances at once | 223 passed; the 2 failures (sampling speed, fixed) passed when run again; 2 instances without WebGL2, both passed in a fresh one | 12.7 min (33 min of scenarios) |
-| 4. Performance | 30 benches (27 VS Code, 3 Node; 4 more with `VPE_TRANSFER_CLIPS`; `--list`) | built and tried (2 benches, not saved); no stored numbers yet | as long as it takes |
-
-Layers 1-3 together took about 14.5 minutes, over the 10-minute target. With layer 3 serial (the default
-until the parallel question is settled) layer 3 alone is about 33 minutes. The longest scenarios are seeking,
-playback and open-formats (2.5-3 min each, the slowest instance sets the pace with 3 at once).
-
-**Parallel instances (layer 3):** in the full run with 3 instances, 2 of 21 scenarios started in an instance
-whose pages got no WebGL2; a single instance lost WebGL2 the same day too, and the game was using the GPU, so
-the cause is not settled. Following the rule above (parallel only after a full run without WebGL2 losses), the
-default is serial; `--parallel 3` (or `VPE_PARALLEL=3`) runs three.
-**Settled 2026-11-21: serial stays the default.** A full `--parallel 3` run (25 scenarios) lost WebGL2 in 3
-instances (`playback` and `scopes-export` twice in a row, `file-icons` once); run serially, those scenarios passed
-42/42, and a full serial run passed 246/246 in about 33 minutes. `--parallel 3` remains available but is not trusted.
+**Parallel instances (layer 4):** `--parallel 3` (or `VPE_PARALLEL=3`) runs three instances side by side, but it is
+not trusted: parallel full runs lost WebGL2 in some instances (the scenarios passed when run serially), so serial stays
+the default (maintainer, 2026-11-21). A VS Code instance without WebGL2 is a broken instance, not a failed test: it is
+named and retried.
 
 ## Known issues (quarantined)
 

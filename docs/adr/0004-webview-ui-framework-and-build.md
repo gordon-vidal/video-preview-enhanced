@@ -1,6 +1,6 @@
 # 0004: Webview UI Framework, Overlay Engine & Phased Migration
 
-- **Status:** Signed off by maintainer (2026-11-27)
+- **Status:** Superseded by [ADR 0010](0010-svelte-ui-stack-and-verifiers.md)
 - **Builds on:** [0001: Pragmatic JS + scoped `checkJs` and testable seams](0001-js-checkjs-and-testable-seams.md)
 
 ## Decision

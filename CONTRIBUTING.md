@@ -15,7 +15,7 @@ and ffprobe on `PATH` (plus Python 3 on Windows).
 ```
 npm ci
 npm run verify:fast           # typecheck, dependency and dead-code checks, syntax, personal data, links
-node test/run.js unit engine  # layers 1-2, what CI runs
+node test/run.js unit engine  # layers 1-2, what CI runs (layers: 1 unit, 2 engine, 3 twin, 4 vscode, 5 perf)
 ```
 
 Run `npm run build` once, then press **F5** to start an Extension Development Host with your checkout, or try a branch in a throwaway profile
@@ -26,7 +26,17 @@ with `review.cmd <ref>` / `review.sh <ref>` ([docs/REVIEW.md](docs/REVIEW.md)).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the layers, the wire between host and webview, and the guardrails that enforce them.
 - [docs/TESTING.md](docs/TESTING.md): test layers, commands and what to run before a pull request.
 - [docs/PRODUCT.md](docs/PRODUCT.md): product behaviour. [docs/DESIGN.md](docs/DESIGN.md): look and UI tokens.
-- [docs/adr/](docs/adr/): signed-off architecture decisions.
+- [docs/adr/](docs/adr/): architecture decisions (accepted, with the superseded ones marked).
+
+## How this repo is built
+
+Most code here is written with AI agents, and trust comes from verification rather than from reading every line.
+New and rewritten modules are strict TypeScript with explicit interfaces ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)).
+Every change passes a verification pyramid, cheapest signal first: static checks and boundary rules, unit and engine
+tests in Node, the webview in headless Chromium, and real VS Code on a hidden desktop ([docs/TESTING.md](docs/TESTING.md)).
+A bug a human finds becomes a failing test before it is fixed, and a branch is reviewed by a separate agent or person
+that did not write it. Work lands through pull requests whose required CI checks must pass; a policy file decides which
+diffs merge on their own and which wait for the maintainer ([docs/FACTORY.md](docs/FACTORY.md)).
 
 ## Pull requests
 

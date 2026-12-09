@@ -18,7 +18,7 @@ Two kinds of release. Only maintainers make them; a public release is the projec
    `## <version> (<date>)` heading. The publish workflow fails on a new version without that section.
    Do the bump and the CHANGELOG section in **one commit / pull request**: merging it to `main` is
    the release.
-2. Tests: layers 1-3 of [TESTING.md](TESTING.md) locally, and layer 4 (performance) against the
+2. Tests: layers 1-4 of [TESTING.md](TESTING.md) locally, and layer 5 (performance) against the
    last release's numbers. Only real VS Code counts for the user-facing claims: re-check the numbers
    in the README and `docs/performance.md` against the run.
 3. Build the package. The Marketplace page is `README.md`; the VSIX carries it as its readme:

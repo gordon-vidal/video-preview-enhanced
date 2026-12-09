@@ -105,7 +105,7 @@ const { fileOfKey } = require('../../src/comparepick');
     assert.strictEqual(s.posted.length, 0, 'null and primitive envelopes are ignored');
     s.panel.dispose();
 
-    // The same file twice (the internal compare command, layer 3 compare_metrics same-file): two tiles, each its own
+    // The same file twice (the internal compare command, layer 4 compare_metrics same-file): two tiles, each its own
     // clip id, each read on its own; Start Compare on a selection still shows a file once.
     const s2 = h.nextPanel();
     const twice = await h.vscode._commands['videoPreviewEnhanced.compare'](null, [files[0], files[0]].map(h.vscode.Uri.file));

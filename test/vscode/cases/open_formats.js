@@ -2,7 +2,7 @@
 // The first-open checks of the old suite (test/vscode/run.js wcprobe, play/*, native/*) as cases for the scenarios:
 // WebCodecs in the real webview, each test/media clip opens on the expected decoder path (the listing's claim:
 // H.264 on the GPU in MP4, MKV, MOV, M2TS, FLV, AVI; VP8 in WebM), plays, and a paused seek lands on its frame.
-// Layer 3 checks playback and seeks. Layer 4 also records periodic FPS windows (test/perf).
+// Layer 4 checks playback and seeks. Layer 5 also records periodic FPS windows (test/perf).
 const path = require('path');
 const { selected } = require('../lib');
 

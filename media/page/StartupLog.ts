@@ -11,7 +11,7 @@ export interface StartupLogDeps {
   secondsOf(id: string, frame: number | undefined): number;
 }
 
-// Layer-3 scenarios wait for these start-up lines (test/vscode/cases/startup.js).
+// Layer-4 scenarios wait for these start-up lines (test/vscode/cases/startup.js).
 export class StartupLog {
   private firstFrame = false;
   private firstPictures = false;

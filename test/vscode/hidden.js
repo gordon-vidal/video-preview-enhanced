@@ -1,6 +1,6 @@
 'use strict';
-// A VS Code instance on its own hidden Windows desktop with a temporary profile (layers 3 and 4).
-// Used by test/vscode/scenarios.js (layer 3), test/perf/run.js (layer 4) and test/vscode/activation.js. See README.md here.
+// A VS Code instance on its own hidden Windows desktop with a temporary profile (layers 4 and 5).
+// Used by test/vscode/scenarios.js (layer 4), test/perf/run.js (layer 5) and test/vscode/activation.js. See README.md here.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

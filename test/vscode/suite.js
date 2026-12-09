@@ -1,7 +1,7 @@
 'use strict';
-// The first-open suite (layer 3 scenario open-formats, layer 4 bench play-fps): the test/media clips with the
+// The first-open suite (layer 4 scenario open-formats, layer 5 bench play-fps): the test/media clips with the
 // decoder path VS Code must take, playClip (opened, first frame, decoder path, playing, a paused seek spot check,
-// FPS recorded in layer 4) and wcprobe (WebCodecs / AudioDecoder / <video> support in the real webview).
+// FPS recorded in layer 5) and wcprobe (WebCodecs / AudioDecoder / <video> support in the real webview).
 const path = require('path');
 const lm = require('../loadmon');
 const { openClip, closeClip, MEDIA, sleep } = require('./hidden');

@@ -1,5 +1,5 @@
 'use strict';
-// Layer 3 verifier for /compare deep links (vscode://gordon-vidal.video-preview-enhanced/compare?...):
+// Layer 4 verifier for /compare deep links (vscode://gordon-vidal.video-preview-enhanced/compare?...):
 // opens a synchronized Compare panel at the requested frame and layout mode, then reuses the open panel
 // when a second link for the same files arrives with a new frame/timestamp and layout.
 const path = require('path');

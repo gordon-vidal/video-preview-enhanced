@@ -717,7 +717,7 @@ function createXray(env) {
       ticks.append(m);
     }
   }
-  // player.js writes the time into the tip first.
+  // The Svelte seek bar writes the time into the tip first.
   if (ui.seek) ui.seek.addEventListener('mousemove', (e) => {
     const ch = chapters();
     const d = duration();

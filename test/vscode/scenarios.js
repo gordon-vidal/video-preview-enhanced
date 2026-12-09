@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Layer 3 (docs/TESTING.md): user scenarios in real VS Code on hidden desktops, correctness only.
+// Layer 4 (docs/TESTING.md): user scenarios in real VS Code on hidden desktops, correctness only.
 //
 // See test/vscode/README.md for the command-line options and selection rules.
 //
@@ -305,12 +305,12 @@ async function main() {
   const history = readHistory(H.OUT);
   const nightly = flag('--nightly');
   if (nightly && (grep || sub || flag('--rerun-failed') || flag('--smoke') || opt('--changed-files'))) {
-    throw new Error('--nightly runs all layer-3 checks; remove selection options');
+    throw new Error('--nightly runs all layer-4 checks; remove selection options');
   }
   let failedNames;
   if (flag('--rerun-failed')) {
     const previous = history.find((run) => thin === (run.suite === 'thin'));
-    if (!previous) throw new Error('No saved run for the selected layer-3 suite');
+    if (!previous) throw new Error('No saved run for the selected layer-4 suite');
     failedNames = rerunTargets(previous);
   }
   let todo = selectScenarios(list, grep, sub, failedNames, resultSources(caseFiles));
@@ -354,7 +354,7 @@ async function main() {
   }
   if (flag('--list')) { for (const s of todo) console.log(`${s.name.padEnd(22)} ${s.steps.map((x) => x.case).join(', ')}`); return 0; }
   if (!todo.length) { console.error('layer vscode: no checks selected'); return 1; }
-  if (process.platform !== 'win32') { console.error('layer 3 runs on Windows only (hidden desktops)'); return 2; }
+  if (process.platform !== 'win32') { console.error('layer 4 runs on Windows only (hidden desktops)'); return 2; }
   const code = H.findCode();
   const ff = H.findFfmpeg();
   const parallel = nightly ? 1 : Number(opt('--parallel', process.env.VPE_PARALLEL || 1));

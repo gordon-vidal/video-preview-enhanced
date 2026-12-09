@@ -1,6 +1,6 @@
 'use strict';
 // ffmpeg's decode of a file as small luma pictures, to check that a player shows frame k of the file
-// (not just a counter that says k). Shared by layer 2 (test/engine) and layer 3 (test/vscode/lib.js).
+// (not just a counter that says k). Shared by layer 2 (test/engine) and layer 4 (test/vscode/lib.js).
 //
 //   const fr = require('../lib/frames');
 //   const refs = await fr.refFrames(file);          // every frame as 64x36 luma (Buffer), .t = its time

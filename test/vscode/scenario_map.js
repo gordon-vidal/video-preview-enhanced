@@ -1,9 +1,9 @@
 'use strict';
-// Source -> scenario map for `node test/run.js vscode --changed` (layer 3). Each scenario names the source
+// Source -> scenario map for `node test/run.js vscode --changed` (layer 4). Each scenario names the source
 // files it exercises (`sources` in test/vscode/scenario_list.js); a changed file selects every scenario that
 // names it (or a folder it is in). Changes to a case file select the scenarios that run that case.
 // DEPENDENCIES below adds the scenarios docs/TESTING.md ("Known dependencies") says to run with a change.
-// Unsure means all: a changed file under src/ or media/ that no scenario names, or the layer-3 machinery
+// Unsure means all: a changed file under src/ or media/ that no scenario names, or the layer-4 machinery
 // itself (this folder's runner, lib.js, hidden.js, hidden_launch.py), or a case file that fails to load, runs
 // the whole layer.
 //
@@ -103,7 +103,7 @@ function explain(pick, all) {
   return lines;
 }
 
-// Fast-merge layer-3 smoke preset (`node test/run.js vscode --smoke`): a tight ~3-4 min set covering
+// Fast-merge layer-4 smoke preset (`node test/run.js vscode --smoke`): a tight ~3-4 min set covering
 // every real-VS-Code boundary (WebCodecs/WASM/WebGL/frame player, native ffmpeg/frame server/fallback/
 // multi-view, drawn picture size/zoom/pan/compare-follows, and UI bar/panels/keys/a11y/context menu).
 // A test (test/host/scenario_map_test.js) checks every scenario named here exists and docs/TESTING.md names it.

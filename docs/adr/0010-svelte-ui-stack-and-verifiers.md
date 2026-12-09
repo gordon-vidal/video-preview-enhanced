@@ -1,6 +1,7 @@
 # 0010: Svelte 5 UI stack, headless primitives, and browser verifiers
 
-- **Status:** Signed off by maintainer (2026-12-06) — supersedes [ADR 0004](0004-webview-ui-framework-and-build.md)
+- **Status:** Accepted (2026-12-06)
+- **Supersedes:** [0004: Webview UI Framework, Overlay Engine & Phased Migration](0004-webview-ui-framework-and-build.md)
 
 ## Decision
 - **UI stack:** Build new and rewritten UI on **Svelte 5** (`runes: true`, strict TypeScript), **Bits UI** (headless interactive primitives), **Tailwind CSS v4** bound to semantic `--vpe-*` tokens (`tokens-vscode.css` for VS Code, `tokens-web.css` for Web), and **`lucide-svelte`** for icons, bundled with **Vite**.

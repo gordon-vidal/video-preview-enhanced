@@ -1,5 +1,5 @@
 'use strict';
-// Layer 3 scenarios (test/vscode/scenarios.js): one VS Code instance each, grouped by user journey.
+// Layer 4 scenarios (test/vscode/scenarios.js): one VS Code instance each, grouped by user journey.
 // A step runs one case from test/vscode/cases with that case's settings and environment, after the stored
 // state was cleared and all editors closed. `only` / `skip` (regex on the case's result names) keep the
 // results that belong here; the others moved to layer 2 (test/engine) or 4 (test/perf), see

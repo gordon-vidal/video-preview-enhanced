@@ -1,6 +1,6 @@
 # 0002: Live transcode (unified local and remote H.264 stream)
 
-- **Status:** Signed off by maintainer (2026-11-21)
+- **Status:** Accepted (2026-11-21)
 
 ## Decision
 - Name the feature **Live transcode** and unify local high-rate playback (e.g. 4K60) and remote streaming (SSH, WSL, containers, tunnels) into one host-side H.264 → WebCodecs stream engine (`src/stream.js`, with small pure modules for pipeline args, encoder probing, and activation policy per ADR 0001).

@@ -1,6 +1,6 @@
 'use strict';
-// Layer 4 benches (test/perf/run.js). A VS Code bench is a scenario (test/vscode/scenario_list.js format)
-// run in a fresh instance with the full measurements (no layer-3 relaxations: h.scenario unset);
+// Layer 5 benches (test/perf/run.js). A VS Code bench is a scenario (test/vscode/scenario_list.js format)
+// run in a fresh instance with the full measurements (no layer-4 relaxations: h.scenario unset);
 // `env` is set in this process before the cases load (the opt-in benches export cases only then).
 // A Node bench is a command that writes JSON ({json} in args is replaced by a temporary file path).
 

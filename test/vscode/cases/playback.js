@@ -87,7 +87,7 @@ module.exports = [{
           const last = smp[smp.length - 1].s;
           ok(last.rate === rate, `engine rate ${last.rate} != ${rate}`);
           // The rate takes effect (2x runs about twice as fast as 1x). Wide on purpose: a loaded machine skews
-          // wall-clock samples, and exact rates are a number for layer 4.
+          // wall-clock samples, and exact rates are a number for layer 5.
           ok(Math.abs(sp / rate - 1) < 0.35, `${rate}x: media time ran at ${sp.toFixed(3)}x`);
           if (last.ac === 'running') ok(smp.every((x) => x.s.audioMaster), `${rate}x: audio was not the clock for ${smp.filter((x) => !x.s.audioMaster).length}/${smp.length} samples`);
           r[`speed${rate}`] = +sp.toFixed(3);

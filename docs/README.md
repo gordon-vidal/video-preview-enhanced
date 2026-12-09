@@ -21,6 +21,6 @@
 - [Product truth](PRODUCT.md) — product scope and principles
 - [Design guide](DESIGN.md) — shared UI tokens, building blocks, and rules
 - [Testing](TESTING.md) — 4-layer test strategy and commands
-- [Architecture Decision Records](adr/README.md) — signed-off technical decisions
+- [Architecture Decision Records](adr/README.md) — technical decisions and their status
 - [Reviewing changes](REVIEW.md) — visible review profile for humans
 - [Releasing](RELEASING.md) — release and publishing checklist

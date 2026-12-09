@@ -1,5 +1,5 @@
 'use strict';
-// Layer 4, only with VPE_SEEK_PASS_BENCH=1 (test/perf/benches.js 'seek-pass-*'): the background seek-bar preview pass
+// Layer 5, only with VPE_SEEK_PASS_BENCH=1 (test/perf/benches.js 'seek-pass-*'): the background seek-bar preview pass
 // (docs/features.md) must not cost playback.
 //   seek-pass-play-<path>: 4K HEVC 10-bit (a 2 min stream copy of hevc_10_2160p.mp4, a keyframe every 2 s) plays 15 s
 //     from 3.5 s after the first frame (the pass starts at 3 s), with the pass off and on (debug probe 'thumbPass'),

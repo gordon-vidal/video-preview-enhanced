@@ -7,17 +7,17 @@ const TIME_SCALE = require('./lib/time_scale').timeScale();
 //
 //   unit   | 1   pure logic in Node (test/layers.js), all files in parallel
 //   engine | 2   the WebAssembly decoders in Node: frame-exact seeking, every format (test/layers.js)
-//   twin   | 3   the page against the headless twin (test/twin/run.js; exits 1 while that runner is missing)
+//   twin   | 3   the page against the headless twin (test/twin/run.js)
 //   vscode | 4   user scenarios in real VS Code on hidden desktops (test/vscode/scenarios.js)
 //   perf   | 5   start-up, CPU, memory and frame rates against the stored numbers (test/perf/run.js)
-//   (none)       unit, engine, twin (when test/twin/run.js exists) and vscode
+//   (none)       unit, engine, twin and vscode
 //
 //   --changed    only what covers the files changed against main (committed or not): layers 1-2 by
 //                the sources each test names, layer 4 by test/vscode/scenario_map.js; a changed file
 //                no map knows (ui/ included) runs the whole layer
-//   --smoke      fast-merge layer-3 preset (~3-4 min: representative scenarios covering every real-VS-Code
+//   --smoke      fast-merge layer-4 preset (~3-4 min: representative scenarios covering every real-VS-Code
 //                boundary, defined in test/vscode/scenario_map.js); combines with --changed or --explain
-//   --explain    like --changed (or --smoke), for layer 3 only prints which scenarios were picked and why, and runs nothing
+//   --explain    like --changed (or --smoke), for layer 4 only prints which scenarios were picked and why, and runs nothing
 //   --grep re    match test files, or layer-4 scenario, case and result names; matching nothing exits 1
 //   --jobs N     parallel processes for layers 1-2 (default: min(4, logical CPUs): more starves real-ffmpeg tests)
 //
@@ -310,7 +310,7 @@ async function main() {
   const valueOpts = new Set(['--grep', '--jobs', '--json']);
   const layers = [];
   const rest = [];
-  // Options of layers 3-4 that take a value: passed on with it (else "--parallel 3" would read as layer 3).
+  // Options of layers 4-5 that take a value: passed on with it (else "--parallel 3" would read as layer 3).
   const passValue = new Set(['--parallel', '--sub', '--against']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];

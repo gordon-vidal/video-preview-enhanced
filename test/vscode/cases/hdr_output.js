@@ -132,7 +132,7 @@ function forcedCase({ name, ffmpeg }) {
             r.label = s.label;
             r.values = b.out;
             ok(b.state && b.state.on, `HDR output: ${JSON.stringify(b.state)}`);
-            // Correctness: the HDR canvas presents new frames while playing (how many in 3 s is speed: layer 4).
+            // Correctness: the HDR canvas presents new frames while playing (how many in 3 s is speed: layer 5).
             ok(b.state && a.state && b.state.frames - a.state.frames >= 2, `frames presented in 3 s of play: ${r.frames}`);
             const flat = (b.out || []).flat();
             ok(flat.length === 9 && flat.every((v) => Number.isFinite(v) && v > -1 && v < 6), `values: ${JSON.stringify(b.out)}`);

@@ -75,7 +75,7 @@ const functional = [
       // A template literal drops a lone backslash (`\d` is `d`): the patterns below spell `\\d`.
       const t0 = Date.now();
       const grown = await vs.waitLog(new RegExp(`${h.esc(tag)} native decode from [\\d.]+ s: 3840x2160`), { from: m0, timeout: 30000 }).catch(() => null);
-      const growMs = grown ? Date.now() - t0 : null; // how fast: a number for layer 4, not judged here
+      const growMs = grown ? Date.now() - t0 : null; // how fast: a number for layer 5, not judged here
       if (!grown) p.push(`frames did not grow to 3840x2160 (sizes ${JSON.stringify(sizes())})`);
       await h.sleep(4500);
       const fps = vs.lines.slice(m0).filter((l) => l.includes(`${tag} webview: status`)).map((l) => Number((/shownFps=([\d.]+)/.exec(l) || [])[1])).filter(Number.isFinite);
