@@ -392,6 +392,17 @@ describe('prefs, frame requests and block reads', () => {
     expect(saved).toEqual([10, 13, 14]);
   });
 
+  it('logs a position save that fails asynchronously, on close too', async () => {
+    const h = await open(null, { savePos: async () => { throw new Error('disk full'); } });
+    await h.page.send({ type: 'pos', page: 1, clipId: h.clip.id, t: 10, d: 60 });
+    await settle();
+    expect(h.logs.filter((m) => m.endsWith('cannot save the position: disk full'))).toHaveLength(1);
+    await h.page.send({ type: 'pos', page: 1, clipId: h.clip.id, t: 11, d: 60 });
+    h.page.close();
+    await settle();
+    expect(h.logs.filter((m) => m.endsWith('cannot save the position: disk full'))).toHaveLength(2);
+  });
+
   it('acts on notices and settings: a hidden notice replays on the next page', async () => {
     const set: unknown[] = [];
     const h = await open(null, { setSetting: (k, v) => set.push([k, v]), hiddenNotices: () => ['hideSlowPlaybackNotice', 'nope'] });

@@ -1,4 +1,3 @@
-import * as fs from 'node:fs';
 import * as decide from '../decide';
 import { PREFS, type PrefKey } from '../settings';
 import { MAX_BYTES as MAX_SUB_BYTES } from '../sidecars';
@@ -9,10 +8,7 @@ import type { Core } from './core';
 import { messageOf } from './errors';
 import type { MachineState } from './machine';
 import type { Notices } from './notices';
-
-const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
-
-interface StoredPos { readonly t: number; readonly d: number; readonly size: number; readonly mtime: number; readonly at: number }
+import { PositionStore } from './position-store';
 
 /** A slow video's state for the GPU test offer: how long it has been slow, and how to reopen it. */
 interface SpeedState {
@@ -42,8 +38,11 @@ export interface PageMessagesDeps {
 /** The page messages, subtitles, saved positions and decode speeds the extension (not the viewer) handles. */
 export class PageMessages {
   private readonly speedStates = new WeakMap<UnifiedViewer, SpeedState>();
+  private readonly positions: PositionStore;
 
-  constructor(private readonly core: Core, private readonly deps: PageMessagesDeps) {}
+  constructor(private readonly core: Core, private readonly deps: PageMessagesDeps) {
+    this.positions = new PositionStore({ state: core.state, log: (m) => core.log(m) });
+  }
 
   onPageMessage(raw: unknown, viewer: UnifiedViewer): unknown {
     const m = (raw && typeof raw === 'object' ? raw : {}) as PageMessage;
@@ -164,26 +163,11 @@ export class PageMessages {
     return c.uri && c.uri.scheme === 'file' ? vscode.env.openExternal(toUri(c.uri)) : undefined;
   }
 
-  resumeAt(file: string): SavedPos | null {
-    if (!file) return null;
-    const e = (this.core.state.get<Readonly<Record<string, StoredPos>>>(POSITIONS_KEY) || {})[file];
-    try {
-      const st = fs.statSync(file);
-      if (!e || e.size !== st.size || e.mtime !== st.mtimeMs) return null;
-    } catch { return null; }
-    return e.t > 5 && e.d - e.t > 5 ? { t: e.t, d: e.d } : null;
-  }
+  resumeAt(file: string): Promise<SavedPos | null> { return this.positions.resumeAt(file); }
 
-  savePos(file: string, pos: SavedPos): void {
-    if (!file || !(pos.t >= 0)) return;
-    let st: fs.Stats;
-    try { st = fs.statSync(file); } catch { return; }
-    const all: Record<string, StoredPos> = { ...(this.core.state.get<Readonly<Record<string, StoredPos>>>(POSITIONS_KEY) || {}) };
-    all[file] = { t: pos.t, d: pos.d, size: st.size, mtime: st.mtimeMs, at: Date.now() };
-    const keys = Object.keys(all).sort((x, y) => (all[y]?.at ?? 0) - (all[x]?.at ?? 0));
-    for (const k of keys.slice(200)) delete all[k];
-    void this.core.state.update(POSITIONS_KEY, all);
-  }
+  savePos(file: string, pos: SavedPos): Promise<void> { return this.positions.save(file, pos); }
+
+  dispose(): Promise<void> { return this.positions.dispose(); }
 
   async setTranscodePref(raw: unknown): Promise<void> {
     const { vscode, settings, modules: { transcodePolicy } } = this.core;

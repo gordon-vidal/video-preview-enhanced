@@ -17,6 +17,7 @@
 /activation/notices.js
 /activation/open-flow.js
 /activation/page-messages.js
+/activation/position-store.js
 /activation/setup-flow.js
 /activation/setup-guide.js
 /activation/tools.js
@@ -27,6 +28,7 @@
 /avi.js
 /back-lead.js
 /burst.js
+/clipexport-pipeline.js
 /clipexport.js
 /clipmovie.js
 /cliprange.js

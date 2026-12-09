@@ -323,12 +323,12 @@ describe('downloadItem', () => {
 });
 
 describe('findBinary and prune', () => {
-  it('finds a binary anywhere below a folder', () => {
+  it('finds a binary anywhere below a folder', async () => {
     const dir = tmp();
     fs.mkdirSync(path.join(dir, 'a', 'b', 'bin'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'a', 'b', 'bin', `ffprobe${exe}`), '');
-    expect(setup.findBinary(dir, 'ffprobe')).toBe(path.join(dir, 'a', 'b', 'bin', `ffprobe${exe}`));
-    expect(setup.findBinary(dir, 'ffmpeg')).toBeNull();
+    expect(await setup.findBinary(dir, 'ffprobe')).toBe(path.join(dir, 'a', 'b', 'bin', `ffprobe${exe}`));
+    expect(await setup.findBinary(dir, 'ffmpeg')).toBeNull();
   });
 
   it('drops headers, docs, presets and ffplay but keeps licences', async () => {

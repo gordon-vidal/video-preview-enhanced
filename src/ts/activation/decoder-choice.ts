@@ -143,7 +143,7 @@ export class DecoderChoice {
     state.update(TOOLS_KEY, undefined).then(undefined, () => {});
     if (rejectedMedia && c.fsPath) {
       try {
-        const st = fs.statSync(c.fsPath);
+        const st = await fs.promises.stat(c.fsPath);
         await state.update(decide.FAILED_KEY, decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || '')));
         return;
       } catch {}
