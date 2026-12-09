@@ -135,7 +135,7 @@ export interface NativeThumb {
   readonly gpu?: string;
 }
 
-const MAX_JPEG = 25 * 1024;
+const MAX_JPEG = 100 * 1024;
 const RUN_KEYS = 8;
 const SWEEP_MAX = 240;
 // CPU of a GPU ffmpeg's device start that -benchmark does not count (measured: d3d12va 0.2-0.25 s, cuda 0.15-0.2 s).
@@ -144,7 +144,7 @@ const SURFACE: Readonly<Record<string, string>> = { d3d12va: 'd3d12', d3d11va: '
 
 const isMode = (m: unknown): m is Exclude<ThumbMode, 'key'> => m === 'near' || m === 'exact' || m === 'run' || m === 'sweep';
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-const sideOk = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 160;
+const sideOk = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 320;
 
 export function fitBox(w: number, h: number, bw: number, bh: number): { w: number; h: number } {
   if (!(w > 0 && h > 0)) return { w: bw, h: bh };

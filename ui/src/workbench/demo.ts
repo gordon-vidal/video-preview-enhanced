@@ -322,12 +322,12 @@ export class DemoSurfaces implements ClipSurfacePort {
     return canvas;
   }
 
-  /** Paints the test pattern as it looks at `seconds`, stamped with its frame, for the seek preview. */
+  /** Paints the test pattern as it looks at `seconds` for the seek preview; its label names the frame, the picture does not. */
   drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
     const ctx = target.getContext('2d');
     if (!ctx) return false;
     const time = clamp(seconds, 0, DURATION);
-    this.#paintFrame(ctx, target.width, target.height, clipId, time, 0);
+    this.#paintFrame(ctx, target.width, target.height, clipId, time, 0, false);
     return true;
   }
 
@@ -358,7 +358,7 @@ export class DemoSurfaces implements ClipSurfacePort {
     }
   }
 
-  #paintFrame(ctx: CanvasRenderingContext2D, w: number, h: number, clipId: ClipId, time: number, i: number): void {
+  #paintFrame(ctx: CanvasRenderingContext2D, w: number, h: number, clipId: ClipId, time: number, i: number, stamp = true): void {
     const hue = HUES[Number(clipId.replace(/\D/g, '')) % HUES.length] ?? HUES[i % HUES.length]!;
     const k = h / 360;
     const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -371,6 +371,7 @@ export class DemoSurfaces implements ClipSurfacePort {
     ctx.beginPath();
     ctx.arc(x, h * 0.45 + Math.sin(time * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
     ctx.fill();
+    if (!stamp) return;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
     ctx.fillRect(12 * k, h - 44 * k, 210 * k, 32 * k);
     ctx.fillStyle = '#ffffff';

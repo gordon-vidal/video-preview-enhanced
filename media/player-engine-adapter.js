@@ -331,7 +331,7 @@
             // Fixed CSS size: sized from the canvas' clientWidth x dpr it grew on every hover on HiDPI screens.
             const nw = pos(c.width) || 16;
             const nh = pos(c.height) || 9;
-            const s = Math.min(160 / nw, 120 / nh);
+            const s = Math.min(320 / nw, 240 / nh);
             const w = Math.max(1, Math.round(nw * s));
             const h = Math.max(1, Math.round(nh * s));
             if (st) { st.width = `${w}px`; st.height = `${h}px`; }

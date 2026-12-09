@@ -80,7 +80,7 @@ async function verify() {
   assert.ok(children.every((p) => p.signalCode && p.stdout.destroyed && p.stderr.destroyed));
 
   const thumb = { tools, file: 'test.mkv', pr: { video } };
-  for (const size of [25 * 1024 - 1, 25 * 1024, 25 * 1024 + 1]) {
+  for (const size of [100 * 1024 - 1, 100 * 1024, 100 * 1024 + 1]) {
     const reply = nativeThumb(thumb, { t: 0, w: 160, h: 90 });
     const child = children.at(-1);
     const jpeg = Buffer.alloc(size);
@@ -90,7 +90,7 @@ async function verify() {
     child.stdout.write(jpeg.subarray(size - 1));
     child.close(0, null);
     const result = await reply;
-    if (size > 25 * 1024) assert.equal(result, null, 'oversized JPEG is discarded whole');
+    if (size > 100 * 1024) assert.equal(result, null, 'oversized JPEG is discarded whole');
     else {
       assert.equal(result.fmt, 'jpeg');
       assert.deepEqual(Buffer.from(result.data), jpeg, 'thumb payload is a complete JPEG within the cap');

@@ -2908,7 +2908,7 @@ function createEngine(env) {
       if (!cv || !(cv.width > 0 && cv.height > 0) || !isClock()) return;
       const s = this.thumbService();
       if (!s || !s.wants(t) || this.playbackBehind()) return;
-      const k = Math.min(160 / cv.width, 120 / cv.height);
+      const k = Math.min(ThumbService.BOX.w / cv.width, ThumbService.BOX.h / cv.height);
       const resizeWidth = Math.max(1, Math.round(cv.width * k));
       const resizeHeight = Math.max(1, Math.round(cv.height * k));
       const t0 = performance.now();

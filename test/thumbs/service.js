@@ -87,7 +87,7 @@ async function main() {
   if (process.env.THUMBS_LOG) console.log(JSON.stringify(sent.map((m) => ({ ty: m.type, id: m.id, t: m.t, at: m.at }))));
   // Each move replaces the pending target while the active decode finishes.
   check('sweep: few decodes (stale requests dropped)', svc.stats.decoded <= 20, `${svc.stats.decoded} decoded, ${sweepAsked} requests, ${sent.filter((m) => m.type === 'cancel').length} cancels for 60 positions`);
-  check('picture size', final[0] && final[0].p.w === 160 && final[0].p.h > 0, final[0] ? `${final[0].p.w}x${final[0].p.h}` : '');
+  check('picture size', final[0] && final[0].p.w === 320 && final[0].p.h > 0, final[0] ? `${final[0].p.w}x${final[0].p.h}` : '');
 
   // 2. The pointer stays: the neighbouring places (radius 4) are filled, then the worker rests.
   for (let i = 0; i < 1000 && (svc.nextNear() !== null || svc.inflight); i++) await sleep(10);

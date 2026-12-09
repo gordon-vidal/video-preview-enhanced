@@ -22,6 +22,8 @@ function closeBitmaps(m) {
 /* exported ThumbService */
 // eslint-disable-next-line no-unused-vars
 class ThumbService {
+  static BOX = { w: 320, h: 240 };
+
   /**
    * @param {object} o
    * @param {string} o.workerSrcUrl
@@ -60,7 +62,7 @@ class ThumbService {
     this.grid = ThumbPlan.createGrid(o);
     this.X = this.grid.X;
     this.n = this.grid.n;
-    this.box = this.rot === 90 || this.rot === 270 ? { w: 120, h: 160 } : { w: 160, h: 120 };
+    this.box = this.rot === 90 || this.rot === 270 ? { w: ThumbService.BOX.h, h: ThumbService.BOX.w } : { ...ThumbService.BOX };
     this.cap = o.cap > 0 ? o.cap : 30e6;
     /** @type {Entry[]} sorted by t */
     this.list = [];
@@ -308,7 +310,7 @@ class ThumbService {
   }
 
   /**
-   * engine.js hands over ownership of bmp, scaled to fit the 160 x 120 box.
+   * engine.js hands over ownership of bmp, scaled to fit ThumbService.BOX.
    * @param {number} t @param {ImageBitmap} bmp @param {number} [rot]
    * @param {number} [ms]
    */

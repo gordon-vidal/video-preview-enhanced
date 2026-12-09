@@ -181,7 +181,7 @@ video, and seek delivery behind an outstanding batch. They also cover delayed fi
 seeks and cancellation when a tab closes.
 
 [Host wire and cleanup tests](../test/host/child_cleanup_test.js) exercise the 128 KiB video payload cap,
-the 25 KiB JPEG thumbnail cap, and child-process teardown after tab disposal, overlapping seeks and URL
+the 100 KiB JPEG thumbnail cap, and child-process teardown after tab disposal, overlapping seeks and URL
 cancellation. [Engine contracts](../test/engine/unit.js) exercise fragmented packet assembly, playback phases,
 clock monotonicity, A/V drift and frame ownership in Node.
 

@@ -64,7 +64,7 @@
 
     /**
      * @param {HTMLCanvasElement} canvas @param {any} clip @param {number} frame
-     * @param {{ width?: number, height?: number, splitClipRatio?: number | null, splitClipX?: number | null }} opts @param {number} dpr
+     * @param {{ width?: number, height?: number, splitClipRatio?: number | null, splitClipX?: number | null, stamp?: boolean }} opts @param {number} dpr
      */
     function paintFrame(canvas, clip, frame, opts, dpr) {
       const cssW = Number(opts.width) > 0 ? Number(opts.width) : (canvas.clientWidth || 320);
@@ -114,6 +114,7 @@
       ctx.arc(ox, oy, Math.max(4, Math.min(9, w * 0.018)), 0, Math.PI * 2);
       ctx.fill();
 
+      if (opts.stamp === false) { ctx.restore(); return; }
       ctx.globalAlpha = 0.78;
       ctx.fillStyle = '#fff';
       ctx.font = `600 ${Math.max(11, Math.min(16, Math.round(w * 0.032)))}px system-ui, sans-serif`;
@@ -245,8 +246,9 @@
           else if (p.cb && typeof p.cb.getContext === 'function') {
             // One canvas pixel per CSS pixel: sizing from clientWidth x dpr grew the canvas on every hover on HiDPI.
             const { width, height } = sizeOf(c);
-            const s = Math.min(160 / width, 120 / height);
-            paintFrame(p.cb, c, frame, { width: Math.round(width * s), height: Math.round(height * s) }, 1);
+            const s = Math.min(320 / width, 240 / height);
+            // Like a real video: the preview card's label names the frame, the picture does not.
+            paintFrame(p.cb, c, frame, { width: Math.round(width * s), height: Math.round(height * s), stamp: false }, 1);
           }
         };
         if (!scrubbing) { pendingThumb = null; deliver({ clipId, seconds, cb }); return; }
