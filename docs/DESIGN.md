@@ -40,7 +40,7 @@ What exists today; build new UI from these first.
 | Bar | `ui/src/features/PlayerBar.svelte`, `SeekBar.svelte` | The control bar and its seek track |
 | Tiles | `ui/src/features/Stage.svelte`, `TileOverlay.svelte` | The picture, Compare's tiles and their buttons |
 | Pills (`.pill`, `.sync-pill`) | `media/compare.css` | Compact labels and steppers on a tile (the stepper's round 19 px buttons are part of the pill) |
-| Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile. Every tile action sits in one bar in the top-right corner (Make primary, Sound, Spotlight, remove); the name pill on the left carries only the (i) for Media info and drops below the bar on a tile too narrow for both. Split Wipe has no bar, so its two mirrored pills keep Make primary, Sound and remove |
+| Tile buttons (`.tbtn`) | `media/compare.css` | Square icon buttons on a tile. Every tile action sits in one bar in the top-right corner (Make primary, Sound, Spotlight, remove); the name pill on the left carries only the (i) for Media info and drops below the bar on a tile too narrow for both, taking the sync offset stepper with it (on a tile under 240 × 84 px, too short for bar, stepper and pill stacked at 76 px, the stepper sits beside the name and shows its value only in the tooltip). Split Wipe has no bar, so its two mirrored pills keep Make primary, Sound and remove |
 
 ## Theme tokens (`media/tokens-vscode.css`)
 

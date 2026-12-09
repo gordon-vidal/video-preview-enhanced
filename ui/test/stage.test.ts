@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { IPagePlatform, SessionCommand, TileSizeReport } from '../src/lib/session';
@@ -583,7 +583,7 @@ describe('Compare tile double-click and remove confirmation', () => {
     single.screen.unmount();
 
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
-    await dbl(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"] > .vpe-card:last-child')!);
+    await dbl(stage.querySelector<HTMLElement>('[data-tile-pill="clip-0"] [data-tile-name]')!);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(session.commands).toEqual([]);
   });
@@ -777,6 +777,69 @@ describe('Compare tile pill controls', () => {
       expect(opened, name).toEqual(infos);
       screen.unmount();
     }
+  });
+
+  const boxesOf = (tile: Element) => ({
+    stepper: tile.querySelector('[data-tile-offset]')?.getBoundingClientRect() ?? null,
+    pill: tile.querySelector('[data-tile-name]')!.getBoundingClientRect(),
+    bar: tile.querySelector('[data-tile-actions]')!.getBoundingClientRect(),
+  });
+  const overlaps = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  it.each([
+    ['3-up grid', 440, 270, false], ['3-up grid', 450, 270, false], ['3-up grid', 460, 270, false],
+    ['Spotlight strip', 660, 400, true], ['Spotlight strip', 670, 400, true], ['Spotlight strip', 680, 400, true],
+  ] as const)('keeps the offset stepper, pill and bar apart on a %s in a %i px panel', async (_, width, height, spotlight) => {
+    const session = fakeSession({ tiles: spotlight ? 4 : 3, layout: 'grid' });
+    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width, height, onTileInfo: () => {} });
+    if (spotlight) session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    for (const tile of screen.container.querySelectorAll<HTMLElement>('[data-tile]')) {
+      if (spotlight && tile.dataset['tile'] === 'clip-0') continue;
+      const { stepper, pill, bar } = boxesOf(tile);
+      const id = `${width} ${tile.dataset['tile']} (${tile.getBoundingClientRect().width.toFixed(0)} px)`;
+      expect(stepper, id).not.toBeNull();
+      expect(overlaps(stepper!, bar), `stepper/bar ${id}`).toBe(false);
+      expect(overlaps(pill, bar), `pill/bar ${id}`).toBe(false);
+      expect(overlaps(stepper!, pill), `stepper/pill ${id}`).toBe(false);
+    }
+    screen.unmount();
+  });
+
+  it('reaches every control on a 158 x 70 px Spotlight strip tile in sync mode (480 x 300 panel)', async () => {
+    await page.viewport(1024, 768);
+    const session = fakeSession({ tiles: 4, layout: 'grid' });
+    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width: 480, height: 240, onTileInfo: () => {} });
+    session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+    await tick();
+    for (const id of ['clip-1', 'clip-2', 'clip-3']) {
+      const tile = screen.container.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
+      expect(tile.getBoundingClientRect().height).toBeLessThanOrEqual(70);
+      const { stepper, pill, bar } = boxesOf(tile);
+      expect(overlaps(stepper!, bar) || overlaps(pill, bar) || overlaps(stepper!, pill), id).toBe(false);
+      for (const button of tile.querySelectorAll<HTMLElement>('button')) {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        expect(button.contains(hit), `${id} ${button.getAttribute('aria-label')}`).toBe(true);
+      }
+    }
+    expect(screen.getByRole('group', { name: 'Offset of B' }).element().getAttribute('title')).toMatch(/^Offset of B: /);
+    screen.unmount();
+  });
+
+  it('focuses the left pill before the right-hand bar, matching what the eye reads', async () => {
+    const { stage } = await mountStage({ tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
+    const order = [...stage.querySelectorAll('[data-tile="clip-1"] button')].map((b) => b.getAttribute('aria-label'));
+    expect(order).toEqual([
+      'B earlier', 'B later', 'Reset offset of B', 'Media info for B',
+      'Make B primary', 'Sound from B', 'Spotlight B', 'Remove B from compare',
+    ]);
+  });
+
+  it('names the tile in the info tooltip instead of the I key, which opens the current tab', async () => {
+    const { screen } = await mountStage({ tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
+    expect(screen.getByRole('button', { name: 'Media info for B' }).element().getAttribute('title')).toBe('Media info for B');
   });
 
   it('keeps Make primary, Sound and Remove in the mirrored Split Wipe pills, which have no action bar', async () => {
