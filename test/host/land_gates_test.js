@@ -1,6 +1,7 @@
 'use strict';
 // tools/land.js: autoVisual carries its own visual gate, and holdout files (policy protectedTests) fail closed unless
-// the maintainer approved the edit with a reason; --allow-human-gate alone never covers them.
+// the maintainer approved the edit with a reason; --allow-human-gate alone never covers them. Landing goes through a PR:
+// thin premerge, auto-merge only for auto and autoVisual, and --dry-run runs neither the push nor gh.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -242,4 +243,116 @@ try {
   fs.rmSync(stubs, { recursive: true, force: true });
 }
 
-finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard and conventional branch names');
+// premerge: thin by default for PR landing (CI runs the full matrix), full on request
+const premerge = require('../../tools/premerge');
+const thin = premerge.buildPlan({ root: ROOT, thin: true });
+assert.deepEqual(thin.map((s) => s.id), ['build', 'verify', 'tests'], 'thin premerge skips the twin');
+assert.equal(thin[2].cmd, 'node test/run.js unit engine --changed');
+assert.equal(thin[2].env.CI, 'true');
+assert.equal(thin[0].stopOnFail, true, 'a failed build still stops the thin gate');
+const fullPlan = premerge.buildPlan({ root: ROOT });
+assert.equal(fullPlan[2].cmd, 'node test/run.js unit engine', 'the default stays the full gate');
+assert.equal(fullPlan.some((s) => s.id === 'twin'), fs.existsSync(path.join(ROOT, 'test', 'twin', 'run.js')));
+assert.ok(premerge.buildPlan({ root: ROOT, thin: true, withVscodeSmoke: true }).some((s) => s.cmd === 'node test/run.js vscode --smoke'), 'autoVisual keeps the VS Code smoke in thin mode');
+assert.equal(land.premergeMode({}), 'thin');
+assert.equal(land.premergeMode({ full: true }), 'full');
+assert.deepEqual(land.premergeArgs('auto', {}), ['--thin']);
+assert.deepEqual(land.premergeArgs('auto', { full: true }), []);
+assert.deepEqual(land.premergeArgs('autoVisual', {}), ['--thin', '--with-vscode-smoke']);
+assert.deepEqual(land.premergeArgs('autoVisual', { full: true }), ['--with-vscode-smoke']);
+assert.match(land.describeGates('auto')[0], /premerge --thin.*CI runs the full matrix/);
+assert.match(land.describeGates('auto', { full: true })[0], /twin when present/);
+
+// new flags
+const po = land.parseArgs(['fix/x', '--full', '--open-pr', '--evidence', 'compare-wipe: passed, wipe touched', '--evidence=smoke: passed']);
+assert.deepEqual([po.full, po.openPr, po.evidence], [true, true, ['compare-wipe: passed, wipe touched', 'smoke: passed']]);
+assert.deepEqual([land.parseArgs(['fix/x']).full, land.parseArgs(['fix/x']).openPr, land.parseArgs(['fix/x']).evidence], [false, false, []]);
+assert.equal(land.parseArgs(['fix/x', '--full', '--thin']).full, false);
+assert.throws(() => land.parseArgs(['fix/x', '--evidence']), /--evidence needs a text/);
+assert.throws(() => land.parseArgs(['fix/x', '--evidence', '--dry-run']), /--evidence needs a text/);
+assert.throws(() => land.parseArgs(['fix/x', '--direct']), /unknown option/);
+assert.equal(landCli('fix/x', '--evidence').status, 2, 'a bad flag stops before git');
+
+// merge decision: auto-merge for auto and autoVisual, a human for humanGate, exit 3 while approval is missing
+const decide = (c, o = {}) => land.mergeDecision(c.tier, o, land.refusals(c, o, policy));
+assert.deepEqual([decide(cls(f('src/ts/a.ts'))).action, decide(cls(f('src/ts/a.ts'))).exit], ['auto', 0]);
+assert.deepEqual([decide(visual).action, decide(visual).exit], ['auto', 0], 'autoVisual auto-merges once its gate passed');
+const gated = cls(f('tools/land.js'));
+assert.deepEqual([decide(gated).action, decide(gated).exit], ['refuse', 3], 'humanGate without approval stops');
+assert.deepEqual([decide(gated, { openPr: true }).action, decide(gated, { openPr: true }).exit], ['review', 3], '--open-pr opens a review PR and still says a human must act');
+assert.deepEqual([decide(gated, { allowHumanGate: true }).action, decide(gated, { allowHumanGate: true }).exit], ['review', 0], 'approved humanGate gets a PR but never auto-merge');
+const hold = cls(f('test/twin/specs/a.spec.js'));
+assert.equal(decide(hold, { allowHumanGate: true }).action, 'refuse', '--allow-human-gate alone does not open a holdout PR');
+assert.equal(decide(hold, { holdoutReason: 'spec moved with the feature' }).action, 'review');
+
+// push plan: never forced
+const A = 'a'.repeat(40); const B = 'b'.repeat(40); const C = 'c'.repeat(40);
+const pp = (o) => land.pushPlan({ branch: 'fix/x', remoteSha: '', sha: A, tip: B, remoteInSha: false, remoteInTip: false, tipLinear: true, ...o });
+assert.deepEqual([pp({}).action, pp({}).push, pp({}).head], ['create', A, A]);
+assert.deepEqual([pp({ remoteSha: A }).action, pp({ remoteSha: A }).push], ['none', '']);
+assert.deepEqual([pp({ remoteSha: C, remoteInSha: true }).action, pp({ remoteSha: C, remoteInSha: true }).push], ['update', A]);
+assert.deepEqual([pp({ remoteSha: B, remoteInTip: true }).action, pp({ remoteSha: B, remoteInTip: true }).head], ['none', B], 'an earlier push of the tip is reused, not overwritten');
+assert.deepEqual([pp({ remoteSha: C, remoteInTip: true }).action, pp({ remoteSha: C, remoteInTip: true }).push], ['update-tip', B]);
+assert.equal(pp({ remoteSha: C, remoteInTip: true, tipLinear: false }).action, 'diverged', 'an unrebased tip with merge commits is never pushed');
+assert.equal(pp({ remoteSha: C }).action, 'diverged');
+assert.match(pp({ remoteSha: C }).detail, /not tested.*never force-pushes/);
+
+// PR title and body
+assert.equal(land.prTitle('fix/x', ['fix(audio): drain the tail']), 'fix(audio): drain the tail');
+assert.equal(land.prTitle('feat/pr-based-landing', ['a', 'b']), 'feat: pr based landing');
+assert.equal(land.prTitle('t3/odd', ['a', 'b']), 't3/odd');
+const receipt = (o = {}) => ({
+  branch: 'fix/x', tip: B, sha: A, base: 'origin/main 123456789', cls: cls(f('src/ts/a.ts')), decision: land.mergeDecision('auto', {}, []), refused: [],
+  premerge: { mode: 'thin', steps: [{ label: 'wt-ready', ms: 1000 }, { label: 'premerge --thin', ms: 61000 }], plan: thin.map((s) => s.label) },
+  push: { detail: 'create origin/fix/x at aaaaaaaaa' }, evidence: [], notes: [], ...o,
+});
+const body = land.renderPrBody(receipt());
+for (const re of [/Policy tier \| `auto`/, /auto-merge \(rebase\)/, /Tamper guard \| clean/, /Holdout guard \| no holdout files/, /thin: passed in 62\.0 s/, /`node test\/run\.js unit engine --changed`/, /Tested as \| `aaaaaaaaa`, rebased onto `origin\/main 123456789`/, /_none given_/]) assert.match(body, re);
+assert.doesNotMatch(body, /Needs the maintainer|Human-gated changes|\w@\w|[A-Z]:\\/, 'no review sections for a clean auto PR, and no personal data');
+const review = land.renderPrBody(receipt({
+  cls: { tier: 'humanGate', gates: [{ path: 'tools/land.js', detail: 'human-gated path' }], tamper: [{ path: 'test/twin/specs/a.spec.js', detail: '1 net assertion(s) removed' }], holdout: [{ path: 'test/twin/specs/a.spec.js', detail: 'holdout file modified' }] },
+  decision: land.mergeDecision('humanGate', { openPr: true }, ['x']), refused: ['human-gated paths changed: rerun with --allow-human-gate once the maintainer approved'],
+  evidence: ['compare-wipe (wipe drag touched): passed'], notes: ['tier auto -> humanGate'],
+}));
+for (const re of [/Policy tier \| `humanGate`/, /a human reviews and merges \(no auto-merge\)/, /\*\*1 finding\(s\)\*\*/, /\*\*not approved\*\*/, /### Needs the maintainer/, /`tools\/land\.js`: human-gated path/, /net assertion/, /- compare-wipe \(wipe drag touched\): passed/, /### Post-rebase notes/]) assert.match(review, re);
+assert.match(land.renderPrBody(receipt({ cls: visual })), /none given beyond the local VS Code smoke/);
+
+// gh: open or reuse the PR, then auto-merge (auto) or make sure auto-merge is off (review)
+const fakeGh = (answers = {}) => {
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push([cmd, ...args].join(' '));
+    const key = Object.keys(answers).find((k) => [cmd, ...args].join(' ').startsWith(k));
+    return key ? answers[key] : { ok: true, out: '', err: '' };
+  };
+  return { calls, exec };
+};
+const URL = 'https://github.com/o/r/pull/7';
+const auto = land.mergeDecision('auto', {}, []);
+const fresh = fakeGh({ 'gh pr list': { ok: true, out: '[]', err: '' }, 'gh pr create': { ok: true, out: `Creating pull request\n${URL}`, err: '' } });
+assert.deepEqual(land.openPullRequest({ branch: 'fix/x', title: 'fix: x', decision: auto }, 'body.md', fresh.exec), { url: URL, reused: false, autoMerge: true });
+assert.deepEqual(fresh.calls, [
+  'gh pr list --head fix/x --base main --state open --json url --limit 1',
+  'gh pr create --base main --head fix/x --title fix: x --body-file body.md',
+  `gh pr merge ${URL} --auto --rebase`,
+]);
+const reuse = fakeGh({ 'gh pr list': { ok: true, out: JSON.stringify([{ url: URL }]), err: '' } });
+const approved = land.mergeDecision('humanGate', { allowHumanGate: true }, []);
+assert.deepEqual(land.openPullRequest({ branch: 'fix/x', title: 't', decision: approved }, 'b.md', reuse.exec), { url: URL, reused: true, autoMerge: false });
+assert.deepEqual(reuse.calls.slice(1), [`gh pr edit ${URL} --title t --body-file b.md`, `gh pr merge ${URL} --disable-auto`], 'a reused PR is updated, never re-created, and loses auto-merge when it now needs a human');
+const newReview = fakeGh({ 'gh pr list': { ok: true, out: '[]', err: '' }, 'gh pr create': { ok: true, out: URL, err: '' } });
+land.openPullRequest({ branch: 'fix/x', title: 't', decision: approved }, 'b.md', newReview.exec);
+assert.ok(!newReview.calls.some((c) => c.startsWith('gh pr merge')), 'a new humanGate PR gets no merge call at all');
+const noAuto = fakeGh({ 'gh pr list': { ok: true, out: '[]', err: '' }, 'gh pr create': { ok: true, out: URL, err: '' }, 'gh pr merge': { ok: false, out: '', err: 'auto merge is not allowed for this repository' } });
+assert.throws(() => land.openPullRequest({ branch: 'fix/x', title: 't', decision: auto }, 'b.md', noAuto.exec), /auto-merge.*Allow auto-merge.*not allowed/);
+assert.throws(() => land.openPullRequest({ branch: 'fix/x', title: 't', decision: auto }, 'b.md', fakeGh({ 'gh pr list': { ok: true, out: '[]', err: '' } }).exec), /no PR URL/);
+assert.throws(() => land.openPullRequest({ branch: 'fix/x', title: 't', decision: auto }, 'b.md', fakeGh({ 'gh pr list': { ok: false, out: '', err: 'not logged in' } }).exec), /gh pr list failed: not logged in/);
+
+// --dry-run prints the push, the PR and the gh commands instead of running them
+const dry = land.dryRunReport({ branch: 'fix/x', plan: pp({}), title: 'fix(audio): drain "tail"', body, decision: auto }).join('\n');
+for (const re of [/^DRY RUN OK: nothing pushed, no PR opened/, new RegExp(`git push origin ${A}:refs/heads/fix/x`), /gh pr create --base main --head fix\/x --title "fix\(audio\): drain \\"tail\\"" --body-file <body-file>/, /gh pr merge <pr-url> --auto --rebase/, /PR title: fix\(audio\)/, /\| \| Policy tier \| `auto` \|/]) assert.match(dry, re);
+const dryReview = land.dryRunReport({ branch: 'fix/x', plan: pp({ remoteSha: A }), title: 't', body: review, decision: approved }).join('\n');
+assert.doesNotMatch(dryReview, /git push|--auto/, 'nothing to push and no auto-merge for a human-merged PR');
+assert.match(dryReview, /no auto-merge: a human reviews and merges/);
+
+finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');
