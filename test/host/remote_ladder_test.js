@@ -10,7 +10,10 @@ const { RemoteStream, LINK_TIERS, PCM_KBPS } = require('../../src/remotestream')
 function stream({ audio = true, audioEncoder = null, encoder, decodeMethod, tools = {}, ...options } = {}) {
   const posts = [];
   const fails = [];
+  let now = 1e6;
+  const hostClock = { now: () => now, set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) };
   const rs = new RemoteStream({
+    hostClock,
     ...options,
     tools, audioEncoder, encoder, decodeMethod, file: 'x.mkv', post: (m) => posts.push(m), log: () => {}, onFail: (e) => fails.push(e),
     probed: { duration: 100, video: { index: 0, codec: 'hevc', pixFmt: 'yuv420p', width: 3840, height: 2160, fps: 30 }, audio: audio ? { index: 1, codec: 'aac' } : null },
@@ -21,6 +24,9 @@ function stream({ audio = true, audioEncoder = null, encoder, decodeMethod, tool
   rs.settleAt = 0;
   rs.fps = 30;
   rs.sizeVideo();
+  // Each sample is one 2 s page window.
+  const adapt = rs.adapt.bind(rs);
+  rs.adapt = (m) => { now += 2000; return adapt(m); };
   return { rs, posts, fails };
 }
 

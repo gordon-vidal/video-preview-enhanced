@@ -79,6 +79,7 @@ const UP_COOLDOWN_MS = 28000;
 const LINK_MEMORY_TTL_MS = 10 * 60 * 1000;
 // A gap longer than this between samples ends the run (the player was paused or hidden).
 const SAMPLE_GAP_MS = 3500;
+const QUEUED_SAMPLE_MS = 1000;
 
 export class LinkSessionMemory {
   latest: LinkSnapshot | undefined = undefined;
@@ -106,6 +107,8 @@ export class LinkAdaptController {
   upAfter: number;
   lastLinkSample = 0;
   settleAt = Infinity;
+  private sampled = false;
+  private downHoldUntil = -Infinity;
   readonly noticed = new Set<string>();
 
   constructor(initialLink?: LinkSnapshot) {
@@ -149,8 +152,10 @@ export class LinkAdaptController {
 
   /** `now` is ms; `pcm` is the kb/s the sound adds (0 without sound). */
   onSample(m: LinkSample, now: number, pcm: number): LinkDecision | null {
+    const afterOutage = this.sampled && now - this.lastLinkSample > SAMPLE_GAP_MS;
     if (now - this.lastLinkSample > SAMPLE_GAP_MS) this.linkRun = 0;
     this.lastLinkSample = now;
+    this.sampled = true;
     if (now < this.settleAt) return null;
     const videoKbps = m.videoKbps ?? 0;
     if (!this.tier && videoKbps > 0) {
@@ -172,7 +177,7 @@ export class LinkAdaptController {
     }
     const nextCap = LINK_TIERS[this.tier - 1]?.kbps ?? Math.max(TOP_TIER_CAP_KBPS, this.topKbps, this.topPeak);
     const down = linkLimited && m.starved && (m.mediaRate < 0.95 || m.behind);
-    const panic = down && m.buffer < PANIC_BUFFER_S && m.mediaRate < PANIC_MEDIA_RATE;
+    const panic = down && !afterOutage && m.buffer < PANIC_BUFFER_S && m.mediaRate < PANIC_MEDIA_RATE;
     const upKbps = Math.min(this.fastKbps, this.slowKbps);
     const up = this.tier > 0 && now >= this.upAfter && m.kbps > 0
       && m.buffer >= UP_BUFFER_S && !m.starved && !m.behind
@@ -181,7 +186,7 @@ export class LinkAdaptController {
       this.upRun = UP_RUN;
       this.lastUpgradeAt = -Infinity;
     }
-    const step = down ? 1 : up ? -1 : 0;
+    const step = down ? (now < this.downHoldUntil ? 0 : 1) : up ? -1 : 0;
     const healthyIdle = !down && this.tier > 0 && m.kbps === 0 && !m.starved && !m.behind
       && m.mediaRate >= 0.95 && m.buffer >= UP_BUFFER_S;
     const detail = `${Math.round(m.kbps)} kb/s delivered, ${m.buffer.toFixed(2)} s buffered${m.hostWaitMs ? `, ${Math.round(m.hostWaitMs)} of ${Math.round(readMs)} ms waiting for ffmpeg` : ''}`;
@@ -205,6 +210,7 @@ export class LinkAdaptController {
       let tier = this.tier + 1;
       while (tier < last && (LINK_TIERS[tier]?.kbps ?? 0) + pcm > this.fastKbps) tier++;
       this.tier = tier;
+      this.downHoldUntil = now + QUEUED_SAMPLE_MS;
       decision.change = 'tier';
       return decision;
     }

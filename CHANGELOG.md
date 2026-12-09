@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Live transcode recovers from a busy ffmpeg or a link outage:** an Opus sound check that timed out or could not start no longer turns Opus off until VS Code restarts (the next video checks again), and after a remote connection stalls the quality now drops at most one step for the queued-up link reports instead of two at once.
+- **Files rejected by native ffmpeg get another try:** a file remembered as unplayable with native ffmpeg is tried again after 30 days or after an extension update, instead of using the built-in decoder forever.
 - **A looping clip keeps its GPU decoding:** with native ffmpeg, if the ffmpeg prepared for the loop's restart was ended by the system (for example killed by a signal), the restart now starts a fresh one instead of picking up the dead process, which made the player give up on GPU decoding and switch the whole tab to software.
 - **No false "Slower than real time" notice past the last picture:** when the sound runs longer than the picture (such as `audio_longer.mp4`), seeking or playing past the last picture no longer counts the held final picture as late decoding, so the notice and the slow-decoding state stay away while decoding keeps up.
 

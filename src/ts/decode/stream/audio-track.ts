@@ -21,15 +21,23 @@ export async function audioEncoderFor(tools: EncoderTools, exec: RunTool = run):
   const key = encoderCacheKey(tools);
   let found = audioEncoders.get(key);
   if (!found) {
+    let transient = false;
     found = (async () => {
       for (const encoder of ['libopus', 'opus']) {
         const r = await exec(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
           'anullsrc=r=48000:cl=stereo', '-t', '0.04', ...opusArgs(encoder), '-f', 'null', '-'], 10000);
         if (r.code === 0) return encoder;
+        if (r.code === null || r.code === -1) transient = true;
       }
       return null;
     })();
-    audioEncoders.set(key, found);
+    const probe = found;
+    audioEncoders.set(key, probe);
+    probe.then((encoder) => {
+      if (!encoder && transient && audioEncoders.get(key) === probe) audioEncoders.delete(key);
+    }, () => {
+      if (audioEncoders.get(key) === probe) audioEncoders.delete(key);
+    });
   }
   return found;
 }
