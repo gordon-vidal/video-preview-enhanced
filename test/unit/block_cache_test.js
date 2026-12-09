@@ -331,5 +331,35 @@ function setup(options = {}) {
     assert.equal(requests.length, 4);
   }
 
+  { // Unreadable cache: cached read does not send read-ahead as a probe, dropping the only waiter aborts its probe,
+    // and rapid seeks respect the 1 s cooldown floor.
+    const { cache, requests, replies, advance, receive } = setup({ link: 'local' });
+    cache.read(0, 1, 0);
+    await receive(0, Uint8Array.of(9, 8));
+    for (let i = 0; i < 5; i++) {
+      if (i) advance(1000 * 2 ** (i - 1));
+      cache.read(MiB, 1, 'thumbs');
+      await receive(MiB, null, 'EIO');
+    }
+    const afterGiveUp = requests.length;
+    advance(30000);
+    cache.read(0, 1, 0);
+    assert.equal(requests.length, afterGiveUp, 'cached read while unreadable must not send read-ahead as a probe');
+    cache.read(MiB, 1, 'thumbs');
+    assert.equal(requests.length, afterGiveUp + 1, 'waited block starts a probe');
+    cache.dropReader('thumbs');
+    cache.read(2 * MiB, 1, 0);
+    assert.equal(requests.length, afterGiveUp + 2, 'dropping the probe waiter unblocks other readers');
+    await receive(2 * MiB, null, 'EIO');
+    const beforeScrub = requests.length;
+    for (let i = 0; i < 10; i++) {
+      advance(100);
+      cache.resetUnreadable();
+      cache.read(2 * MiB, 1, 0);
+    }
+    assert.equal(requests.length, beforeScrub + 1, 'rapid seeks probe at most once per cooldown');
+    cache.dispose();
+  }
+
   finish('block cache checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });
