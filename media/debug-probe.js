@@ -625,14 +625,20 @@
           if (isSlider()) {
             ui.seek.dispatchEvent(new PointerEvent(scrubbing ? 'pointermove' : 'pointerdown', at));
             scrubbing = !m.end;
-            if (m.end) ui.seek.dispatchEvent(new PointerEvent('pointerup', { ...at, clientY: m.off ? r.top - 100 : at.clientY }));
+            if (m.end) {
+              const upAt = { ...at, clientY: m.off ? r.top - 100 : at.clientY };
+              ui.seek.dispatchEvent(new PointerEvent('pointerup', upAt));
+              if (m.off) ui.seek.dispatchEvent(new PointerEvent('pointerleave', { ...upAt, bubbles: false }));
+            }
+            Promise.resolve().then(() => Promise.resolve().then(() => {
+              if (!disposed) log(`scrub ${JSON.stringify({ id: m.id, value: seekValue() })}`);
+            }));
           } else {
             ui.seek.value = String(Math.round(frac * seekMax()));
             ui.seek.dispatchEvent(new Event('input', { bubbles: true }));
             if (m.end) doc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: at.clientX, clientY: m.off ? r.top - 100 : at.clientY }));
+            log(`scrub ${JSON.stringify({ id: m.id, value: seekValue() })}`);
           }
-          const value = seekValue();
-          log(`scrub ${JSON.stringify({ id: m.id, value })}`);
           break;
         }
         case 'capture': {

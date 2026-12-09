@@ -374,7 +374,7 @@ function probeActionContract() {
   assert.deepEqual(stageCells(root).map((el) => el.id), ['A', 'B', 'C', 'add'], 'rows, then left to right; half a pixel is one row');
   assert.ok(/\[data-stage\] > \[data-tile\]/.test(asked[0]) && /\[data-stage\] > \[data-add-cell\]/.test(asked[0]), 'only the stage\'s own tiles and Add button');
   assert.deepEqual(stageCells(null), []);
-})().then(() => {
+})().then(async () => {
   // 2. Installation, command dispatch, and probe queries (before and after a player is attached).
   const h = createHarness(null);
   h.sendDebug({ action: 'state', id: 1 });
@@ -416,19 +416,38 @@ function probeActionContract() {
     assert.equal(h.askProbe('state').seekDisabled, true, 'aria-disabled is the slider disabled state');
     seek.setAttribute('aria-disabled', 'false');
     const seen = [];
-    for (const type of ['pointerdown', 'pointermove', 'pointerup']) seek.addEventListener(type, (e) => seen.push([e.type, e.clientX]));
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointerleave']) {
+      seek.addEventListener(type, (e) => {
+        seen.push([e.type, e.clientX]);
+        if (type === 'pointerdown' || type === 'pointermove') {
+          const next = Math.round(((e.clientX - 10) / 640) * 499);
+          queueMicrotask(() => seek.setAttribute('aria-valuenow', String(next)));
+        }
+      });
+    }
     const hadPointerEvent = 'PointerEvent' in globalThis;
     if (!hadPointerEvent) globalThis.PointerEvent = class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
+    const flushScrub = async (id, extra) => {
+      h.sendDebug({ action: 'scrub', id, ...extra });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      const line = h.logs.find((l) => l.startsWith('scrub ') && JSON.parse(l.slice('scrub '.length)).id === id);
+      assert.ok(line, `scrub ${id} logged after Svelte microtask flush`);
+      return JSON.parse(line.slice('scrub '.length));
+    };
     try {
-      h.askProbe('scrub', { frac: 0.5 });
-      h.askProbe('scrub', { frac: 0.25, end: true });
+      const r1 = await flushScrub(88, { frac: 0.5 });
+      const r2 = await flushScrub(89, { frac: 0.25, end: true, off: true });
+      assert.equal(r1.value, 250, 'scrub reply reflects flushed aria-valuenow');
+      assert.equal(r2.value, 125, 'scrub end reply reflects flushed aria-valuenow');
       h.sendDebug({ action: 'trace', id: 90, ms: 1, input: { action: 'dom', ev: 'pointerdown', frac: 0.5 } });
       h.sendDebug({ action: 'trace', id: 91, ms: 1, input: { action: 'dom', ev: 'pointerup', frac: 0.5 } });
       h.stepRaf(20); // ends both traces (their 1 ms windows)
     } finally { if (!hadPointerEvent) delete globalThis.PointerEvent; }
     // getBoundingClientRect is {left 10, width 640}: 0.5 -> 330, 0.25 -> 170.
-    assert.deepEqual(seen.map(([type]) => type), ['pointerdown', 'pointermove', 'pointerup', 'pointerdown', 'pointerup'], 'every pointer event reached the slider, none went to the document');
-    assert.deepEqual(seen.map(([, x]) => x), [330, 170, 170, 330, 330]);
+    assert.deepEqual(seen.map(([type]) => type), ['pointerdown', 'pointermove', 'pointerup', 'pointerleave', 'pointerdown', 'pointerup'], 'every pointer event reached the slider, including pointerleave on off-track release');
+    assert.deepEqual(seen.map(([, x]) => x), [330, 170, 170, 170, 330, 330]);
   }
 
   let playing = false;
