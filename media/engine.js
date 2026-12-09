@@ -350,7 +350,7 @@ function createEngine(env) {
     async audioConfig(a) {
       const codec = AUDIO_CODECS[a.codec];
       const failed = wcFailed.has(`audio-${a.codec}`) || (this.cfg.wcFailed || []).includes(`audio-${a.codec}`);
-      if (failed) log(`WebCodecs not used for ${a.codec} sound: it lagged earlier in this session`);
+      if (failed) log(`WebCodecs not used for ${a.codec} sound: it failed earlier in this session`);
       if (codec && !failed && typeof AudioDecoder !== 'undefined') {
         const conf = { codec, sampleRate: a.sampleRate, numberOfChannels: a.channels };
         if (a.extradata && a.codec !== 'mp3') conf.description = a.extradata;
@@ -486,7 +486,7 @@ function createEngine(env) {
           this.addAudio(ad.timestamp / 1e6, ad.sampleRate, planes);
           ad.close();
         },
-        error: (e) => { if (this.epochs().decoderLive(token)) this.audioToSoft(`AudioDecoder error: ${e && e.message || e}`); },
+        error: (e) => { if (this.epochs().decoderLive(token)) this.audioToSoft(`AudioDecoder error: ${e && e.message || e}`, !!e && e.name === 'NotSupportedError'); },
       });
       this.adec.ondequeue = () => wake();
       this.adec.configure(this.aconf);
@@ -511,12 +511,14 @@ function createEngine(env) {
       this.audioToSoft(`WebCodecs ${this.info.audio.codec} sound lags at ${this.rate}x (out at ${outRate === null ? '?' : outRate.toFixed(2)}x, ${backlog.toFixed(1)} s in the decoder, ${this.adec.decodeQueueSize} chunks queued)`);
     }
 
-    audioToSoft(why) {
+    audioToSoft(why, codecFailed = true) {
       if (this.aToSoft || this.disposed) return undefined;
       this.aToSoft = true;
       const codec = this.info.audio.codec;
-      wcFailed.add(`audio-${codec}`);
-      host.report({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
+      if (codecFailed) {
+        wcFailed.add(`audio-${codec}`);
+        host.report({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
+      }
       log(`${why}; the built-in decoder takes over the sound`);
       return this.trackOp(async () => {
         if (this.disposed) return;
@@ -2342,6 +2344,7 @@ function createEngine(env) {
       if (this.vmode === undefined) return;
       if (this.meta.live) return;
       if (!stepping) this.clearStepGoal();
+      this.blockCache?.resetUnreadable();
       this.catchUpPolicy.reset();
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;

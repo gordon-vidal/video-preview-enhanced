@@ -9,37 +9,45 @@ import type { StreamView } from './stream-view';
 // Opus budget includes the 80 ms seek preroll repeated in each half-second batch.
 export const PCM_KBPS = AUDIO_RATE * 4 * 8 / 1000;
 export const OPUS_KBPS = 128;
-const audioEncoders = new Map<string, Promise<string | null>>();
+interface AudioProbe { readonly probe: Promise<string | null>; until: number }
+const audioEncoders = new Map<string, AudioProbe>();
+const transientStreaks = new Map<string, number>();
+const TRANSIENT_LIMIT = 2;
+const TRANSIENT_BACKOFF_MS = 5 * 60_000;
 
 export function opusArgs(encoder: string): string[] {
   return ['-c:a', encoder, '-strict', '-2', '-b:a', '96k',
     ...(encoder === 'libopus' ? ['-vbr', 'off', '-frame_duration', '20'] : [])];
 }
 
-/** The Opus encoder this ffmpeg has ('libopus' or the native 'opus'), or null; probed once per installation. */
-export async function audioEncoderFor(tools: EncoderTools, exec: RunTool = run): Promise<string | null> {
+/** The Opus encoder this ffmpeg has ('libopus' or the native 'opus'), or null; probed once per installation (a hung ffmpeg: null for TRANSIENT_BACKOFF_MS after TRANSIENT_LIMIT timeouts in a row). */
+export async function audioEncoderFor(tools: EncoderTools, exec: RunTool = run, now: () => number = Date.now): Promise<string | null> {
   const key = encoderCacheKey(tools);
-  let found = audioEncoders.get(key);
-  if (!found) {
-    let transient = false;
-    found = (async () => {
-      for (const encoder of ['libopus', 'opus']) {
-        const r = await exec(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
-          'anullsrc=r=48000:cl=stereo', '-t', '0.04', ...opusArgs(encoder), '-f', 'null', '-'], 10000);
-        if (r.code === 0) return encoder;
-        if (r.code === null || r.code === -1) transient = true;
-      }
-      return null;
-    })();
-    const probe = found;
-    audioEncoders.set(key, probe);
-    probe.then((encoder) => {
-      if (!encoder && transient && audioEncoders.get(key) === probe) audioEncoders.delete(key);
-    }, () => {
-      if (audioEncoders.get(key) === probe) audioEncoders.delete(key);
-    });
-  }
-  return found;
+  const cached = audioEncoders.get(key);
+  if (cached && cached.until > now()) return cached.probe;
+  let transient = false;
+  const probe = (async () => {
+    for (const encoder of ['libopus', 'opus']) {
+      const r = await exec(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
+        'anullsrc=r=48000:cl=stereo', '-t', '0.04', ...opusArgs(encoder), '-f', 'null', '-'], 10000);
+      if (r.code === 0) return encoder;
+      if (r.code === null || r.code === -1) transient = true;
+    }
+    return null;
+  })();
+  const entry: AudioProbe = { probe, until: Infinity };
+  audioEncoders.set(key, entry);
+  probe.then((encoder) => {
+    if (audioEncoders.get(key) !== entry) return;
+    if (encoder || !transient) { transientStreaks.delete(key); return; }
+    const streak = (transientStreaks.get(key) ?? 0) + 1;
+    transientStreaks.set(key, streak);
+    if (streak < TRANSIENT_LIMIT) audioEncoders.delete(key);
+    else entry.until = now() + TRANSIENT_BACKOFF_MS;
+  }, () => {
+    if (audioEncoders.get(key) === entry) audioEncoders.delete(key);
+  });
+  return probe;
 }
 
 /** Stops the sound process and forgets it (its late callbacks see another process). */

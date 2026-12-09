@@ -41,6 +41,7 @@ const RETRY_TICK_MS = 5000;
 const NO_REPLY_MS = 15000;
 const ERROR_COOLDOWN_MS = 1000;
 const MAX_FAILURES = 5;
+const PROBE_AFTER_MS = 30000;
 // A block is one message: on a 2.5 Mb/s SSH link 4 MiB held every other message for 13 s, so remote blocks stay small.
 const REMOTE_BLOCK = 256 << 10;
 const REMOTE_AHEAD = 3;
@@ -95,7 +96,7 @@ export class BlockCache {
 
   read(pos: number, len: number, rid: ReaderId): void {
     if (this.disposed) return;
-    if (this.unreadable || !Number.isSafeInteger(pos) || pos < 0 || pos >= this.source.size || !Number.isSafeInteger(len) || len < 0) {
+    if (!Number.isSafeInteger(pos) || pos < 0 || pos >= this.source.size || !Number.isSafeInteger(len) || len < 0) {
       this.fail(rid, pos);
       this.stopTimerIfIdle();
       return;
@@ -109,6 +110,13 @@ export class BlockCache {
   }
 
   forgetPosition(rid: ReaderId): void { this.readers.delete(rid); }
+
+  resetUnreadable(): void {
+    if (this.disposed || !this.unreadable) return;
+    this.retryAfter = 0;
+    if (this.timer !== null) { this.clock.clear(this.timer); this.timer = null; }
+    if (this.waiting.size) this.retryReads();
+  }
 
   dropReader(rid: ReaderId): void {
     this.forgetPosition(rid);
@@ -132,7 +140,8 @@ export class BlockCache {
   private align(pos: number): number { return Math.floor(pos / this.blockSize) * this.blockSize; }
 
   private requestBlock(pos: number, retry = false): void {
-    if (this.unreadable || pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter) return;
+    if (pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter) return;
+    if (this.unreadable && this.inflight.size) return;
     const entry: InFlight = { at: this.clock.now(), retry, abort: new AbortController(), failures: this.failures };
     this.inflight.set(pos, entry);
     this.source.read(pos, this.blockSize, entry.abort.signal).then(
@@ -154,18 +163,21 @@ export class BlockCache {
       const counted = entry.failures === this.failures;
       if (counted) this.failures++;
       if (this.failures >= MAX_FAILURES) { this.giveUp(why); return; }
-      // Doubling cooldowns so a dead disk cannot spin the host; reads asked together count once (a read-ahead burst).
+      // Doubling cooldowns, then one probe per PROBE_AFTER_MS, so a dead disk cannot spin the host; a read-ahead burst counts once.
       if (counted) this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS * 2 ** (this.failures - 1);
       this.failBlock(pos);
       return;
     }
     this.failures = 0;
     this.retryAfter = 0;
+    const recovered = this.unreadable;
+    if (recovered) { this.unreadable = false; this.log(`file readable again at block ${pos}`); }
     this.bytes -= this.blocks.get(pos)?.byteLength ?? 0;
     this.blocks.set(pos, data);
     this.bytes += data.byteLength;
     this.evict(pos);
     this.answerReads();
+    if (recovered) for (const p of new Set(Array.from(this.waiting.values(), (w) => this.align(w)))) this.requestBlock(p);
   }
 
   /** Insertion order breaks ties. */
@@ -207,8 +219,9 @@ export class BlockCache {
   }
 
   private giveUp(why: string): void {
+    if (!this.unreadable) this.log(`file unreadable, gave up after ${MAX_FAILURES} failed reads in a row: ${why}`);
     this.unreadable = true;
-    this.log(`file unreadable, gave up after ${MAX_FAILURES} failed reads in a row: ${why}`);
+    this.retryAfter = this.clock.now() + PROBE_AFTER_MS;
     for (const f of this.inflight.values()) f.abort.abort();
     this.inflight.clear();
     for (const [rid, pos] of this.waiting) this.fail(rid, pos);

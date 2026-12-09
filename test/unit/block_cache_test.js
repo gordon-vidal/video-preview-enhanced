@@ -1,7 +1,7 @@
 'use strict';
 // node test/run.js unit --grep block_cache: media/platform/block-cache.ts over a ByteSource: block geometry per link
 // (local disk, network URL, remote window), shared requests, eviction near the readers, the no-reply retry, the
-// error cooldown and dispose. The VS Code source makes
+// error cooldown, giving up and the probe that recovers, and dispose. The VS Code source makes
 // the host's requests visible (readBlock messages); the last case reads a Blob as a web build would.
 
 const { finish } = require('../lib/finish');
@@ -152,31 +152,73 @@ function setup(options = {}) {
     assert.deepEqual([...replies.at(-1).data], [7]);
   }
 
-  { // A file that never reads: the cooldown doubles, then after five failures in a row the cache gives up, answers
-    // every read empty at once and asks the host no more (it asked once a second forever).
-    const { cache, requests, replies, logs, timers, advance, receive } = setup();
+  { // A file that never reads: the cooldown doubles, then after five failures in a row the cache gives up. Reads then
+    // wait for one probe block every 30 s (a reader answered empty at once re-asks at once: a spin), and a probe that
+    // reads brings the file back, as after a network or SSH outage.
+    const { cache, requests, replies, logs, timers, advance, receive } = setup({ link: 'net' });
     const answered = () => replies.length;
     for (let i = 0; i < 5; i++) {
       const before = answered();
+      const asked = requests.length;
       cache.read(0, 1, 'thumbs');
       if (i > 0) {
         advance(1000 * 2 ** (i - 1) - 1);
-        assert.equal(requests.length, i, `no host retry during cooldown ${i}`);
+        assert.equal(requests.length, asked, `no host retry during cooldown ${i}`);
         advance(1);
       }
-      assert.equal(requests.length, i + 1, `retry ${i}`);
+      assert.equal(requests.length, asked + 1, `retry ${i}`);
       await receive(0, null, 'EIO');
       assert.equal(answered(), before + 1);
     }
     assert.match(logs.at(-1), /gave up after 5 failed reads in a row: EIO/);
     assert.equal(timers.size, 0);
-    cache.read(5, 1, 'thumbs');
-    cache.read(3 * MiB, 1, 0);
-    assert.deepEqual(replies.slice(-2).map((r) => [r.rid, r.pos, r.data.length]), [['thumbs', 5, 0], [0, 3 * MiB, 0]]);
-    advance(600000);
-    assert.equal(requests.length, 5);
-    assert.equal(timers.size, 0);
+    const asked = requests.length;
+    // A decoder that re-asks the moment it is answered, as the worker's 'more' loop does.
+    let rereads = 0;
+    const reread = () => { rereads++; cache.read(5, 1, 0); };
+    reread();
+    assert.equal(answered(), 5, 'held, not answered empty at once');
+    for (let s = 0; s < 3; s++) {
+      advance(29999);
+      assert.equal(requests.length, asked + s, `no host read before probe ${s}`);
+      advance(1);
+      assert.deepEqual(requests.slice(asked + s).map((r) => [r.pos, r.len]), [[0, 4 * MiB]], `one probe ${s}, no burst`);
+      await receive(0, null, 'EIO');
+      assert.deepEqual(replies.at(-1), { type: 'block', pos: 5, data: new Uint8Array(0), rid: 0 });
+      reread();
+    }
+    assert.equal(rereads, 4, 'one decoder read per probe over 90 s');
+    assert.equal(logs.filter((l) => /gave up/.test(l)).length, 1);
+    cache.resetUnreadable(); // A user seek probes at once.
+    assert.equal(requests.length, asked + 4);
+    await receive(0, Uint8Array.of(1, 2, 3, 4, 5, 6, 7));
+    assert.deepEqual([...replies.at(-1).data], [6, 7]);
+    assert.match(logs.at(-1), /file readable again/);
+    assert.deepEqual(requests.slice(asked + 4).map((r) => r.pos), [4, 8, 12, 16].map((i) => i * MiB), 'read-ahead resumes');
+    cache.read(MiB, 1, 0);
+    assert.deepEqual([replies.at(-1).pos, requests.length], [MiB, asked + 8], 'served from the probe block');
     cache.dispose();
+  }
+
+  { // Given up with no reader waiting: a seek's read waits for the probe; resetUnreadable on a healthy file is a no-op.
+    const { cache, requests, replies, timers, advance, receive } = setup();
+    cache.resetUnreadable();
+    assert.equal(requests.length, 0);
+    for (let i = 0; i < 5; i++) {
+      cache.read(0, 1, 'thumbs');
+      advance(1000 * 2 ** i);
+      await receive(0, null, 'EIO');
+    }
+    const asked = requests.length;
+    cache.resetUnreadable();
+    assert.equal(requests.length, asked, 'nothing to probe for');
+    advance(30000);
+    cache.read(0, 1, 0);
+    assert.equal(requests.length, asked + 1, 'the cooldown is over: the read is the probe');
+    await receive(0, Uint8Array.of(4));
+    assert.deepEqual([...replies.at(-1).data], [4]);
+    cache.dispose();
+    assert.equal(timers.size, 0);
   }
 
   { // A block read between failures starts the count over; a burst of read-ahead failures counts once.

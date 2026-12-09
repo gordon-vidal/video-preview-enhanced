@@ -169,6 +169,7 @@ export class SetupFlow {
     }
     log(`local ffmpeg: ${picked.version} at ${picked.ffmpeg}${picked.unpackedTo ? ` (unpacked to ${picked.unpackedTo})` : ''}`);
     await this.core.settings.setSetting('ffmpegPath', picked.ffmpeg, vscode.ConfigurationTarget.Global);
+    if (picked.unpackedTo) await localff.pruneUnpacked(storageDir, picked.unpackedTo).catch((e: unknown) => log(`local ffmpeg: earlier unpacked copies kept: ${messageOf(e)}`));
     return true;
   }
 

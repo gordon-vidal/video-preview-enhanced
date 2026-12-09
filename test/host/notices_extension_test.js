@@ -2,8 +2,8 @@
 // node test/run.js unit --grep notices_extension: the NoticeCoordinator wired into src/extension.js (ADR 0009), with
 // the mock vscode, a real ffmpeg (on PATH, or VPE_FFMPEG) and the coordinator's clock run fast (VPE_NOTICE_SPEED):
 // the NVENC driver notice from a Live transcode start (a warning, stored when shown, once per ffmpeg and driver), a
-// driver notice queued behind the setup list that expires once the setup changed ffmpeg, and an error toast the setup
-// awaits that parks in the notification centre: the setup's hold then ends after the showing budget.
+// driver notice queued behind the setup list that expires once the setup changed ffmpeg, an archive picked in the setup
+// whose earlier unpacked copies go only after the new path is saved, and an error toast the setup awaits that parks in the notification centre: the setup's hold then ends after the showing budget.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -53,7 +53,7 @@ async function openVideo(h) {
 (async () => {
   const tools = await ff.locateTools(process.env.VPE_FFMPEG || '', '');
   if (!tools) { console.log('SKIP no ffmpeg (VPE_FFMPEG or PATH)'); finish('notices through the extension: skipped'); return; }
-  const orig = { choose: setup.chooseBuild, detect: hardware.detect, resolve: localff.resolveLocal, encoder: transcodeProbe.encoderFor };
+  const orig = { choose: setup.chooseBuild, detect: hardware.detect, resolve: localff.resolveLocal, prune: localff.pruneUnpacked, encoder: transcodeProbe.encoderFor };
   setup.chooseBuild = async () => null;
   hardware.detect = async () => ({ os: process.platform, arch: process.arch, gpus: [], nvidiaDriver: '581.15', vaapi: false, status: 'detected' });
   transcodeProbe.encoderFor = async () => ({ encoder: 'libx264', hw: false, cpu: 'libx264', tried: [], driverNotice: facts });
@@ -98,6 +98,22 @@ async function openVideo(h) {
       s.panel.dispose(); x.h.dispose();
     }
     {
+      // An archive picked in the setup: earlier unpacked copies go only once the new ffmpegPath is saved.
+      const x = start({ 'videoPreviewEnhanced.ffmpegPath': path.join(__dirname, 'no-such-ffmpeg.exe') });
+      x.h.vscode.window.showQuickPick = async (items) => items.find((i) => i.id === 'pickFile');
+      x.h.vscode.window.showOpenDialog = async () => [x.h.vscode.Uri.file(path.join(os.tmpdir(), 'ffmpeg-9.0.zip'))];
+      const fresh = path.join(os.tmpdir(), 'vpe-unpacked', 'ffmpeg.exe');
+      localff.resolveLocal = async () => ({ ffmpeg: fresh, ffprobe: '', version: 'ffmpeg version 0', unpackedTo: path.dirname(fresh) });
+      const pruned = [];
+      localff.pruneUnpacked = async (_dir, keep) => {
+        pruned.push([keep, x.h.vscode._updates.filter((u) => u[0] === 'videoPreviewEnhanced.ffmpegPath').map((u) => u[1])]);
+        return [];
+      };
+      await x.h.vscode._commands['videoPreviewEnhanced.setupFfmpeg']();
+      assert.deepStrictEqual(pruned, [[path.dirname(fresh), [fresh]]], 'pruned before the new path was saved');
+      x.h.dispose();
+    }
+    {
       // The setup awaits an error toast ("Choose Another…") that the user lets park: the hold ends after the budget.
       const x = start({ 'videoPreviewEnhanced.ffmpegPath': path.join(__dirname, 'no-such-ffmpeg.exe') });
       x.h.vscode.window.showQuickPick = async (items) => items.find((i) => i.id === 'pickFile');
@@ -113,7 +129,7 @@ async function openVideo(h) {
   } finally {
     Object.assign(setup, { chooseBuild: orig.choose });
     Object.assign(hardware, { detect: orig.detect });
-    Object.assign(localff, { resolveLocal: orig.resolve });
+    Object.assign(localff, { resolveLocal: orig.resolve, pruneUnpacked: orig.prune });
     Object.assign(transcodeProbe, { encoderFor: orig.encoder });
   }
   finish('notices through the extension: ok');

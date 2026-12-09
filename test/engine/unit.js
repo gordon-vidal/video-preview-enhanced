@@ -632,6 +632,35 @@ test('WebCodecs sound: an AudioDecoder error hands the sound to the built-in dec
   }
 });
 
+test('WebCodecs sound: a corrupt packet fails this file only; a refused configuration fails the codec for the window', async () => {
+  const saved = ctx.AudioDecoder;
+  const made = [];
+  ctx.AudioDecoder = class {
+    static async isConfigSupported() { return { supported: true }; }
+    constructor(cb) { this.cb = cb; this.state = 'unconfigured'; this.decodeQueueSize = 0; made.push(this); }
+    configure() { this.state = 'configured'; }
+    decode() {}
+    close() { this.state = 'closed'; }
+  };
+  const domError = (name) => Object.assign(new Error(`${name}: failed`), { name });
+  const reports = () => posted.filter((m) => m.type === 'wcFailed').map((m) => m.codec);
+  try {
+    for (const [codec, name, poisoned] of [['opus', 'EncodingError', false], ['flac', 'NotSupportedError', true]]) {
+      const p = player({ vmode: 'none', amode: 'webcodecs', aconf: { codec }, ac: fakeAc(), playing: true, info: { audio: { codec } }, audioId: 1 });
+      P.makeAudioDecoder.call(p);
+      made.at(-1).cb.error(domError(name));
+      assert.ok(p.aToSoft, `${name}: the sound stayed on the failed decoder`);
+      await new Promise((r) => setTimeout(r, 0));
+      assert.ok(p.worker.msgs.some((m) => m.type === 'selectAudio' && m.mode === 'soft'), `${name}: no switch to the built-in decoder`);
+      assert.strictEqual(reports().includes(`audio-${codec}`), poisoned, `${name}: host told the codec failed`);
+      const next = await P.audioConfig.call(player({}), { codec, sampleRate: 48000, channels: 2 });
+      assert.strictEqual(next.mode === 'webcodecs', !poisoned, `${name}: the next video's sound ${JSON.stringify(next)}`);
+    }
+  } finally {
+    ctx.AudioDecoder = saved;
+  }
+});
+
 test('#11 a seek inside the decoded queue stops the old sound; skipTo keeps the clock', () => {
   // a) forward seek within the decoded queue stops the scheduled sound
   const p = player();

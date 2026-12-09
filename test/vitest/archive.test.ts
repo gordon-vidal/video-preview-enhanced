@@ -176,6 +176,13 @@ describe('extractArchive', () => {
     expect(fs.existsSync(path.join(dir, 'current', 'bin', 'ffmpeg'))).toBe(true);
   });
 
+  it('accepts a link into a folder whose name starts with two dots', async () => {
+    const dir = tmp();
+    const { run } = fakeTar(['..data/ffmpeg', { name: 'current', type: 'l' }], (d) => { write(d, '..data/ffmpeg'); linkDir(path.join(d, '..data'), path.join(d, 'current')); });
+    await archive.extractArchive('b.tar', dir, { run, tar: 't' });
+    expect(fs.existsSync(path.join(dir, 'current', 'ffmpeg'))).toBe(true);
+  });
+
   it('says when the archive cannot be read or unpacked', async () => {
     const unreadable: RunTar = async () => ({ code: 2, stderr: 'tar: xz: Cannot exec\n' });
     await expect(archive.extractArchive('/x/b.tar.xz', tmp(), { run: unreadable, tar: 't' }))

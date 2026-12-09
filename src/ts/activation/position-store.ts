@@ -7,6 +7,8 @@ import { messageOf } from './errors';
 
 export const POSITIONS_KEY = 'videoPreviewEnhanced.positions';
 export const POSITION_WRITE_MS = 1000;
+// A stat on a dead network share can hang for minutes; deactivate must not wait on it.
+export const STAT_WAIT_MS = 2000;
 const MAX_FILES = 200;
 
 interface StoredPos { readonly t: number; readonly d: number; readonly size: number; readonly mtime: number; readonly at: number }
@@ -70,7 +72,7 @@ export class PositionStore {
 
   async flush(): Promise<void> {
     this.cancelTimer();
-    while (this.inflight.size) await Promise.all([...this.inflight]);
+    if (this.inflight.size && !(await this.statsDone())) this.log(`playback positions: a file did not answer within ${STAT_WAIT_MS} ms; its position is not stored`);
     this.cancelTimer();
     if (!this.pending.size) return;
     const all: Record<string, StoredPos> = { ...this.stored() };
@@ -85,6 +87,20 @@ export class PositionStore {
   dispose(): Promise<void> {
     this.disposed = true;
     return this.flush();
+  }
+
+  /** False when saves are still waiting on their stat after STAT_WAIT_MS. */
+  private async statsDone(): Promise<boolean> {
+    let timer: TimerHandle | undefined;
+    const late = new Promise<false>((resolve) => { timer = this.clock.set(() => resolve(false), STAT_WAIT_MS, true); });
+    try {
+      while (this.inflight.size) {
+        if (!(await Promise.race([Promise.all([...this.inflight]).then(() => true as const), late]))) return false;
+      }
+      return true;
+    } finally {
+      this.clock.clear(timer);
+    }
   }
 
   private stored(): Readonly<Record<string, StoredPos>> {

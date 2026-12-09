@@ -44,7 +44,7 @@ const unsafe = (name: string): Error => new Error(`unsafe path in the archive: $
 
 const inside = (root: string, p: string): boolean => {
   const rel = path.relative(root, p);
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
 async function listMembers(archive: string, runFn: RunTar, tar: string, signal: AbortSignal | undefined, verbose = false): Promise<string[]> {
