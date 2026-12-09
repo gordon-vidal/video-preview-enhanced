@@ -1,4 +1,4 @@
-# Keeps the pinned GitHub Actions and the npm devDependencies current.
+# Keeps the pinned GitHub Actions and the npm dependencies of the extension, its workspaces (apps/web) and the UI package current.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,6 +8,12 @@ updates:
     open-pull-requests-limit: 3
   - package-ecosystem: npm
     directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  # apps/web is an npm workspace locked by the root package-lock.json: a separate /apps/web entry would bump its manifest without that lock
+  - package-ecosystem: npm
+    directory: /ui
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
