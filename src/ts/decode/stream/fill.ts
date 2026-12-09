@@ -2,8 +2,8 @@
 import { SeekHistoryBuffer } from '../../stream-buffer';
 import { isGpuEncoder } from '../../transcode_args';
 import { limitFrames } from './encode-args';
-import { messageOf } from './stream-view';
 import type { FfmpegProc, FillJob, StreamView } from './stream-view';
+import { messageOf } from '../../activation/errors';
 
 const FILL_PIECE_BYTES = 96 * 1024;
 

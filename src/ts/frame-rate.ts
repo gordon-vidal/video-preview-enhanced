@@ -1,0 +1,8 @@
+/** The frame rate the host assumes when a probe reports none (the page's twin: media/session/frameRate.ts). */
+export const FALLBACK_FPS = 30;
+
+/** `fps` when it is a usable rate, else FALLBACK_FPS. */
+export function fpsOr(fps: unknown): number {
+  const n = Number(fps);
+  return n > 0 && Number.isFinite(n) ? n : FALLBACK_FPS;
+}

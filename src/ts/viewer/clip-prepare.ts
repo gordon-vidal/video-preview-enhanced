@@ -4,6 +4,7 @@ import * as nodeFs from 'node:fs';
 import * as path from 'node:path';
 import { sourceKindOf } from '../unified-session';
 import type { ClipDecision, FileClip, NativeFor, ViewerClip, ViewerUri } from './ports';
+import { messageOf } from '../activation/errors';
 
 /** Schemes whose fsPath is the real file for this (workspace) extension host: local, WSL, Remote-SSH. */
 const FS_SCHEMES = new Set(['file', 'vscode-remote']);
@@ -19,11 +20,6 @@ const sha = (s: string): string => crypto.createHash('sha1').update(s).digest('h
 export const clipIdOf = (uri: ViewerUri, suffix = ''): string => `c${sha(fileKey(uri))}${suffix}`;
 
 const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
-
-export const errText = (e: unknown): string => {
-  const message = e && typeof e === 'object' ? (e as { message?: unknown }).message : undefined;
-  return (typeof message === 'string' && message) || String(e);
-};
 
 export const isFileClip = (c: ViewerClip | null | undefined): c is FileClip =>
   !!c && sourceKindOf(c) === 'file' && !!c.fsPath && !!c.uri;
@@ -51,7 +47,7 @@ export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<Fi
     try {
       const transport = deps.transport ? deps.transport() : 'message';
       decision = await deps.nativeFor(file, transport, null, { compare: !!deps.compare });
-    } catch (e) { if (deps.log) deps.log(`native check failed for ${path.basename(file)}: ${errText(e)}`); }
+    } catch (e) { if (deps.log) deps.log(`native check failed for ${path.basename(file)}: ${messageOf(e)}`); }
   }
   const native = !!(decision && decision.tools && !decision.stream);
   const transcode = !!(decision && decision.tools && decision.stream && deps.streams);

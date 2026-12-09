@@ -3,9 +3,10 @@ import * as thumbhost from '../thumbhost'; // through the module: a test can sta
 import type { ThumbDecoder, ThumbRequest } from '../thumb-decode';
 import { sourceKindOf } from '../unified-session';
 import type { ClipDecoders } from './clip-decoders';
-import { errText, isFileClip } from './clip-prepare';
+import { isFileClip } from './clip-prepare';
 import type { ExportReply, ViewerClip } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const EXPORT_FRAME_MS = 30000;
 const EXACT_NOT_ELIGIBLE = 'exact frames are for Live transcode or downscaled native ffmpeg of a video file';
@@ -39,7 +40,7 @@ export class FrameRequests {
           job.controller.signal, (core.deps.previewGpu ? core.deps.previewGpu() : null) as Parameters<typeof thumbhost.nativeThumb>[4]);
       }
     } catch (e) {
-      core.log(`thumbnail: ${errText(e)}`);
+      core.log(`thumbnail: ${messageOf(e)}`);
     } finally {
       if (this.thumbJob === job) {
         this.thumbJob = null;

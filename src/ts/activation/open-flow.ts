@@ -14,6 +14,8 @@ import { codeOf, messageOf, stackOf } from './errors';
 import type { Links } from './links';
 import type { PageMessages } from './page-messages';
 import { fileKey, type ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
+import { fpsOr } from '../frame-rate';
 
 export const VIEW_TYPES = ['videoPreviewEnhanced.player', 'videoPreviewEnhanced.playerOptional'] as const;
 export const URL_VIEW_TYPE = 'videoPreviewEnhanced.url';
@@ -91,14 +93,14 @@ export class OpenFlow {
     });
     if (text === undefined || !text.trim()) return undefined;
     const c = urlsource.checkUrl(text);
-    if (c.error) { void vscode.window.showWarningMessage(`Video Preview: ${c.error}`); return undefined; }
+    if (c.error) { fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${c.error}`), 'toast', this.core.log); return undefined; }
     return c.url;
   }
 
   async openUrl(url: string, where: OpenTarget = 'active'): Promise<UnifiedViewer | null | undefined> {
     const { vscode, state, log, modules: { urlsource } } = this.core;
     const c = urlsource.checkUrl(url);
-    if (c.error || !c.url) { void vscode.window.showWarningMessage(`Video Preview: ${String(c.error)}`); return undefined; }
+    if (c.error || !c.url) { fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${String(c.error)}`), 'toast', this.core.log); return undefined; }
     await urlsource.rememberUrl(state, c.url);
     const column = videoColumn(where, vscode.ViewColumn);
     const name = urlsource.displayName(c.url);
@@ -124,7 +126,7 @@ export class OpenFlow {
         ?? (await vscode.window.showOpenDialog(videoPickerOptions()))?.[0];
       if (target === undefined) return;
       if (!isLocalFile(target)) {
-        void vscode.window.showWarningMessage('Video Preview: choose a local video file.');
+        fireAndLog(vscode.window.showWarningMessage('Video Preview: choose a local video file.'), 'toast', this.core.log);
         return;
       }
       if (where === 'window') {
@@ -146,7 +148,7 @@ export class OpenFlow {
       }
     } catch (e) {
       const action = moving ? 'open the video in a new window' : 'open the video file';
-      void vscode.window.showErrorMessage(`Video Preview: could not ${action}: ${messageOf(e)}`);
+      fireAndLog(vscode.window.showErrorMessage(`Video Preview: could not ${action}: ${messageOf(e)}`), 'toast', this.core.log);
     }
   }
 
@@ -154,10 +156,10 @@ export class OpenFlow {
     const { vscode, log } = this.core;
     const seq = await findSequence(target.fsPath);
     if (!seq) {
-      void vscode.window.showWarningMessage('Video Preview: no numbered image sequence found there (needs at least two files like frame_0001.png).');
+      fireAndLog(vscode.window.showWarningMessage('Video Preview: no numbered image sequence found there (needs at least two files like frame_0001.png).'), 'toast', log);
       return null;
     }
-    const facts = await sequenceFacts(seq, this.core.config().sequenceFps || 30);
+    const facts = await sequenceFacts(seq, fpsOr(this.core.config().sequenceFps));
     log(`[${seq.name}] image sequence: ${seq.files.length} frames`);
     const panel = vscode.window.createWebviewPanel(SEQUENCE_VIEW_TYPE, seq.name, vscode.ViewColumn.Active, { retainContextWhenHidden: true });
     setPanelIcon(panel, new vscode.ThemeIcon('device-camera-video'));
@@ -178,7 +180,7 @@ export class OpenFlow {
     const goto = this.deps.links().takeGoto(key) || frag;
     // git:, vscode-vfs: and other virtual files: fsPath would name a different file (git: the working tree).
     if (!isViewable(uri)) {
-      void vscode.window.showWarningMessage(`Video Preview: can't play ${rawUri.scheme}: files. Open the file from the Explorer instead.`);
+      fireAndLog(vscode.window.showWarningMessage(`Video Preview: can't play ${rawUri.scheme}: files. Open the file from the Explorer instead.`), 'toast', log);
       systemClock.set(() => panel.dispose(), 0);
       return undefined;
     }
@@ -194,7 +196,7 @@ export class OpenFlow {
       clip = await this.deps.prepare(uri, false);
     } catch (e) {
       log(`cannot open ${path.basename(uri.fsPath)}: ${stackOf(e)}`);
-      void vscode.window.showErrorMessage(`Video Preview: cannot open ${path.basename(uri.fsPath)}: ${codeOf(e) === 'ENOENT' ? 'the file does not exist' : messageOf(e)}`);
+      fireAndLog(vscode.window.showErrorMessage(`Video Preview: cannot open ${path.basename(uri.fsPath)}: ${codeOf(e) === 'ENOENT' ? 'the file does not exist' : messageOf(e)}`), 'toast', log);
       systemClock.set(() => panel.dispose(), 0);
       return undefined;
     }

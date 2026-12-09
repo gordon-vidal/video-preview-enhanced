@@ -1,6 +1,6 @@
 // VPE_LOG only, never a setting: a workspace could point it at any file and run commands.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { messageOf } from './activation/errors';
+import { messageOf, stackOf } from './activation/errors';
 import type { Disposable } from './disposable';
 import { fireAndLog } from './best-effort';
 
@@ -121,11 +121,6 @@ export interface DebugCommands {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const stackOf = (e: unknown): string => {
-  const stack = typeof e === 'object' && e !== null && 'stack' in e ? e.stack : undefined;
-  return String(stack || e);
-};
-
 const viewTypeOf = (input: unknown): unknown =>
   typeof input === 'object' && input !== null && 'viewType' in input ? input.viewType : undefined;
 
@@ -163,11 +158,11 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
     const run = (c: DebugCommand): void => {
       if (c.resetAndReload) {
         fs.writeFileSync(cmdFile, '');
-        void vscode.commands.executeCommand('workbench.action.reloadWindow');
+        fireAndLog(vscode.commands.executeCommand('workbench.action.reloadWindow'), 'command', log);
         return;
       }
       if (c.command) {
-        if (typeof c.command === 'string' && DEBUG_COMMANDS.has(c.command)) void vscode.commands.executeCommand(c.command, c.arg ? fileUri(c.arg) : undefined);
+        if (typeof c.command === 'string' && DEBUG_COMMANDS.has(c.command)) fireAndLog(vscode.commands.executeCommand(c.command, c.arg ? fileUri(c.arg) : undefined), 'command', log);
         else log(`debug command not allowed: ${c.command}`);
         return;
       }
@@ -178,7 +173,7 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
       if (c.openLink) { openLink(vscode.Uri.parse(String(c.openLink))).catch((e: unknown) => log(`debug openLink: ${stackOf(e)}`)); return; }
       if (c.compareFiles) {
         const list = fileUris(c.compareFiles, 'compareFiles');
-        void vscode.commands.executeCommand('videoPreviewEnhanced.compare', list[0], list);
+        fireAndLog(vscode.commands.executeCommand('videoPreviewEnhanced.compare', list[0], list), 'command', log);
         return;
       }
       if (c.startCompare || c.addToCompare) {

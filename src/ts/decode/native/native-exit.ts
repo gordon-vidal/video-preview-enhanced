@@ -1,6 +1,7 @@
 // Why a native ffmpeg run ended, and what the decoder tries next: resume, drop stamps, drop the GPU, or give up.
 import type { DecoderFail, DecoderTools, ProbeResult } from '../contracts';
 import { STAMP_FAILURE, toolMemory } from './native-args';
+import { fpsOr } from '../../frame-rate';
 
 const STDERR_KEEP = 2000;
 /** A run that stops again within this many seconds of the last loss is not retried. */
@@ -142,7 +143,7 @@ export function runEnded<R extends EndedRun>(view: ExitView<R>, proc: R, t: numb
   else if (failed) view.log(`native ffmpeg exited ${signal || code}: ${why}`);
   if (failed && view.gotOutput) {
     // Not the end of the file: that would make Loop restart into the same fault and Autoplay leave the file.
-    const loss = lossPoint({ hasVideo: !!view.pr?.video, base: view.base, t, fps: view.fps || 30, frameIndex: view.frameIndex, read: proc.read, samples: view.samples, rate: view.rate, audioBytes: view.audioBytes });
+    const loss = lossPoint({ hasVideo: !!view.pr?.video, base: view.base, t, fps: fpsOr(view.fps), frameIndex: view.frameIndex, read: proc.read, samples: view.samples, rate: view.rate, audioBytes: view.audioBytes });
     if (!(loss.reached <= view.lossAt + LOSS_PROGRESS_S)) {
       view.lossAt = loss.reached;
       view.log(`native ffmpeg stopped at ${loss.reached.toFixed(3)} s, before the end of the file; decoding again from ${loss.resume.toFixed(3)} s`);

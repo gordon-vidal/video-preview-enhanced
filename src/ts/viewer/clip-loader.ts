@@ -1,9 +1,10 @@
 // Clips into a running viewer: picked, added, replaced, shown in place of the one video, or prepared again.
 import * as path from 'node:path';
 import type { ClipDecoders } from './clip-decoders';
-import { clipIdOf, errText, fileKey, isFileClip, isViewable, prepareClip, type PrepareDeps } from './clip-prepare';
+import { clipIdOf, fileKey, isFileClip, isViewable, prepareClip, type PrepareDeps } from './clip-prepare';
 import type { FileClip, ViewerUri } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 export class ClipLoader {
   private showGen = 0;
@@ -30,7 +31,7 @@ export class ClipLoader {
     for (const u of uris) {
       try { out.push(await prepareClip(u, this.prepDeps(u, compare))); } catch (e) {
         // The full error (an ENOENT names the path) stays in the host log; the page hears only the file's name.
-        core.log(`cannot open ${path.basename(u.fsPath)}: ${errText(e)}`);
+        core.log(`cannot open ${path.basename(u.fsPath)}: ${messageOf(e)}`);
         failed.push(path.basename(u.fsPath));
       }
     }
@@ -47,7 +48,7 @@ export class ClipLoader {
     if (core.disposed || !c || !isFileClip(c)) return null;
     let fresh: FileClip;
     try { fresh = await prepareClip(c.uri, this.prepDeps(c.uri, core.session.clips.length >= 2)); } catch (e) {
-      core.log(`${c.label}: cannot reload (${why}): ${errText(e)}`);
+      core.log(`${c.label}: cannot reload (${why}): ${messageOf(e)}`);
       return null;
     }
     if (core.disposed || !core.session.clipOf(id) || (onlyIf && !onlyIf(fresh, c))) return null;

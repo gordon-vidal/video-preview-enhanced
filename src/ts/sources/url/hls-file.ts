@@ -6,7 +6,7 @@ import type { HlsPlan, PlaylistSource } from './hls-plan';
 import { totalOf } from './inspect';
 import type { HlsKey, HlsVariant } from './m3u8';
 import { closedError, httpError, isAbort, NeedsFfmpeg, Protected, redact, statusOf } from './url-check';
-import { bestEffort } from '../../best-effort';
+import { fireAndLog } from '../../best-effort';
 
 export const SIZE_CONCURRENCY = 8;
 
@@ -101,7 +101,7 @@ export class HlsFile {
   private readonly keys = new Map<string, Promise<Buffer>>(); // key URI -> key bytes (never logged)
   private readonly unlink: (() => void) | null;
 
-  constructor(source: HlsPlan | PlaylistSource, opts: NetOptions = {}) {
+  constructor(source: HlsPlan | PlaylistSource, opts: NetOptions = {}, private readonly log: (line: string) => void = () => undefined) {
     this.plan = isPlan(source) ? source : null;
     this.info = isPlan(source) ? null : source;
     this.opts = { ...opts, signal: this.abort.signal };
@@ -126,7 +126,7 @@ export class HlsFile {
     const parts: Part[] = [];
     if (pl.map) parts.push(part(pl.map.url, pl.map.range, pl.map.key, first.seq));
     for (const s of pl.segments) parts.push(part(s.url, s.range, s.key, s.seq));
-    for (const p of parts) if (p.key) { const k = p.key; bestEffort(() => this.key(k)); p.iv = p.key.iv ? ivOf(p.key, 0) : ivOf(p.key, p.seq); }
+    for (const p of parts) if (p.key) { const k = p.key; fireAndLog(this.key(k), `HLS key prefetch ${redact(k.uri)}`, this.log); p.iv = p.key.iv ? ivOf(p.key, 0) : ivOf(p.key, p.seq); }
     const unknown = parts.filter((p) => p.len === null || p.key);
     let done = 0;
     await pool(unknown, SIZE_CONCURRENCY, async (p) => {

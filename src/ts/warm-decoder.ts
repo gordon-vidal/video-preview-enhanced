@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { bestEffort } from './best-effort';
 import { stillRunning } from './platform/process/media-process-host';
+import { messageOf } from './activation/errors';
 
 const TS = 188;
 export const WARM_IDLE_MS = 60000;
@@ -112,7 +113,6 @@ export interface WarmDecoderOptions {
 }
 
 const u8 = (b: Uint8Array, i: number): number => b[i] ?? 0;
-const messageOf = (e: unknown): string => String((typeof e === 'object' && e !== null && 'message' in e && e.message) || e);
 
 export function warmSourceRefusal(probed: WarmProbe | null | undefined): string {
   const v = probed?.video;

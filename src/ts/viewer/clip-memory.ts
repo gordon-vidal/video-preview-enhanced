@@ -1,8 +1,9 @@
 // What a viewer remembers per clip for the user: the playback position to resume at and the subtitles found or loaded.
 import type { SavedPos } from '../unified-session';
-import { errText, fileKey, isFileClip } from './clip-prepare';
+import { fileKey, isFileClip } from './clip-prepare';
 import type { SubtitleFile, ViewerClip } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const SAVE_POS_MS = 30000;
 
@@ -34,7 +35,7 @@ export class SavedPositions {
     if (!st.pos || !savePos) return;
     st.saved = st.pos;
     st.savedAt = this.core.clock.now();
-    const fail = (e: unknown): void => this.core.log(`${clip.label}: cannot save the position: ${errText(e)}`);
+    const fail = (e: unknown): void => this.core.log(`${clip.label}: cannot save the position: ${messageOf(e)}`);
     try { void Promise.resolve(savePos(clip, st.pos)).catch(fail); } catch (e) { fail(e); }
   }
 

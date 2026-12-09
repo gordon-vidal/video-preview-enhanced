@@ -14,6 +14,7 @@ import type { Core } from './core';
 import { messageOf } from './errors';
 import { clampMaxVideos } from './media-js';
 import { fileKey, type ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 const RECENT_KEY = 'videoPreviewEnhanced.compareRecent';
 const WORKSPACE_VIDEOS = '**/*.{avi,mkv,mov,wmv,flv,mpg,mpeg,m2ts,mts,3gp,ogv,m4v,vob,divx,asf,mxf,y4m,mp4,webm}';
@@ -57,16 +58,16 @@ export class CompareCommands {
   private rememberRecent(uris: readonly ViewerUri[]): void {
     let recent = this.core.state.get<string[]>(RECENT_KEY) || [];
     for (const u of uris) recent = pushRecent(recent, u.toString());
-    void this.core.state.update(RECENT_KEY, recent);
+    fireAndLog(this.core.state.update(RECENT_KEY, recent), 'state update', this.core.log);
   }
 
   async openCompare(uris: readonly ViewerUri[], { goto = null, allowDuplicate = false }: { goto?: GotoTarget | null; allowDuplicate?: boolean } = {}):
     Promise<UnifiedViewer | null> {
     const { vscode, log } = this.core;
     const max = this.maxVideos();
-    if (uris.length > max) void vscode.window.showWarningMessage(`Video Preview: compare shows up to ${max} videos; showing the first ${max}.`);
+    if (uris.length > max) fireAndLog(vscode.window.showWarningMessage(`Video Preview: compare shows up to ${max} videos; showing the first ${max}.`), 'toast', log);
     const [first, ...rest] = await this.prepareUris(uris.slice(0, max));
-    if (!first) { void vscode.window.showWarningMessage('Video Preview: none of these videos can be opened.'); return null; }
+    if (!first) { fireAndLog(vscode.window.showWarningMessage('Video Preview: none of these videos can be opened.'), 'toast', log); return null; }
     const clips = [first, ...rest];
     log(`compare: ${clips.map((c) => c.label).join(' <-> ')}`);
     this.rememberRecent(uris.slice(0, max));
@@ -82,7 +83,7 @@ export class CompareCommands {
     const room = Math.max(0, viewer.session.maxVideos - viewer.session.clips.length);
     if (fresh.length > room) {
       const skipped = fresh.length - room;
-      void this.core.vscode.window.showInformationMessage(`Video Preview: skipped ${skipped} video${skipped === 1 ? '' : 's'} because Compare is full.`);
+      fireAndLog(this.core.vscode.window.showInformationMessage(`Video Preview: skipped ${skipped} video${skipped === 1 ? '' : 's'} because Compare is full.`), 'toast', this.core.log);
       fresh.length = room;
     }
     for (const u of fresh) {
@@ -124,7 +125,7 @@ export class CompareCommands {
     const selection = compareTargets<unknown>(uri, uris, groups, (u) => COMPARE_VIDEO_EXT.test((u as ViewerUri).path ?? ''),
       (u) => fileKey(u as ViewerUri));
     const videos = (await Promise.all(selection.map((u) => this.selectionVideos(u)))).flat();
-    if (!videos.length) { void this.core.vscode.window.showInformationMessage('Video Preview: no videos in the selection.'); return null; }
+    if (!videos.length) { fireAndLog(this.core.vscode.window.showInformationMessage('Video Preview: no videos in the selection.'), 'toast', this.core.log); return null; }
     const single = viewers.active();
     const target = viewers.recentCompare() || (single && viewers.isFileViewer(single) ? single : null);
     if (target) return this.addToViewer(target, videos);

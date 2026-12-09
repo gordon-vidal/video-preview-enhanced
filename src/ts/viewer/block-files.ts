@@ -2,9 +2,10 @@
 import * as nodeFs from 'node:fs';
 import { readFileBlock, serveBlock, type BlockReader } from '../read-block';
 import type { ClipDecoders } from './clip-decoders';
-import { errText, isFileClip } from './clip-prepare';
+import { isFileClip } from './clip-prepare';
 import type { FileClip, ViewerClip } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const MAX_BLOCK = 8 * 1024 * 1024;
 
@@ -57,7 +58,7 @@ export class BlockFiles {
         if (!isCurrent()) return undefined;
         return await readFileBlock(fh, size, pos, len, MAX_BLOCK);
       } catch (e) {
-        core.log(`${c.label}: read failed: ${errText(e)}`);
+        core.log(`${c.label}: read failed: ${messageOf(e)}`);
         // Always answer (empty on error), or the decoder keeps the block in flight forever.
         return new Uint8Array(0);
       }

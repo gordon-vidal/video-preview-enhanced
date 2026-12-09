@@ -1,8 +1,8 @@
 // Sharp: one paused frame at the tile's own size, on a short GPU session or, with all held, a host-wide CPU slot.
 import { defaultCodecLevel, isGpuEncoder } from '../../transcode_args';
 import { limitFrames } from './encode-args';
-import { messageOf } from './stream-view';
 import type { FfmpegProc, SharpJob, StreamView } from './stream-view';
+import { messageOf } from '../../activation/errors';
 
 const SHARP_PIECE_BYTES = 96 * 1024;
 

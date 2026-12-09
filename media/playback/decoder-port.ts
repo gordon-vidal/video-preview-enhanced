@@ -1,5 +1,6 @@
 import type { EndReason } from './transport';
 import type { TileSync } from './sync';
+import { consoleError } from './best-effort';
 
 export type Gen = number;
 export type DecoderPhase = 'idle' | 'loading' | 'paused' | 'seeking' | 'scrubbing' | 'waking' | 'playing' | 'ended'
@@ -197,9 +198,7 @@ export function applyLoop(p: Decoder, loop: boolean) {
 }
 
 type ListenerError = (error: unknown, event: keyof DecoderEvents) => void;
-const reportToConsole: ListenerError = (error, event) => {
-  (globalThis as { console?: { error(...a: unknown[]): void } }).console?.error(`DecoderPort ${event} listener:`, error);
-};
+const reportToConsole: ListenerError = (error, event) => consoleError(`DecoderPort ${event} listener:`, error);
 
 /** A throwing listener is reported and skipped; clear() (close) stops a delivery under way. */
 export function createPortEvents(o: { onListenerError?: ListenerError } = {}) {

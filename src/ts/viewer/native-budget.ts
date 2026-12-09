@@ -1,6 +1,7 @@
 // Native ffmpeg frame heights per Compare tile, and the shared frame-rate budget of the host's transport.
 import { FRAME_SERVER_BPS, TRANSPORT_BPS } from '../decide';
 import type { ViewerClip } from './ports';
+import { fpsOr } from '../frame-rate';
 
 // Mirrors media/compare-grid.js LARGE and nativeQueuePerTile (an IIFE the host cannot import);
 // test/vitest/unified-viewer.test.ts holds them equal.
@@ -50,7 +51,7 @@ export function applyNativeBudget(entries: ReadonlyArray<{ clip: ViewerClip; hei
     out.set(clip.id, height);
     const v = clip.decision?.probed?.video;
     if (!v || !v.width || !v.height || !(height > 0)) continue;
-    const fps = v.fps || 30;
+    const fps = fpsOr(v.fps);
     bytes += 1.5 * height * height * v.width / v.height * fps;
     // ffmpeg rounds each width up to even: at 16 small tiles that adds up, so leave room for it.
     if (large) rounding += 0.75 * height * fps;

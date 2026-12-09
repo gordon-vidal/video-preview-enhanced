@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { bestEffort } from './best-effort';
 import { lowerPriority } from './ffmpeg';
+import { fpsOr } from './frame-rate';
 
 const TIMEOUT_MS = 20000;
 const MAX_PNG_BYTES = 128 * 1024 * 1024; // 8K RGB24 PNG stays far below this
@@ -132,7 +133,7 @@ export function exactFrameArgs(file: string, t: number, o: ExactFrameArgOptions 
 }
 
 export function windows(video: FrameVideo | null | undefined): number[] {
-  const fps = video?.fps !== undefined && video.fps > 0 ? video.fps : 30;
+  const fps = fpsOr(video?.fps);
   return [2 / fps + 0.01, 2, 30];
 }
 

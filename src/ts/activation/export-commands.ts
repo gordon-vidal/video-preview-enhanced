@@ -12,6 +12,7 @@ import { FrameExport, type ExportRange } from './frame-export';
 import { TILE_KEYS } from './media-js';
 import type { ToolsLookup } from './tools';
 import type { ViewerRegistry } from './viewer-registry';
+import { fireAndLog } from '../best-effort';
 
 const FS_SCHEMES = new Set(['file', 'vscode-remote']);
 
@@ -50,8 +51,8 @@ export class ExportCommands {
     const v = this.deps.viewers.active();
     const first = v && v.session.clips[0];
     if (!v || (first && first.kind === 'sequence')) {
-      void this.core.vscode.window.showInformationMessage(v ? 'Video Preview: frame export works for video files.'
-        : 'Video Preview: open a video and set an A-B loop (A and B keys) first.');
+      fireAndLog(this.core.vscode.window.showInformationMessage(v ? 'Video Preview: frame export works for video files.'
+        : 'Video Preview: open a video and set an A-B loop (A and B keys) first.'), 'toast', this.core.log);
       return undefined;
     }
     v.queryAb(then);
@@ -61,7 +62,7 @@ export class ExportCommands {
   askClipRange(compare: boolean): void {
     const target = this.deps.viewers.list().find((v) => v.panel.active && (!compare || v.session.clips.length >= 2));
     if (target) target.queryAb('clip');
-    else void this.core.vscode.window.showInformationMessage('Video Preview: open a video or Compare and mark an A-B range first.');
+    else fireAndLog(this.core.vscode.window.showInformationMessage('Video Preview: open a video or Compare and mark an A-B range first.'), 'toast', this.core.log);
   }
 
   exportAb(kind: string, c: ViewerClip | null, raw: unknown, viewer: UnifiedViewer): unknown {
@@ -85,11 +86,11 @@ export class ExportCommands {
     if (this.clipExports.has(viewer)) return;
     const source = clip && clip.uri;
     if (!source || clip.kind === 'url' || clip.kind === 'sequence' || !FS_SCHEMES.has(source.scheme)) {
-      void vscode.window.showInformationMessage('Video Preview: clip export requires a video file on this host.');
+      fireAndLog(vscode.window.showInformationMessage('Video Preview: clip export requires a video file on this host.'), 'toast', log);
       return;
     }
     if (!jobs.length) {
-      void vscode.window.showInformationMessage('Video Preview: set an A-B loop first with A and B.');
+      fireAndLog(vscode.window.showInformationMessage('Video Preview: set an A-B loop first with A and B.'), 'toast', log);
       return;
     }
     const live = viewer.session.clips.flatMap((c, i) => (viewer.decoderKind(c.id) === 'stream' ? [i] : []));
@@ -103,7 +104,7 @@ export class ExportCommands {
       return;
     }
     if (!vscode.workspace.isTrusted) {
-      void vscode.window.showWarningMessage('Video Preview: clip export requires native ffmpeg in a trusted workspace.');
+      fireAndLog(vscode.window.showWarningMessage('Video Preview: clip export requires native ffmpeg in a trusted workspace.'), 'toast', log);
       return;
     }
     this.clipExports.add(viewer);
@@ -129,7 +130,7 @@ export class ExportCommands {
     } catch (e) {
       if (debug) viewer.debugClipExported = 0;
       log(`A–B export failed: ${messageOf(e)}`);
-      void vscode.window.showErrorMessage(`Video Preview: A–B export failed. ${messageOf(e)}`);
+      fireAndLog(vscode.window.showErrorMessage(`Video Preview: A–B export failed. ${messageOf(e)}`), 'toast', log);
     } finally {
       this.clipExports.delete(viewer);
     }
@@ -137,12 +138,12 @@ export class ExportCommands {
 
   private async copyFfmpegRange(viewer: UnifiedViewer, c: ViewerClip, range: ExportRange): Promise<void> {
     const { vscode, modules: { rangecmd } } = this.core;
-    if (c.kind === 'url' || c.kind === 'sequence') { void vscode.window.showInformationMessage('Video Preview: the ffmpeg command for A–B is for video files.'); return; }
+    if (c.kind === 'url' || c.kind === 'sequence') { fireAndLog(vscode.window.showInformationMessage('Video Preview: the ffmpeg command for A–B is for video files.'), 'toast', this.core.log); return; }
     const problem = rangecmd.rangeProblem(range);
-    if (problem) { void vscode.window.showInformationMessage(`Video Preview: ${problem}`); return; }
+    if (problem) { fireAndLog(vscode.window.showInformationMessage(`Video Preview: ${problem}`), 'toast', this.core.log); return; }
     let cmd;
     try { cmd = rangecmd.ffmpegRange(c.fsPath, range, process.platform, vscode.env.shell); } catch (e) {
-      void vscode.window.showWarningMessage(`Video Preview: ${messageOf(e)}`);
+      fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${messageOf(e)}`), 'toast', this.core.log);
       return;
     }
     const pick = await vscode.window.showQuickPick([
@@ -183,7 +184,7 @@ export class ExportCommands {
     await vscode.workspace.fs.writeFile(target, data);
     if (viewer.disposed) return;
     const pick = await vscode.window.showInformationMessage(`Saved ${path.basename(target.fsPath)}`, 'Open');
-    if (pick === 'Open' && !viewer.disposed) void vscode.commands.executeCommand('vscode.open', target);
+    if (pick === 'Open' && !viewer.disposed) fireAndLog(vscode.commands.executeCommand('vscode.open', target), 'command', this.core.log);
   }
 
   async grabExactFrame({ clip, decoder, t, isCurrent }: ExactGrab): Promise<ExactGrabResult> {

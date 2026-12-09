@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { bestEffort } from '../best-effort';
+import { stackOf } from '../activation/errors';
 import { fileStamp } from '../tool-stamp';
 import { run, type RunTool } from './run';
 import { resolveTool, unwrapShim, whichFile } from './which';
@@ -34,6 +34,7 @@ export interface ToolsCache {
 
 export interface LocateDeps {
   readonly run?: RunTool | undefined;
+  readonly log?: ((line: string) => void) | undefined;
 }
 
 /** Both binaries' paths and file stamps; null when either is missing (nothing to cache against). */
@@ -117,7 +118,11 @@ export async function locateTools(ffmpegSetting?: string, ffprobeSetting?: strin
   const gpuFilters = filters.code === 0 ? parseGpuFilters(filters.stdout) : new Set<string>();
   // A failed -filters run is not cached: it would hide the GPU filters until the binary changes.
   if (cache && key && filters.code === 0) {
-    bestEffort(() => cache.set({ key, v: TOOLS_CACHE_VER, version, legacy, gpuFilters: [...gpuFilters] }));
+    try {
+      await cache.set({ key, v: TOOLS_CACHE_VER, version, legacy, gpuFilters: [...gpuFilters] });
+    } catch (e) {
+      deps.log?.(`ffmpeg tools cache write failed: ${stackOf(e)}`);
+    }
   }
   return { ffmpeg, ffprobe, version, legacy, gpuFilters, stamp: key || '' };
 }

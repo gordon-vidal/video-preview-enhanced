@@ -12,9 +12,6 @@ import type { DecoderLog, DecoderPost, DecoderTools, ProbeResult, ProbedAudio, P
 import type { OggOpus } from '../../remoteopus';
 import type { CpuSharpJob, TranscodeHostState } from './transcode-host-state';
 
-/** An error's message, or the thrown value itself as text. */
-export const messageOf = (e: unknown): string => String((typeof e === 'object' && e !== null && 'message' in e && e.message) || e);
-
 export type StreamVideo = ProbedVideo & PipelineVideo;
 
 /** The probe result as the stream reads it. */

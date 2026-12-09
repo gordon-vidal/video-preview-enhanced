@@ -3,9 +3,10 @@ import * as nodeFs from 'node:fs';
 import * as path from 'node:path';
 import * as folderRail from '../folder-rail';
 import type { ClipLoader } from './clip-loader';
-import { errText, fileKey, isFileClip } from './clip-prepare';
+import { fileKey, isFileClip } from './clip-prepare';
 import type { RailIntent, ViewerOpenTarget } from './ports';
 import type { ViewerCore } from './viewer-core';
+import { messageOf } from '../activation/errors';
 
 const ADOPT_MS = 20000;
 
@@ -106,7 +107,7 @@ export class RailHost {
     if (core.disposed || !rail) return Promise.resolve(false);
     if (intent.browse) {
       this.railBrowse = intent.browse;
-      if (this.rail && this.railOpen) this.rail.browse(intent.browse).catch((e: unknown) => this.core.log(`folder: ${errText(e)}`));
+      if (this.rail && this.railOpen) this.rail.browse(intent.browse).catch((e: unknown) => this.core.log(`folder: ${messageOf(e)}`));
     }
     const id = ++this.adoptSeq;
     return new Promise((resolve) => {
@@ -129,7 +130,7 @@ export class RailHost {
   setVisible(visible: boolean): void {
     if (!this.rail) return;
     if (!visible) this.rail.cancel();
-    else if (this.railOpen) this.rail.resume()?.catch((e: unknown) => this.core.log(`folder: ${errText(e)}`));
+    else if (this.railOpen) this.rail.resume()?.catch((e: unknown) => this.core.log(`folder: ${messageOf(e)}`));
   }
 
   /** A pending handoff ends unadopted (the viewer closes). */

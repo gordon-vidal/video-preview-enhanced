@@ -82,6 +82,7 @@
 /ffmpeg/which.js
 /file-watch.js
 /folder-rail.js
+/frame-rate.js
 /framelink.js
 /frameserver.js
 /fullscreen-controller.js

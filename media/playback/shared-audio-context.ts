@@ -1,7 +1,7 @@
 'use strict';
 
 import type { AudioContextLike, AudioLease, AudioSink, GainNodeLike } from './audio-sink';
-import { bestEffort } from './best-effort';
+import { bestEffort, callListener, reportToConsole, type ListenerError } from './best-effort';
 import { createWorkletSink, type WorkletGlobals } from './worklet-sink';
 
 export interface SharedAudioOptions {
@@ -11,6 +11,7 @@ export interface SharedAudioOptions {
   readonly worklet?: WorkletGlobals | null;
   /** A context owned by one tile: closes with its last lease. The page's context closes only on dispose(). */
   readonly closeWhenEmpty?: boolean;
+  readonly onListenerError?: ListenerError;
 }
 
 /**
@@ -24,7 +25,11 @@ export class SharedAudioContext {
   private disposed = false;
   private ran = false;
 
-  constructor(private readonly options: SharedAudioOptions) {}
+  readonly reportListenerError: ListenerError;
+
+  constructor(private readonly options: SharedAudioOptions) {
+    this.reportListenerError = options.onListenerError ?? reportToConsole('SharedAudioContext');
+  }
 
   get context(): AudioContextLike | null { return this.ctx; }
 
@@ -116,12 +121,12 @@ class Lease implements AudioLease {
   }
 
   notify(): void {
-    for (const cb of [...this.listeners]) bestEffort(cb);
+    for (const cb of [...this.listeners]) callListener(cb, this.owner.reportListenerError);
   }
 
   workletSink(): Promise<AudioSink | null> {
     if (this.released) return Promise.resolve(null);
-    return createWorkletSink(this, this.worklet, () => !this.released);
+    return createWorkletSink(this, this.worklet, () => !this.released, this.owner.reportListenerError);
   }
 
   release(): void {

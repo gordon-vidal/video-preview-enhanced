@@ -2,8 +2,8 @@
 import { stillRunning } from '../../platform/process/media-process-host';
 import { isGpuEncoder } from '../../transcode_args';
 import { WARM_ENCODERS, WarmDecoder, warmSourceRefusal } from '../../warm-decoder';
-import { messageOf } from './stream-view';
 import type { StreamProc, StreamView } from './stream-view';
+import { messageOf } from '../../activation/errors';
 
 const WARM_RETRY_MS = 30000;
 const WARM_RETRY_MAX_MS = 5 * 60000;

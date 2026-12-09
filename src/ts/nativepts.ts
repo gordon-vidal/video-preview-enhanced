@@ -1,3 +1,5 @@
+import { fpsOr } from './frame-rate';
+
 // Pictures pass through unchanged; one landing on an already filled slot is dropped, as -fps_mode cfr did.
 
 /** One picture's stamp from the metadata filter: its frame number, PTS ticks (NaN for N/A) and rounded seconds. */
@@ -54,7 +56,7 @@ export class Resampler {
   next = 0;
 
   constructor(fps: number) {
-    this.fps = fps > 0 ? fps : 30;
+    this.fps = fpsOr(fps);
   }
 
   /** null: dropped. */
