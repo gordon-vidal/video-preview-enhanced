@@ -40,9 +40,11 @@
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
     /** The bar's step size: the plain wheel seeks by it; without it the wheel falls back to `jump.wheel`. */
     stepSize?: StepSizeControls;
+    /** Opens Media info on the Compare tile at this index; without it the tiles have no (i). */
+    onTileInfo?: (index: number) => void;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo }: Props = $props();
   const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
   const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
   const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
@@ -283,7 +285,7 @@
         ></div>
         {#if comparing}
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
-            index={view.tiles.indexOf(tile)} {idle}
+            index={view.tiles.indexOf(tile)} {idle} onInfo={onTileInfo}
             side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
         {/if}
         {#if waiting.includes(id)}
