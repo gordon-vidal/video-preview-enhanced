@@ -1,3 +1,5 @@
+import { ACTUAL_ZOOM_FLOOR, ZOOM_CEILING } from '../playback/picture-geometry';
+
 export type LayoutMode = 'grid' | 'spotlight' | 'split';
 export type DockSide = 'top' | 'bottom' | 'left' | 'right';
 export type OffsetUnit = 'frames' | 'ms';
@@ -58,9 +60,6 @@ const PIC_MODES: readonly string[] = ['fit', 'fill', 'stretch', 'actual'];
 const DEFAULT_MAX_VIDEOS = 8;
 // Same as media/compare-grid.js SPOTLIGHT_DEFAULT.
 const HERO_DEFAULT = 0.72;
-// media/picture.js ACTUAL_MIN / ABS_MAX; the engine applies the per-mode limits.
-const ZOOM_MIN = 1 / 16;
-const ZOOM_MAX = 64;
 const LAYOUT_ALIASES: Readonly<Record<string, LayoutMode>> = { grid: 'grid', side: 'grid', spotlight: 'spotlight', split: 'split', wipe: 'split' };
 
 const clamp = (v: number, lo: number, hi: number): number => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo);
@@ -125,7 +124,7 @@ function createTab(init: TabInit): WorkTab {
     soundId: init.soundId ?? null,
     statsOpen: Array.isArray(init.statsOpen) ? init.statsOpen.slice() : [],
     removeConfirmId: init.removeConfirmId ?? null,
-    zoom: clamp(init.zoom ?? 1, ZOOM_MIN, ZOOM_MAX),
+    zoom: clamp(init.zoom ?? 1, ACTUAL_ZOOM_FLOOR, ZOOM_CEILING),
     panX: Number.isFinite(init.panX) ? Number(init.panX) : 0,
     panY: Number.isFinite(init.panY) ? Number(init.panY) : 0,
     picMode: PIC_MODES.includes(String(init.picMode)) ? init.picMode as PicMode : 'fit',
@@ -280,7 +279,7 @@ export const WorkspaceModel = {
     if (!Number.isFinite(zoom)) return ws;
     return updateTab(ws, target.id, (t) => ({
       ...t,
-      zoom: clamp(zoom, ZOOM_MIN, ZOOM_MAX),
+      zoom: clamp(zoom, ACTUAL_ZOOM_FLOOR, ZOOM_CEILING),
       panX: panX !== undefined && Number.isFinite(panX) ? panX : t.panX,
       panY: panY !== undefined && Number.isFinite(panY) ? panY : t.panY,
     }));

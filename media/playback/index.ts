@@ -1,5 +1,6 @@
 export * as clock from './clock';
 export * as decoderPort from './decoder-port';
+export * as pictureGeometry from './picture-geometry';
 export * as previewScheduler from './preview-scheduler';
 export * as seekPlanner from './seek-planner';
 export * as sync from './sync';

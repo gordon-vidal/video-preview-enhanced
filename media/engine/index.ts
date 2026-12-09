@@ -35,3 +35,7 @@ export { contiguousAudioEnd, FOLLOW_HOLD_MS, FollowerHoldTracker } from './follo
 export type { AudioChunkSpan, FollowerHoldOutcome } from './follower-audio';
 export { BackLeadPlanner, DEFAULT_BACK_LEAD_POLICY } from './back-lead';
 export type { BackLeadPolicy, BackLeadRequest } from './back-lead';
+export { WORKER_COMMAND_TYPES, assertNever, describeUnknownWorkerMessage, dispatchWorkerCommand, isWorkerCommand } from './worker-protocol';
+export type {
+  DispatchResult, RemoteAudioItem, TrackMode, WorkerCommand, WorkerCommandHandlers, WorkerCommandType, WorkerEvent, WorkerEventType,
+} from './worker-protocol';

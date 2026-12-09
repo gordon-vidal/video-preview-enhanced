@@ -1,5 +1,6 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, ClipInfo, ClipInput, Direction, DockSide, LayoutMode, OffsetUnit, TileOffset } from './contracts';
+import { offsetSeconds } from '../playback/timeline';
 import { deepFreeze } from './freeze';
 
 const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
@@ -317,9 +318,8 @@ export class CompareCoordinator {
     const s = this.state.peek();
     const o = s.offsets[id] ?? IN_STEP;
     const c = this.clip(id);
-    if (o.unit === 'ms') return o.value / 1000;
     const rate = c && c.fps > 0 ? c.fps : fallbackFps > 0 ? fallbackFps : 0;
-    return rate > 0 ? o.value / rate : 0;
+    return offsetSeconds({ unit: o.unit, v: o.value }, rate);
   }
 
   setSound(id: ClipId): boolean {

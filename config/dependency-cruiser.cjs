@@ -11,10 +11,11 @@ module.exports = {
     {
       name: 'session-core-pure-imports',
       comment: 'media/session/ is the headless session (ADR 0005): only its own modules, the wire schemas, the signals '
-        + 'core and valibot; no host, UI, decoder, worker or engine code.',
+        + 'core and valibot, and the two pure playback leaves (timeline offsets, picture geometry); no host, UI, '
+        + 'decoder, worker or engine code.',
       severity: 'error',
       from: { path: '^media/session/' },
-      to: { pathNot: '^(?:media/(?:session|wire)/|node_modules/(?:@preact/signals-core|valibot)/)' },
+      to: { pathNot: '^(?:media/(?:session|wire)/|media/playback/(?:timeline|picture-geometry)\\.ts$|node_modules/(?:@preact/signals-core|valibot)/)' },
     },
     {
       name: 'platform-core-pure-imports',
@@ -176,18 +177,27 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|picture|membudget))\\.(js|ts)$',
+        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|membudget))\\.(js|ts)$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/(?:ts/)?hwaccel\\.(?:js|ts))$' },
     },
+    {
+      name: 'picture-imports-playback-core-only',
+      comment: 'media/picture.js is the page-script face of media/playback/picture-geometry.ts: it reads that geometry '
+        + 'only through the playback bundle.',
+      severity: 'error',
+      from: { path: '^media/picture\\.js$' },
+      to: { pathNot: '^media/dist/playback-core\\.js$' },
+    },
     // The 3-way UI / State / Engine boundary (AGENTS.md, Rules; docs/adr/0005-typescript-oop-and-headless-session.md).
     {
       name: 'workspace-model-imports-nothing',
-      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder, no imports at all.',
+      comment: 'media/page/WorkspaceModel.ts is pure state: no DOM, no VS Code, no decoder; its only import is the pure '
+        + 'picture-geometry leaf that owns the zoom limits.',
       severity: 'error',
       from: { path: '^media/page/WorkspaceModel\\.ts$' },
-      to: { path: '.' },
+      to: { pathNot: '^media/playback/picture-geometry\\.ts$' },
     },
     {
       name: 'page-ui-scripts-not-to-host-or-engine',

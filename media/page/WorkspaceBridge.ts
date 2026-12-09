@@ -1,4 +1,5 @@
 import type { CommitKind, TabIntent } from '../playback/index';
+import { offsetSeconds } from '../playback/timeline';
 import type {
   ClipId, EndReason, PictureTransform, SessionCommand, TileMessage, TileOffset as SessionOffset,
 } from '../session/contracts';
@@ -94,9 +95,7 @@ export class WorkspaceBridge {
   }
 
   offsetSecOf(t: WorkTab, id: string): number {
-    const o = S.getOffset(t, id);
-    if (!o) return 0;
-    return o.unit === 'ms' ? (Number(o.v) || 0) / 1000 : (Number(o.v) || 0) / this.clipFps(id);
+    return offsetSeconds(S.getOffset(t, id), this.clipFps(id));
   }
 
   /** Session commands in one landing. */
