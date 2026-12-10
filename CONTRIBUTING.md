@@ -14,6 +14,7 @@ and ffprobe on `PATH` (plus Python 3 on Windows).
 
 ```
 npm ci
+npm --prefix ui ci            # the Svelte UI package has its own lockfile; npm ci at the root does not install it
 npm run verify:fast           # typecheck, dependency and dead-code checks, syntax, personal data, links
 node test/run.js unit engine  # layers 1-2, what CI runs (layers: 1 unit, 2 engine, 3 twin, 4 vscode, 5 perf)
 ```

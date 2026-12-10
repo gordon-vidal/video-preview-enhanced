@@ -6,15 +6,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const DEFAULT_GRACE_HOURS = 2;
+const HOUR_MS = 3600 * 1000;
+
 // checkJs: start
 /**
  * @typedef {{path: string, head: string, branch: string|null, detached: boolean, bare: boolean,
- *   locked: boolean, prunable: boolean, gitDir?: string|null, operation?: string}} Worktree
+ *   locked: boolean, prunable: boolean, gitDir?: string|null, operation?: string,
+ *   lastActivityMs?: number|null}} Worktree
  * @typedef {{action: 'remove'|'skip', reason: string}} Decision
  * @typedef {{primary: string, cwd: string, cwdGitDir?: string|null, base: string, baseBranch: string|null,
  *   merged: (commit: string) => boolean, dirty: (wtPath: string) => boolean,
  *   hasSubmodule?: (wtPath: string) => boolean, exists: (wtPath: string) => boolean,
- *   platform?: string}} WorktreeCtx
+ *   platform?: string, graceMs?: number, now?: number}} WorktreeCtx
  * @typedef {{base: string, baseBranch: string|null, merged: (commit: string) => boolean,
  *   keptBranches: Set<string>, safeDeleteBlocked?: (name: string, commit: string) => string|null}} BranchCtx
  * @typedef {{kind: string, label: string, error: string}} InspectionError
@@ -116,6 +120,10 @@ function classifyWorktree(wt, ctx) {
   if (wt.prunable || !ctx.exists(wt.path)) return skip('missing or prunable (run git worktree prune)');
   if (wt.detached || !wt.branch) return skip('detached HEAD');
   if (wt.operation) return skip(`Git operation in progress (${wt.operation})`);
+  if (ctx.graceMs && typeof wt.lastActivityMs === 'number'
+    && (ctx.now ?? Date.now()) - wt.lastActivityMs < ctx.graceMs) {
+    return skip(`created or checked out in the last ${ctx.graceMs / HOUR_MS} h (grace period)`);
+  }
   if (!ctx.merged(wt.head)) return skip(`not merged into ${ctx.base}`);
   if (ctx.hasSubmodule && ctx.hasSubmodule(wt.path)) return skip('contains initialized submodule');
   if (ctx.dirty(wt.path)) return skip('has staged, unstaged or untracked changes');
@@ -141,7 +149,7 @@ function classifyBranch(name, commit, ctx) {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  const o = { apply: false, base: 'main', baseExplicit: false, json: false, help: false, error: '' };
+  const o = { apply: false, base: 'main', baseExplicit: false, json: false, help: false, graceHours: DEFAULT_GRACE_HOURS, error: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') o.apply = true;
@@ -151,17 +159,23 @@ function parseArgs(argv) {
       o.base = argv[++i] || '';
       o.baseExplicit = true;
       if (!o.base || o.base.startsWith('-')) o.error = '--base needs a ref';
+    } else if (a === '--grace-hours') {
+      const raw = argv[++i];
+      o.graceHours = raw === undefined || raw.trim() === '' ? NaN : Number(raw);
+      if (!Number.isFinite(o.graceHours) || o.graceHours < 0) o.error = '--grace-hours needs a number >= 0';
     } else o.error = `unknown argument: ${a}`;
   }
   return o;
 }
 
-const HELP = `Usage: node tools/gc-worktrees.js [--base <ref>] [--apply] [--json]
+const HELP = `Usage: node tools/gc-worktrees.js [--base <ref>] [--grace-hours <n>] [--apply] [--json]
 
 Removes worktrees and local branches already merged into <ref> (default: main).
 Dry run unless --apply. Never touches the primary or the current worktree, the base
 branch, or worktrees that are dirty, locked, detached, missing, have a Git operation
 in progress or contain initialized submodules; never force-deletes.
+Worktrees created or checked out in the last <n> hours (default ${DEFAULT_GRACE_HOURS}; 0 turns it
+off) are kept with their branches: a fresh worktree another agent just made still equals <ref>.
 `;
 
 /**
@@ -306,6 +320,21 @@ function inProgressBranches(gitDir) {
 }
 
 /**
+ * HEAD and its reflog change on `git worktree add`, checkout and commit; the index is skipped because
+ * `git status` (including this tool's dirty check) rewrites it.
+ * @param {string} gitDir
+ * @returns {number|null}
+ */
+function lastActivity(gitDir) {
+  let latest = null;
+  for (const rel of ['HEAD', path.join('logs', 'HEAD')]) {
+    const st = fs.statSync(path.join(gitDir, rel), { throwIfNoEntry: false });
+    if (st && (latest === null || st.mtimeMs > latest)) latest = st.mtimeMs;
+  }
+  return latest;
+}
+
+/**
  * `git worktree remove` refuses a worktree with an initialized submodule unless forced.
  * @param {string} wtPath
  * @returns {boolean}
@@ -335,10 +364,10 @@ function isDirtyWorktree(wtPath) {
 
 /**
  * Reads only.
- * @param {{cwd: string, base: string, baseExplicit?: boolean}} opts
+ * @param {{cwd: string, base: string, baseExplicit?: boolean, graceMs?: number, now?: number}} opts
  * @returns {Plan}
  */
-function plan({ cwd, base, baseExplicit = base !== 'main' }) {
+function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRACE_HOURS * HOUR_MS, now = Date.now() }) {
   const wtOut = gitRun(cwd, ['worktree', 'list', '--porcelain', '-z']);
   if (wtOut.status !== 0) throw new Error('not a git repository');
   const worktrees = parseWorktrees(wtOut.stdout);
@@ -368,6 +397,8 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
     dirty: isDirtyWorktree,
     hasSubmodule: hasInitializedSubmodule,
     exists: (p) => fs.existsSync(p),
+    graceMs,
+    now,
   };
 
   /** @type {PlannedWorktree[]} */
@@ -383,6 +414,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main' }) {
       if (ctx.exists(wt.path)) {
         wtCopy.gitDir = gitDirOf(wt.path);
         wtCopy.operation = operationInProgress(wtCopy.gitDir);
+        wtCopy.lastActivityMs = lastActivity(wtCopy.gitDir);
         for (const branch of inProgressBranches(wtCopy.gitDir)) keptBranches.add(branch);
       }
       d = classifyWorktree(wtCopy, ctx);
@@ -597,7 +629,7 @@ function main(argv, io) {
   if (o.error) { io.err(`${o.error}\n${HELP}`); return 2; }
   if (o.help) { io.out(HELP); return 0; }
   try {
-    const p = plan({ cwd: io.cwd, base: o.base, baseExplicit: o.baseExplicit });
+    const p = plan({ cwd: io.cwd, base: o.base, baseExplicit: o.baseExplicit, graceMs: o.graceHours * HOUR_MS });
     const results = o.apply ? apply(p) : null;
     io.out(o.json ? JSON.stringify({ ...p, applied: !!results, results: results || [] }, null, 2) : format(p, results));
     const failed = p.errors.length > 0 || (!!results && results.some((r) => !r.ok));
