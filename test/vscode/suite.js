@@ -5,7 +5,7 @@
 const path = require('path');
 const lm = require('../loadmon');
 const { openClip, closeClip, MEDIA, sleep } = require('./hidden');
-const { Player } = require('./lib');
+const { Player, esc } = require('./lib');
 
 /** Clips: what decodes them in VS Code (webcodecs = H.264/VP8 WebCodecs, soft = WebAssembly). */
 const CLIPS = [
@@ -24,7 +24,6 @@ const CLIPS = [
 ];
 const NATIVE_CLIPS = ['hevc_10_2160p.mp4', 'av1_10_2160p.mp4'];
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 
 // slow: the open is slow by nature (remote re-encode, 4K software decode): keep firstFrameTimeout as given.

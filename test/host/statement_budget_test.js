@@ -229,7 +229,7 @@ async function main() {
     for (const code of tripwireEscapes) {
       const [error] = tripwireMessages(code);
       assert.ok(error && error.severity === 2 && error.message.includes(`${rule} cannot be configured or disabled inline`), `inline ${rule} override must be rejected: ${code}`);
-      assert.match(error.message, new RegExp(SUPPRESSIONS_FILE.replace(/[./]/g, '\\$&')));
+      assert.ok(error.message.includes(SUPPRESSIONS_FILE), `names ${SUPPRESSIONS_FILE}: ${error.message}`);
     }
   }
   assert.match(tripwireMessages('/* eslint-disable complexity, max-depth */\nexport const a = 1;')[0].message, /^complexity, max-depth cannot/, 'every named tripwire is listed');

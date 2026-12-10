@@ -1,4 +1,4 @@
-# GitHub CodeQL static analysis of the JavaScript and TypeScript sources. Results appear under Security > Code scanning.
+# GitHub CodeQL static analysis of the shipped JavaScript and TypeScript sources (scope: .github/codeql/codeql-config.yml). Results appear under Security > Code scanning.
 name: CodeQL
 
 on:
@@ -14,7 +14,8 @@ permissions:
   security-events: write
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  # One group per main commit: a newer merge would otherwise cancel the still-pending scan of the one before it.
+  group: codeql-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -29,6 +30,7 @@ jobs:
         with:
           languages: javascript-typescript
           build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
 
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:

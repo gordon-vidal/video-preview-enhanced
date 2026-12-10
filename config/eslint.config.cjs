@@ -39,7 +39,7 @@ const BARE_BUILTIN_REQUIRE = {
   message: "Import Node builtins with the explicit 'node:' prefix.",
 };
 const BARE_BUILTIN_PATTERN = {
-  regex: `^(?:${builtinModules.filter((m) => !m.startsWith('_') && !m.startsWith('node:')).map((m) => m.replace('/', '\/')).join('|')})$`,
+  regex: `^(?:${builtinModules.filter((m) => !m.startsWith('_') && !m.startsWith('node:')).join('|')})$`,
   message: "Import Node builtins with the explicit 'node:' prefix.",
 };
 const BUILTIN_ONLY_IMPORTS = ['error', { patterns: [BARE_BUILTIN_PATTERN] }];

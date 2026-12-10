@@ -8,7 +8,6 @@ const path = require('path');
 const CLIPS = ['h264_aac_anim_1080p.mp4', 'vp9_opus_anim_1080p.webm', 'h264_8_1080p.mp4'];
 const opened = (n) => new RegExp(`\\[compare [^\\]]*\\] (?:opened, .*, |tiles: )${n}(?: tiles)?\\b`);
 const isCompare = (tab) => /compare/i.test(tab.viewType) || /↔| · /.test(tab.label);
-const esc = (s) => s.replace(/\./g, '\\.');
 
 module.exports = [{
   name: 'compare_burst',
@@ -63,7 +62,7 @@ module.exports = [{
       const after = vs.mark();
       vs.send({ openWithBurst: [files[2]] });
       // (files[2] is one of the compared videos: opened alone it is a player of its own, not added or deduplicated away.)
-      await vs.waitLog(new RegExp(`\\[${esc(CLIPS[2])}\\] session resolved`), { from: after, timeout: 15000, what: 'a player after the burst' });
+      await vs.waitLog(new RegExp(`\\[${h.esc(CLIPS[2])}\\] session resolved`), { from: after, timeout: 15000, what: 'a player after the burst' });
       await h.sleep(NO_COMPARE_MS);
       tb = await tabs();
       ok(tb.length === 2 && tb.some(isCompare) && tb.some((x) => !isCompare(x)),
