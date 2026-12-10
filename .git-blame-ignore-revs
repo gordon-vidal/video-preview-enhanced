@@ -1,2 +1,4 @@
 # Bulk reformat commits git blame skips (GitHub reads this file; locally: git config blame.ignoreRevsFile .git-blame-ignore-revs).
 # Record a commit by its SHA on main, after it has landed: a rebase merge gives it a new SHA.
+# chore: biome format v3 (#80)
+3b4af79f09756259ce71502500252cb36237ef6c
