@@ -34,7 +34,7 @@ const serve = async (routes: Record<string, Route | string | Buffer>): Promise<{
   const server = http.createServer((req, res) => {
     const url = req.url ?? '';
     hits.set(url, (hits.get(url) ?? 0) + 1);
-    const route = routes[url];
+    const route = Object.hasOwn(routes, url) ? routes[url] : undefined;
     if (route === undefined) { res.writeHead(404); res.end(); return; }
     if (typeof route === 'function') { route(req, res); return; }
     res.writeHead(200, { 'Content-Length': Buffer.byteLength(route) });

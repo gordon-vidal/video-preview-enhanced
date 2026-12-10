@@ -29,6 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const { HiddenCode, findCode, closeClip } = require('./hidden');
 const { playClip } = require('./suite');
+const { esc } = require('./lib');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'test', 'media');
@@ -36,7 +37,6 @@ const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
 const flag = (n) => argv.includes(n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const HOST = opt('--host', 'vpe-wsl');
 const MODE = opt('--mode', 'default');

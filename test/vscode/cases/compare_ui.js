@@ -60,7 +60,7 @@ module.exports = [{
       const line = await vs.waitLog(/ tabs \[\[/, { from, timeout: 10000 });
       return JSON.parse(/ tabs (\[\[.*\]\])/.exec(line)[1]);
     };
-    const tagA = CLIPS[0].replace(/\./g, '\\.');
+    const tagA = h.esc(CLIPS[0]);
     const panelText = (u) => (u.panel ? u.panel.text : '');
 
     let ok = null;

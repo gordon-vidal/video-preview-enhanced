@@ -1,0 +1,8 @@
+# CodeQL scans what ships (src/, media/, ui/, config/ ...); tests, developer tools and the decoder build scripts never
+# reach users, so their findings would only gate PRs on noise.
+name: video-preview-enhanced
+
+paths-ignore:
+  - test/**
+  - tools/**
+  - build/**

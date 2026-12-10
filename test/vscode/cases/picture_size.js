@@ -173,7 +173,7 @@ module.exports = [{
 
     // ---- compare: one mode for every tile, zoom and pan in lockstep ----
     const files = [CLIP, CLIP_B].map((c) => path.join(h.MEDIA, c));
-    const tagA = CLIP.replace(/\./g, '\\.');
+    const tagA = lib.esc(CLIP);
     const act = (o) => vs.send({ compare: true, ...o });
     let uiId = 0;
     const ui1 = async (delay = 60) => {

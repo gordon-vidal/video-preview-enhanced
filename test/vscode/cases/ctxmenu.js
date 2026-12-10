@@ -16,7 +16,7 @@ module.exports = {
       out.push(r);
       return (cond, msg) => { if (!cond) { r.ok = false; r.problems.push(msg); } };
     };
-    const tag = CLIP.replace(/\./g, '\\.');
+    const tag = h.esc(CLIP);
     const from0 = await h.openClip(vs, path.join(h.MEDIA, CLIP));
     await vs.waitLog(new RegExp(`\\[${tag}\\] webview: first frame shown`), { from: from0, timeout: 45000, what: 'first frame' });
     const act = (o) => vs.send({ name: CLIP, ...o });

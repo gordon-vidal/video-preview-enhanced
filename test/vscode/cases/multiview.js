@@ -87,7 +87,7 @@ function helpers(vs, h, t) {
 /** The extension activates when a video opens; the test hook (compareFiles) needs it. */
 async function activate(vs, h, file) {
   const from = await h.openClip(vs, file);
-  const tag = path.basename(file).replace(/\./g, '\\.');
+  const tag = lib.esc(path.basename(file));
   await vs.waitLog(new RegExp(`\\[${tag}\\] webview: first frame shown`), { from, timeout: 45000, what: 'first frame (activation)' });
   await h.closeClip(vs);
 }
