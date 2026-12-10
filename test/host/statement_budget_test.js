@@ -196,13 +196,31 @@ async function main() {
     `/* eslint ${RULE_ID}: off */\n${big}`,
     `/* eslint-disable */\n${big}`,
     `/* eslint-disable no-console, ${RULE_ID} */\n${big}`,
+    `/* eslint-disable -- generated */\n${big}`,
+    `/* eslint-disable --- reason */\n${big}`,
+    `// eslint-disable-line -- reason\n${big}`,
+    `export const u = 'https://x'; /* eslint ${RULE_ID}: off */\n${big}`,
   ];
   for (const code of escapes) {
     const errors = budgetMessages(lintWith(code, {})).filter((m) => m.severity === 2);
     assert.ok(errors.some((m) => /cannot be configured or disabled inline|blanket/.test(m.message)), `inline override must be rejected: ${code.slice(0, 60)}`);
   }
   assert.deepEqual(budgetMessages(lintWith(`// eslint-disable-next-line no-console -- a trap note\nexport const x = 1;`, {})), [], 'named directives for other rules stay allowed');
+  assert.deepEqual(budgetMessages(lintWith(`export const s = '/* eslint-disable */';\n`, {})), [], 'a directive inside a string is not a comment');
+  assert.deepEqual(budgetMessages(lintWith(`export const t = \`// eslint-disable-line\`; export const r = /\\/\\* eslint-disable \\*\\//;\n`, {})), [], 'templates and regexes are not comments');
   assert.deepEqual(budgetMessages(lintWith(`export const s = 'eslint-disable';\n// see ${RULE_ID.replace('vpe/', '')}\n`, {})), [], 'strings and prose are not directives');
+
+  // A blanket disable suppresses reports, not rule execution: the rule still sees the parser's comments.
+  let ran = 0;
+  const probe = { ...maxFileStatements, create: (context) => {
+    const visitors = maxFileStatements.create(context);
+    return { ...visitors, Program: (node) => { ran++; visitors.Program(node); } };
+  } };
+  const probeConfig = rulesConfig({ root: ROOT });
+  probeConfig[0].plugins.vpe.rules['max-file-statements'] = probe;
+  const blanket = new Linter({ cwd: ROOT }).verify(`/* eslint-disable */\n${big}`, probeConfig, { filename: path.join(ROOT, 'm.ts') });
+  assert.equal(ran, 1, 'Program runs under a line-1 blanket disable');
+  assert.ok(budgetMessages(blanket).some((m) => /blanket/.test(m.message) && m.line === 1 && m.column === 1), JSON.stringify(blanket));
 
   // The real config: wired on every strict-TS root, inline overrides rejected there too.
   const real = await lintReal(big);

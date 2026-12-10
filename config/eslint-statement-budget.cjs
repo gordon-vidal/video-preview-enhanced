@@ -49,6 +49,9 @@ function countStatements(program, visitorKeys) {
   return total;
 }
 
+/** @type {Map<string, readonly any[]>} */
+const parsedComments = new Map();
+
 const maxFileStatements = {
   meta: {
     type: 'suggestion',
@@ -66,6 +69,9 @@ const maxFileStatements = {
   create(context) {
     const { max = DEFAULT_MAX, root = context.cwd, ceilings = {} } = context.options[0] || {};
     return {
+      Program() {
+        parsedComments.set(context.filename, context.sourceCode.getAllComments());
+      },
       'Program:exit'(program) {
         const file = path.relative(root, context.filename).split(path.sep).join('/');
         const count = countStatements(program, context.sourceCode.visitorKeys);
@@ -83,31 +89,42 @@ const maxFileStatements = {
   },
 };
 
-const DIRECTIVE = /^\s*(eslint-disable-next-line|eslint-disable-line|eslint-disable|eslint-enable|eslint)(?:\s+([\s\S]*))?$/;
+const DIRECTIVE = /^(eslint-disable-next-line|eslint-disable-line|eslint-disable|eslint-enable|eslint)(?:\s|$)/;
 
 /**
  * Inline directives that would switch off or reconfigure the budget: any naming the rule, and blanket disables.
- * @param {string} text @returns {{ line: number, column: number, message: string }[]} 1-based positions
+ * Parsed like ESLint: the `--` description is dropped before the directive keyword.
+ * @param {readonly { type: string, value: string, loc: { start: { line: number, column: number } } }[]} comments parser comments
+ * @returns {{ line: number, column: number, message: string }[]} 1-based positions
  */
-function inlineBudgetOverrides(text) {
+function inlineBudgetOverrides(comments) {
   const found = [];
-  const comment = /\/\*([\s\S]*?)\*\/|\/\/([^\n]*)/g;
-  for (let m = comment.exec(text); m; m = comment.exec(text)) {
-    const directive = DIRECTIVE.exec(m[1] ?? m[2]);
+  for (const comment of comments) {
+    const body = comment.value.trim().split(/\s-{2,}\s/)[0];
+    const directive = DIRECTIVE.exec(body);
     if (!directive) continue;
-    const rules = (directive[2] || '').split(/\s--\s/)[0].trim();
+    if (comment.type === 'Line' && !directive[1].endsWith('line')) continue;
+    const rules = body.slice(directive[1].length).trim();
     const blanket = directive[1].startsWith('eslint-disable') && !rules;
     if (!blanket && !rules.includes(RULE_ID)) continue;
-    const before = text.slice(0, m.index).split('\n');
     found.push({
-      line: before.length,
-      column: before[before.length - 1].length + 1,
+      line: comment.loc.start.line,
+      column: comment.loc.start.column + 1,
       message: blanket
         ? `A blanket ${directive[1]} would also silence ${RULE_ID}; name the rules it disables.`
         : `${RULE_ID} cannot be configured or disabled inline; split the file instead (ceilings: ${RATCHET_FILE}).`,
     });
   }
   return found;
+}
+
+/** @param {string} text @returns {readonly any[]} */
+function parseComments(text) {
+  try {
+    return require('typescript-eslint').parser.parseForESLint(text, { comment: true, loc: true, range: true }).ast.comments ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /** @type {Map<string, string>} */
@@ -118,13 +135,17 @@ const statementBudgetProcessor = {
   /** @param {string} text @param {string} filename */
   preprocess(text, filename) {
     pending.set(filename, text);
+    parsedComments.delete(filename);
     return [text];
   },
   /** @param {any[][]} messageLists @param {string} filename */
   postprocess(messageLists, filename) {
     const text = pending.get(filename) ?? '';
     pending.delete(filename);
-    const overrides = inlineBudgetOverrides(text).map((o) => ({ ruleId: RULE_ID, severity: 2, nodeType: null, ...o }));
+    // An inline `rule: off` stops the rule from running at all, so its comments are re-parsed here.
+    const comments = parsedComments.get(filename) ?? parseComments(text);
+    parsedComments.delete(filename);
+    const overrides = inlineBudgetOverrides(comments).map((o) => ({ ruleId: RULE_ID, severity: 2, nodeType: null, ...o }));
     return [...messageLists.flat(), ...overrides];
   },
 };
