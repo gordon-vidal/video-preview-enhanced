@@ -22,7 +22,7 @@ function uiHasChanges(root) {
  * @returns {import('./parallel-run').Task[]}
  */
 function verifyTasks(root = ROOT, { includeUiTest } = {}) {
-  const tsc = binScript('typescript', 'tsc', root);
+  const tsc = binScript('@typescript/native', 'tsc', root);
   const tool = (name) => path.join('tools', name);
   /** @type {import('./parallel-run').Task[]} */
   const tasks = [

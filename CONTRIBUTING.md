@@ -42,6 +42,15 @@ A bug a human finds becomes a failing test before it is fixed, and a branch is r
 that did not write it. Work lands through pull requests whose required CI checks must pass; a policy file decides which
 diffs merge on their own and which wait for the maintainer ([docs/FACTORY.md](docs/FACTORY.md)).
 
+### Type checking
+
+The root installs two TypeScript packages until typescript-eslint supports TypeScript 7.1. `@typescript/native` is
+TypeScript 7, the native compiler: every `tsc` run (the `typecheck:*` scripts, `verify:fast`, Vitest's typecheck) uses
+it. `typescript` is an alias for TypeScript 6, kept only as the compiler API for everything that loads
+`require('typescript')`, such as typescript-eslint, dependency-cruiser and our `tools/`; TypeScript 7.0 has no such
+API. `ui/` stays on plain TypeScript 6 because svelte-check does not support 7 yet.
+[test/vitest/toolchain.test.ts](test/vitest/toolchain.test.ts) fails if npm links the wrong `tsc` or the API moves to 7.0.
+
 ## Pull requests
 
 Branch `fix/<topic>` or `feat/<topic>` from `main`, keep commits small with an imperative subject, and fill in the
