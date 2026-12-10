@@ -925,7 +925,7 @@
     "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
     "jscpd": "^5.4.3",
-    "knip": "^6.48.0",
+    "knip": "^6.53.0",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.74.0",
     "valibot": "^1.5.0",
