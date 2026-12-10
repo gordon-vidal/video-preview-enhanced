@@ -11,6 +11,7 @@
   },
   "files": [
     "../tools/gc-worktrees.js",
+    "../tools/post-merge-commits.js",
     "../src/ts/fullscreen-controller.ts",
     "../src/ts/host-wire.ts",
     "../src/ts/open-video.ts",

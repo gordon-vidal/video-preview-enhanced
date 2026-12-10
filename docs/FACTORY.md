@@ -69,6 +69,15 @@ node tools/land.js <branch> --check-only
    passes. For `humanGate`, the pull request waits for the maintainer's review and merge.
 
 Exit codes: 0 pull request opened, 1 gate or premerge failed, 2 usage or preflight, 3 needs a human.
+
+A commit pushed to a branch after its pull request merged never reaches `main`: GitHub freezes a merged pull request's
+head, and rebase or squash merges copy the commits. [tools/post-merge-commits.js](../tools/post-merge-commits.js)
+makes that loud. The pre-push hook refuses such a push (it asks `gh`, and only warns when `gh` is missing or offline),
+and the scan lists local and `origin` branches that already hold such commits, leaving out changes `main` already has:
+
+```powershell
+node tools/post-merge-commits.js
+```
 `--allow-human-gate` is the maintainer's approval flag, never an agent's.
 
 ## The Policy gate
