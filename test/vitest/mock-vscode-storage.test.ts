@@ -36,6 +36,7 @@ describe('mock vscode extension storage', () => {
 
   it('removes the storage folder and the builds in it when the test process exits', async () => {
     const dir = await hostTestProcess();
+    expect(path.isAbsolute(dir ?? '')).toBe(true);
     expect(fs.existsSync(dir)).toBe(false);
   });
 });
