@@ -106,7 +106,7 @@ function openRepo(dir: string, config: string): Repo {
 
 /**
  * The ci/policy-gate shape: the branch was squash-merged into main as PR #7, then gained one more commit; feat/done
- * sits on main. Built once, copied per test so no test sees another's edits.
+ * sits on main. Built once per file, copied per test so no test sees another's edits.
  */
 function useRepo(): { repo: () => Repo; sha: Record<string, string> } {
   const sha: Record<string, string> = {};
@@ -114,6 +114,7 @@ function useRepo(): { repo: () => Repo; sha: Record<string, string> } {
   let template = '';
   let config = '';
   let current: Repo | undefined;
+  // About 20 git spawns: past 15 s on Windows while verify:fast runs its other checks in parallel.
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-post-merge-'));
     config = path.join(tmp, 'empty.gitconfig');
@@ -136,7 +137,7 @@ function useRepo(): { repo: () => Repo; sha: Record<string, string> } {
     t.git('switch', '--quiet', '-c', 'feat/done', 'main');
     t.git('update-ref', 'refs/remotes/origin/feat/done', 'HEAD');
     sha['done'] = t.git('rev-parse', 'HEAD');
-  });
+  }, 60_000);
   let n = 0;
   beforeEach(() => {
     const dir = path.join(tmp, `repo-${++n}`);
@@ -159,8 +160,9 @@ function useRepo(): { repo: () => Repo; sha: Record<string, string> } {
   };
 }
 
+const { repo, sha } = useRepo();
+
 describe('pre-push check', () => {
-  const { repo, sha } = useRepo();
   const s = (k: string): string => sha[k] ?? '';
 
   it('refuses a push that adds a commit to a branch whose PR already merged', () => {
@@ -274,7 +276,6 @@ describe('pre-push check', () => {
 });
 
 describe('scan of branches after a squash or rebase merge', () => {
-  const { repo, sha } = useRepo();
   const s = (k: string): string => sha[k] ?? '';
   const gate = (): Exec => fakeGh([merged('ci/policy-gate', s('head'))], repo().exec);
   const publishMain = (): void => {
