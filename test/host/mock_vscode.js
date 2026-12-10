@@ -2,7 +2,9 @@
 // A minimal `vscode` module for loading src/extension.js in plain Node.
 // load() returns { ext, vscode, open(file) -> viewer handle with posted messages }. A handle's send() waits until
 // the viewer's page exists and stamps each message with that page's number (src/ts/viewer drops others).
+const fs = require('fs');
 const Module = require('module');
+const os = require('os');
 const path = require('path');
 const { configuration } = require('../../package.json').contributes;
 const { timeScale } = require('../lib/time_scale');
@@ -12,6 +14,19 @@ const defaults = new Map([configuration].flat().flatMap(({ properties }) =>
 // Tests see none of the machine's usual ffmpeg folders (absolute ones too, like /usr/bin) nor a remote login shell: one
 // that wants the search deletes VPE_FFMPEG_SEARCH and sets the folders' variables itself (ffmpeg_found_test).
 process.env.VPE_FFMPEG_SEARCH = 'off';
+
+// One storage folder per test process: an ffmpeg install deletes every other build in it, and parallel test files (and
+// other checkouts' runs) shared one folder, so a peer's install removed a build mid-test.
+let storageDir = '';
+function testStorage() {
+  if (!storageDir) {
+    storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-host-storage-'));
+    process.on('exit', () => {
+      try { fs.rmSync(storageDir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* a build still running is locked on Windows */ }
+    });
+  }
+  return storageDir;
+}
 
 function makeVscode(settings = {}) {
   class Uri {
@@ -121,7 +136,7 @@ function load({ settings, env, setup, state: sharedState } = {}) {
     subscriptions: subs,
     extensionUri: vscode.Uri.file(path.join(__dirname, '..', '..')),
     extension: { id: 'gordon-vidal.video-preview-enhanced', packageJSON: require('../../package.json') },
-    globalStorageUri: vscode.Uri.file(path.join(require('os').tmpdir(), 'vpe_host_test_storage')),
+    globalStorageUri: vscode.Uri.file(testStorage()),
     extensionMode: vscode.ExtensionMode.Production,
     globalState: {
       state,

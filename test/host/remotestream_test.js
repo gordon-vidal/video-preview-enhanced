@@ -589,9 +589,15 @@ async function withFfmpeg(tools) {
     assert.ok(st.video.length >= 50 && st.video[0].t === 0 && st.video[0].key, `${st.video.length} packets after the fallback`);
   }
   const tail = path.join(dir, 'short_picture_long_pcm.mkv');
+  // Like makeClips: another run may be reading this clip in the shared folder, so it is never rewritten in place.
+  const tailPart = `${tail}.${process.pid}.part.mkv`;
   const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=1',
-    '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=28', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', tail], { encoding: 'utf8' });
+    '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=28', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', tailPart], { encoding: 'utf8' });
   assert.strictEqual(made.status, 0, made.stderr);
+  try { fs.renameSync(tailPart, tail); } catch (e) {
+    if (!fs.existsSync(tail)) throw e;
+    fs.rmSync(tailPart, { force: true });
+  }
   const tailProbe = await ff.probe(tools, tail);
   // A pending read wakes when only PCM arrives. With reads withheld, host PCM stays bounded.
   {
