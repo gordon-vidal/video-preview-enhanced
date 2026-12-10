@@ -396,4 +396,24 @@ try {
   fs.rmSync(common, { recursive: true, force: true });
 }
 
+// premerge writes its full output to the kept log, and a failing premerge names that log; other steps keep none
+const tmpWt = path.join(os.tmpdir(), 'vpe-land-steps');
+const keptLog = path.join(os.tmpdir(), 'vpe-land-logs', 'run.log');
+const visualSteps = land.landSteps('autoVisual', {}, tmpWt, keptLog);
+assert.deepEqual(visualSteps.map((s) => s.label), ['wt-ready', ...vg.steps.map((s) => `visual gate: ${s.label}`), 'premerge --thin --with-vscode-smoke']);
+const premergeStep = visualSteps.at(-1);
+assert.deepEqual(premergeStep.args, [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmpWt, '--thin', '--with-vscode-smoke', '--log', keptLog]);
+assert.equal(premergeStep.log, keptLog);
+assert.deepEqual(visualSteps.slice(0, -1).map((s) => s.log), visualSteps.slice(0, -1).map(() => ''));
+const autoSteps = land.landSteps('auto', { full: true }, tmpWt, keptLog);
+assert.deepEqual(autoSteps.at(-1).args.slice(1), ['--root', tmpWt, '--log', keptLog]);
+let clock = 0;
+const runOk = land.runLandSteps(autoSteps, () => 0, () => (clock += 5));
+assert.deepEqual(runOk, [{ label: 'wt-ready', ms: 5 }, { label: 'premerge', ms: 5 }]);
+const ranArgs = [];
+assert.throws(() => land.runLandSteps(autoSteps, (args) => { ranArgs.push(args); return args.includes('--log') ? 1 : 0; }),
+  (e) => e.message === `premerge failed (exit 1); full log (kept after the temp worktree is removed): ${keptLog}`);
+assert.deepEqual(ranArgs, autoSteps.map((s) => s.args));
+assert.throws(() => land.runLandSteps(autoSteps, () => 2), (e) => e.message === 'wt-ready failed (exit 2)');
+
 finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');

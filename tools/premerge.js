@@ -50,7 +50,7 @@ function failingTests(out) {
     const line = raw.replace(/\x1b\[[0-9;]*m/g, '').replace(/^[\s|]+/, '').trimEnd();
     if (/^(FAIL|TIMEOUT|STALLED)\s/.test(line)) seen.add(line);
   }
-  return [...seen].slice(0, MAX_FAILING_LINES);
+  return [...seen];
 }
 
 const rerun = (s) => `${s.env ? Object.entries(s.env).map(([k, v]) => `${k}=${v} `).join('') : ''}${s.cmd}`;
@@ -61,7 +61,8 @@ function renderSummary(results, skipped, logFile = '') {
   for (const f of failed) {
     const names = failingTests(f.out || '');
     lines.push(`FAILED: ${f.label} (exit ${f.code})`, `  rerun: ${rerun(f)}`);
-    if (names.length) lines.push('  failing tests:', ...names.map((n) => `    ${n}`));
+    if (names.length) lines.push('  failing tests:', ...names.slice(0, MAX_FAILING_LINES).map((n) => `    ${n}`));
+    if (names.length > MAX_FAILING_LINES) lines.push(`    ... and ${names.length - MAX_FAILING_LINES} more (full log has all)`);
     lines.push(f.tail.replace(/^/gm, '  | '), '');
   }
   lines.push('step                                     result     time  exit');

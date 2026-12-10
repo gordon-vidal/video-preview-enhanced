@@ -288,6 +288,35 @@ function pruneLandLogs(dir, keep = LAND_LOG_KEEP) {
   return old;
 }
 
+/**
+ * The checks land runs in the rebased temp worktree, in order; only premerge writes a log.
+ * @param {string} tier @param {object} o @param {string} tmp @param {string} logFile
+ * @returns {{label: string, args: string[], log: string}[]}
+ */
+function landSteps(tier, o, tmp, logFile) {
+  return [
+    { label: 'wt-ready', args: [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp], log: '' },
+    ...visualGate(tier).steps.map((s) => ({ label: `visual gate: ${s.label}`, args: [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)], log: '' })),
+    { label: `premerge ${premergeArgs(tier, o).join(' ')}`.trim(), args: [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...premergeArgs(tier, o), '--log', logFile], log: logFile },
+  ];
+}
+
+/**
+ * Runs the steps through `run` (returns the exit status), stopping at the first failure with an error that names the kept log.
+ * @param {{label: string, args: string[], log: string}[]} steps @param {(args: string[]) => number | null} run
+ * @param {() => number} [now] @returns {{label: string, ms: number}[]}
+ */
+function runLandSteps(steps, run, now = Date.now) {
+  const ran = [];
+  for (const { label, args, log } of steps) {
+    const s0 = now();
+    const status = run(args);
+    if (status !== 0) throw new Error(`${label} failed (exit ${status})${log ? `; full log (kept after the temp worktree is removed): ${log}` : ''}`);
+    ran.push({ label, ms: now() - s0 });
+  }
+  return ran;
+}
+
 function claimLock(lock, info) {
   fs.mkdirSync(lock);
   try {
@@ -509,18 +538,7 @@ function main(argv) {
     if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
     const logFile = landLogFile(common.out, o.branch);
     pruneLandLogs(path.dirname(logFile), LAND_LOG_KEEP - 1);
-    const steps = [
-      ['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp], ''],
-      ...vg.steps.map((s) => [`visual gate: ${s.label}`, [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)], '']),
-      [`premerge ${premergeArgs(cls.tier, o).join(' ')}`.trim(), [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...premergeArgs(cls.tier, o), '--log', logFile], logFile],
-    ];
-    const ran = [];
-    for (const [label, args, log] of steps) {
-      const s0 = Date.now();
-      const r = spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true, env: { ...process.env, VPE_BASE: 'origin/main' } });
-      if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status})${log ? `; full log (kept after the temp worktree is removed): ${log}` : ''}`);
-      ran.push({ label, ms: Date.now() - s0 });
-    }
+    const ran = runLandSteps(landSteps(cls.tier, o, tmp, logFile), (args) => spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true, env: { ...process.env, VPE_BASE: 'origin/main' } }).status);
     const premergePlan = require('./premerge').buildPlan({ root: tmp, thin: premergeMode(o) === 'thin', withVscodeSmoke: vg.premergeArgs.includes('--with-vscode-smoke') }).map((p) => p.label);
     const title = prTitle(o.branch, commits.map((c) => c.subject).reverse());
     const body = renderPrBody({
@@ -573,4 +591,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, landLogFile, pruneLandLogs, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
+module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, landLogFile, pruneLandLogs, landSteps, runLandSteps, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };

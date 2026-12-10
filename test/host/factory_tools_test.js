@@ -212,6 +212,13 @@ try {
   assert.ok(shown.includes(`full log: ${logFile}`));
   assert.match(fs.readFileSync(logFile, 'utf8'), /==== tests \(exit 1, [\d.]+ s\) ====\n FAIL {2}test\/vitest\/flaky[\s\S]*noise 0\n[\s\S]*noise 59\n/);
 
+  // past 40 failing tests the summary says how many it left out instead of dropping them silently
+  const many = Array.from({ length: 43 }, (_, i) => ` FAIL  test/vitest/t${i}.test.ts > case`).join('\n');
+  const capped = premerge.renderSummary([{ label: 'tests', cmd: 't', code: 1, ms: 1, out: many, tail: '' }], []);
+  assert.match(capped, /t39\.test\.ts > case\n {4}\.\.\. and 3 more \(full log has all\)\n/);
+  assert.ok(!capped.includes('t40.test.ts'), 'the list stops at 40');
+  assert.ok(!premerge.renderSummary([{ label: 'tests', cmd: 't', code: 1, ms: 1, out: many.split('\n').slice(0, 40).join('\n'), tail: '' }], []).includes('more'), 'exactly 40 needs no note');
+
   write('lfs/a.mp4', 'version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 5\n');
   write('lfs/b.mp4', 'real bytes');
   assert.deepStrictEqual(wtReady.unhydratedLfs(path.join(tmp, 'lfs')).map((x) => path.basename(x)), ['a.mp4']);
