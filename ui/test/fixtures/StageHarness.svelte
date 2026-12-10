@@ -13,11 +13,14 @@
     onAddVideo?: () => void;
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
     stepSize?: StepSizeControls;
+    onTileInfo?: (index: number) => void;
+    width?: number;
+    height?: number;
   }
 
-  let { session, surfaces, platform, actions, onAddVideo, jump, stepSize }: Props = $props();
+  let { session, surfaces, platform, actions, onAddVideo, jump, stepSize, onTileInfo, width = 480, height = 270 }: Props = $props();
 </script>
 
-<div data-testid="stage-box" class="vpe-theme-vscode-dark box-border h-[270px] w-[480px]">
-  <Stage {session} {surfaces} {platform} {actions} {onAddVideo} {jump} {stepSize} />
+<div data-testid="stage-box" class="vpe-theme-vscode-dark box-border" style:width="{width}px" style:height="{height}px">
+  <Stage {session} {surfaces} {platform} {actions} {onAddVideo} {jump} {stepSize} {onTileInfo} />
 </div>

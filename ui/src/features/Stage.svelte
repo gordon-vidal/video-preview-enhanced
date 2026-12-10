@@ -40,9 +40,10 @@
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;
     /** The bar's step size: the plain wheel seeks by it; without it the wheel falls back to `jump.wheel`. */
     stepSize?: StepSizeControls;
+    onTileInfo?: (index: number) => void;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo }: Props = $props();
   const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
   const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
   const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
@@ -68,7 +69,6 @@
   const hero = $derived(Math.min(HERO_MAX, Math.max(HERO_MIN, Number.isFinite(view.heroRatio) ? view.heroRatio : 0.7)));
   const pictureMode = $derived(view.picture.mode);
   const picture = $derived(PICTURE[pictureMode] ?? PICTURE.fit);
-  const count = $derived(shown.length);
   const zoom = $derived(view.picture.zoom);
   const rate = $derived(transport.current.rate);
   const fastReport = $derived(chrome.current.transcode !== 'always');
@@ -142,7 +142,7 @@
 
   const reportTileSize: Attachment<HTMLElement> = (node) => (platform
     ? observeTileSize(node, platform, geometry.readTileSize, () => fastReport, () => {
-      void [kind, count, heroId, canvases.version, zoom, pictureMode, hero, dockSide, rate, fastReport];
+      void [kind, shown.length, heroId, canvases.version, zoom, pictureMode, hero, dockSide, rate, fastReport];
     })
     : undefined);
 
@@ -283,7 +283,7 @@
         ></div>
         {#if comparing}
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
-            index={view.tiles.indexOf(tile)} {idle}
+            index={view.tiles.indexOf(tile)} {idle} onInfo={onTileInfo}
             side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
         {/if}
         {#if waiting.includes(id)}
