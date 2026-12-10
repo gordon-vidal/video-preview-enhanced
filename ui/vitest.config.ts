@@ -9,6 +9,9 @@ export default defineConfig({
   resolve: { dedupe: ['@preact/signals-core'] },
   server: { fs: { allow: ['.', '../media/ui', '../media/session'] } },
   test: {
+    // The root package.json declares workspaces, so the default resolves to the repo root's cache, which the root
+    // Vitest run (started in parallel by verify:fast) also uses and clears: ENOTEMPTY on Windows.
+    fsModuleCachePath: 'node_modules/.vitest-cache',
     include: ['test/**/*.test.ts'],
     setupFiles: ['test/setup.ts'],
     browser: {
