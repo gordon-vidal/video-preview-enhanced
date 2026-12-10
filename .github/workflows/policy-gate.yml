@@ -4,13 +4,16 @@
 # the human-approved label. Adding the label fires `labeled`, which re-runs this check and turns it green. A new push
 # (`synchronize`) removes the label, so an approval covers only the head it was given for.
 #
-# Security: pull_request_target runs this file and checks out the code of the base branch, never of the PR. The PR
-# head is fetched as git objects only (diff, show, log); nothing from it is executed, installed or sourced. Untrusted
+# Security: plain pull_request, because GitHub blocks pull_request_target on public repositories unless an Actions
+# policy allows it. The checkout is the base branch, never the PR or its merge ref, so tools/policy-gate.js and
+# policy/autonomy.json come from the base and a PR cannot loosen its own policy. The PR head is fetched as git objects
+# only (diff, show, log); nothing from it is executed, installed or sourced. Trap: this file itself runs as the PR
+# has it, so a PR that edits it can pass its own gate; workflow edits merge only after the maintainer's review. Untrusted
 # event fields reach the shell only through env, never through ${{ }} inside run.
 name: Policy gate
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled, edited]
 
 permissions: {}
@@ -32,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event.pull_request.base.ref }}
           fetch-depth: 0
           lfs: false
           persist-credentials: false
@@ -62,9 +66,13 @@ jobs:
         run: |
           labels=$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/labels" --jq '[.[].name]')
           if [ "$EVENT_ACTION" = synchronize ] && jq -e 'index("human-approved")' <<<"$labels" >/dev/null; then
-            gh api -X DELETE "repos/${GH_REPO}/issues/${PR_NUMBER}/labels/human-approved" >/dev/null
+            # Fork PRs get a read-only token on pull_request; the stale label is ignored here either way.
+            if gh api -X DELETE "repos/${GH_REPO}/issues/${PR_NUMBER}/labels/human-approved" >/dev/null; then
+              echo "::notice::New commits pushed: removed the human-approved label; the maintainer re-approves this head."
+            else
+              echo "::warning::New commits pushed: could not remove the stale human-approved label (read-only token); remove it by hand."
+            fi
             labels=$(jq -c 'map(select(. != "human-approved"))' <<<"$labels")
-            echo "::notice::New commits pushed: removed the human-approved label; the maintainer re-approves this head."
           fi
           echo "json=$(jq -c . <<<"$labels")" >> "$GITHUB_OUTPUT"
 

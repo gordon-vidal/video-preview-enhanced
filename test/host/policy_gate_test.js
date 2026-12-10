@@ -22,6 +22,15 @@ assert.equal(land.classifyDiff, pc.classifyDiff, 'tools/land.js classifies with 
 assert.ok(policy.humanGate.paths.includes('tools/policy-classify.js'), 'the shared classifier is itself human-gated');
 assert.ok(policy.humanGate.paths.includes('.github/workflows/**'), 'workflows (and the gate itself) are human-gated');
 
+// The workflow: plain pull_request (GitHub blocks pull_request_target on public repositories by default), base checkout
+const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'policy-gate.yml'), 'utf8').replace(/\r\n/g, '\n');
+const on = /^on:\n((?:[ \t].*\n)+)/m.exec(wf)?.[1] ?? '';
+assert.equal(on, '  pull_request:\n    types: [opened, synchronize, reopened, labeled, unlabeled, edited]\n', 'the gate triggers on pull_request only');
+const checkout = /uses: actions\/checkout@[^\n]*\n {8}with:\n((?: {10}.*\n)+)/.exec(wf)?.[1] ?? '';
+assert.match(checkout, /^ {10}ref: \$\{\{ github\.event\.pull_request\.base\.ref \}\}$/m, 'tools and policy come from the base, never the PR merge ref');
+assert.match(checkout, /^ {10}persist-credentials: false$/m);
+assert.doesNotMatch(wf, /\bnpm (?:ci|install)\b|refs\/pull\/[^/\s]+\/merge|pull_request\.head\.ref/, 'nothing from the PR is installed or checked out');
+
 // PR size rule
 const limit = pc.sizeLimit(policy).maxChangedLines;
 assert.equal(limit, 1000);

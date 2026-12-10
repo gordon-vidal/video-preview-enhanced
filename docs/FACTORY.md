@@ -71,8 +71,11 @@ Exit codes: 0 pull request opened, 1 gate or premerge failed, 2 usage or preflig
 
 [.github/workflows/policy-gate.yml](../.github/workflows/policy-gate.yml) enforces the classes on GitHub, so a
 pull request opened without `tools/land.js` (`gh pr create` plus `gh pr merge --auto`) cannot merge a `humanGate`
-change alone. It runs on `pull_request_target` with the code and policy of `main`, reads the pull request head as git
-data only, and runs [tools/policy-gate.js](../tools/policy-gate.js); the job summary shows the tier and every reason.
+change alone. It runs on `pull_request` (GitHub blocks `pull_request_target` on public repositories by default),
+checks out the base branch so the code and policy come from `main`, reads the pull request head as git data only,
+and runs [tools/policy-gate.js](../tools/policy-gate.js); the job summary shows the tier and every reason. The workflow
+file itself runs as the pull request has it, so an edit to it can pass its own gate: review workflow changes before
+approving or merging them.
 
 - `auto` and `autoVisual` pass on their own.
 - `humanGate` (or any holdout, tamper or size finding) passes only while the pull request has the `human-approved`
