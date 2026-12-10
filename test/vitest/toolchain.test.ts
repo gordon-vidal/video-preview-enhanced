@@ -11,14 +11,14 @@ describe('TypeScript toolchain', () => {
   it('runs TypeScript 7 as the tsc that npm scripts and Vitest typecheck call', () => {
     const bin = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
     const run = spawnSync(`"${bin}" -v`, { cwd: ROOT, encoding: 'utf8', shell: true, windowsHide: true });
-    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
     expect(run.stdout.trim()).toMatch(/^Version 7\.\d+\.\d+/);
   });
 
   // typescript@7.0 exports only its version, so dependency-cruiser silently stops parsing .ts imports.
   it('keeps require("typescript") off TypeScript 7.0, which has no compiler API', () => {
-    const { version } = createRequire(join(ROOT, 'package.json'))('typescript') as { version: string };
-    expect(version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(version).not.toMatch(/^7\.0\./);
+    const ts = createRequire(join(ROOT, 'package.json'))('typescript') as { version: string; createProgram?: unknown };
+    expect(typeof ts.createProgram).toBe('function');
+    expect(ts.version).not.toMatch(/^7\.0\./);
   });
 });
