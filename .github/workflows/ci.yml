@@ -1,9 +1,9 @@
 # The merge gate for pull requests to main, also run on every push to main and on demand (workflow_dispatch, any
 # branch). Independent jobs run in parallel: static checks, layers 1-2 of docs/TESTING.md on Linux and Windows, the
-# webview twin with the Svelte UI tests, a secret scan and a package build (`npm run package`, never published). A newer push to the same non-main
-# ref cancels the run in progress. The real-VS-Code scenarios (test/vscode, layer 4) and performance runs (layer 5)
-# need a GPU and a desktop session, which hosted runners don't provide reliably, so they run locally before a merge
-# or release. The job names are the required status checks of the main branch ruleset: rename them together.
+# webview twin with the Svelte UI tests, a secret scan and a package build (`npm run package`, never published). A
+# newer push to the same non-main ref cancels the run in progress; on main every commit gets its own full run. The
+# real-VS-Code scenarios (test/vscode, layer 4) and performance runs (layer 5) need a GPU and a desktop session, which
+# hosted runners don't provide reliably, so they run locally before a merge or release. The job names are the required status checks of the main branch ruleset: rename them together.
 name: CI
 
 on:
@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
+# One group per commit on main: a per-ref group let a newer push replace a pending run, and Publish's CI gate refuses that.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.ref == 'refs/heads/main' && format('ci-main-{0}', github.sha) || format('ci-{0}', github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:

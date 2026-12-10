@@ -4,7 +4,7 @@
 # Marketplace (Trusted Publishing, no stored token), optionally to Open VSX, then creates the tag
 # v<version> and a GitHub Release with the VSIX and the CHANGELOG section as notes. A push that does
 # not change the version finds the tag and does nothing. Manual fallback: Actions > Publish > Run
-# workflow (on main; the dry_run input stops after packaging). Steps and checks: docs/RELEASING.md.
+# workflow (on main; the dry_run input stops after packaging and the CI gate). Steps and checks: docs/RELEASING.md.
 #
 # Marketplace authentication is Trusted Publishing (GitHub OIDC), as documented in
 # https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing
@@ -33,7 +33,7 @@ on:
         type: boolean
         default: true
       dry_run:
-        description: Dry run - check, test and package only; publish nothing, create no tag or release
+        description: Dry run - check, test, package and wait for the CI gate only; publish nothing, create no tag or release
         required: false
         type: boolean
         default: false
@@ -153,13 +153,13 @@ jobs:
   # The push to main starts CI and this workflow side by side, and package runs only layers 1-2 on Linux. This job
   # waits for ci.yml on exactly this commit (twin, Windows, ui tests, secret scan) and fails closed when it failed,
   # was cancelled, never started or is still running at the deadline: no publish job runs without it (tools/ci-gate.js).
-  # A dry run exercises it too. After a failed or cancelled CI, re-run CI, then re-run the failed jobs here.
+  # A dry run exercises it too. Recovery after a failed gate: docs/RELEASING.md.
   ci-gate:
     name: CI passed on this commit
     needs: check
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 85
     permissions:
       contents: read
       actions: read
@@ -173,10 +173,11 @@ jobs:
         with:
           node-version: 22
 
+      # 75 min: CI on main took up to ~30 min including queueing (Dec 2026); the job timeout stays above it.
       - name: Wait for CI on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node tools/ci-gate.js --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --timeout-min 50 --missing-min 5
+        run: node tools/ci-gate.js --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --timeout-min 75 --missing-min 5
 
   marketplace:
     name: VS Marketplace
