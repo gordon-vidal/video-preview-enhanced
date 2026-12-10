@@ -548,7 +548,8 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     });
     this.clipList = this.clipList.map((x) => (x.id === clipId ? c : x));
     this.orderIds = this.orderIds.map((id) => (id === clipId ? c.id : id));
-    if (this.pendingAdds.delete(clipId)) this.pendingAdds.add(c.id);
+    this.pendingAdds.delete(clipId);
+    this.pendingAdds.add(c.id);
     const size = this.tileSizes.get(clipId);
     this.tileSizes.delete(clipId);
     if (size) this.tileSizes.set(c.id, size);

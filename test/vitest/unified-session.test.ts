@@ -881,6 +881,25 @@ describe('UnifiedSession: the coordinator end to end', () => {
     expect(s.clips).toHaveLength(2);
   });
 
+  it('keeps acknowledged tiles reloaded together in flight when the page reports the first reload alone', async () => {
+    const { s } = make();
+    await s.onMessage({ type: 'ready' });
+    s.addClip(vclip('b.mp4'));
+    s.addClip(vclip('c.mp4'));
+    await s.onMessage({ type: 'tiles', tiles: ['a.mp4', 'b.mp4', 'c.mp4'] });
+    const reloaded = [
+      s.reloadClip('a.mp4', { ...vclip('a.mp4'), id: 'a_r1' }),
+      s.reloadClip('b.mp4', { ...vclip('b.mp4'), id: 'b_r2' }),
+      s.reloadClip('c.mp4', { ...vclip('c.mp4'), id: 'c_r3' }),
+    ];
+    expect(reloaded).toEqual(['a_r1', 'b_r2', 'c_r3']);
+    await s.onMessage({ type: 'tiles', tiles: ['a_r1', 'b.mp4', 'c.mp4'] });
+    expect(s.order).toEqual(['a_r1', 'b_r2', 'c_r3']);
+    await s.onMessage({ type: 'tiles', tiles: ['a_r1', 'b_r2', 'c_r3'] });
+    await s.onMessage({ type: 'tiles', tiles: ['a_r1', 'b_r2'] });
+    expect(s.order).toEqual(['a_r1', 'b_r2']);
+  });
+
   it('hands each remaining player message to its callback with the clip it names, else the first one shown', async () => {
     const calls: unknown[][] = [];
     const rec =
