@@ -11,9 +11,20 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # TypeScript 7 is the Go-native rewrite: a migration of its own once typescript-eslint and svelte-check support it
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Must match the Node of the oldest supported VS Code (engines.vscode), not the latest Node
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   # apps/web is an npm workspace locked by the root package-lock.json: a separate /apps/web entry would bump its manifest without that lock
   - package-ecosystem: npm
     directory: /ui
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # TypeScript 7 is the Go-native rewrite: a migration of its own once typescript-eslint and svelte-check support it
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
