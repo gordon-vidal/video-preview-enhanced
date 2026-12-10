@@ -8,7 +8,14 @@ import type { SubtitleRouter } from './SubtitleRouter';
 import type { TabReadings } from './TabReadings';
 import type { TileBudgets } from './TileBudgets';
 import type {
-  ClipSpec, CreatePlayer, PageDecoder, PagePort, PageProbes, Playback, PlayerHooks, WorkspaceState,
+  ClipSpec,
+  CreatePlayer,
+  PageDecoder,
+  PagePort,
+  PageProbes,
+  Playback,
+  PlayerHooks,
+  WorkspaceState,
 } from './types';
 import { bestEffort } from '../playback/best-effort';
 import { isRec } from '../wire/schema';
@@ -38,12 +45,18 @@ export interface DecoderRosterDeps {
 
 /** The page's decoders, one per clip a tab shows: started once the host opened, restarted, learnt from and disposed. */
 export class DecoderRoster {
-  constructor(private readonly scope: PageScope, private readonly deps: DecoderRosterDeps) {}
+  constructor(
+    private readonly scope: PageScope,
+    private readonly deps: DecoderRosterDeps,
+  ) {}
 
   /** A decoder that counts its pictures is ready only once one is shown; `ready` is for stubs. */
   isReady(p: PageDecoder | undefined): boolean {
-    return !!p && (this.deps.api.presented(p)
-      || (p.ready === true && !('firstShown' in p) && !('shownCount' in p) && typeof p.shown !== 'number'));
+    return (
+      !!p &&
+      (this.deps.api.presented(p) ||
+        (p.ready === true && !('firstShown' in p) && !('shownCount' in p) && typeof p.shown !== 'number'))
+    );
   }
 
   /** Not before 'open': the host serves blocks only from then on. */
@@ -91,13 +104,23 @@ export class DecoderRoster {
     deps.exact.invalidate(id);
     deps.subtitles.forgetCues(id);
     if (p) bestEffort(() => p.dispose?.());
-    try { p?.engineHost?.dispose(); } catch (err) { scope.log(`engine host ${id}: ${messageOf(err)}`); }
+    try {
+      p?.engineHost?.dispose();
+    } catch (err) {
+      scope.log(`engine host ${id}: ${messageOf(err)}`);
+    }
   }
 
   /** Every decoder, its errors gathered: the first one is thrown once all are gone. */
   disposeAll(): void {
     const errors: unknown[] = [];
-    for (const id of [...this.scope.players.keys()]) { try { this.dispose(id); } catch (error) { errors.push(error); } }
+    for (const id of [...this.scope.players.keys()]) {
+      try {
+        this.dispose(id);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
     if (errors.length) throw errors[0];
   }
 
@@ -128,7 +151,9 @@ export class DecoderRoster {
     };
     return {
       clock: scope.clock,
-      onAudioBlocked: (blocked) => { if (current()) scope.view?.onAudioBlocked(id, blocked); },
+      onAudioBlocked: (blocked) => {
+        if (current()) scope.view?.onAudioBlocked(id, blocked);
+      },
       onFrame: (f) => {
         if (current()) deps.playback().onFrame(id, f);
         deps.overlay.markReady();
@@ -141,8 +166,12 @@ export class DecoderRoster {
         deps.scheduleTick();
       },
       onMeta: () => this.onMeta(id),
-      onEnded: (info) => { if (current()) deps.playback().onEnded(id, info); },
-      post: (m) => { if (!scope.disposed) deps.host.post(m); },
+      onEnded: (info) => {
+        if (current()) deps.playback().onEnded(id, info);
+      },
+      post: (m) => {
+        if (!scope.disposed) deps.host.post(m);
+      },
       log: (...a) => deps.startup.decoderLog(id, a),
       wake: () => deps.scheduleTick(),
       showMessage: (msg, hint) => deps.overlay.show(id, msg, hint),
@@ -185,8 +214,11 @@ export class DecoderRoster {
       const meta = p.meta || {};
       const video = (p.info && p.info.video) || {};
       const learnt: Record<string, unknown> = {
-        fps: Number(p.fps) > 0 ? Number(p.fps) : meta['fps'], frames: Number(p.n) > 0 ? Number(p.n) : meta['frames'],
-        duration: meta['duration'], width: video.sourceWidth || video.width, height: video.sourceHeight || video.height,
+        fps: Number(p.fps) > 0 ? Number(p.fps) : meta['fps'],
+        frames: Number(p.n) > 0 ? Number(p.n) : meta['frames'],
+        duration: meta['duration'],
+        width: video.sourceWidth || video.width,
+        height: video.sourceHeight || video.height,
         size: meta['size'],
       };
       const next: ClipSpec = { ...spec };

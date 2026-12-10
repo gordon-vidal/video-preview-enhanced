@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Resampler, SRC_UNKNOWN, STAMP_FD, STAMP_FILTER, StampParser, decodeSrc, encodeSrc, parseTimeBase, stampSeconds,
+  Resampler,
+  SRC_UNKNOWN,
+  STAMP_FD,
+  STAMP_FILTER,
+  StampParser,
+  decodeSrc,
+  encodeSrc,
+  parseTimeBase,
+  stampSeconds,
 } from '../../src/ts/nativepts';
 
 describe('STAMP_FILTER', () => {
-  it('prints each picture\'s stamp to the extra pipe, with the colon escaped for the filter graph', () => {
+  it("prints each picture's stamp to the extra pipe, with the colon escaped for the filter graph", () => {
     expect(STAMP_FD).toBe(4);
     expect(STAMP_FILTER).toBe('metadata=mode=add:key=vpe:value=1,metadata=mode=print:key=vpe:file=pipe\\\\:4:direct=1');
   });
@@ -13,7 +21,9 @@ describe('STAMP_FILTER', () => {
 describe('StampParser', () => {
   it('parses whole lines and keeps a partial one for the next chunk', () => {
     const parser = new StampParser();
-    expect(parser.push('frame:0    pts:0       pts_time:0\nlavfi.vpe=1\nframe:1    pts:')).toEqual([{ n: 0, pts: 0, time: 0 }]);
+    expect(parser.push('frame:0    pts:0       pts_time:0\nlavfi.vpe=1\nframe:1    pts:')).toEqual([
+      { n: 0, pts: 0, time: 0 },
+    ]);
     expect(parser.rest).toBe('frame:1    pts:');
     expect(parser.push('512     pts_time:0.04\n')).toEqual([{ n: 1, pts: 512, time: 0.04 }]);
     expect(parser.rest).toBe('');
@@ -62,7 +72,8 @@ describe('parseTimeBase', () => {
   });
 
   it('rejects zero, signs, decimals and garbage', () => {
-    for (const text of ['0/1', '1/0', '-1/25', '1.5/25', '1/25 ', 'abc', '', null, undefined]) expect(parseTimeBase(text)).toBeNull();
+    for (const text of ['0/1', '1/0', '-1/25', '1.5/25', '1/25 ', 'abc', '', null, undefined])
+      expect(parseTimeBase(text)).toBeNull();
   });
 });
 
@@ -101,7 +112,11 @@ describe('Resampler', () => {
 
 describe('encodeSrc and decodeSrc', () => {
   it('round-trips the source time as microseconds from the label', () => {
-    for (const [t, src] of [[1, 1.000042], [10, 9.5], [0, 2000]] as const) {
+    for (const [t, src] of [
+      [1, 1.000042],
+      [10, 9.5],
+      [0, 2000],
+    ] as const) {
       const word = encodeSrc(t, src);
       expect(Number.isInteger(word)).toBe(true);
       expect(decodeSrc(t, word)).toBeCloseTo(src, 6);

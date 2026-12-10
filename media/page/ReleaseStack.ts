@@ -21,7 +21,11 @@ export class ReleaseStack {
 
   private static drain(list: (() => void)[], errors: unknown[]): unknown[] {
     for (let release = list.pop(); release; release = list.pop()) {
-      try { release(); } catch (error) { errors.push(error); }
+      try {
+        release();
+      } catch (error) {
+        errors.push(error);
+      }
     }
     return errors;
   }

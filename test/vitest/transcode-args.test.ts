@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CPU_ENCODERS, ENCODER_NAMES, GPU_ENCODERS, buildDirectStreamArgs, buildVideoPipeline, canCudaFullGpu, canQsvFullGpu,
-  canVaapiFullGpu, defaultCodecLevel, encoderArgs, encoderFrame, isGpuEncoder, parseSpsProfileLevel, pipelineLabel,
-  seekArgs, toneMapSupport,
+  CPU_ENCODERS,
+  ENCODER_NAMES,
+  GPU_ENCODERS,
+  buildDirectStreamArgs,
+  buildVideoPipeline,
+  canCudaFullGpu,
+  canQsvFullGpu,
+  canVaapiFullGpu,
+  defaultCodecLevel,
+  encoderArgs,
+  encoderFrame,
+  isGpuEncoder,
+  parseSpsProfileLevel,
+  pipelineLabel,
+  seekArgs,
+  toneMapSupport,
 } from '../../src/ts/transcode_args';
 import type { PipelineOptions, PipelineVideo } from '../../src/ts/transcode_args';
 
@@ -10,10 +23,29 @@ const after = (args: readonly string[], flag: string): string | undefined => arg
 
 const sdr: PipelineVideo = { codec: 'hevc', pixFmt: 'yuv420p10le', width: 3840, height: 2160 };
 const pq: PipelineVideo = { ...sdr, colorTransfer: 'smpte2084' };
-const all = new Set(['scale_cuda', 'vpp_qsv', 'scale_vaapi', 'hwdownload', 'hwupload', 'zscale', 'tonemap', 'tonemap_vaapi',
-  'tonemap_opencl', 'libplacebo']);
+const all = new Set([
+  'scale_cuda',
+  'vpp_qsv',
+  'scale_vaapi',
+  'hwdownload',
+  'hwupload',
+  'zscale',
+  'tonemap',
+  'tonemap_vaapi',
+  'tonemap_opencl',
+  'libplacebo',
+]);
 const pipe = (over: Partial<PipelineOptions> & Pick<PipelineOptions, 'encoder'>) =>
-  buildVideoPipeline({ video: sdr, w: 1920, h: 1080, fps: 30, maxKbps: 8000, gpuFilters: all, decodeMethod: 'auto', ...over });
+  buildVideoPipeline({
+    video: sdr,
+    w: 1920,
+    h: 1080,
+    fps: 30,
+    maxKbps: 8000,
+    gpuFilters: all,
+    decodeMethod: 'auto',
+    ...over,
+  });
 
 describe('encoder lists', () => {
   it('tells GPU encoders from CPU encoders and stream copy', () => {
@@ -47,11 +79,47 @@ describe('encoderArgs', () => {
   });
 
   it('keeps the low-latency settings per encoder', () => {
-    expect(encoderArgs('h264_nvenc', 30, 8000)).toEqual(['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'vbr',
-      '-cq', '22', '-b:v', '0', '-maxrate', '8000k', '-bufsize', '8000k', '-bf', '0', '-g', '60', '-profile:v', 'high']);
+    expect(encoderArgs('h264_nvenc', 30, 8000)).toEqual([
+      '-c:v',
+      'h264_nvenc',
+      '-preset',
+      'p4',
+      '-tune',
+      'll',
+      '-rc',
+      'vbr',
+      '-cq',
+      '22',
+      '-b:v',
+      '0',
+      '-maxrate',
+      '8000k',
+      '-bufsize',
+      '8000k',
+      '-bf',
+      '0',
+      '-g',
+      '60',
+      '-profile:v',
+      'high',
+    ]);
     expect(encoderArgs('h264_mf', 30, 8000)).toContain('-hw_encoding');
-    expect(encoderArgs('h264_videotoolbox', 30, 8000)).toEqual(['-c:v', 'h264_videotoolbox', '-realtime', 'true',
-      '-b:v', '8000k', '-maxrate', '8000k', '-bf', '0', '-g', '60', '-profile:v', 'high']);
+    expect(encoderArgs('h264_videotoolbox', 30, 8000)).toEqual([
+      '-c:v',
+      'h264_videotoolbox',
+      '-realtime',
+      'true',
+      '-b:v',
+      '8000k',
+      '-maxrate',
+      '8000k',
+      '-bf',
+      '0',
+      '-g',
+      '60',
+      '-profile:v',
+      'high',
+    ]);
     expect(after(encoderArgs('h264_qsv', 30, 8000), '-async_depth')).toBe('1');
     expect(after(encoderArgs('h264_amf', 30, 8000), '-rc')).toBe('vbr_peak');
     expect(after(encoderArgs('h264_vaapi', 30, 8000), '-qp')).toBe('22');
@@ -75,7 +143,20 @@ describe('encoderArgs', () => {
 
   it('switches to near-lossless settings for sharp pauses, without a cap', () => {
     const sharp = encoderArgs('libx264', 30, 8000, 2, { sharp: true, firstKeyBits: 400000 });
-    expect(sharp).toEqual(['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '11', '-g', '60', '-profile:v', 'high']);
+    expect(sharp).toEqual([
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-tune',
+      'zerolatency',
+      '-crf',
+      '11',
+      '-g',
+      '60',
+      '-profile:v',
+      'high',
+    ]);
     for (const enc of [...GPU_ENCODERS, ...CPU_ENCODERS]) {
       const args = encoderArgs(enc, 30, 8000, 2, { sharp: true });
       expect(args).not.toContain('-maxrate');
@@ -87,12 +168,16 @@ describe('encoderArgs', () => {
 
 describe('encoderFrame', () => {
   it('uploads to VA-API on the given or default device', () => {
-    expect(encoderFrame('h264_vaapi')).toEqual({ pre: ['-vaapi_device', '/dev/dri/renderD128'], vf: 'format=nv12,hwupload' });
+    expect(encoderFrame('h264_vaapi')).toEqual({
+      pre: ['-vaapi_device', '/dev/dri/renderD128'],
+      vf: 'format=nv12,hwupload',
+    });
     expect(encoderFrame('h264_vaapi', '/dev/dri/renderD129').pre).toEqual(['-vaapi_device', '/dev/dri/renderD129']);
   });
 
   it('feeds NV12 to the hardware encoders and yuv420p to the rest', () => {
-    for (const enc of ['h264_qsv', 'h264_amf', 'h264_mf', 'h264_videotoolbox']) expect(encoderFrame(enc)).toEqual({ pre: [], vf: 'format=nv12' });
+    for (const enc of ['h264_qsv', 'h264_amf', 'h264_mf', 'h264_videotoolbox'])
+      expect(encoderFrame(enc)).toEqual({ pre: [], vf: 'format=nv12' });
     expect(encoderFrame('h264_nvenc')).toEqual({ pre: [], vf: 'format=yuv420p' });
     expect(encoderFrame('libx264')).toEqual({ pre: [], vf: 'format=yuv420p' });
   });
@@ -158,26 +243,36 @@ describe('buildVideoPipeline (SDR)', () => {
   });
 
   it('runs full GPU on QSV, VA-API and VideoToolbox', () => {
-    expect(pipe({ encoder: 'h264_qsv', decodeMethod: 'qsv' })).toMatchObject({ vf: 'vpp_qsv=w=1920:h=1080:format=nv12', mode: 'gpu-full' });
+    expect(pipe({ encoder: 'h264_qsv', decodeMethod: 'qsv' })).toMatchObject({
+      vf: 'vpp_qsv=w=1920:h=1080:format=nv12',
+      mode: 'gpu-full',
+    });
     expect(pipe({ encoder: 'h264_vaapi', decodeMethod: 'vaapi' })).toMatchObject({
       pre: ['-hwaccel', 'vaapi', '-hwaccel_device', '/dev/dri/renderD128', '-hwaccel_output_format', 'vaapi'],
-      vf: 'scale_vaapi=w=1920:h=1080:format=nv12', mode: 'gpu-full',
+      vf: 'scale_vaapi=w=1920:h=1080:format=nv12',
+      mode: 'gpu-full',
     });
     expect(pipe({ encoder: 'h264_vaapi', device: '/dev/dri/card1' }).pre).toContain('/dev/dri/card1');
     expect(pipe({ encoder: 'h264_videotoolbox' })).toMatchObject({
-      pre: ['-hwaccel', 'videotoolbox'], vf: 'scale=1920:1080:flags=bilinear,format=nv12', mode: 'gpu-full',
+      pre: ['-hwaccel', 'videotoolbox'],
+      vf: 'scale=1920:1080:flags=bilinear,format=nv12',
+      mode: 'gpu-full',
     });
   });
 
   it('decodes on the CPU when the decode method does not match the encoder', () => {
     expect(pipe({ encoder: 'h264_nvenc', decodeMethod: 'd3d11va' })).toEqual({
-      pre: [], vf: 'scale=1920:1080:flags=bilinear,format=yuv420p', encArgs: encoderArgs('h264_nvenc', 30, 8000),
-      mode: 'gpu-encode', tonemap: null,
+      pre: [],
+      vf: 'scale=1920:1080:flags=bilinear,format=yuv420p',
+      encArgs: encoderArgs('h264_nvenc', 30, 8000),
+      mode: 'gpu-encode',
+      tonemap: null,
     });
     expect(pipe({ encoder: 'h264_nvenc', decodeMethod: 'none' }).mode).toBe('gpu-encode');
     expect(pipe({ encoder: 'h264_nvenc', gpuFilters: null }).mode).toBe('gpu-encode');
     expect(pipe({ encoder: 'h264_vaapi', decodeMethod: 'none' })).toMatchObject({
-      pre: ['-vaapi_device', '/dev/dri/renderD128'], vf: 'scale=1920:1080:flags=bilinear,format=nv12,hwupload',
+      pre: ['-vaapi_device', '/dev/dri/renderD128'],
+      vf: 'scale=1920:1080:flags=bilinear,format=nv12,hwupload',
     });
   });
 
@@ -185,16 +280,26 @@ describe('buildVideoPipeline (SDR)', () => {
     expect(pipe({ encoder: 'libx264', decodeMethod: 'cuda' })).toEqual({
       pre: ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'],
       vf: 'scale_cuda=w=1920:h=1080:format=nv12:interp_algo=bilinear,hwdownload,format=nv12,format=yuv420p',
-      encArgs: encoderArgs('libx264', 30, 8000), mode: 'cpu', tonemap: null, gpuDecode: true,
+      encArgs: encoderArgs('libx264', 30, 8000),
+      mode: 'cpu',
+      tonemap: null,
+      gpuDecode: true,
     });
     const plain = pipe({ encoder: 'libx264', decodeMethod: 'auto' });
-    expect(plain).toEqual({ pre: [], vf: 'scale=1920:1080:flags=bilinear,format=yuv420p', encArgs: encoderArgs('libx264', 30, 8000),
-      mode: 'cpu', tonemap: null });
+    expect(plain).toEqual({
+      pre: [],
+      vf: 'scale=1920:1080:flags=bilinear,format=yuv420p',
+      encArgs: encoderArgs('libx264', 30, 8000),
+      mode: 'cpu',
+      tonemap: null,
+    });
     expect('gpuDecode' in plain).toBe(false);
   });
 
   it('passes the GOP, sharpness and first keyframe to the encoder', () => {
-    expect(pipe({ encoder: 'libx264', gopS: 1, sharp: true }).encArgs).toEqual(encoderArgs('libx264', 30, 8000, 1, { sharp: true }));
+    expect(pipe({ encoder: 'libx264', gopS: 1, sharp: true }).encArgs).toEqual(
+      encoderArgs('libx264', 30, 8000, 1, { sharp: true }),
+    );
     expect(pipe({ encoder: 'libx264', firstKeyBits: 50000 }).encArgs).toContain('-rc_init_occupancy');
   });
 });
@@ -202,16 +307,23 @@ describe('buildVideoPipeline (SDR)', () => {
 describe('buildVideoPipeline (HDR)', () => {
   it('tone-maps on QSV and VA-API in a full-GPU pipeline', () => {
     expect(pipe({ encoder: 'h264_qsv', video: pq })).toMatchObject({
-      vf: 'vpp_qsv=w=1920:h=1080:format=nv12:tonemap=1', mode: 'gpu-full', tonemap: 'qsv',
+      vf: 'vpp_qsv=w=1920:h=1080:format=nv12:tonemap=1',
+      mode: 'gpu-full',
+      tonemap: 'qsv',
     });
     expect(pipe({ encoder: 'h264_vaapi', video: pq })).toMatchObject({
-      vf: 'scale_vaapi=w=1920:h=1080,tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709', mode: 'gpu-full', tonemap: 'vaapi',
+      vf: 'scale_vaapi=w=1920:h=1080,tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709',
+      mode: 'gpu-full',
+      tonemap: 'vaapi',
     });
   });
 
   it('prefers libplacebo next, uploading for VA-API', () => {
     expect(pipe({ encoder: 'h264_nvenc', video: pq })).toEqual({
-      pre: [], mode: 'gpu-encode', tonemap: 'libplacebo', encArgs: encoderArgs('h264_nvenc', 30, 8000),
+      pre: [],
+      mode: 'gpu-encode',
+      tonemap: 'libplacebo',
+      encArgs: encoderArgs('h264_nvenc', 30, 8000),
       vf: 'libplacebo=w=1920:h=1080:tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p',
     });
     const vaapi = pipe({ encoder: 'h264_vaapi', video: pq, badTonemap: new Set(['vaapi']) });
@@ -222,43 +334,81 @@ describe('buildVideoPipeline (HDR)', () => {
   it('runs OpenCL behind NVDEC when libplacebo failed before', () => {
     const p = pipe({ encoder: 'h264_nvenc', video: pq, badTonemap: new Set(['libplacebo']) });
     expect(p).toEqual({
-      pre: ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda', '-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl'],
-      mode: 'gpu-encode', tonemap: 'opencl', encArgs: encoderArgs('h264_nvenc', 30, 8000), gpuDecode: true,
-      vf: 'scale_cuda=w=1920:h=1080:format=p010le:interp_algo=bilinear,hwdownload,format=p010le,hwupload,'
-        + 'tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,hwdownload,format=nv12,format=yuv420p',
+      pre: [
+        '-hwaccel',
+        'cuda',
+        '-hwaccel_output_format',
+        'cuda',
+        '-init_hw_device',
+        'opencl=ocl',
+        '-filter_hw_device',
+        'ocl',
+      ],
+      mode: 'gpu-encode',
+      tonemap: 'opencl',
+      encArgs: encoderArgs('h264_nvenc', 30, 8000),
+      gpuDecode: true,
+      vf:
+        'scale_cuda=w=1920:h=1080:format=p010le:interp_algo=bilinear,hwdownload,format=p010le,hwupload,' +
+        'tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,hwdownload,format=nv12,format=yuv420p',
     });
   });
 
   it('scales on the CPU in front of OpenCL without CUDA decoding', () => {
     const p = pipe({ encoder: 'h264_qsv', decodeMethod: 'd3d11va', video: pq, badTonemap: new Set(['libplacebo']) });
     expect(p.pre).toEqual(['-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl']);
-    expect(p.vf).toBe('scale=1920:1080:flags=bilinear,format=p010le,hwupload,'
-      + 'tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,hwdownload,format=nv12');
+    expect(p.vf).toBe(
+      'scale=1920:1080:flags=bilinear,format=p010le,hwupload,' +
+        'tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,hwdownload,format=nv12',
+    );
     expect('gpuDecode' in p).toBe(false);
   });
 
   it('falls back to zscale on the CPU, from PQ or HLG', () => {
     const cpu = pipe({ encoder: 'libx264', video: pq, decodeMethod: 'none' });
     expect(cpu).toEqual({
-      pre: [], encArgs: encoderArgs('libx264', 30, 8000), mode: 'cpu', tonemap: 'cpu',
-      vf: 'scale=1920:1080:flags=bilinear,zscale=tin=smpte2084:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,'
-        + 'zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p',
+      pre: [],
+      encArgs: encoderArgs('libx264', 30, 8000),
+      mode: 'cpu',
+      tonemap: 'cpu',
+      vf:
+        'scale=1920:1080:flags=bilinear,zscale=tin=smpte2084:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,' +
+        'zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p',
     });
-    expect(pipe({ encoder: 'libx264', video: { ...sdr, colorTransfer: 'ARIB-STD-B67' }, decodeMethod: 'none' }).vf).toContain('tin=arib-std-b67');
-    expect(pipe({ encoder: 'libx264', video: { ...sdr, colorTrc: 18 }, decodeMethod: 'none' }).vf).toContain('tin=arib-std-b67');
-    expect(pipe({ encoder: 'libx264', video: { ...sdr, dv: { profile: 8, compat: 4 } }, decodeMethod: 'none' }).vf).toContain('tin=arib-std-b67');
-    expect(pipe({ encoder: 'libx264', video: { ...sdr, dv: { profile: 8, compat: 1 } }, decodeMethod: 'none' }).vf).toContain('tin=smpte2084');
+    expect(
+      pipe({ encoder: 'libx264', video: { ...sdr, colorTransfer: 'ARIB-STD-B67' }, decodeMethod: 'none' }).vf,
+    ).toContain('tin=arib-std-b67');
+    expect(pipe({ encoder: 'libx264', video: { ...sdr, colorTrc: 18 }, decodeMethod: 'none' }).vf).toContain(
+      'tin=arib-std-b67',
+    );
+    expect(
+      pipe({ encoder: 'libx264', video: { ...sdr, dv: { profile: 8, compat: 4 } }, decodeMethod: 'none' }).vf,
+    ).toContain('tin=arib-std-b67');
+    expect(
+      pipe({ encoder: 'libx264', video: { ...sdr, dv: { profile: 8, compat: 1 } }, decodeMethod: 'none' }).vf,
+    ).toContain('tin=smpte2084');
   });
 
   it('downloads NVDEC frames in front of the CPU tone-mapper', () => {
     const p = pipe({ encoder: 'libx264', video: pq, decodeMethod: 'cuda' });
-    expect(p).toMatchObject({ pre: ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'], mode: 'cpu', tonemap: 'cpu', gpuDecode: true });
-    expect(p.vf.startsWith('scale_cuda=w=1920:h=1080:format=p010le:interp_algo=bilinear,hwdownload,format=p010le,zscale=')).toBe(true);
+    expect(p).toMatchObject({
+      pre: ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'],
+      mode: 'cpu',
+      tonemap: 'cpu',
+      gpuDecode: true,
+    });
+    expect(
+      p.vf.startsWith('scale_cuda=w=1920:h=1080:format=p010le:interp_algo=bilinear,hwdownload,format=p010le,zscale='),
+    ).toBe(true);
   });
 
   it('refuses HDR without any tone-mapper', () => {
-    expect(() => pipe({ encoder: 'libx264', video: pq, gpuFilters: new Set(['scale_cuda']) })).toThrow(/no HDR tone-mapping filter/);
-    expect(() => pipe({ encoder: 'libx264', video: pq, badTonemap: new Set(['cpu']) })).toThrow(/no HDR tone-mapping filter/);
+    expect(() => pipe({ encoder: 'libx264', video: pq, gpuFilters: new Set(['scale_cuda']) })).toThrow(
+      /no HDR tone-mapping filter/,
+    );
+    expect(() => pipe({ encoder: 'libx264', video: pq, badTonemap: new Set(['cpu']) })).toThrow(
+      /no HDR tone-mapping filter/,
+    );
   });
 });
 
@@ -270,13 +420,18 @@ describe('seekArgs', () => {
   });
 
   it('seeks just past t and drops the frames before it', () => {
-    expect(seekArgs(1)).toEqual({ input: ['-ss', '1.000500', '-noaccurate_seek'], vf: "select='gte(t,-0.001000)',setpts=PTS+0.001000/TB" });
+    expect(seekArgs(1)).toEqual({
+      input: ['-ss', '1.000500', '-noaccurate_seek'],
+      vf: "select='gte(t,-0.001000)',setpts=PTS+0.001000/TB",
+    });
     expect(seekArgs(1, { formatName: 'mov,mp4', bFrames: true }).input[1]).toBe('1.000500');
   });
 
   it('undoes the Matroska B-frame seek heuristic', () => {
-    expect(seekArgs(1, { formatName: 'matroska,webm', bFrames: true }))
-      .toEqual({ input: ['-ss', '1.130935', '-noaccurate_seek'], vf: "select='gte(t,-0.131435)',setpts=PTS+0.131435/TB" });
+    expect(seekArgs(1, { formatName: 'matroska,webm', bFrames: true })).toEqual({
+      input: ['-ss', '1.130935', '-noaccurate_seek'],
+      vf: "select='gte(t,-0.131435)',setpts=PTS+0.131435/TB",
+    });
     expect(seekArgs(1, { formatName: 'matroska,webm' }).input[1]).toBe('1.000500');
   });
 });
@@ -323,11 +478,18 @@ describe('parseSpsProfileLevel', () => {
 
   it('reads profile, constraints and level from the first SPS', () => {
     const data = new Uint8Array([0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, ...sps, 0, 0, 1, 0x68, 0xee]);
-    expect(parseSpsProfileLevel(data)).toEqual({ profileIdc: 100, constraintFlags: 0, levelIdc: 40, codecString: 'avc1.640028' });
+    expect(parseSpsProfileLevel(data)).toEqual({
+      profileIdc: 100,
+      constraintFlags: 0,
+      levelIdc: 40,
+      codecString: 'avc1.640028',
+    });
   });
 
   it('accepts a three-byte start code', () => {
-    expect(parseSpsProfileLevel(new Uint8Array([0xff, 0, 0, 1, 0x27, 0x42, 0xe0, 0x1f, 0]))?.codecString).toBe('avc1.42e01f');
+    expect(parseSpsProfileLevel(new Uint8Array([0xff, 0, 0, 1, 0x27, 0x42, 0xe0, 0x1f, 0]))?.codecString).toBe(
+      'avc1.42e01f',
+    );
   });
 
   it('is null without an SPS or for short input', () => {
@@ -340,23 +502,32 @@ describe('parseSpsProfileLevel', () => {
 
 describe('pipelineLabel', () => {
   it('describes a live transcode with its stages, size, rate and cap', () => {
-    expect(pipelineLabel({ encoder: 'h264_nvenc', mode: 'gpu-full', w: 1920, h: 1080, fps: 29.97, maxKbps: 8000 }))
-      .toBe('Live transcode locally: GPU decode → NVIDIA NVENC → WebCodecs, 1920×1080 29.97 fps, 8-bit, lossy, max 8 Mb/s');
-    expect(pipelineLabel({ encoder: 'h264_amf', mode: 'gpu-encode', remote: true, maxKbps: 2500 }))
-      .toBe('Live transcode on the remote machine: CPU decode → AMD AMF → WebCodecs, 8-bit, lossy, max 2.5 Mb/s');
-    expect(pipelineLabel({ encoder: 'libx264', mode: 'cpu', w: 640, h: 360, fps: 25.004, maxKbps: 500, hdrTonemap: true }))
-      .toBe('Live transcode locally: CPU (libx264) → WebCodecs, 640×360 25 fps, 8-bit, HDR → SDR tone-mapped, lossy, max 500 kb/s');
+    expect(
+      pipelineLabel({ encoder: 'h264_nvenc', mode: 'gpu-full', w: 1920, h: 1080, fps: 29.97, maxKbps: 8000 }),
+    ).toBe(
+      'Live transcode locally: GPU decode → NVIDIA NVENC → WebCodecs, 1920×1080 29.97 fps, 8-bit, lossy, max 8 Mb/s',
+    );
+    expect(pipelineLabel({ encoder: 'h264_amf', mode: 'gpu-encode', remote: true, maxKbps: 2500 })).toBe(
+      'Live transcode on the remote machine: CPU decode → AMD AMF → WebCodecs, 8-bit, lossy, max 2.5 Mb/s',
+    );
+    expect(
+      pipelineLabel({ encoder: 'libx264', mode: 'cpu', w: 640, h: 360, fps: 25.004, maxKbps: 500, hdrTonemap: true }),
+    ).toBe(
+      'Live transcode locally: CPU (libx264) → WebCodecs, 640×360 25 fps, 8-bit, HDR → SDR tone-mapped, lossy, max 500 kb/s',
+    );
   });
 
-  it('falls back to the encoder\'s own name, then H.264', () => {
+  it("falls back to the encoder's own name, then H.264", () => {
     expect(pipelineLabel({ encoder: 'h264_foo' })).toBe('Live transcode locally: h264_foo → WebCodecs, 8-bit, lossy');
     expect(pipelineLabel({ encoder: '' })).toBe('Live transcode locally: H.264 → WebCodecs, 8-bit, lossy');
   });
 
   it('describes a direct stream as lossless', () => {
-    expect(pipelineLabel({ encoder: 'copy', remote: true, w: 3840, h: 2160, fps: 30 }))
-      .toBe('Direct stream (video copy) on the remote machine → WebCodecs, 3840×2160 30 fps, lossless');
-    expect(pipelineLabel({ encoder: 'libx264', mode: 'direct-stream', w: 3840 }))
-      .toBe('Direct stream (video copy) locally → WebCodecs, lossless');
+    expect(pipelineLabel({ encoder: 'copy', remote: true, w: 3840, h: 2160, fps: 30 })).toBe(
+      'Direct stream (video copy) on the remote machine → WebCodecs, 3840×2160 30 fps, lossless',
+    );
+    expect(pipelineLabel({ encoder: 'libx264', mode: 'direct-stream', w: 3840 })).toBe(
+      'Direct stream (video copy) locally → WebCodecs, lossless',
+    );
   });
 });

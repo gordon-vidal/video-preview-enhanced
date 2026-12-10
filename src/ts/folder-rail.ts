@@ -140,7 +140,12 @@ export function sanitizeRailPrefs(raw: unknown): RailPrefs {
   };
 }
 
-export function sanitizeRailCarry(raw: unknown): { open: boolean; width: number | undefined; filter: string; onEnd: RailOnEnd | undefined } {
+export function sanitizeRailCarry(raw: unknown): {
+  open: boolean;
+  width: number | undefined;
+  filter: string;
+  onEnd: RailOnEnd | undefined;
+} {
   const r = recordOf(raw);
   const filter = r['filter'];
   const onEnd = r['onEnd'];
@@ -157,9 +162,17 @@ export type CompareRowPlan =
   | { action: 'add'; keys: string[]; skipped: number }
   | { action: 'none' | 'full'; keys: string[]; skipped: number };
 
-export function planCompareRow(
-  { compareKeys, playerKey, targetKey, max }: { compareKeys: string[] | null; playerKey: string; targetKey: string; max: number },
-): CompareRowPlan {
+export function planCompareRow({
+  compareKeys,
+  playerKey,
+  targetKey,
+  max,
+}: {
+  compareKeys: string[] | null;
+  playerKey: string;
+  targetKey: string;
+  max: number;
+}): CompareRowPlan {
   if (!compareKeys) {
     if (playerKey === targetKey) return { action: 'none', keys: [], skipped: 0 };
     return { action: 'open', keys: [playerKey, targetKey] };
@@ -180,11 +193,20 @@ export interface Handoffs {
   size(): number;
 }
 
-export function createHandoffs({ now = Date.now, ttlMs = 15000 }: { now?: () => number; ttlMs?: number } = {}): Handoffs {
+export function createHandoffs({
+  now = Date.now,
+  ttlMs = 15000,
+}: {
+  now?: () => number;
+  ttlMs?: number;
+} = {}): Handoffs {
   const map = new Map<string, { token: number; intent: HandoffIntent; until: number }>();
   let seq = 0;
   const slot = (key: string, column: number | undefined) => `${typeof column === 'number' ? column : '*'}|${key}`;
-  const sweep = () => { const t = now(); for (const [k, v] of map) if (v.until < t) map.delete(k); };
+  const sweep = () => {
+    const t = now();
+    for (const [k, v] of map) if (v.until < t) map.delete(k);
+  };
   return {
     register(key, column, intent) {
       sweep();
@@ -194,7 +216,11 @@ export function createHandoffs({ now = Date.now, ttlMs = 15000 }: { now?: () => 
     },
     take(key, column) {
       sweep();
-      const at = map.has(slot(key, column)) ? slot(key, column) : map.has(slot(key, undefined)) ? slot(key, undefined) : null;
+      const at = map.has(slot(key, column))
+        ? slot(key, column)
+        : map.has(slot(key, undefined))
+          ? slot(key, undefined)
+          : null;
       const v = at === null ? undefined : map.get(at);
       if (at === null || !v) return null;
       map.delete(at);
@@ -204,7 +230,10 @@ export function createHandoffs({ now = Date.now, ttlMs = 15000 }: { now?: () => 
       const v = map.get(token.key);
       if (v && v.token === token.id) map.delete(token.key);
     },
-    size() { sweep(); return map.size; },
+    size() {
+      sweep();
+      return map.size;
+    },
   };
 }
 
@@ -214,9 +243,15 @@ export interface FolderComparePlan {
   skipped: number;
 }
 
-export function planFolderCompare(
-  { videoKeys, compareKeys, max }: { videoKeys: string[]; compareKeys: string[] | null; max: number },
-): FolderComparePlan {
+export function planFolderCompare({
+  videoKeys,
+  compareKeys,
+  max,
+}: {
+  videoKeys: string[];
+  compareKeys: string[] | null;
+  max: number;
+}): FolderComparePlan {
   const unique = [...new Set(videoKeys)];
   if (!compareKeys) {
     if (unique.length < 2) return { action: 'few', keys: [], skipped: 0 };
@@ -246,14 +281,21 @@ export function createMetaCache(max = 500): MetaCache {
     get(k) {
       const v = m.get(k);
       if (v === undefined) return undefined;
-      m.delete(k); m.set(k, v);
+      m.delete(k);
+      m.set(k, v);
       return v;
     },
     set(k, v) {
-      m.delete(k); m.set(k, v);
-      for (const k of m.keys()) { if (m.size <= max) break; m.delete(k); }
+      m.delete(k);
+      m.set(k, v);
+      for (const k of m.keys()) {
+        if (m.size <= max) break;
+        m.delete(k);
+      }
     },
-    get size() { return m.size; },
+    get size() {
+      return m.size;
+    },
   };
 }
 
@@ -265,18 +307,26 @@ async function entryType(fs: FsLike, e: Dirent, full: string): Promise<'dir' | '
     const st = await fs.stat(full);
     if (st.isDirectory()) return 'dir';
     return st.isFile() ? 'file' : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function playableIn(fs: FsLike, dir: string, pathMod: PathLike = nodePath): Promise<string[]> {
   const ents = await fs.readdir(dir, { withFileTypes: true });
   const cands = ents.filter((e) => isPlayable(e.name) && !e.name.startsWith('.'));
   const types = await Promise.all(cands.map((e) => entryType(fs, e, pathMod.join(dir, e.name))));
-  return cands.filter((_, i) => types[i] === 'file').map((e) => e.name).sort(naturalCompare);
+  return cands
+    .filter((_, i) => types[i] === 'file')
+    .map((e) => e.name)
+    .sort(naturalCompare);
 }
 
 export async function neighbourOf(
-  fs: FsLike, file: string, d: number, pathMod: PathLike = nodePath,
+  fs: FsLike,
+  file: string,
+  d: number,
+  pathMod: PathLike = nodePath,
 ): Promise<{ index: number; count: number; target: string | null }> {
   const dir = pathMod.dirname(file);
   const base = pathMod.basename(file);
@@ -345,7 +395,10 @@ const pick = (raw: unknown): Meta => {
   const r = recordOf(raw);
   const o: Meta = {};
   if (Number(r['duration']) > 0) o.duration = Number(r['duration']);
-  if (Number(r['width']) > 0 && Number(r['height']) > 0) { o.width = Number(r['width']); o.height = Number(r['height']); }
+  if (Number(r['width']) > 0 && Number(r['height']) > 0) {
+    o.width = Number(r['width']);
+    o.height = Number(r['height']);
+  }
   const codec = r['codec'];
   if (typeof codec === 'string' && codec) o.codec = codec.slice(0, 40);
   return o;
@@ -357,7 +410,9 @@ const startTimer = (fn: () => void, ms: number): AbortController => {
   delay(ms, undefined, { signal: ctl.signal }).then(fn, () => {});
   return ctl;
 };
-const stopTimer = (h: unknown): void => { if (h instanceof AbortController) h.abort(); };
+const stopTimer = (h: unknown): void => {
+  if (h instanceof AbortController) h.abort();
+};
 
 const errorCode = (e: unknown): unknown => (e && typeof e === 'object' && 'code' in e ? e.code : undefined);
 
@@ -404,7 +459,10 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     abort = new AbortController();
     statWant = new Set();
     probeWant = new Set();
-    if (flushTimer !== null) { clearTimer(flushTimer); flushTimer = null; }
+    if (flushTimer !== null) {
+      clearTimer(flushTimer);
+      flushTimer = null;
+    }
     patches = new Map();
   }
 
@@ -429,7 +487,14 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
       if (stale(w)) return null;
       listing = false;
       log(`folder rail: cannot read ${d}: ${String(errorCode(e) || e)}`);
-      const msg: RailMessage = { type: 'rail', op: 'list', gen: g, crumb: crumbOf(d), entries: [], error: 'This folder cannot be read' };
+      const msg: RailMessage = {
+        type: 'rail',
+        op: 'list',
+        gen: g,
+        crumb: crumbOf(d),
+        entries: [],
+        error: 'This folder cannot be read',
+      };
       post(msg);
       return msg;
     }
@@ -440,7 +505,10 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     const types = await Promise.all(shown.map((e) => entryType(fs, e, P.join(d, e.name))));
     if (stale(w)) return null;
     listing = false;
-    shown.forEach((e, k) => { if (types[k] === 'dir') dirs.push(e.name); else if (types[k] === 'file') files.push(e.name); });
+    shown.forEach((e, k) => {
+      if (types[k] === 'dir') dirs.push(e.name);
+      else if (types[k] === 'file') files.push(e.name);
+    });
     dirs.sort(naturalCompare);
     files.sort(naturalCompare);
     const list: Entry[] = [];
@@ -453,14 +521,20 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     for (const e of list) entries.set(e.id, e);
     for (const e of list) if (e.kind === 'video' || e.kind === 'file' || e.kind === 'dir') statWant.add(e.id);
     const playing = deps.current ? deps.current() : null;
-    const same = (a: string, b: string | null | undefined): boolean => !!b && (a === b || (caseless && a.toLowerCase() === b.toLowerCase()));
+    const same = (a: string, b: string | null | undefined): boolean =>
+      !!b && (a === b || (caseless && a.toLowerCase() === b.toLowerCase()));
     const current = list.find((e) => e.kind === 'video' && same(e.path, playing));
     const members = memberIds(list, same);
     const from = prev ? list.find((e) => e.kind === 'dir' && same(e.path, prev)) : undefined;
     const msg: RailMessage = {
-      type: 'rail', op: 'list', gen: g, crumb: crumbOf(d), root: !(parent && parent !== d),
+      type: 'rail',
+      op: 'list',
+      gen: g,
+      crumb: crumbOf(d),
+      root: !(parent && parent !== d),
       entries: list.map((e) => ({ id: e.id, name: e.name, kind: e.kind })),
-      ...(current ? { current: current.id } : {}), ...(from ? { from: from.id } : {}),
+      ...(current ? { current: current.id } : {}),
+      ...(from ? { from: from.id } : {}),
       ...(deps.members ? { members, count: deps.members().length } : {}),
     };
     post(msg);
@@ -501,17 +575,35 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
       if (!id) break;
       statWant.delete(id);
       statBusy++;
-      fireAndLog(runStat(id, work, abort.signal).finally(() => { statBusy--; pump(); }), 'folder rail stat', log);
+      fireAndLog(
+        runStat(id, work, abort.signal).finally(() => {
+          statBusy--;
+          pump();
+        }),
+        'folder rail stat',
+        log,
+      );
     }
     if (!probe) return;
     while (probeBusy < PROBE_POOL) {
       // Only rows whose size and date are known: the cache key needs them.
       let id: string | null = null;
-      for (const c of [hovered, ...visible]) if (c && probeWant.has(c) && metas.get(c)?.size !== undefined) { id = c; break; }
+      for (const c of [hovered, ...visible])
+        if (c && probeWant.has(c) && metas.get(c)?.size !== undefined) {
+          id = c;
+          break;
+        }
       if (!id) break;
       probeWant.delete(id);
       probeBusy++;
-      fireAndLog(runProbe(id, work, abort.signal).finally(() => { probeBusy--; pump(); }), 'folder rail probe', log);
+      fireAndLog(
+        runProbe(id, work, abort.signal).finally(() => {
+          probeBusy--;
+          pump();
+        }),
+        'folder rail probe',
+        log,
+      );
     }
   }
 
@@ -519,7 +611,12 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     const e = entries.get(id);
     if (!e) return;
     let st: Stat;
-    try { stats.stat++; st = await fs.stat(e.path); } catch { return; }
+    try {
+      stats.stat++;
+      st = await fs.stat(e.path);
+    } catch {
+      return;
+    }
     if (w !== work || signal.aborted || disposed) return;
     const m: Meta = { ...(metas.get(id) || {}), mtime: Math.round(st.mtimeMs) };
     if (e.kind !== 'dir') m.size = st.size;
@@ -528,7 +625,11 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     if (e.kind !== 'video') return;
     const known = seeded.get(e.path);
     const hit = known || cache.get(cache.key(authority, e.path, st.size, st.mtimeMs));
-    if (hit) { Object.assign(m, hit); patch(id, hit); return; }
+    if (hit) {
+      Object.assign(m, hit);
+      patch(id, hit);
+      return;
+    }
     probeWant.add(id);
   }
 
@@ -537,7 +638,12 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
     const m = metas.get(id);
     if (!e || !m || !probe) return;
     let r: ProbedMeta | null = null;
-    try { stats.probe++; r = await probe(e.path, signal); } catch { r = null; }
+    try {
+      stats.probe++;
+      r = await probe(e.path, signal);
+    } catch {
+      r = null;
+    }
     if (w !== work || signal.aborted || disposed) return;
     const got: Meta = r ? pick(r) : {};
     // A file that cannot be probed is remembered as unknown too, so it is not probed again on every hover.
@@ -583,27 +689,56 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
       if (hovered) {
         const e = entries.get(hovered);
         const m = metas.get(hovered);
-        if (e && e.kind === 'video' && m && m.size !== undefined && m.duration === undefined && !probeWant.has(hovered)
-          && !cache.get(cache.key(authority, e.path, m.size, m.mtime as number))) probeWant.add(hovered);
+        if (
+          e &&
+          e.kind === 'video' &&
+          m &&
+          m.size !== undefined &&
+          m.duration === undefined &&
+          !probeWant.has(hovered) &&
+          !cache.get(cache.key(authority, e.path, m.size, m.mtime as number))
+        )
+          probeWant.add(hovered);
       }
       pump();
     },
     refreshMembers() {
       if (disposed || !deps.members || !gen || suspended) return;
       const same = (a: string, b: string) => a === b || (caseless && a.toLowerCase() === b.toLowerCase());
-      post({ type: 'rail', op: 'members', gen, ids: memberIds([...entries.values()], same), count: deps.members().length });
+      post({
+        type: 'rail',
+        op: 'members',
+        gen,
+        ids: memberIds([...entries.values()], same),
+        count: deps.members().length,
+      });
     },
     seed(file, m) {
       const got = pick(m || {});
       if (!Object.keys(got).length) return;
       seeded.set(file, got);
-      for (const [id, e] of entries) if (e.path === file) { metas.set(id, { ...(metas.get(id) || {}), ...got }); patch(id, got); }
+      for (const [id, e] of entries)
+        if (e.path === file) {
+          metas.set(id, { ...(metas.get(id) || {}), ...got });
+          patch(id, got);
+        }
     },
-    cancel() { if (disposed) return; if (listing) { listing = false; relist = true; } suspended = true; stopWork(); },
+    cancel() {
+      if (disposed) return;
+      if (listing) {
+        listing = false;
+        relist = true;
+      }
+      suspended = true;
+      stopWork();
+    },
     resume() {
       if (disposed) return null;
       suspended = false;
-      if (relist && dir !== null) { relist = false; return browse(dir); }
+      if (relist && dir !== null) {
+        relist = false;
+        return browse(dir);
+      }
       if (!gen) return null;
       const known = [...metas].filter(([id]) => entries.has(id)).map(([id, m]) => ({ id, ...m }));
       if (known.length) post({ type: 'rail', op: 'meta', gen, patches: known });
@@ -611,13 +746,30 @@ export function createFolderRail(deps: FolderRailDeps): FolderRail {
         const m = metas.get(id);
         if (e.kind === 'up') continue;
         if (!m || m.mtime === undefined) statWant.add(id);
-        else if (e.kind === 'video' && m.duration === undefined && !cache.get(cache.key(authority, e.path, m.size as number, m.mtime))) probeWant.add(id);
+        else if (
+          e.kind === 'video' &&
+          m.duration === undefined &&
+          !cache.get(cache.key(authority, e.path, m.size as number, m.mtime))
+        )
+          probeWant.add(id);
       }
       pump();
       return null;
     },
-    dispose() { disposed = true; stopWork(); entries = new Map(); },
-    stats: () => ({ ...stats, statWant: statWant.size, probeWant: probeWant.size, statBusy, probeBusy, suspended, relist }),
+    dispose() {
+      disposed = true;
+      stopWork();
+      entries = new Map();
+    },
+    stats: () => ({
+      ...stats,
+      statWant: statWant.size,
+      probeWant: probeWant.size,
+      statBusy,
+      probeBusy,
+      suspended,
+      relist,
+    }),
   };
 }
 
@@ -637,24 +789,43 @@ export async function routeRailMessage(host: RailRouteHost, raw: unknown): Promi
   const { ctl } = host;
   const m = recordOf(raw);
   switch (m['op']) {
-    case 'open': host.setOpen(true); return ctl.browse(host.startDir());
-    case 'close': host.setOpen(false); ctl.cancel(); return undefined;
-    case 'visible': ctl.setVisible(m['gen'], m['ids']); return undefined;
-    case 'hover': ctl.setHover(m['gen'], m['id']); return undefined;
-    case 'self': if (host.seed) host.seed(m); return undefined;
+    case 'open':
+      host.setOpen(true);
+      return ctl.browse(host.startDir());
+    case 'close':
+      host.setOpen(false);
+      ctl.cancel();
+      return undefined;
+    case 'visible':
+      ctl.setVisible(m['gen'], m['ids']);
+      return undefined;
+    case 'hover':
+      ctl.setHover(m['gen'], m['id']);
+      return undefined;
+    case 'self':
+      if (host.seed) host.seed(m);
+      return undefined;
     case 'prefs': {
       const prev = sanitizeRailPrefs(host.prefs.get());
-      return host.prefs.set(sanitizeRailPrefs({
-        ...prev, ...(m['width'] !== undefined ? { width: m['width'] } : {}), ...(m['column'] !== undefined ? { column: m['column'] } : {}),
-        ...(m['playable'] !== undefined ? { playable: m['playable'] } : {}),
-      }));
+      return host.prefs.set(
+        sanitizeRailPrefs({
+          ...prev,
+          ...(m['width'] !== undefined ? { width: m['width'] } : {}),
+          ...(m['column'] !== undefined ? { column: m['column'] } : {}),
+          ...(m['playable'] !== undefined ? { playable: m['playable'] } : {}),
+        }),
+      );
     }
-    default: break;
+    default:
+      break;
   }
   const e = ctl.entry(m['gen'], m['id']);
   if (!e) return undefined;
   const op = m['op'];
-  if (op === 'browse' && (e.kind === 'dir' || e.kind === 'up')) { host.setBrowse(e.path); return ctl.browse(e.path); }
+  if (op === 'browse' && (e.kind === 'dir' || e.kind === 'up')) {
+    host.setBrowse(e.path);
+    return ctl.browse(e.path);
+  }
   if (op === 'activate' && e.kind === 'video' && host.onVideo) return host.onVideo(e, m);
   if (op === 'compare' && e.kind === 'video' && host.onCompareVideo) return host.onCompareVideo(e, m);
   if (op === 'compareFolder' && e.kind === 'dir' && host.onCompareFolder) return host.onCompareFolder(e, m);

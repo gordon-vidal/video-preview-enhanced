@@ -52,11 +52,19 @@ export class PresentedEmitter {
   private disposed = false;
 
   /** onError: where a listener's throw goes (default: an unhandled rejection, so it is never silent). */
-  constructor(private readonly onError: (err: unknown) => void = (err) => { void Promise.reject(err); }) {}
+  constructor(
+    private readonly onError: (err: unknown) => void = (err) => {
+      void Promise.reject(err);
+    },
+  ) {}
 
-  get lastRevision(): number { return this.revision; }
+  get lastRevision(): number {
+    return this.revision;
+  }
 
-  get listenerCount(): number { return this.entries.length; }
+  get listenerCount(): number {
+    return this.entries.length;
+  }
 
   on(fn: PresentedListener): () => void {
     if (this.disposed) return () => {};
@@ -76,7 +84,11 @@ export class PresentedEmitter {
     for (const entry of this.entries) {
       // A listener removed by an earlier one in this emit is not called.
       if (!entry.live) continue;
-      try { entry.fn(receipt); } catch (err) { this.onError(err); }
+      try {
+        entry.fn(receipt);
+      } catch (err) {
+        this.onError(err);
+      }
     }
     return receipt;
   }
@@ -106,15 +118,25 @@ export class NullVideoSink implements VideoSink {
     return this.emitter.emit(meta);
   }
 
-  setRotation(deg: number): void { this.rotation = deg; }
+  setRotation(deg: number): void {
+    this.rotation = deg;
+  }
 
-  setHdrPeak(nits: number): void { this.hdrPeak = nits; }
+  setHdrPeak(nits: number): void {
+    this.hdrPeak = nits;
+  }
 
-  onPresented(listener: PresentedListener): () => void { return this.emitter.on(listener); }
+  onPresented(listener: PresentedListener): () => void {
+    return this.emitter.on(listener);
+  }
 
-  get listenerCount(): number { return this.emitter.listenerCount; }
+  get listenerCount(): number {
+    return this.emitter.listenerCount;
+  }
 
-  dispose(): void { this.emitter.dispose(); }
+  dispose(): void {
+    this.emitter.dispose();
+  }
 }
 
 /** What the sink needs of media/gl-renderer.js (its HDR twin and buffer handback stay inside the renderer). */
@@ -132,7 +154,10 @@ export interface RendererLike {
 export class RendererVideoSink implements VideoSink {
   private readonly emitter: PresentedEmitter;
 
-  constructor(private readonly renderer: RendererLike, onError?: (err: unknown) => void) {
+  constructor(
+    private readonly renderer: RendererLike,
+    onError?: (err: unknown) => void,
+  ) {
     this.emitter = new PresentedEmitter(onError);
   }
 
@@ -146,13 +171,23 @@ export class RendererVideoSink implements VideoSink {
     return this.emitter.emit(meta);
   }
 
-  setRotation(deg: number): void { this.renderer.setRotation(deg); }
+  setRotation(deg: number): void {
+    this.renderer.setRotation(deg);
+  }
 
-  setHdrPeak(nits: number): void { this.renderer.hdrPeak = nits; }
+  setHdrPeak(nits: number): void {
+    this.renderer.hdrPeak = nits;
+  }
 
-  onPresented(listener: PresentedListener): () => void { return this.emitter.on(listener); }
+  onPresented(listener: PresentedListener): () => void {
+    return this.emitter.on(listener);
+  }
 
-  get listenerCount(): number { return this.emitter.listenerCount; }
+  get listenerCount(): number {
+    return this.emitter.listenerCount;
+  }
 
-  dispose(): void { this.emitter.dispose(); }
+  dispose(): void {
+    this.emitter.dispose();
+  }
 }

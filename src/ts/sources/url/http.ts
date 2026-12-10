@@ -13,7 +13,8 @@ export interface HttpClient {
 }
 
 export const nodeHttpClient: HttpClient = {
-  request: (url, options) => (url === null ? http.request(options) : (url.startsWith('https:') ? https : http).request(url, options)),
+  request: (url, options) =>
+    url === null ? http.request(options) : (url.startsWith('https:') ? https : http).request(url, options),
 };
 
 export interface NetOptions {
@@ -53,7 +54,11 @@ const abortHooks = new WeakMap<AbortSignal, AbortHooks>();
 export function onAbort(signal: AbortSignal | undefined, fn: () => void): () => void {
   if (!signal) return () => {};
   if (signal.aborted) {
-    try { fn(); } catch { /* isolate callback failure */ }
+    try {
+      fn();
+    } catch {
+      /* isolate callback failure */
+    }
     return () => {};
   }
   let hooks = abortHooks.get(signal);
@@ -66,7 +71,11 @@ export function onAbort(signal: AbortSignal | undefined, fn: () => void): () => 
         const f = fns.values().next().value;
         if (!f) break;
         fns.delete(f);
-        try { f(); } catch { /* isolate callback failure */ }
+        try {
+          f();
+        } catch {
+          /* isolate callback failure */
+        }
       }
     };
     hooks = { fns, run };
@@ -85,7 +94,10 @@ export function onAbort(signal: AbortSignal | undefined, fn: () => void): () => 
 /** Closes `file` when `parent` aborts; returns the unhook, or null when there is nothing to undo. */
 export function linkSignal(parent: AbortSignal | undefined, file: { close(): void }): (() => void) | null {
   if (!parent) return null;
-  if (parent.aborted) { file.close(); return null; }
+  if (parent.aborted) {
+    file.close();
+    return null;
+  }
   return onAbort(parent, () => file.close());
 }
 
@@ -96,7 +108,11 @@ const agents: Readonly<Record<string, http.Agent>> = {
 
 export function describeError(e: unknown, url: string): string {
   let host = '';
-  try { host = new URL(url).host; } catch { /* no host to name */ }
+  try {
+    host = new URL(url).host;
+  } catch {
+    /* no host to name */
+  }
   const x = (e && typeof e === 'object' ? e : {}) as { code?: unknown; message?: unknown; status?: unknown };
   const code = typeof x.code === 'string' ? x.code : '';
   const msg = typeof x.message === 'string' && x.message ? x.message : String(e);
@@ -104,13 +120,19 @@ export function describeError(e: unknown, url: string): string {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `Can't find the server ${host} (no DNS entry or no network)`;
   if (code === 'ECONNREFUSED') return `${host} refused the connection`;
   if (code === 'ECONNRESET') return `${host} closed the connection`;
-  if (code === 'ETIMEDOUT' || code === 'TIMEOUT') return `${host} did not answer within ${Math.round(TIMEOUT_MS / 1000)} s`;
+  if (code === 'ETIMEDOUT' || code === 'TIMEOUT')
+    return `${host} did not answer within ${Math.round(TIMEOUT_MS / 1000)} s`;
   if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return `${host} is unreachable`;
-  if (/CERT|SSL|TLS|self.signed|UNABLE_TO_VERIFY/i.test(`${code} ${msg}`)) return `The TLS certificate of ${host} is not trusted (${code || msg})`;
+  if (/CERT|SSL|TLS|self.signed|UNABLE_TO_VERIFY/i.test(`${code} ${msg}`))
+    return `The TLS certificate of ${host} is not trusted (${code || msg})`;
   return msg;
 }
 
-const timeoutError = (): NetError => { const e: NetError = new Error('timeout'); e.code = 'TIMEOUT'; return e; };
+const timeoutError = (): NetError => {
+  const e: NetError = new Error('timeout');
+  e.code = 'TIMEOUT';
+  return e;
+};
 
 function request(url: string, u: URL, opts: NetOptions, headers: Record<string, string>): http.ClientRequest {
   const client = opts.client || nodeHttpClient;
@@ -119,8 +141,16 @@ function request(url: string, u: URL, opts: NetOptions, headers: Record<string, 
   if (proxied) {
     // A plain-http target through an http proxy: the absolute URL as the request path.
     const p = new URL(proxied);
-    if (p.username || p.password) headers['Proxy-Authorization'] = `Basic ${Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64')}`;
-    return client.request(null, { host: p.hostname, port: Number(p.port) || 80, method, path: url, headers: { ...headers, Host: u.host } });
+    if (p.username || p.password)
+      headers['Proxy-Authorization'] =
+        `Basic ${Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64')}`;
+    return client.request(null, {
+      host: p.hostname,
+      port: Number(p.port) || 80,
+      method,
+      path: url,
+      headers: { ...headers, Host: u.host },
+    });
   }
   const agent = (opts.agentFor && opts.agentFor(url)) || agents[u.protocol];
   return client.request(url, { method, headers, agent });
@@ -129,39 +159,82 @@ function request(url: string, u: URL, opts: NetOptions, headers: Record<string, 
 // Follows up to MAX_REDIRECTS redirects to http/https, never https -> http.
 export function open(url: string, opts: NetOptions = {}, hops = 0): Promise<Opened> {
   return new Promise((resolve, reject) => {
-    if (opts.signal?.aborted) { reject(abortError()); return; }
+    if (opts.signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     let u: URL;
-    try { u = new URL(url); } catch { reject(new Error('bad URL')); return; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') { reject(new Error(`redirected to a ${u.protocol} URL: refused`)); return; }
+    try {
+      u = new URL(url);
+    } catch {
+      reject(new Error('bad URL'));
+      return;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      reject(new Error(`redirected to a ${u.protocol} URL: refused`));
+      return;
+    }
     const timeoutMs = opts.timeoutMs || TIMEOUT_MS;
-    const headers = { 'User-Agent': 'VideoPreviewEnhanced', Accept: '*/*', 'Accept-Encoding': 'identity', ...(opts.headers || {}) };
+    const headers = {
+      'User-Agent': 'VideoPreviewEnhanced',
+      Accept: '*/*',
+      'Accept-Encoding': 'identity',
+      ...(opts.headers || {}),
+    };
     const req = request(url, u, opts, headers);
     let done = false;
     let unhook = (): void => {};
-    const fail = (e: Error): void => { unhook(); if (!done) { done = true; reject(e); } };
+    const fail = (e: Error): void => {
+      unhook();
+      if (!done) {
+        done = true;
+        reject(e);
+      }
+    };
     // The abort hook lives as long as the request (body reads too) and goes when it closes, fails or redirects.
-    unhook = onAbort(opts.signal, () => { req.destroy(); fail(abortError()); });
+    unhook = onAbort(opts.signal, () => {
+      req.destroy();
+      fail(abortError());
+    });
     // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the request's own idle timer: it ends with the request.
-    req.setTimeout(timeoutMs, () => { req.destroy(timeoutError()); });
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(timeoutError());
+    });
     req.once('close', unhook);
     req.on('error', (e) => fail(new Error(describeError(e, url))));
     req.on('response', (res: http.IncomingMessage) => {
-      if (done) { res.destroy(); return; }
+      if (done) {
+        res.destroy();
+        return;
+      }
       const st = res.statusCode || 0;
       if (st >= 300 && st < 400 && st !== 304 && res.headers.location) {
         // Destroy the discarded redirect response immediately so a streaming redirect body cannot stay open.
         res.destroy();
         done = true;
         unhook();
-        if (hops >= MAX_REDIRECTS) { reject(new Error(`${redact(url)}: too many redirects`)); return; }
+        if (hops >= MAX_REDIRECTS) {
+          reject(new Error(`${redact(url)}: too many redirects`));
+          return;
+        }
         let next: string;
-        try { next = new URL(res.headers.location, url).href; } catch { reject(new Error('bad redirect')); return; }
-        if (u.protocol === 'https:' && next.startsWith('http:')) { reject(new Error(`${redact(url)} redirected from https to http: refused`)); return; }
+        try {
+          next = new URL(res.headers.location, url).href;
+        } catch {
+          reject(new Error('bad redirect'));
+          return;
+        }
+        if (u.protocol === 'https:' && next.startsWith('http:')) {
+          reject(new Error(`${redact(url)} redirected from https to http: refused`));
+          return;
+        }
         open(next, opts, hops + 1).then(resolve, reject);
         return;
       }
       // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the response's own idle timer: it ends with the response.
-      res.setTimeout(timeoutMs, () => { res.destroy(timeoutError()); });
+      res.setTimeout(timeoutMs, () => {
+        res.destroy(timeoutError());
+      });
       done = true;
       resolve({ res, url });
     });
@@ -176,29 +249,39 @@ export function readBody(res: http.IncomingMessage, max: number, url: string, si
     const fail = (e: Error): void => reject(signal?.aborted ? abortError() : e);
     res.on('data', (d: Buffer) => {
       n += d.length;
-      if (n > max) { res.destroy(); reject(new Error(`${redact(url)}: more than ${max} bytes`)); return; }
+      if (n > max) {
+        res.destroy();
+        reject(new Error(`${redact(url)}: more than ${max} bytes`));
+        return;
+      }
       parts.push(d);
     });
     res.on('end', () => resolve(Buffer.concat(parts, n)));
     res.on('error', (e) => fail(new Error(describeError(e, url))));
-    res.on('close', () => { if (!res.complete) fail(new Error(`${redact(url)}: the connection closed early`)); else resolve(Buffer.concat(parts, n)); });
+    res.on('close', () => {
+      if (!res.complete) fail(new Error(`${redact(url)}: the connection closed early`));
+      else resolve(Buffer.concat(parts, n));
+    });
   });
 }
 
 /** Throws the HTTP error for anything but 200 and 206, after draining the response. */
 export function expectOk(res: http.IncomingMessage, url: string): number {
   const st = res.statusCode || 0;
-  if (st !== 200 && st !== 206) { res.resume(); throw httpError(st, url); }
+  if (st !== 200 && st !== 206) {
+    res.resume();
+    throw httpError(st, url);
+  }
   return st;
 }
 
 // The byte range [start, end] is inclusive.
 export async function fetchRange(url: string, start?: number, end?: number, opts: NetOptions = {}): Promise<Fetched> {
-  const headers: Record<string, string> = start === undefined ? {} : { Range: `bytes=${start}-${end === undefined ? '' : end}` };
+  const headers: Record<string, string> =
+    start === undefined ? {} : { Range: `bytes=${start}-${end === undefined ? '' : end}` };
   const { res, url: final } = await open(url, { ...opts, headers });
   const st = expectOk(res, final);
-  const max = end !== undefined && start !== undefined && st === 206 ? end - start + 1 : (opts.maxBody || MAX_PLAYLIST);
+  const max = end !== undefined && start !== undefined && st === 206 ? end - start + 1 : opts.maxBody || MAX_PLAYLIST;
   const body = await readBody(res, max, final, opts.signal);
   return { status: st, headers: res.headers, body, url: final };
 }
-

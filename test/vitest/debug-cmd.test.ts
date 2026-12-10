@@ -1,16 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEBUG_COMMANDS, createDebugCommands } from '../../src/ts/debug-cmd';
 import type {
-  DebugClip, DebugCommandDeps, DebugContext, DebugMemento, DebugUri, DebugViewer, PickEntry,
+  DebugClip,
+  DebugCommandDeps,
+  DebugContext,
+  DebugMemento,
+  DebugUri,
+  DebugViewer,
+  PickEntry,
 } from '../../src/ts/debug-cmd';
 
 const sleeps = vi.hoisted(() => ({ pending: [] as Array<() => void> }));
 vi.mock('node:timers/promises', () => ({
-  setTimeout: (_ms: number, _value: unknown, options?: { signal?: AbortSignal }) => new Promise<void>((resolve, reject) => {
-    if (options?.signal?.aborted) { reject(new Error('The operation was aborted')); return; }
-    options?.signal?.addEventListener('abort', () => reject(new Error('The operation was aborted')), { once: true });
-    sleeps.pending.push(resolve);
-  }),
+  setTimeout: (_ms: number, _value: unknown, options?: { signal?: AbortSignal }) =>
+    new Promise<void>((resolve, reject) => {
+      if (options?.signal?.aborted) {
+        reject(new Error('The operation was aborted'));
+        return;
+      }
+      options?.signal?.addEventListener('abort', () => reject(new Error('The operation was aborted')), { once: true });
+      sleeps.pending.push(resolve);
+    }),
 }));
 
 const GLOBAL = Symbol('global target');
@@ -19,23 +29,42 @@ const parsedUri = (value: string): DebugUri => ({ kind: 'parsed', value });
 
 class FakeMemento implements DebugMemento {
   readonly values: Map<string, unknown>;
-  constructor(entries: Array<[string, unknown]> = []) { this.values = new Map(entries); }
-  keys(): readonly string[] { return [...this.values.keys()]; }
-  async update(key: string, value: unknown): Promise<void> { if (value === undefined) this.values.delete(key); else this.values.set(key, value); }
+  constructor(entries: Array<[string, unknown]> = []) {
+    this.values = new Map(entries);
+  }
+  keys(): readonly string[] {
+    return [...this.values.keys()];
+  }
+  async update(key: string, value: unknown): Promise<void> {
+    if (value === undefined) this.values.delete(key);
+    else this.values.set(key, value);
+  }
 }
 
-interface FakeViewer extends DebugViewer { readonly posted: Array<Readonly<Record<string, unknown>>> }
+interface FakeViewer extends DebugViewer {
+  readonly posted: Array<Readonly<Record<string, unknown>>>;
+}
 
-function makeViewer(init: {
-  title?: string; clips?: DebugClip[]; disposed?: boolean;
-  decoders?: Map<unknown, unknown>; addUri?: DebugViewer['addUri'];
-} = {}): FakeViewer {
+function makeViewer(
+  init: {
+    title?: string;
+    clips?: DebugClip[];
+    disposed?: boolean;
+    decoders?: Map<unknown, unknown>;
+    addUri?: DebugViewer['addUri'];
+  } = {},
+): FakeViewer {
   const posted: Array<Readonly<Record<string, unknown>>> = [];
   return {
     posted,
     disposed: init.disposed ?? false,
-    session: { title: init.title ?? 'clip.mp4', clips: init.clips ?? [{ id: 1, uri: fileUri('/v/clip.mp4'), kind: 'file' }] },
-    post: (message) => { posted.push(message); },
+    session: {
+      title: init.title ?? 'clip.mp4',
+      clips: init.clips ?? [{ id: 1, uri: fileUri('/v/clip.mp4'), kind: 'file' }],
+    },
+    post: (message) => {
+      posted.push(message);
+    },
     addUri: init.addUri ?? (async () => undefined),
     debugState: () => ({ title: init.title ?? 'clip.mp4' }),
     decoderOf: (id) => init.decoders?.get(id),
@@ -43,7 +72,12 @@ function makeViewer(init: {
 }
 
 class FakeRemoteStream {
-  proc: { signals: string[]; kill(signal: string): void } | null = { signals: [], kill(signal: string) { this.signals.push(signal); } };
+  proc: { signals: string[]; kill(signal: string): void } | null = {
+    signals: [],
+    kill(signal: string) {
+      this.signals.push(signal);
+    },
+  };
 }
 
 interface Harness {
@@ -70,7 +104,14 @@ interface Harness {
   readonly file: { readError: Error | null };
 }
 
-function harness(options: { logFile?: string; withoutOptional?: boolean; viewers?: FakeViewer[]; withoutWorkspaceState?: boolean } = {}): Harness {
+function harness(
+  options: {
+    logFile?: string;
+    withoutOptional?: boolean;
+    viewers?: FakeViewer[];
+    withoutWorkspaceState?: boolean;
+  } = {},
+): Harness {
   const logs: string[] = [];
   const executed: Harness['executed'] = [];
   const settings = new Map<string, unknown>();
@@ -112,40 +153,83 @@ function harness(options: { logFile?: string; withoutOptional?: boolean; viewers
           inspect: (key) => (settings.has(key) ? { globalValue: settings.get(key) } : {}),
           update: async (key, value, target) => {
             settingWrites.push({ key, value, target });
-            if (value === undefined) settings.delete(key); else settings.set(key, value);
+            if (value === undefined) settings.delete(key);
+            else settings.set(key, value);
           },
         }),
       },
-      env: { clipboard: { readText: async () => clipboard.text, writeText: async (value) => { clipboard.text = value; } } },
+      env: {
+        clipboard: {
+          readText: async () => clipboard.text,
+          writeText: async (value) => {
+            clipboard.text = value;
+          },
+        },
+      },
       window: {
         tabGroups: { all: tabGroups },
-        get activeTextEditor() { return editor.text === undefined ? undefined : { document: { getText: () => editor.text ?? '' } }; },
+        get activeTextEditor() {
+          return editor.text === undefined ? undefined : { document: { getText: () => editor.text ?? '' } };
+        },
       },
     },
     fs: {
-      watchFile: (path, _options, l) => { fsCalls.push(`watch ${path}`); listener = l; },
-      unwatchFile: (path) => { fsCalls.push(`unwatch ${path}`); },
-      readFile: (_path, _encoding, callback) => { if (file.readError) callback(file.readError, ''); else callback(null, text); },
-      writeFileSync: (path, data) => { fsCalls.push(`write ${path} ${JSON.stringify(data)}`); text = data; },
+      watchFile: (path, _options, l) => {
+        fsCalls.push(`watch ${path}`);
+        listener = l;
+      },
+      unwatchFile: (path) => {
+        fsCalls.push(`unwatch ${path}`);
+      },
+      readFile: (_path, _encoding, callback) => {
+        if (file.readError) callback(file.readError, '');
+        else callback(null, text);
+      },
+      writeFileSync: (path, data) => {
+        fsCalls.push(`write ${path} ${JSON.stringify(data)}`);
+        text = data;
+      },
     },
-    log: (message) => { logs.push(message); },
+    log: (message) => {
+      logs.push(message);
+    },
     logFile,
     viewers: options.viewers ?? [],
     remotestream: { RemoteStream: FakeRemoteStream },
-    setPickHook: (hook) => { hooks.push(hook); },
-    openUrl: async (_context, url, where) => { opened.push({ url, where }); if (url === 'bad') throw new Error('open failed'); },
-    openLink: async (uri) => { links.push(uri); },
-    resetTools: () => { counters.resetTools++; },
-    setCompareFiles: (list) => { compareFiles.push(list); },
-    ...(options.withoutOptional ? {} : {
-      popupShown: () => 2,
-      onboardingDecisions: () => 3,
-      onboardingPending: () => true,
-      resetOffers: () => { counters.resetOffers++; },
-      resetLinkSimulator: () => { counters.resetLink++; },
-      linkStats: () => ({ sent: 9 }),
-      replaceClip: async (viewer, index, uri) => { replaced.push({ viewer, index, uri }); return true; },
-    }),
+    setPickHook: (hook) => {
+      hooks.push(hook);
+    },
+    openUrl: async (_context, url, where) => {
+      opened.push({ url, where });
+      if (url === 'bad') throw new Error('open failed');
+    },
+    openLink: async (uri) => {
+      links.push(uri);
+    },
+    resetTools: () => {
+      counters.resetTools++;
+    },
+    setCompareFiles: (list) => {
+      compareFiles.push(list);
+    },
+    ...(options.withoutOptional
+      ? {}
+      : {
+          popupShown: () => 2,
+          onboardingDecisions: () => 3,
+          onboardingPending: () => true,
+          resetOffers: () => {
+            counters.resetOffers++;
+          },
+          resetLinkSimulator: () => {
+            counters.resetLink++;
+          },
+          linkStats: () => ({ sent: 9 }),
+          replaceClip: async (viewer, index, uri) => {
+            replaced.push({ viewer, index, uri });
+            return true;
+          },
+        }),
   };
   const commands = createDebugCommands(deps);
   commands.install(context);
@@ -154,14 +238,38 @@ function harness(options: { logFile?: string; withoutOptional?: boolean; viewers
     listener?.();
   };
   return {
-    logs, executed, context, globalState, workspaceState, settings, settingWrites, hooks, counters, compareFiles, opened, links, fsCalls,
-    clipboard, send, commands, rejecting, tabGroups, editor, replaced, file,
+    logs,
+    executed,
+    context,
+    globalState,
+    workspaceState,
+    settings,
+    settingWrites,
+    hooks,
+    counters,
+    compareFiles,
+    opened,
+    links,
+    fsCalls,
+    clipboard,
+    send,
+    commands,
+    rejecting,
+    tabGroups,
+    editor,
+    replaced,
+    file,
   };
 }
 
-const flush = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+const flush = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 
-afterEach(() => { sleeps.pending.length = 0; });
+afterEach(() => {
+  sleeps.pending.length = 0;
+});
 
 describe('install', () => {
   it('watches nothing without a log file', () => {
@@ -206,7 +314,12 @@ describe('install', () => {
     const viewer = makeViewer();
     const h = harness({ viewers: [viewer] });
     h.send('5', 'null', '[1]', '"text"');
-    expect(h.logs).toEqual(['bad debug command: 5', 'bad debug command: null', 'bad debug command: [1]', 'bad debug command: "text"']);
+    expect(h.logs).toEqual([
+      'bad debug command: 5',
+      'bad debug command: null',
+      'bad debug command: [1]',
+      'bad debug command: "text"',
+    ]);
     expect(viewer.posted).toEqual([]);
   });
 
@@ -233,7 +346,10 @@ describe('command allowlist', () => {
 
   it('runs an allowlisted command, with a file URI for arg', () => {
     const h = harness();
-    h.send({ command: 'videoPreviewEnhanced.openWith', arg: '/v/a.mkv' }, { command: 'workbench.action.closeActiveEditor' });
+    h.send(
+      { command: 'videoPreviewEnhanced.openWith', arg: '/v/a.mkv' },
+      { command: 'workbench.action.closeActiveEditor' },
+    );
     expect(h.executed).toEqual([
       { command: 'videoPreviewEnhanced.openWith', args: [fileUri('/v/a.mkv')] },
       { command: 'workbench.action.closeActiveEditor', args: [undefined] },
@@ -242,7 +358,11 @@ describe('command allowlist', () => {
 
   it('refuses a command off the list and logs it', () => {
     const h = harness();
-    h.send({ command: 'videoPreviewEnhanced.makeDefault' }, { command: 'workbench.action.openSettings' }, { command: 42 });
+    h.send(
+      { command: 'videoPreviewEnhanced.makeDefault' },
+      { command: 'workbench.action.openSettings' },
+      { command: 42 },
+    );
     expect(h.executed).toEqual([]);
     expect(h.logs).toEqual([
       'debug command not allowed: videoPreviewEnhanced.makeDefault',
@@ -302,7 +422,12 @@ describe('messages to the viewers', () => {
 describe('opening', () => {
   it('opens a URL where asked and defaults to the active group', async () => {
     const h = harness();
-    h.send({ openUrl: 'https://example.com/a.mp4' }, { openUrl: 'u2', where: 'side' }, { openUrl: 'u3', where: 'window' }, { openUrl: 'u4', where: 'elsewhere' });
+    h.send(
+      { openUrl: 'https://example.com/a.mp4' },
+      { openUrl: 'u2', where: 'side' },
+      { openUrl: 'u3', where: 'window' },
+      { openUrl: 'u4', where: 'elsewhere' },
+    );
     await flush();
     expect(h.opened).toEqual([
       { url: 'https://example.com/a.mp4', where: 'active' },
@@ -329,7 +454,10 @@ describe('opening', () => {
 
   it('opens a file as a preview without taking focus by default', async () => {
     const h = harness();
-    h.send({ id: 'f1', openFile: '/v/a.mp4' }, { id: 'f2', openFile: '/v/b.mp4', preview: false, preserveFocus: false });
+    h.send(
+      { id: 'f1', openFile: '/v/a.mp4' },
+      { id: 'f2', openFile: '/v/b.mp4', preview: false, preserveFocus: false },
+    );
     await flush();
     expect(h.executed).toEqual([
       { command: 'vscode.open', args: [fileUri('/v/a.mp4'), { preview: true, preserveFocus: true }] },
@@ -371,7 +499,12 @@ describe('compare', () => {
   it('starts a compare from a list of files', () => {
     const h = harness();
     h.send({ compareFiles: ['/v/a.mp4', '/v/b.mp4'] });
-    expect(h.executed).toEqual([{ command: 'videoPreviewEnhanced.compare', args: [fileUri('/v/a.mp4'), [fileUri('/v/a.mp4'), fileUri('/v/b.mp4')]] }]);
+    expect(h.executed).toEqual([
+      {
+        command: 'videoPreviewEnhanced.compare',
+        args: [fileUri('/v/a.mp4'), [fileUri('/v/a.mp4'), fileUri('/v/b.mp4')]],
+      },
+    ]);
   });
 
   it('runs startCompare and addToCompare with the first file and, for several, the list', async () => {
@@ -380,7 +513,10 @@ describe('compare', () => {
     await flush();
     expect(h.executed).toEqual([
       { command: 'videoPreviewEnhanced.startCompare', args: [fileUri('/v/a.mp4'), undefined] },
-      { command: 'videoPreviewEnhanced.addToCompare', args: [fileUri('/v/a.mp4'), [fileUri('/v/a.mp4'), fileUri('/v/b.mp4')]] },
+      {
+        command: 'videoPreviewEnhanced.addToCompare',
+        args: [fileUri('/v/a.mp4'), [fileUri('/v/a.mp4'), fileUri('/v/b.mp4')]],
+      },
     ]);
     expect(h.logs).toEqual(['debug done s1 startCompare', 'debug done s2 addToCompare']);
   });
@@ -405,7 +541,11 @@ describe('compare', () => {
     h.send({ pickCompare: 'second' });
     const hook = h.hooks[0];
     expect(hook).toBeTypeOf('function');
-    const items: PickEntry[] = [{ label: 'first.mp4', uri: 'u1' }, { label: 'second.mp4', uri: 'u2' }, { label: 'second (browse)' }];
+    const items: PickEntry[] = [
+      { label: 'first.mp4', uri: 'u1' },
+      { label: 'second.mp4', uri: 'u2' },
+      { label: 'second (browse)' },
+    ];
     await expect(hook?.(items)).resolves.toBe(items[1]);
     expect(h.hooks[1]).toBeNull();
     expect(h.logs).toEqual(['debug comparepick ["first.mp4","second.mp4","second (browse)"]']);
@@ -419,16 +559,33 @@ describe('compare', () => {
 
   it('adds files to every comparing viewer, duplicates allowed', async () => {
     const calls: Array<{ uri: DebugUri; allowDuplicate: boolean }> = [];
-    const comparing = makeViewer({ clips: [{ id: 1 }, { id: 2 }], addUri: async (uri, o) => { calls.push({ uri, allowDuplicate: o.allowDuplicate }); } });
-    const single = makeViewer({ addUri: async () => { throw new Error('must not be called'); } });
+    const comparing = makeViewer({
+      clips: [{ id: 1 }, { id: 2 }],
+      addUri: async (uri, o) => {
+        calls.push({ uri, allowDuplicate: o.allowDuplicate });
+      },
+    });
+    const single = makeViewer({
+      addUri: async () => {
+        throw new Error('must not be called');
+      },
+    });
     const h = harness({ viewers: [comparing, single] });
     h.send({ compareAdd: ['/v/a.mp4', '/v/b.mp4'] });
     await flush();
-    expect(calls).toEqual([{ uri: fileUri('/v/a.mp4'), allowDuplicate: true }, { uri: fileUri('/v/b.mp4'), allowDuplicate: true }]);
+    expect(calls).toEqual([
+      { uri: fileUri('/v/a.mp4'), allowDuplicate: true },
+      { uri: fileUri('/v/b.mp4'), allowDuplicate: true },
+    ]);
   });
 
   it('logs an addUri failure', async () => {
-    const comparing = makeViewer({ clips: [{ id: 1 }, { id: 2 }], addUri: async () => { throw new Error('too many'); } });
+    const comparing = makeViewer({
+      clips: [{ id: 1 }, { id: 2 }],
+      addUri: async () => {
+        throw new Error('too many');
+      },
+    });
     const h = harness({ viewers: [comparing] });
     h.send({ compareAdd: ['/v/a.mp4'] });
     await flush();
@@ -454,12 +611,20 @@ describe('compare', () => {
   });
 
   it('compares with the first file-kind clip of the named viewer and remembers the picks', async () => {
-    const viewer = makeViewer({ title: 'A.mp4', clips: [{ id: 1, kind: 'url', uri: fileUri('/skip') }, { id: 2, kind: 'file', uri: fileUri('/v/a.mp4') }] });
+    const viewer = makeViewer({
+      title: 'A.mp4',
+      clips: [
+        { id: 1, kind: 'url', uri: fileUri('/skip') },
+        { id: 2, kind: 'file', uri: fileUri('/v/a.mp4') },
+      ],
+    });
     const h = harness({ viewers: [viewer] });
     h.send({ compareWith: ['/v/b.mp4'], name: 'A', t: '2.5' });
     await flush();
     expect(h.compareFiles).toEqual([[fileUri('/v/b.mp4')]]);
-    expect(h.executed).toEqual([{ command: 'videoPreviewEnhanced.compareWith', args: [fileUri('/v/a.mp4'), { t: 2.5 }] }]);
+    expect(h.executed).toEqual([
+      { command: 'videoPreviewEnhanced.compareWith', args: [fileUri('/v/a.mp4'), { t: 2.5 }] },
+    ]);
   });
 
   it('does nothing for compareWith when no viewer has a file clip', async () => {
@@ -504,7 +669,10 @@ describe('settings and environment', () => {
     h.settings.set('b', 'old');
     h.send({ id: 3, settings: { a: 1, b: null } });
     await flush();
-    expect(h.settingWrites).toEqual([{ key: 'a', value: 1, target: GLOBAL }, { key: 'b', value: undefined, target: GLOBAL }]);
+    expect(h.settingWrites).toEqual([
+      { key: 'a', value: 1, target: GLOBAL },
+      { key: 'b', value: undefined, target: GLOBAL },
+    ]);
     expect(h.logs).toEqual(['debug done 3 settings']);
   });
 
@@ -656,11 +824,18 @@ describe('tabs and host state', () => {
   it('logs the tab labels, activity and view types, an empty one for a plain editor', () => {
     const h = harness();
     h.tabGroups.push(
-      { tabs: [{ label: 'a.mp4', isActive: true, input: { viewType: 'mainThreadWebview-videoPreviewEnhanced.player' } }, { label: 'notes.md', isActive: false, input: {} }] },
+      {
+        tabs: [
+          { label: 'a.mp4', isActive: true, input: { viewType: 'mainThreadWebview-videoPreviewEnhanced.player' } },
+          { label: 'notes.md', isActive: false, input: {} },
+        ],
+      },
       { tabs: [] },
     );
     h.send({ tabs: true });
-    expect(h.logs).toEqual(['tabs [[{"label":"a.mp4","active":true,"viewType":"mainThreadWebview-videoPreviewEnhanced.player"},{"label":"notes.md","active":false,"viewType":""}],[]]']);
+    expect(h.logs).toEqual([
+      'tabs [[{"label":"a.mp4","active":true,"viewType":"mainThreadWebview-videoPreviewEnhanced.player"},{"label":"notes.md","active":false,"viewType":""}],[]]',
+    ]);
   });
 
   it('logs the flat tab list for action tabs, without the view type', () => {
@@ -672,16 +847,24 @@ describe('tabs and host state', () => {
 
   it('reports the host state: tabs, pid, onboarding, link stats and the viewers', () => {
     const h = harness({ viewers: [makeViewer({ title: 'a.mp4' }), makeViewer({ title: 'b.mp4' })] });
-    h.tabGroups.push({ tabs: [
-      { label: 'a.mp4', isActive: true, input: { viewType: 'videoPreviewEnhanced.player' } },
-      { label: 'x', isActive: false, input: { viewType: 'other.viewer' } },
-      { label: 'y', isActive: false },
-    ] });
+    h.tabGroups.push({
+      tabs: [
+        { label: 'a.mp4', isActive: true, input: { viewType: 'videoPreviewEnhanced.player' } },
+        { label: 'x', isActive: false, input: { viewType: 'other.viewer' } },
+        { label: 'y', isActive: false },
+      ],
+    });
     h.send({ id: 'hs', hostState: true, name: 'a.mp' });
     const state = JSON.parse((h.logs[0] ?? '').slice('debug host '.length)) as Record<string, unknown>;
     expect(state).toMatchObject({
-      id: 'hs', hostPid: process.pid, popupShown: 2, onboardingDecisions: 3, onboardingPending: true,
-      restoredTabs: ['a.mp4'], link: { sent: 9 }, viewers: [{ title: 'a.mp4' }],
+      id: 'hs',
+      hostPid: process.pid,
+      popupShown: 2,
+      onboardingDecisions: 3,
+      onboardingPending: true,
+      restoredTabs: ['a.mp4'],
+      link: { sent: 9 },
+      viewers: [{ title: 'a.mp4' }],
     });
     expect(state.tabs).toEqual([
       { label: 'a.mp4', active: true, viewType: 'videoPreviewEnhanced.player' },
@@ -694,7 +877,13 @@ describe('tabs and host state', () => {
     const h = harness({ withoutOptional: true });
     h.send({ id: 'hs', hostState: true });
     expect(JSON.parse((h.logs[0] ?? '').slice('debug host '.length))).toMatchObject({
-      popupShown: 0, onboardingDecisions: 0, onboardingPending: false, link: null, viewers: [], tabs: [], restoredTabs: [],
+      popupShown: 0,
+      onboardingDecisions: 0,
+      onboardingPending: false,
+      link: null,
+      viewers: [],
+      tabs: [],
+      restoredTabs: [],
     });
   });
 });
@@ -704,8 +893,19 @@ describe('remoteStreamKill', () => {
     const remote = new FakeRemoteStream();
     const local = { proc: { kill: vi.fn() } };
     const other = new FakeRemoteStream();
-    const viewer = makeViewer({ title: 'a.mp4', clips: [{ id: 1 }, { id: 2 }, { id: 3 }], decoders: new Map<unknown, unknown>([[1, remote], [2, local]]) });
-    const otherViewer = makeViewer({ title: 'b.mp4', clips: [{ id: 1 }], decoders: new Map<unknown, unknown>([[1, other]]) });
+    const viewer = makeViewer({
+      title: 'a.mp4',
+      clips: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      decoders: new Map<unknown, unknown>([
+        [1, remote],
+        [2, local],
+      ]),
+    });
+    const otherViewer = makeViewer({
+      title: 'b.mp4',
+      clips: [{ id: 1 }],
+      decoders: new Map<unknown, unknown>([[1, other]]),
+    });
     const h = harness({ viewers: [viewer, otherViewer] });
     h.send({ action: 'remoteStreamKill', name: 'a.mp4' });
     expect(remote.proc?.signals).toEqual(['SIGKILL']);
@@ -735,25 +935,40 @@ describe('defaultKeybindings', () => {
     const h = harness();
     h.editor.text = file;
     h.send({ id: 'kb', action: 'defaultKeybindings', keys: ['SPACE', 'ctrl+k'] });
-    await vi.waitFor(() => { expect(sleeps.pending).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(sleeps.pending).toHaveLength(1);
+    });
     sleeps.pending.shift()?.();
-    await vi.waitFor(() => { expect(h.logs).toHaveLength(1); });
-    const report = JSON.parse((h.logs[0] ?? '').slice('debug keybindings '.length)) as { id: string; size: number; found: unknown[] };
+    await vi.waitFor(() => {
+      expect(h.logs).toHaveLength(1);
+    });
+    const report = JSON.parse((h.logs[0] ?? '').slice('debug keybindings '.length)) as {
+      id: string;
+      size: number;
+      found: unknown[];
+    };
     expect(report.id).toBe('kb');
     expect(report.size).toBe(file.length);
     expect(report.found).toEqual([
       { key: 'space', command: 'videoPreviewEnhanced.toggle', when: '' },
       { key: 'ctrl+k ctrl+s', command: 'workbench.action.openGlobalKeybindings', when: 'a \\"quoted\\" b' },
     ]);
-    expect(h.executed.map((e) => e.command)).toEqual(['workbench.action.openDefaultKeybindingsFile', 'workbench.action.closeActiveEditor']);
+    expect(h.executed.map((e) => e.command)).toEqual([
+      'workbench.action.openDefaultKeybindingsFile',
+      'workbench.action.closeActiveEditor',
+    ]);
   });
 
   it('reports an empty list when no editor is open', async () => {
     const h = harness();
     h.send({ id: 'kb2', action: 'defaultKeybindings' });
-    await vi.waitFor(() => { expect(sleeps.pending).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(sleeps.pending).toHaveLength(1);
+    });
     sleeps.pending.shift()?.();
-    await vi.waitFor(() => { expect(h.logs).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(h.logs).toHaveLength(1);
+    });
     expect(h.logs[0]).toBe('debug keybindings {"id":"kb2","size":0,"found":[]}');
   });
 
@@ -761,16 +976,22 @@ describe('defaultKeybindings', () => {
     const h = harness();
     h.rejecting.add('workbench.action.openDefaultKeybindingsFile');
     h.send({ action: 'defaultKeybindings' });
-    await vi.waitFor(() => { expect(h.logs).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(h.logs).toHaveLength(1);
+    });
     expect(h.logs[0]).toBe('debug keybindings failed: workbench.action.openDefaultKeybindingsFile refused');
   });
 
   it('gives up waiting when the extension is disposed mid-command', async () => {
     const h = harness();
     h.send({ action: 'defaultKeybindings' });
-    await vi.waitFor(() => { expect(sleeps.pending).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(sleeps.pending).toHaveLength(1);
+    });
     h.context.subscriptions[0]?.dispose();
-    await vi.waitFor(() => { expect(h.logs).toHaveLength(1); });
+    await vi.waitFor(() => {
+      expect(h.logs).toHaveLength(1);
+    });
     expect(h.logs[0]).toBe('debug keybindings failed: The operation was aborted');
     expect(h.executed.map((e) => e.command)).toEqual(['workbench.action.openDefaultKeybindingsFile']);
   });

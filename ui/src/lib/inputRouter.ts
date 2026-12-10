@@ -5,18 +5,46 @@ const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Ho
 
 const TEXT_INPUT_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const INTERACTIVE_SELECTOR = [
-  'button', 'a[href]', 'summary', '[role="button"]', '[role="switch"]', '[role="checkbox"]', '[role="radio"]',
-  '[role="menuitem"]', '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="option"]', '[role="tab"]',
-  '[role="slider"]', '[role="separator"][tabindex]',
+  'button',
+  'a[href]',
+  'summary',
+  '[role="button"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="tab"]',
+  '[role="slider"]',
+  '[role="separator"][tabindex]',
 ].join(', ');
 const NAV_WIDGET_SELECTOR = [
-  '[role="slider"]', '[role="radiogroup"]', '[role="radio"]', '[role="menu"]', '[role="menuitem"]',
-  '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="listbox"]', '[role="option"]',
-  '[role="tablist"]', '[role="tab"]', '[role="separator"][tabindex]', '[data-vpe-panel]',
+  '[role="slider"]',
+  '[role="radiogroup"]',
+  '[role="radio"]',
+  '[role="menu"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="listbox"]',
+  '[role="option"]',
+  '[role="tablist"]',
+  '[role="tab"]',
+  '[role="separator"][tabindex]',
+  '[data-vpe-panel]',
 ].join(', ');
 const WHEEL_SURFACE_SELECTOR = [
-  '[data-vpe-wheel-surface]', '[data-vpe-panel]', '[data-shortcuts-backdrop]', '[role="dialog"]',
-  '[role="menu"]', '[role="listbox"]', '[data-folder-rail]', '[data-notice]', '[data-lifecycle="error"]',
+  '[data-vpe-wheel-surface]',
+  '[data-vpe-panel]',
+  '[data-shortcuts-backdrop]',
+  '[role="dialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-folder-rail]',
+  '[data-notice]',
+  '[data-lifecycle="error"]',
 ].join(', ');
 
 export interface ModalClaim {
@@ -113,4 +141,3 @@ export function ownsPlayerWheel(event: WheelEvent): boolean {
   const el = targetElement(event.target);
   return Boolean(el?.closest(WHEEL_SURFACE_SELECTOR));
 }
-

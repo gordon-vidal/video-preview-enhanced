@@ -1,9 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  PosixTreeKiller, ProcessRunner, WindowsTreeKiller, treeKillerFor,
-} from '../../src/ts/process-runner';
+import { PosixTreeKiller, ProcessRunner, WindowsTreeKiller, treeKillerFor } from '../../src/ts/process-runner';
 import type { RunLimits, RunResult, Spawn, TreeKiller } from '../../src/ts/process-runner';
 
 class FakeStream extends EventEmitter {
@@ -17,9 +15,13 @@ class FakeChild extends EventEmitter {
   readonly kill = vi.fn((_signal?: NodeJS.Signals) => true);
   readonly unref = vi.fn();
 
-  constructor(readonly pid: number | undefined) { super(); }
+  constructor(readonly pid: number | undefined) {
+    super();
+  }
 
-  asChild(): ChildProcess { return this as unknown as ChildProcess; }
+  asChild(): ChildProcess {
+    return this as unknown as ChildProcess;
+  }
 
   /** A process that ends and whose pipes close with it. */
   end(code: number | null, signal: NodeJS.Signals | null = null): void {
@@ -57,7 +59,9 @@ async function afterDrainCheck(ms: number): Promise<void> {
 
 const request = { command: 'ffprobe', args: ['-v', 'error'], timeoutMs: 1000 };
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(() => {
   expect(vi.getTimerCount()).toBe(0);
   vi.useRealTimers();
@@ -70,9 +74,18 @@ describe('ProcessRunner', () => {
     child.stdout.emit('data', Buffer.from('ok'));
     child.stderr.emit('data', 'warn');
     child.end(0);
-    await expect(done).resolves.toEqual<RunResult>({ kind: 'exited', code: 0, signal: null, stdout: 'ok', stderr: 'warn' });
-    expect(spawn).toHaveBeenCalledExactlyOnceWith('ffprobe', ['-v', 'error'],
-      expect.objectContaining<SpawnOptions>({ stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: false }));
+    await expect(done).resolves.toEqual<RunResult>({
+      kind: 'exited',
+      code: 0,
+      signal: null,
+      stdout: 'ok',
+      stderr: 'warn',
+    });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      'ffprobe',
+      ['-v', 'error'],
+      expect.objectContaining<SpawnOptions>({ stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: false }),
+    );
   });
 
   it('asks the tree to stop on timeout and kills it after the grace period', async () => {
@@ -117,7 +130,13 @@ describe('ProcessRunner', () => {
   });
 
   it('reports a spawn that throws or fails before a pid', async () => {
-    const thrower = new ProcessRunner(() => { throw new Error('ENOENT'); }, new FakeKiller(), LIMITS);
+    const thrower = new ProcessRunner(
+      () => {
+        throw new Error('ENOENT');
+      },
+      new FakeKiller(),
+      LIMITS,
+    );
     await expect(thrower.run(request)).resolves.toMatchObject({ kind: 'spawnFailed', error: new Error('ENOENT') });
 
     const child = new FakeChild(undefined);
@@ -159,7 +178,9 @@ describe('tree killers', () => {
     new PosixTreeKiller(send).terminate(child.asChild());
     expect(send).toHaveBeenCalledWith(-77, 'SIGTERM');
 
-    send.mockImplementation(() => { throw new Error('ESRCH'); });
+    send.mockImplementation(() => {
+      throw new Error('ESRCH');
+    });
     new PosixTreeKiller(send).kill(child.asChild());
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
   });
@@ -173,8 +194,10 @@ describe('tree killers', () => {
     expect(killer.ownProcessGroup).toBe(false);
 
     killer.kill(child.asChild());
-    expect(spawn).toHaveBeenCalledWith('D:\\Win\\System32\\taskkill.exe', ['/T', '/F', '/PID', '55'],
-      { stdio: 'ignore', windowsHide: true });
+    expect(spawn).toHaveBeenCalledWith('D:\\Win\\System32\\taskkill.exe', ['/T', '/F', '/PID', '55'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
     expect(child.kill).not.toHaveBeenCalled();
     taskkill.emit('exit', 128);
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');

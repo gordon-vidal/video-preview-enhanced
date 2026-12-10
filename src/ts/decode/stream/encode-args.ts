@@ -42,27 +42,46 @@ export function encodeArgs(s: StreamView, t: number, audio: boolean, opts: ArgsO
     return buildDirectStreamArgs({ file: s.file, streamIndex: v.index, startTime: t });
   }
   const cap = s.activeCapKbps();
-  const pipe = audio ? { pre: [], vf: '', encArgs: [], mode: 'cpu', tonemap: null, gpuDecode: undefined } : buildVideoPipeline({
-    encoder: s.encoder,
-    device: s.device,
-    decodeMethod: s.decodeMethod,
-    gpuFilters: s.tools && s.tools.gpuFilters ? s.tools.gpuFilters : null,
-    video: v,
-    w: quick ? quickSize(s.w) : size ? size.w : s.w,
-    h: quick ? quickSize(s.h) : size ? size.h : s.h,
-    fps: s.fps,
-    maxKbps: cap,
-    gopS: s.playing && !warm ? PLAY_GOP_S : PAUSED_GOP_S,
-    sharp,
-    firstKeyBits,
-    badTonemap: s.badTonemap,
-  });
-  if (!audio) { s.pipelineMode = pipe.mode; s.tonemapKind = pipe.tonemap; s.gpuDecode = !!pipe.gpuDecode; }
+  const pipe = audio
+    ? { pre: [], vf: '', encArgs: [], mode: 'cpu', tonemap: null, gpuDecode: undefined }
+    : buildVideoPipeline({
+        encoder: s.encoder,
+        device: s.device,
+        decodeMethod: s.decodeMethod,
+        gpuFilters: s.tools && s.tools.gpuFilters ? s.tools.gpuFilters : null,
+        video: v,
+        w: quick ? quickSize(s.w) : size ? size.w : s.w,
+        h: quick ? quickSize(s.h) : size ? size.h : s.h,
+        fps: s.fps,
+        maxKbps: cap,
+        gopS: s.playing && !warm ? PLAY_GOP_S : PAUSED_GOP_S,
+        sharp,
+        firstKeyBits,
+        badTonemap: s.badTonemap,
+      });
+  if (!audio) {
+    s.pipelineMode = pipe.mode;
+    s.tonemapKind = pipe.tonemap;
+    s.gpuDecode = !!pipe.gpuDecode;
+  }
   const args = ['-hide_banner', '-nostdin', '-v', 'error', ...pipe.pre];
   if (warm) {
-    args.push(...WARM_INPUT, '-map', '0:v:0', '-vf', `${warmSelect(s.fps)},${pipe.vf}`, '-fps_mode', 'passthrough',
-      ...pipe.encArgs, ...warmKeyArgs(s.encoder, PAUSED_GOP_S, s.fps), ...BT709,
-      '-bsf:v', 'h264_metadata=aud=insert', ...WARM_OUTPUT, 'pipe:1');
+    args.push(
+      ...WARM_INPUT,
+      '-map',
+      '0:v:0',
+      '-vf',
+      `${warmSelect(s.fps)},${pipe.vf}`,
+      '-fps_mode',
+      'passthrough',
+      ...pipe.encArgs,
+      ...warmKeyArgs(s.encoder, PAUSED_GOP_S, s.fps),
+      ...BT709,
+      '-bsf:v',
+      'h264_metadata=aud=insert',
+      ...WARM_OUTPUT,
+      'pipe:1',
+    );
     return args;
   }
   // Video: from the keyframe at or before t, never the one before it (transcode_args.ts seekArgs).
@@ -71,13 +90,35 @@ export function encodeArgs(s: StreamView, t: number, audio: boolean, opts: ArgsO
   args.push(...seek.input, '-noautorotate', '-protocol_whitelist', 'file', '-i', s.file);
   // Separate processes: a full PCM pipe must not stall video, nor a video encoder change move the audio clock.
   if (audio) {
-    return args.concat('-map', `0:${s.pr.audio?.index}`, '-af', `aresample=${AUDIO_RATE}:async=1:first_pts=0`,
-      '-ac', '2', '-ar', String(AUDIO_RATE), ...(s.audioEncoder
-        ? [...opusArgs(s.audioEncoder), '-page_duration', '20000', '-f', 'opus'] : ['-f', 's16le']), 'pipe:1');
+    return args.concat(
+      '-map',
+      `0:${s.pr.audio?.index}`,
+      '-af',
+      `aresample=${AUDIO_RATE}:async=1:first_pts=0`,
+      '-ac',
+      '2',
+      '-ar',
+      String(AUDIO_RATE),
+      ...(s.audioEncoder ? [...opusArgs(s.audioEncoder), '-page_duration', '20000', '-f', 'opus'] : ['-f', 's16le']),
+      'pipe:1',
+    );
   }
-  args.push('-map', `0:${v.index}`, '-vf', seek.vf ? `${seek.vf},${pipe.vf}` : pipe.vf,
-    ...(s.tools && s.tools.legacy ? ['-vsync', 'cfr'] : ['-fps_mode', 'cfr']), '-r', String(s.fps), ...pipe.encArgs,
-    ...BT709, '-bsf:v', 'h264_metadata=aud=insert', '-f', 'h264', 'pipe:1');
+  args.push(
+    '-map',
+    `0:${v.index}`,
+    '-vf',
+    seek.vf ? `${seek.vf},${pipe.vf}` : pipe.vf,
+    ...(s.tools && s.tools.legacy ? ['-vsync', 'cfr'] : ['-fps_mode', 'cfr']),
+    '-r',
+    String(s.fps),
+    ...pipe.encArgs,
+    ...BT709,
+    '-bsf:v',
+    'h264_metadata=aud=insert',
+    '-f',
+    'h264',
+    'pipe:1',
+  );
   return args;
 }
 
@@ -85,6 +126,15 @@ export function encodeArgs(s: StreamView, t: number, audio: boolean, opts: ArgsO
 export function cacheConfiguration(s: StreamView): string {
   // Direct Stream can have B-frame DTS/PTS reorder: only transcode regions go in the GOP LRU cache.
   if (s.pipelineMode === 'direct-stream') return '';
-  return JSON.stringify([s.w, s.h, s.activeCapKbps(), s.tier, s.maxBitrateMbps,
-    s.pipelineMode, s.audioEncoder, s.encoder, s.tonemapKind]);
+  return JSON.stringify([
+    s.w,
+    s.h,
+    s.activeCapKbps(),
+    s.tier,
+    s.maxBitrateMbps,
+    s.pipelineMode,
+    s.audioEncoder,
+    s.encoder,
+    s.tonemapKind,
+  ]);
 }

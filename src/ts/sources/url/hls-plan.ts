@@ -55,13 +55,25 @@ async function mediaPlaylist(url: string, opts: NetOptions): Promise<{ p: MediaP
   return { p, url: r.url };
 }
 
-export async function hlsOpen(info: PlaylistSource, opts: NetOptions = {},
-  { pick = 'auto', view = null, maxHeight = 1080, rates = defaultRateMemory }: PlanChoice = {}): Promise<HlsPlan> {
+export async function hlsOpen(
+  info: PlaylistSource,
+  opts: NetOptions = {},
+  { pick = 'auto', view = null, maxHeight = 1080, rates = defaultRateMemory }: PlanChoice = {},
+): Promise<HlsPlan> {
   const top = parseM3u8(info.text ?? '', info.url);
   if (!top.master) {
     return {
-      url: info.url, master: null, variants: [], index: -1, variant: null, auto: true, throughput: 0, playlist: top,
-      playlistUrl: info.url, live: top.live, drm: top.drm,
+      url: info.url,
+      master: null,
+      variants: [],
+      index: -1,
+      variant: null,
+      auto: true,
+      throughput: 0,
+      playlist: top,
+      playlistUrl: info.url,
+      live: top.live,
+      drm: top.drm,
     };
   }
   const variants = top.variants;
@@ -79,15 +91,32 @@ export async function hlsOpen(info: PlaylistSource, opts: NetOptions = {},
   let got = await mediaPlaylist(at(i).url, opts);
   let throughput = rates.rateFor(info.url);
   if (auto && variants.length > 1 && !throughput && !got.p.live && !got.p.drm) {
-    try { throughput = await measureRate(got.p, opts, rates); } catch (e) { if (isAbort(e)) throw e; throughput = 0; }
+    try {
+      throughput = await measureRate(got.p, opts, rates);
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throughput = 0;
+    }
     if (throughput) {
       const j = indexOf(throughput);
-      if (j !== i) { i = j; got = await mediaPlaylist(at(i).url, opts); }
+      if (j !== i) {
+        i = j;
+        got = await mediaPlaylist(at(i).url, opts);
+      }
     }
   }
   return {
-    url: info.url, master: top, variants, index: i, variant: at(i), auto, throughput, playlist: got.p, playlistUrl: got.url,
-    live: !!got.p.live, drm: top.drm || got.p.drm || '',
+    url: info.url,
+    master: top,
+    variants,
+    index: i,
+    variant: at(i),
+    auto,
+    throughput,
+    playlist: got.p,
+    playlistUrl: got.url,
+    live: !!got.p.live,
+    drm: top.drm || got.p.drm || '',
   };
 }
 

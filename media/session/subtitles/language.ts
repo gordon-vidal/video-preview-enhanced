@@ -1,10 +1,65 @@
 /** Intl.DisplayNames does not know the ISO 639-2 bibliographic codes. */
 const ISO3: Readonly<Record<string, string>> = {
-  eng: 'en', ger: 'de', deu: 'de', fre: 'fr', fra: 'fr', spa: 'es', ita: 'it', por: 'pt', rus: 'ru', jpn: 'ja', chi: 'zh', zho: 'zh',
-  kor: 'ko', dut: 'nl', nld: 'nl', swe: 'sv', nor: 'no', nob: 'nb', dan: 'da', fin: 'fi', pol: 'pl', cze: 'cs', ces: 'cs', hun: 'hu',
-  tur: 'tr', ara: 'ar', heb: 'he', gre: 'el', ell: 'el', hin: 'hi', tha: 'th', vie: 'vi', ukr: 'uk', rum: 'ro', ron: 'ro', ind: 'id',
-  may: 'ms', msa: 'ms', bul: 'bg', hrv: 'hr', srp: 'sr', slv: 'sl', slo: 'sk', slk: 'sk', est: 'et', lav: 'lv', lit: 'lt', per: 'fa',
-  fas: 'fa', cat: 'ca', glg: 'gl', baq: 'eu', eus: 'eu', ice: 'is', isl: 'is', fil: 'fil', tam: 'ta', tel: 'te', ben: 'bn', urd: 'ur',
+  eng: 'en',
+  ger: 'de',
+  deu: 'de',
+  fre: 'fr',
+  fra: 'fr',
+  spa: 'es',
+  ita: 'it',
+  por: 'pt',
+  rus: 'ru',
+  jpn: 'ja',
+  chi: 'zh',
+  zho: 'zh',
+  kor: 'ko',
+  dut: 'nl',
+  nld: 'nl',
+  swe: 'sv',
+  nor: 'no',
+  nob: 'nb',
+  dan: 'da',
+  fin: 'fi',
+  pol: 'pl',
+  cze: 'cs',
+  ces: 'cs',
+  hun: 'hu',
+  tur: 'tr',
+  ara: 'ar',
+  heb: 'he',
+  gre: 'el',
+  ell: 'el',
+  hin: 'hi',
+  tha: 'th',
+  vie: 'vi',
+  ukr: 'uk',
+  rum: 'ro',
+  ron: 'ro',
+  ind: 'id',
+  may: 'ms',
+  msa: 'ms',
+  bul: 'bg',
+  hrv: 'hr',
+  srp: 'sr',
+  slv: 'sl',
+  slo: 'sk',
+  slk: 'sk',
+  est: 'et',
+  lav: 'lv',
+  lit: 'lt',
+  per: 'fa',
+  fas: 'fa',
+  cat: 'ca',
+  glg: 'gl',
+  baq: 'eu',
+  eus: 'eu',
+  ice: 'is',
+  isl: 'is',
+  fil: 'fil',
+  tam: 'ta',
+  tel: 'te',
+  ben: 'bn',
+  urd: 'ur',
 };
 
 const short = (code: string): string => ISO3[code.toLowerCase()] ?? code.toLowerCase();
@@ -13,7 +68,11 @@ const namers = new Map<string, Intl.DisplayNames | null>();
 function namer(uiLocale: string): Intl.DisplayNames | null {
   let n = namers.get(uiLocale);
   if (n === undefined) {
-    try { n = new Intl.DisplayNames([uiLocale || 'en'], { type: 'language' }); } catch { n = null; }
+    try {
+      n = new Intl.DisplayNames([uiLocale || 'en'], { type: 'language' });
+    } catch {
+      n = null;
+    }
     namers.set(uiLocale, n);
   }
   return n;
@@ -43,5 +102,4 @@ export function matchesUiLanguage(code: string | null | undefined, uiLocale: str
 
 const CHANNELS: Readonly<Record<number, string>> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
 
-export const channelLabel = (n: number | null | undefined): string =>
-  (n && n > 0 ? CHANNELS[n] ?? `${n} ch` : '');
+export const channelLabel = (n: number | null | undefined): string => (n && n > 0 ? (CHANNELS[n] ?? `${n} ch`) : '');

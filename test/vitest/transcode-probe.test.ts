@@ -20,7 +20,11 @@ interface Probe {
 }
 
 /** A fake ffmpeg: `-encoders` lists `encoders`; a test encode succeeds unless `fail` has its encoder (or encoder@device). */
-const fakeFfmpeg = (encoders: readonly string[], fail: Record<string, ToolResult> = {}, list?: ToolResult): { run: RunTool; probes: Probe[] } => {
+const fakeFfmpeg = (
+  encoders: readonly string[],
+  fail: Record<string, ToolResult> = {},
+  list?: ToolResult,
+): { run: RunTool; probes: Probe[] } => {
   const probes: Probe[] = [];
   const run: RunTool = async (cmd, args) => {
     if (args.includes('-encoders')) return list ?? { code: 0, stdout: listing(...encoders), stderr: '' };
@@ -92,14 +96,29 @@ describe('cpuEncoder', () => {
 
 describe('parseNvencDriverError', () => {
   it('reads the API versions and the minimum driver', () => {
-    expect(tp.parseNvencDriverError(NVENC_DRIVER)).toEqual({ requiredApi: '13.0', foundApi: '12.1', minDriver: '570.0' });
+    expect(tp.parseNvencDriverError(NVENC_DRIVER)).toEqual({
+      requiredApi: '13.0',
+      foundApi: '12.1',
+      minDriver: '570.0',
+    });
   });
 
   it('accepts either half alone', () => {
-    expect(tp.parseNvencDriverError('Required: 13.1 Found: 13.0')).toEqual({ requiredApi: '13.1', foundApi: '13.0', minDriver: null });
-    expect(tp.parseNvencDriverError('The minimum required Nvidia driver for nvenc is 610.0')).toEqual({ requiredApi: null, foundApi: null, minDriver: '610.0' });
-    expect(tp.parseNvencDriverError('Driver does not support the required NVENC API version'))
-      .toEqual({ requiredApi: null, foundApi: null, minDriver: null });
+    expect(tp.parseNvencDriverError('Required: 13.1 Found: 13.0')).toEqual({
+      requiredApi: '13.1',
+      foundApi: '13.0',
+      minDriver: null,
+    });
+    expect(tp.parseNvencDriverError('The minimum required Nvidia driver for nvenc is 610.0')).toEqual({
+      requiredApi: null,
+      foundApi: null,
+      minDriver: '610.0',
+    });
+    expect(tp.parseNvencDriverError('Driver does not support the required NVENC API version')).toEqual({
+      requiredApi: null,
+      foundApi: null,
+      minDriver: null,
+    });
   });
 
   it('returns null for other failures', () => {
@@ -113,23 +132,48 @@ describe('probeEncoder', () => {
   it('takes the first GPU encoder that opens a test frame', async () => {
     const { run, probes } = fakeFfmpeg(['libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf']);
     const r = await tp.probeEncoder('ff', run, { platform: 'win32', nodes: [] });
-    expect(r).toEqual({ encoder: 'h264_nvenc', hw: true, device: undefined, tried: [{ encoder: 'h264_nvenc', device: undefined, ok: true, error: undefined }], cpu: 'libx264', driverNotice: null });
+    expect(r).toEqual({
+      encoder: 'h264_nvenc',
+      hw: true,
+      device: undefined,
+      tried: [{ encoder: 'h264_nvenc', device: undefined, ok: true, error: undefined }],
+      cpu: 'libx264',
+      driverNotice: null,
+    });
     expect(probes).toHaveLength(1);
     expect(probes[0]?.cmd).toBe('ff');
     const args = probes[0]?.args ?? [];
-    expect(args.slice(0, 10)).toEqual(['-hide_banner', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=256x256:r=30:d=0.2', '-vf', 'format=yuv420p']);
+    expect(args.slice(0, 10)).toEqual([
+      '-hide_banner',
+      '-nostdin',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=s=256x256:r=30:d=0.2',
+      '-vf',
+      'format=yuv420p',
+    ]);
     expect(args.slice(10, 12)).toEqual(['-c:v', 'h264_nvenc']);
     expect(args.slice(-5)).toEqual(['-frames:v', '3', '-f', 'null', '-']);
   });
 
   it('keeps the NVENC driver notice when a later encoder works', async () => {
-    const { run } = fakeFfmpeg(['h264_nvenc', 'h264_qsv', 'libopenh264'], { h264_nvenc: { code: 1, stderr: NVENC_DRIVER } });
+    const { run } = fakeFfmpeg(['h264_nvenc', 'h264_qsv', 'libopenh264'], {
+      h264_nvenc: { code: 1, stderr: NVENC_DRIVER },
+    });
     const r = await tp.probeEncoder('ff', run, { platform: 'win32', nodes: [] });
     expect(r.encoder).toBe('h264_qsv');
     expect(r.cpu).toBe('libopenh264');
     expect(r.driverNotice).toEqual({ requiredApi: '13.0', foundApi: '12.1', minDriver: '570.0' });
     expect(r.tried).toEqual([
-      { encoder: 'h264_nvenc', device: undefined, ok: false, error: 'Driver does not support the required nvenc API version. Required: 13.0 Found: 12.1' },
+      {
+        encoder: 'h264_nvenc',
+        device: undefined,
+        ok: false,
+        error: 'Driver does not support the required nvenc API version. Required: 13.0 Found: 12.1',
+      },
       { encoder: 'h264_qsv', device: undefined, ok: true, error: undefined },
     ]);
   });
@@ -141,7 +185,10 @@ describe('probeEncoder', () => {
     });
     const r = await tp.probeEncoder('ff', run, { platform: 'win32', nodes: [] });
     expect(r).toEqual({
-      encoder: 'libx264', hw: false, cpu: 'libx264', driverNotice: null,
+      encoder: 'libx264',
+      hw: false,
+      cpu: 'libx264',
+      driverNotice: null,
       tried: [
         { encoder: 'h264_amf', device: undefined, ok: false, error: 'last line' },
         { encoder: 'h264_mf', device: undefined, ok: false, error: 'null' },
@@ -158,11 +205,19 @@ describe('probeEncoder', () => {
   });
 
   it('tries VA-API on each render node, also off Linux when nodes are given', async () => {
-    const { run, probes } = fakeFfmpeg(['h264_vaapi'], { 'h264_vaapi@/dev/dri/renderD128': { code: 1, stderr: '[h264_vaapi @ 0x1] No VA display' } });
-    const r = await tp.probeEncoder('ff', run, { platform: 'darwin', nodes: ['/dev/dri/renderD128', '/dev/dri/renderD129'] });
+    const { run, probes } = fakeFfmpeg(['h264_vaapi'], {
+      'h264_vaapi@/dev/dri/renderD128': { code: 1, stderr: '[h264_vaapi @ 0x1] No VA display' },
+    });
+    const r = await tp.probeEncoder('ff', run, {
+      platform: 'darwin',
+      nodes: ['/dev/dri/renderD128', '/dev/dri/renderD129'],
+    });
     expect(r.encoder).toBe('h264_vaapi');
     expect(r.device).toBe('/dev/dri/renderD129');
-    expect(r.tried.map((t) => [t.device, t.ok, t.error])).toEqual([['/dev/dri/renderD128', false, 'No VA display'], ['/dev/dri/renderD129', true, undefined]]);
+    expect(r.tried.map((t) => [t.device, t.ok, t.error])).toEqual([
+      ['/dev/dri/renderD128', false, 'No VA display'],
+      ['/dev/dri/renderD129', true, undefined],
+    ]);
     expect(probes[0]?.args.slice(4, 6)).toEqual(['-vaapi_device', '/dev/dri/renderD128']);
     const none = await tp.probeEncoder('ff', fakeFfmpeg(['h264_vaapi']).run, { platform: 'linux', nodes: [] });
     expect(none.tried).toEqual([]);
@@ -170,7 +225,9 @@ describe('probeEncoder', () => {
 
   it('throws when ffmpeg cannot list its encoders', async () => {
     const { run } = fakeFfmpeg([], {}, { code: 1, stderr: ' broken \n' });
-    await expect(tp.probeEncoder('ff', run, { platform: 'linux', nodes: [] })).rejects.toThrow('ffmpeg -encoders failed (1): broken');
+    await expect(tp.probeEncoder('ff', run, { platform: 'linux', nodes: [] })).rejects.toThrow(
+      'ffmpeg -encoders failed (1): broken',
+    );
   });
 });
 
@@ -186,7 +243,12 @@ describe('encoderFor', () => {
   it('uses VPE_RS_ENCODER without probing', async () => {
     vi.stubEnv('VPE_RS_ENCODER', 'h264_qsv');
     const { run, probes } = fakeFfmpeg([]);
-    expect(await tp.encoderFor(freshTools(), run, null)).toEqual({ encoder: 'h264_qsv', hw: true, cpu: 'libx264', driverNotice: null });
+    expect(await tp.encoderFor(freshTools(), run, null)).toEqual({
+      encoder: 'h264_qsv',
+      hw: true,
+      cpu: 'libx264',
+      driverNotice: null,
+    });
     vi.stubEnv('VPE_RS_ENCODER', 'libopenh264');
     expect((await tp.encoderFor(freshTools(), run, null)).hw).toBe(false);
     expect(probes).toEqual([]);
@@ -199,8 +261,20 @@ describe('encoderFor', () => {
     const store = new MapStore();
     const logs: string[] = [];
     const { run, probes } = fakeFfmpeg(['h264_nvenc', 'libx264']);
-    const a = await tp.encoderFor(tools, run, store, (m) => logs.push(m), { platform: 'win32', nodes: [], machine: 'm1' });
-    expect(a).toEqual({ v: tp.ENCODER_CACHE_VER, encoder: 'h264_nvenc', hw: true, device: undefined, cpu: 'libx264', driverNotice: null, at: 1000 });
+    const a = await tp.encoderFor(tools, run, store, (m) => logs.push(m), {
+      platform: 'win32',
+      nodes: [],
+      machine: 'm1',
+    });
+    expect(a).toEqual({
+      v: tp.ENCODER_CACHE_VER,
+      encoder: 'h264_nvenc',
+      hw: true,
+      device: undefined,
+      cpu: 'libx264',
+      driverNotice: null,
+      at: 1000,
+    });
     expect(logs).toEqual([`remote stream encoder on ${os.hostname()}: h264_nvenc, tested in 0 ms: h264_nvenc ok`]);
     const key = tp.encoderCacheKey(tools, undefined, 'm1');
     expect(store.get(tp.ENCODER_KEY)?.[key]).toEqual(a);
@@ -224,7 +298,9 @@ describe('encoderFor', () => {
     const tools = freshTools();
     const store = new MapStore();
     const key = tp.encoderCacheKey(tools, '581.15', 'm2');
-    store.data.set(tp.ENCODER_KEY, { [key]: { v: tp.ENCODER_CACHE_VER, encoder: 'h264_nvenc', hw: false, cpu: 'libx264', driverNotice: null, at: 5 } });
+    store.data.set(tp.ENCODER_KEY, {
+      [key]: { v: tp.ENCODER_CACHE_VER, encoder: 'h264_nvenc', hw: false, cpu: 'libx264', driverNotice: null, at: 5 },
+    });
     const { run, probes } = fakeFfmpeg(['h264_nvenc']);
     const got = await tp.encoderFor(tools, run, store, undefined, { nvidiaDriver: '581.15', machine: 'm2' });
     expect(got).toMatchObject({ encoder: 'h264_nvenc', hw: true });
@@ -237,13 +313,30 @@ describe('encoderFor', () => {
     const noGpu = freshTools();
     const legacy = freshTools();
     store.data.set(tp.ENCODER_KEY, {
-      [tp.encoderCacheKey(noGpu, null, 'm')]: { v: tp.ENCODER_CACHE_VER, encoder: 'libx264', hw: true, cpu: 'libx264', driverNotice: null, noGpu: true },
-      [tp.encoderCacheKey(legacy, null, 'm')]: { encoder: 'libx264', hw: false, cpu: 'libx264', driverNotice: null, noGpu: true },
+      [tp.encoderCacheKey(noGpu, null, 'm')]: {
+        v: tp.ENCODER_CACHE_VER,
+        encoder: 'libx264',
+        hw: true,
+        cpu: 'libx264',
+        driverNotice: null,
+        noGpu: true,
+      },
+      [tp.encoderCacheKey(legacy, null, 'm')]: {
+        encoder: 'libx264',
+        hw: false,
+        cpu: 'libx264',
+        driverNotice: null,
+        noGpu: true,
+      },
     });
     const { run, probes } = fakeFfmpeg(['h264_qsv']);
-    expect(await tp.encoderFor(noGpu, run, store, undefined, { platform: 'win32', nodes: [], machine: 'm' })).toMatchObject({ encoder: 'libx264', hw: false, noGpu: true });
+    expect(
+      await tp.encoderFor(noGpu, run, store, undefined, { platform: 'win32', nodes: [], machine: 'm' }),
+    ).toMatchObject({ encoder: 'libx264', hw: false, noGpu: true });
     expect(probes).toHaveLength(0);
-    expect(await tp.encoderFor(legacy, run, store, undefined, { platform: 'win32', nodes: [], machine: 'm' })).toMatchObject({ encoder: 'h264_qsv', hw: true });
+    expect(
+      await tp.encoderFor(legacy, run, store, undefined, { platform: 'win32', nodes: [], machine: 'm' }),
+    ).toMatchObject({ encoder: 'h264_qsv', hw: true });
     expect(probes).toHaveLength(1);
   });
 
@@ -267,7 +360,11 @@ describe('encoderFor', () => {
     expect(first).toMatchObject({ encoder: 'libx264', hw: false, driverNotice: { minDriver: '570.0' } });
     expect(first.noGpu).toBeUndefined();
     expect(store.updates).toBe(0);
-    expect(tp.knownDriverNotice(tools, store, undefined, 'm')).toEqual({ requiredApi: '13.0', foundApi: '12.1', minDriver: '570.0' });
+    expect(tp.knownDriverNotice(tools, store, undefined, 'm')).toEqual({
+      requiredApi: '13.0',
+      foundApi: '12.1',
+      minDriver: '570.0',
+    });
     vi.setSystemTime(10_000 + 59_999);
     expect(await tp.encoderFor(tools, run, store, undefined, opts)).toBe(first);
     expect(probes).toHaveLength(1);
@@ -280,11 +377,19 @@ describe('encoderFor', () => {
     const tools = freshTools();
     const logs: string[] = [];
     const { run } = fakeFfmpeg([], {}, { code: 1, stderr: 'boom' });
-    expect(await tp.encoderFor(tools, run, null, (m) => logs.push(m), { platform: 'linux', nodes: [] }))
-      .toEqual({ encoder: null, hw: false, cpu: null, driverNotice: null });
-    expect(logs[0]).toBe(`live transcode encoder probe on ${os.hostname()} failed: ffmpeg -encoders failed (1): boom; no encoder available for this stream`);
+    expect(await tp.encoderFor(tools, run, null, (m) => logs.push(m), { platform: 'linux', nodes: [] })).toEqual({
+      encoder: null,
+      hw: false,
+      cpu: null,
+      driverNotice: null,
+    });
+    expect(logs[0]).toBe(
+      `live transcode encoder probe on ${os.hostname()} failed: ffmpeg -encoders failed (1): boom; no encoder available for this stream`,
+    );
     const ok = fakeFfmpeg(['h264_nvenc']);
-    expect((await tp.encoderFor(tools, ok.run, null, undefined, { platform: 'linux', nodes: [] })).encoder).toBe('h264_nvenc');
+    expect((await tp.encoderFor(tools, ok.run, null, undefined, { platform: 'linux', nodes: [] })).encoder).toBe(
+      'h264_nvenc',
+    );
   });
 
   it('keeps the 20 newest saved records and survives a failing store', async () => {
@@ -292,18 +397,31 @@ describe('encoderFor', () => {
     vi.setSystemTime(100_000);
     const store = new MapStore();
     const old: Record<string, EncoderChoice> = {};
-    for (let i = 0; i < 25; i++) old[`old-${i}`] = { v: tp.ENCODER_CACHE_VER, encoder: 'h264_qsv', hw: true, cpu: null, driverNotice: null, at: i };
+    for (let i = 0; i < 25; i++)
+      old[`old-${i}`] = {
+        v: tp.ENCODER_CACHE_VER,
+        encoder: 'h264_qsv',
+        hw: true,
+        cpu: null,
+        driverNotice: null,
+        at: i,
+      };
     store.data.set(tp.ENCODER_KEY, old);
     const tools = freshTools();
-    await tp.encoderFor(tools, fakeFfmpeg(['h264_qsv']).run, store, undefined, { platform: 'win32', nodes: [], machine: 'm' });
+    await tp.encoderFor(tools, fakeFfmpeg(['h264_qsv']).run, store, undefined, {
+      platform: 'win32',
+      nodes: [],
+      machine: 'm',
+    });
     const saved = Object.keys(store.get(tp.ENCODER_KEY) ?? {});
     expect(saved).toHaveLength(20);
     expect(saved).toContain(tp.encoderCacheKey(tools, null, 'm'));
     expect(saved).not.toContain('old-5');
     expect(saved).toContain('old-6');
     store.failing = true;
-    await expect(tp.encoderFor(freshTools(), fakeFfmpeg(['h264_qsv']).run, store, undefined, { platform: 'win32', nodes: [] }))
-      .resolves.toMatchObject({ encoder: 'h264_qsv' });
+    await expect(
+      tp.encoderFor(freshTools(), fakeFfmpeg(['h264_qsv']).run, store, undefined, { platform: 'win32', nodes: [] }),
+    ).resolves.toMatchObject({ encoder: 'h264_qsv' });
   });
 });
 
@@ -327,7 +445,15 @@ describe('encoderFailed and knownDriverNotice', () => {
     const tools = freshTools();
     const notice = { requiredApi: '13.1', foundApi: '13.0', minDriver: '610.00' };
     const store = new MapStore();
-    store.data.set(tp.ENCODER_KEY, { [tp.encoderCacheKey(tools, '581.15', 'm')]: { v: tp.ENCODER_CACHE_VER, encoder: 'h264_qsv', hw: true, cpu: null, driverNotice: notice } });
+    store.data.set(tp.ENCODER_KEY, {
+      [tp.encoderCacheKey(tools, '581.15', 'm')]: {
+        v: tp.ENCODER_CACHE_VER,
+        encoder: 'h264_qsv',
+        hw: true,
+        cpu: null,
+        driverNotice: notice,
+      },
+    });
     expect(tp.knownDriverNotice(tools, store, '581.15', 'm')).toEqual(notice);
     expect(tp.knownDriverNotice(tools, store, '612.10', 'm')).toBeNull();
     expect(tp.knownDriverNotice(null, store, '581.15', 'm')).toBeNull();
@@ -339,7 +465,9 @@ describe('encoderFailed and knownDriverNotice', () => {
     const store = new MapStore();
     expect(tp.knownDriverNotice(tools, store, null, 'm')).toBeNull();
     const notice = { requiredApi: null, foundApi: null, minDriver: '610' };
-    store.data.set(tp.ENCODER_KEY, { [tp.encoderCacheKey(tools, null, 'm')]: { encoder: 'h264_qsv', hw: true, cpu: null, driverNotice: notice } });
+    store.data.set(tp.ENCODER_KEY, {
+      [tp.encoderCacheKey(tools, null, 'm')]: { encoder: 'h264_qsv', hw: true, cpu: null, driverNotice: notice },
+    });
     expect(tp.knownDriverNotice(tools, store, null, 'm')).toBe(notice);
     expect(tp.knownDriverNotice(tools, null, null, 'm')).toBeNull();
   });

@@ -9,7 +9,10 @@ const storedOf = (v: unknown): StoredValue | undefined => {
   if (Array.isArray(v)) return v.map((x) => storedOf(x) ?? null);
   if (isRec(v)) {
     const out: { [key: string]: StoredValue } = {};
-    for (const [k, x] of Object.entries(v)) { const s = storedOf(x); if (s !== undefined) out[k] = s; }
+    for (const [k, x] of Object.entries(v)) {
+      const s = storedOf(x);
+      if (s !== undefined) out[k] = s;
+    }
     return out;
   }
   return undefined;
@@ -19,15 +22,20 @@ export function sharedPrefsOf(v: unknown): SharedPlaybackPrefs {
   const out: Mutable<SharedPlaybackPrefs> = {};
   if (!isRec(v)) return out;
   const vol = Number(v['volume']);
-  if (v['volume'] !== undefined && Number.isFinite(vol) && vol >= 0 && vol <= 1) out.volume = Math.round(vol * 100) / 100;
+  if (v['volume'] !== undefined && Number.isFinite(vol) && vol >= 0 && vol <= 1)
+    out.volume = Math.round(vol * 100) / 100;
   const rate = Number(v['rate']);
   if (v['rate'] !== undefined && Number.isFinite(rate) && rate > 0) out.rate = rate;
   const timeMode = v['timeMode'];
   if (timeMode === 0 || timeMode === 1 || timeMode === 2) out.timeMode = timeMode satisfies TimeMode;
   if (typeof v['muted'] === 'boolean') out.muted = v['muted'];
-  if (v['stepSize'] !== undefined) { const s = storedOf(v['stepSize']); if (s !== undefined) out.stepSize = s; }
+  if (v['stepSize'] !== undefined) {
+    const s = storedOf(v['stepSize']);
+    if (s !== undefined) out.stepSize = s;
+  }
   const sub = Number(v['subSize']);
-  if (v['subSize'] !== undefined && Number.isFinite(sub) && sub >= 50 && sub <= 250) out.subSize = Math.round(sub / 10) * 10;
+  if (v['subSize'] !== undefined && Number.isFinite(sub) && sub >= 50 && sub <= 250)
+    out.subSize = Math.round(sub / 10) * 10;
   if (v['subBg'] === 'outline' || v['subBg'] === 'box') out.subBg = v['subBg'];
   return out;
 }

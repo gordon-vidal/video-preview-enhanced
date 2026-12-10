@@ -2,8 +2,26 @@ import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  FIRST_S, GAP_S, STALL_MS, TsFeed, TsFrames, WARM_CODECS, WARM_ENCODERS, WARM_IDLE_MS, WARM_INPUT, WARM_OUTPUT, WRAP_S,
-  WarmDecoder, eosPacket, firstS, readPts, remuxArgs, startsDecoder, warmKeyArgs, warmSelect, warmSourceRefusal,
+  FIRST_S,
+  GAP_S,
+  STALL_MS,
+  TsFeed,
+  TsFrames,
+  WARM_CODECS,
+  WARM_ENCODERS,
+  WARM_IDLE_MS,
+  WARM_INPUT,
+  WARM_OUTPUT,
+  WRAP_S,
+  WarmDecoder,
+  eosPacket,
+  firstS,
+  readPts,
+  remuxArgs,
+  startsDecoder,
+  warmKeyArgs,
+  warmSelect,
+  warmSourceRefusal,
 } from '../../src/ts/warm-decoder';
 import type { WarmProbe, WarmSegment } from '../../src/ts/warm-decoder';
 
@@ -18,7 +36,10 @@ interface PacketOptions {
 }
 
 /** One MPEG-TS packet; `pes` starts a video PES with a PTS (and `len` its PES_packet_length). */
-function tsPacket(pid: number, { pes, payload = 0x11, cc = 0, len = 0, noPayload = false }: PacketOptions = {}): Buffer {
+function tsPacket(
+  pid: number,
+  { pes, payload = 0x11, cc = 0, len = 0, noPayload = false }: PacketOptions = {},
+): Buffer {
   const b = Buffer.alloc(TS, payload);
   b[0] = 0x47;
   b[1] = (pes ? 0x40 : 0) | ((pid >> 8) & 31);
@@ -29,8 +50,22 @@ function tsPacket(pid: number, { pes, payload = 0x11, cc = 0, len = 0, noPayload
     const p = Math.round(pes.pts * 90000);
     const hi = Math.floor(p / 2 ** 30) & 7;
     const lo = p % 2 ** 30;
-    Buffer.from([0, 0, 1, 0xe0, (len >> 8) & 255, len & 255, 0x80, 0x80, 5,
-      0x21 | (hi << 1), (lo >> 22) & 255, ((lo >> 14) & 254) | 1, (lo >> 7) & 255, ((lo << 1) & 254) | 1]).copy(b, 4);
+    Buffer.from([
+      0,
+      0,
+      1,
+      0xe0,
+      (len >> 8) & 255,
+      len & 255,
+      0x80,
+      0x80,
+      5,
+      0x21 | (hi << 1),
+      (lo >> 22) & 255,
+      ((lo >> 14) & 254) | 1,
+      (lo >> 7) & 255,
+      ((lo << 1) & 254) | 1,
+    ]).copy(b, 4);
   }
   return b;
 }
@@ -46,7 +81,8 @@ function outFrame(pts: number, key: boolean): Buffer {
   return b;
 }
 
-const packets = (buf: Buffer): Buffer[] => Array.from({ length: buf.length / TS }, (_, i) => buf.subarray(i * TS, (i + 1) * TS));
+const packets = (buf: Buffer): Buffer[] =>
+  Array.from({ length: buf.length / TS }, (_, i) => buf.subarray(i * TS, (i + 1) * TS));
 const cc = (b: Buffer | undefined): number => (b?.[3] ?? -1) & 15;
 
 class FakeProc extends EventEmitter {
@@ -84,16 +120,33 @@ interface Rig {
 }
 
 const decoders: WarmDecoder[] = [];
-afterEach(() => { for (const dec of decoders.splice(0)) dec.dispose(); });
+afterEach(() => {
+  for (const dec of decoders.splice(0)) dec.dispose();
+});
 
 function rig(over: { codec?: string; fps?: number; duration?: number; idleMs?: number; stallMs?: number } = {}): Rig {
   const procs: FakeProc[] = [];
   const onEnd = vi.fn<(why: string) => void>();
   const release = vi.fn<() => void>();
   const dec = new WarmDecoder({
-    ffmpeg: 'ffmpeg', argv: ['warm'], key: 'k', file: 'in.mp4', streamIndex: 0, fps: over.fps ?? 25, fileStart: 0,
-    duration: over.duration ?? 60, codec: over.codec ?? 'h264', idleMs: over.idleMs ?? 60_000, stallMs: over.stallMs ?? 60_000,
-    spawn: (_cmd, argv) => { const p = new FakeProc(argv); procs.push(p); return p; }, onEnd, release,
+    ffmpeg: 'ffmpeg',
+    argv: ['warm'],
+    key: 'k',
+    file: 'in.mp4',
+    streamIndex: 0,
+    fps: over.fps ?? 25,
+    fileStart: 0,
+    duration: over.duration ?? 60,
+    codec: over.codec ?? 'h264',
+    idleMs: over.idleMs ?? 60_000,
+    stallMs: over.stallMs ?? 60_000,
+    spawn: (_cmd, argv) => {
+      const p = new FakeProc(argv);
+      procs.push(p);
+      return p;
+    },
+    onEnd,
+    release,
   });
   decoders.push(dec);
   const warm = procs[0];
@@ -111,7 +164,8 @@ const closeCode = (seg: WarmSegment): Promise<unknown> => once(seg, 'close').the
 
 describe('warmSourceRefusal', () => {
   const probe = (video: NonNullable<WarmProbe['video']> = {}, formatName = 'mov,mp4,m4a,3gp,3g2,mj2'): WarmProbe => ({
-    formatName, video: { codec: 'hevc', fps: 25, cfr: true, fileStart: 0, startTime: 0, fieldOrder: 'progressive', ...video },
+    formatName,
+    video: { codec: 'hevc', fps: 25, cfr: true, fileStart: 0, startTime: 0, fieldOrder: 'progressive', ...video },
   });
 
   it('accepts constant-rate H.264 and HEVC in timed containers', () => {
@@ -154,8 +208,15 @@ describe('arguments', () => {
 
   it('selects frames on the grid and forces keyframes per GOP', () => {
     expect(warmSelect(25)).toBe(String.raw`select='lt(abs(t*25-round(t*25))\,0.25)'`);
-    expect(warmKeyArgs('libx264', 1, 25)).toEqual(['-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.9800))']);
-    expect(warmKeyArgs('h264_nvenc', 0.01, 25).slice(1)).toEqual(['expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.0500))', '-forced-idr', '1']);
+    expect(warmKeyArgs('libx264', 1, 25)).toEqual([
+      '-force_key_frames',
+      'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.9800))',
+    ]);
+    expect(warmKeyArgs('h264_nvenc', 0.01, 25).slice(1)).toEqual([
+      'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.0500))',
+      '-forced-idr',
+      '1',
+    ]);
   });
 
   it('remuxes from a quarter frame past the target onto the warm clock', () => {
@@ -192,7 +253,7 @@ describe('MPEG-TS helpers', () => {
   it('builds end-of-sequence packets for H.264 and HEVC', () => {
     const h = eosPacket(0x101, 'h264', Buffer.from([0x31, 0, 1, 0, 1]));
     expect(h.length).toBe(TS);
-    expect([h[0], ((h[1] ?? 0) & 31) << 8 | (h[2] ?? 0)]).toEqual([0x47, 0x101]);
+    expect([h[0], (((h[1] ?? 0) & 31) << 8) | (h[2] ?? 0)]).toEqual([0x47, 0x101]);
     expect([...h.subarray(TS - 5)]).toEqual([0, 0, 0, 1, 0x0a]);
     expect(h[TS - 19 + 9]).toBe(0x21);
     const e = eosPacket(0x100, 'hevc', Buffer.from([0x31, 0, 1, 0, 1]));
@@ -216,7 +277,11 @@ describe('MPEG-TS helpers', () => {
     expect(f1.firstPts).toBeCloseTo(599.92, 4);
     expect(f1.end().length).toBe(TS);
     const f2 = new TsFeed({ cc: counters, codec: 'h264', eos: true, S: 700, fps: 25 });
-    const ps = packets(f2.push(Buffer.concat([tsPacket(0), tsPacket(0x100, { pes: { pts: 700 } }), tsPacket(0x100, { pes: { pts: 700.04 } })])));
+    const ps = packets(
+      f2.push(
+        Buffer.concat([tsPacket(0), tsPacket(0x100, { pes: { pts: 700 } }), tsPacket(0x100, { pes: { pts: 700.04 } })]),
+      ),
+    );
     expect(ps.length).toBe(3);
     expect(cc(ps[0])).toBe(1);
     expect(cc(ps[1])).toBe(2);
@@ -227,7 +292,9 @@ describe('MPEG-TS helpers', () => {
 
   it('keeps the counter on packets without payload and resynchronises on stray bytes', () => {
     const f = new TsFeed({ cc: new Map([[0x1000, 5]]), codec: 'hevc', eos: false, S: 600, fps: 25 });
-    const out = packets(f.push(Buffer.concat([Buffer.from([1, 2, 3]), tsPacket(0x1000, { noPayload: true, cc: 9 }), tsPacket(0x1000)])));
+    const out = packets(
+      f.push(Buffer.concat([Buffer.from([1, 2, 3]), tsPacket(0x1000, { noPayload: true, cc: 9 }), tsPacket(0x1000)])),
+    );
     expect(out.length).toBe(2);
     expect(cc(out[0])).toBe(9);
     expect(cc(out[1])).toBe(6);
@@ -237,7 +304,9 @@ describe('MPEG-TS helpers', () => {
   it('splits the output into frames by PES', () => {
     const r = new TsFrames();
     expect(r.push(tsPacket(0x100, { pes: { pts: 600 }, len: 3 + 5 + 20 })).map((f) => f.data.length)).toEqual([20]);
-    expect(r.push(Buffer.concat([tsPacket(0x100, { pes: { pts: 600.04 } }), tsPacket(0x100), tsPacket(0x1000)]))).toEqual([]);
+    expect(
+      r.push(Buffer.concat([tsPacket(0x100, { pes: { pts: 600.04 } }), tsPacket(0x100), tsPacket(0x1000)])),
+    ).toEqual([]);
     const done = r.push(tsPacket(0x100, { pes: { pts: 600.08 } }).subarray(0, 100));
     expect(done).toEqual([]);
     const next = r.push(tsPacket(0x100, { pes: { pts: 600.08 } }).subarray(100));
@@ -258,7 +327,7 @@ describe('MPEG-TS helpers', () => {
 });
 
 describe('WarmDecoder', () => {
-  it('delivers a segment\'s frames in order, pausing the remux while its reader is paused', async () => {
+  it("delivers a segment's frames in order, pausing the remux while its reader is paused", async () => {
     const { dec, procs, warm } = rig({ codec: 'hevc' });
     const seg = segmentOf(dec, 10);
     expect(seg.S).toBe(FIRST_S);
@@ -285,7 +354,9 @@ describe('WarmDecoder', () => {
   it('starts each new segment past everything fed, killing the old remux', async () => {
     const { dec, procs, warm } = rig();
     const s1 = segmentOf(dec, 10);
-    procs[1]?.stdout.write(Buffer.concat([tsPacket(0x100, { pes: { pts: 600 } }), tsPacket(0x100, { pes: { pts: 601 } })]));
+    procs[1]?.stdout.write(
+      Buffer.concat([tsPacket(0x100, { pes: { pts: 600 } }), tsPacket(0x100, { pes: { pts: 601 } })]),
+    );
     await tick();
     expect(dec.fedUntil).toBeCloseTo(601, 4);
     const s2 = segmentOf(dec, 30);
@@ -368,8 +439,21 @@ describe('WarmDecoder', () => {
   it('fails the segment when the remux cannot start', () => {
     const procs: FakeProc[] = [];
     const dec = new WarmDecoder({
-      ffmpeg: 'ffmpeg', argv: [], key: 'k', file: 'in.mp4', streamIndex: 0, fps: 25, fileStart: 0, duration: 60, codec: 'h264',
-      spawn: (_cmd, argv) => { if (procs.length) throw new Error('ENOENT'); const p = new FakeProc(argv); procs.push(p); return p; },
+      ffmpeg: 'ffmpeg',
+      argv: [],
+      key: 'k',
+      file: 'in.mp4',
+      streamIndex: 0,
+      fps: 25,
+      fileStart: 0,
+      duration: 60,
+      codec: 'h264',
+      spawn: (_cmd, argv) => {
+        if (procs.length) throw new Error('ENOENT');
+        const p = new FakeProc(argv);
+        procs.push(p);
+        return p;
+      },
     });
     decoders.push(dec);
     const seg = segmentOf(dec, 5);

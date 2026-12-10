@@ -21,7 +21,11 @@ function heldForQuick(s: StreamView): boolean {
   if (!q || q.gen !== s.gen) return false;
   const left = q.holdMs - (s.hostClock.now() - q.t0);
   if (left > 0) {
-    if (!q.timer) q.timer = s.hostClock.set(() => { q.timer = null; s.answer(); }, left);
+    if (!q.timer)
+      q.timer = s.hostClock.set(() => {
+        q.timer = null;
+        s.answer();
+      }, left);
     return true;
   }
   s.log(`remote stream: quick picture not ready after ${Math.round(q.holdMs)} ms; the stream goes first`);
@@ -73,9 +77,16 @@ export function answer(s: StreamView): void {
   // Even at the top tier, picture must not outrun the half second of Opus we can send per reply.
   const frameLimit = s.audioOn && (s.tier || s.audioEncoder) ? Math.max(1, Math.floor(s.fps / 2)) : Infinity;
   let end = s.vNext + (lastPiece ? 1 : 0);
-  let bytes = lastPiece ? lastPiece.video[0]?.data.byteLength ?? 0 : 0;
-  for (let p = s.vAll[end]; !lastPiece && p && p.t < boundary && end - s.vNext < frameLimit
-    && (end === s.vNext || (p.t <= videoUntil && bytes + p.data.length <= limit)); p = s.vAll[end]) {
+  let bytes = lastPiece ? (lastPiece.video[0]?.data.byteLength ?? 0) : 0;
+  for (
+    let p = s.vAll[end];
+    !lastPiece &&
+    p &&
+    p.t < boundary &&
+    end - s.vNext < frameLimit &&
+    (end === s.vNext || (p.t <= videoUntil && bytes + p.data.length <= limit));
+    p = s.vAll[end]
+  ) {
     bytes += p.data.length;
     end++;
   }
@@ -83,14 +94,26 @@ export function answer(s: StreamView): void {
   const last = s.vAll[end - 1];
   const vT = end > 0 && last ? last.t + 1 / s.fps : s.base;
   const tail = s.videoEnded && s.vNext === s.vAll.length;
-  const aCap = tail ? s.aNext + Math.max(1, Math.floor(Math.min(limit, MAX_AUDIO_BATCH) / 4))
+  const aCap = tail
+    ? s.aNext + Math.max(1, Math.floor(Math.min(limit, MAX_AUDIO_BATCH) / 4))
     : Math.round((vT + AUDIO_LEAD_S - s.base) * AUDIO_RATE);
-  const aHi = !s.audioOn ? s.aNext : Math.min(s.aEnd, aCap, s.audioEncoder ? s.aNext + AUDIO_RATE / 2 : Infinity,
-    s.tier ? s.aNext + Math.floor(MAX_AUDIO_BATCH / 4) : Infinity);
+  const aHi = !s.audioOn
+    ? s.aNext
+    : Math.min(
+        s.aEnd,
+        aCap,
+        s.audioEncoder ? s.aNext + AUDIO_RATE / 2 : Infinity,
+        s.tier ? s.aNext + Math.floor(MAX_AUDIO_BATCH / 4) : Infinity,
+      );
   const canSendAudioTail = s.audioEnded || (s.restored && !s.audioProc);
-  if (end === s.vNext && (aHi - s.aNext < 1
-    || (s.audioEncoder && !canSendAudioTail && aHi - s.aNext < AUDIO_RATE / 2))) {
-    if (tail && s.audioEnded) { s.waiting = null; s.post({ type: 'batch', gen, eof: true, video: [], audio: [], hostWaitMs: s.hostClock.now() - s.waitingSince }); }
+  if (
+    end === s.vNext &&
+    (aHi - s.aNext < 1 || (s.audioEncoder && !canSendAudioTail && aHi - s.aNext < AUDIO_RATE / 2))
+  ) {
+    if (tail && s.audioEnded) {
+      s.waiting = null;
+      s.post({ type: 'batch', gen, eof: true, video: [], audio: [], hostWaitMs: s.hostClock.now() - s.waitingSince });
+    }
     return;
   }
   s.waiting = null;
@@ -100,14 +123,24 @@ export function answer(s: StreamView): void {
   s.buf.trim();
   s.account(video.length, bytes, audio);
   resumePipes(s);
-  s.post({ type: 'batch', gen, video, ...(lastPiece ? { fragment: lastPiece.fragment } : {}), audio,
-    videoEnd: s.videoEnded && s.vNext === s.vAll.length, hostWaitMs: s.hostClock.now() - s.waitingSince });
+  s.post({
+    type: 'batch',
+    gen,
+    video,
+    ...(lastPiece ? { fragment: lastPiece.fragment } : {}),
+    audio,
+    videoEnd: s.videoEnded && s.vNext === s.vAll.length,
+    hostWaitMs: s.hostClock.now() - s.waitingSince,
+  });
 }
 
 /** The largest keyframe sent at this size: the ones right after a small first keyframe are still held down by the rate buffer. */
 function noteKeyBytes(s: StreamView, end: number): void {
   const size = `${s.w}x${s.h}`;
-  if (s.keyBytesFor !== size) { s.keyBytes = 0; s.keyBytesFor = size; }
+  if (s.keyBytesFor !== size) {
+    s.keyBytes = 0;
+    s.keyBytesFor = size;
+  }
   for (let i = s.vNext; i < end; i++) {
     const p = s.vAll[i] as (VideoPacket & { readonly small?: boolean }) | undefined;
     if (p && p.key && !p.small) s.keyBytes = Math.max(s.keyBytes, p.data.byteLength);
@@ -115,7 +148,8 @@ function noteKeyBytes(s: StreamView, end: number): void {
 }
 
 function resumePipes(s: StreamView): void {
-  if (s.proc && s.proc.stdout.isPaused() && s.vAll.length - s.vNext < (MAX_QUEUED_SECONDS * s.fps) / 2) s.proc.stdout.resume();
+  if (s.proc && s.proc.stdout.isPaused() && s.vAll.length - s.vNext < (MAX_QUEUED_SECONDS * s.fps) / 2)
+    s.proc.stdout.resume();
   if (s.audioProc && s.audioPaused && (s.aEnd - s.aNext) * 4 < MAX_QUEUED_AUDIO / 2) {
     s.audioPaused = false;
     s.audioProc.stdout.resume();
@@ -124,8 +158,7 @@ function resumePipes(s: StreamView): void {
 
 /** Still sending what the page asked for (an update waits for it). */
 export function busy(s: StreamView): boolean {
-  return !!(s.proc || s.audioProc)
-    && s.hostClock.now() - Math.max(s.sentAt || 0, (s.lastSpawnAt || 0) + 3000) < 1500;
+  return !!(s.proc || s.audioProc) && s.hostClock.now() - Math.max(s.sentAt || 0, (s.lastSpawnAt || 0) + 3000) < 1500;
 }
 
 export function account(s: StreamView, n: number, bytes: number): void {
@@ -140,6 +173,8 @@ export function account(s: StreamView, n: number, bytes: number): void {
   const lastSent = s.vAll[s.vNext - 1];
   const vT = s.vNext > 0 && lastSent ? lastSent.t + 1 / s.fps : s.base;
   const aT = s.base + s.aNext / AUDIO_RATE;
-  s.log(`remote stream stats: ${(st.n * 1000 / span).toFixed(1)} fps sent, video ${(st.bytes * 8 / span / 1000).toFixed(2)} Mb/s, ${s.w}x${s.h} ${s.videoEncoder} (${s.pipelineMode}), sent to ${vT.toFixed(2)} s video / ${s.pr.audio ? `${aT.toFixed(2)} s sound` : 'no sound'}, ffmpeg starts ${s.spawns}`);
+  s.log(
+    `remote stream stats: ${((st.n * 1000) / span).toFixed(1)} fps sent, video ${((st.bytes * 8) / span / 1000).toFixed(2)} Mb/s, ${s.w}x${s.h} ${s.videoEncoder} (${s.pipelineMode}), sent to ${vT.toFixed(2)} s video / ${s.pr.audio ? `${aT.toFixed(2)} s sound` : 'no sound'}, ffmpeg starts ${s.spawns}`,
+  );
   s.st = { t0: now, n: 0, bytes: 0 };
 }

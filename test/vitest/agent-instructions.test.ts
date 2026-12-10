@@ -40,7 +40,9 @@ describe('renderHtml', () => {
 
   it('shows the snippet and the command escaped inside their code blocks', () => {
     const html = page({ snippet: '<script>alert("x")</script> & `code`', skillCommand: 'a && b > c' });
-    expect(html).toContain('<code id="snippet-code">&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; `code`</code>');
+    expect(html).toContain(
+      '<code id="snippet-code">&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; `code`</code>',
+    );
     expect(html).toContain('<code id="skill-code">a &amp;&amp; b &gt; c</code>');
     expect(html).not.toContain('<script>alert');
   });

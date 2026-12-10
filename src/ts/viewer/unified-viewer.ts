@@ -21,7 +21,12 @@ import { messageOf } from '../activation/errors';
 
 const ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/;
 
-interface PageEnvelope { readonly type?: unknown; readonly page?: unknown; readonly origin?: unknown; readonly msg?: unknown }
+interface PageEnvelope {
+  readonly type?: unknown;
+  readonly page?: unknown;
+  readonly origin?: unknown;
+  readonly msg?: unknown;
+}
 
 /** The parts of one viewer, each owning its own state; the trunk wires them to the session and ends them together. */
 interface Parts {
@@ -36,13 +41,20 @@ interface Parts {
   readonly rail: RailHost;
 }
 
-function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: ViewerInit['context']['extensionUri']): ViewerSession {
+function wireSession(
+  core: ViewerCore,
+  p: Parts,
+  init: ViewerInit,
+  media: ViewerInit['context']['extensionUri'],
+): ViewerSession {
   const { deps, panel, vscode } = core;
   const link = core.link;
   const v = (): UnifiedViewer => core.viewer;
   const wireProblems = new WireProblemLog(core.log);
   return createUnifiedSession<ViewerClip>({
-    panel, initialClip: init.clip, maxVideos: deps.maxVideos ? deps.maxVideos() : undefined,
+    panel,
+    initialClip: init.clip,
+    maxVideos: deps.maxVideos ? deps.maxVideos() : undefined,
     renderHtml: (s) => renderHtml(core, media, s),
     openTarget: init.openTarget || null,
     onWireProblem: (problem) => wireProblems.report(problem),
@@ -53,7 +65,9 @@ function wireSession(core: ViewerCore, p: Parts, init: ViewerInit, media: Viewer
         // Every message shares the simulated pipe, as on SSH (block replies included); a page that was replaced or a
         // panel that closed meanwhile never gets it.
         const at = core.page;
-        link.sendDown(msg, () => { if (!core.disposed && at === core.page) panel.webview.postMessage(msg); });
+        link.sendDown(msg, () => {
+          if (!core.disposed && at === core.page) panel.webview.postMessage(msg);
+        });
         return;
       }
       panel.webview.postMessage(msg);
@@ -100,20 +114,34 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   const media = vscode.Uri.joinPath(context.extensionUri, 'media');
   const webview = panel.webview;
   webview.options = { enableScripts: true, localResourceRoots: [media] };
-  const core = new ViewerCore(deps, vscode, panel, clip, deps.clock || systemClock, deps.link ? deps.link(clip.label) : null);
+  const core = new ViewerCore(
+    deps,
+    vscode,
+    panel,
+    clip,
+    deps.clock || systemClock,
+    deps.link ? deps.link(clip.label) : null,
+  );
   const closing = new AbortController();
   const decoders = new ClipDecoders(core, deps.decoders || defaultDecoderFactory(deps));
   const loader = new ClipLoader(core, decoders);
   const p: Parts = {
-    decoders, loader, blocks: new BlockFiles(core, decoders), frames: new FrameRequests(core, decoders),
+    decoders,
+    loader,
+    blocks: new BlockFiles(core, decoders),
+    frames: new FrameRequests(core, decoders),
     watch: new ClipWatch(core, (id, why) => loader.reprepare(id, why)),
-    positions: new SavedPositions(core), subs: new Subtitles(core), prefs: new ViewerPrefs(core, decoders, loader),
+    positions: new SavedPositions(core),
+    subs: new Subtitles(core),
+    prefs: new ViewerPrefs(core, decoders, loader),
     rail: new RailHost(core, loader, openTarget),
   };
   /** Whether this panel showed the video before: not after a reload or a recreated document. */
   const shownVideos = new Set<string>();
   const videoKey = (c: ViewerClip): string => (c.uri ? fileKey(c.uri) : c.id);
-  const sendSubs = (c: ViewerClip): void => { p.subs.send(c).catch((e: unknown) => core.log(`subtitles: ${messageOf(e)}`)); };
+  const sendSubs = (c: ViewerClip): void => {
+    p.subs.send(c).catch((e: unknown) => core.log(`subtitles: ${messageOf(e)}`));
+  };
 
   const session = wireSession(core, p, init, media);
   core.session = session;
@@ -144,19 +172,31 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     p.prefs.replayHiddenNotices();
     if (deps.ffmpegState) {
       const at = core.page;
-      Promise.resolve(deps.ffmpegState()).then((st: unknown) => {
-        const s = st as { installed?: unknown; offer?: unknown; mb?: number } | null | undefined;
-        if (s && !core.disposed && at === core.page) core.postAny({ type: 'ffmpegState', installed: !!s.installed, offer: !!s.offer, mb: s.mb });
-      }, () => {});
+      Promise.resolve(deps.ffmpegState()).then(
+        (st: unknown) => {
+          const s = st as { installed?: unknown; offer?: unknown; mb?: number } | null | undefined;
+          if (s && !core.disposed && at === core.page)
+            core.postAny({ type: 'ffmpegState', installed: !!s.installed, offer: !!s.offer, mb: s.mb });
+        },
+        () => {},
+      );
     }
     p.rail.sendPos().catch((e: unknown) => core.log(`folder: ${(e as { code?: unknown } | null)?.code || e}`));
     if (deps.onReady) {
-      try { deps.onReady(viewer); } catch (e) { core.log(`ready: ${messageOf(e)}`); }
+      try {
+        deps.onReady(viewer);
+      } catch (e) {
+        core.log(`ready: ${messageOf(e)}`);
+      }
     }
     const fresh = core.clips().filter((c) => !shownVideos.has(videoKey(c)));
     for (const c of fresh) shownVideos.add(videoKey(c));
     if (fresh.length && deps.onOpened) {
-      try { deps.onOpened(viewer); } catch (e) { core.log(`opened: ${messageOf(e)}`); }
+      try {
+        deps.onOpened(viewer);
+      } catch (e) {
+        core.log(`opened: ${messageOf(e)}`);
+      }
     }
   }
 
@@ -170,7 +210,10 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
       decoders.closeAll();
       p.frames.cancelExports();
     }
-    if (m.type === 'log') { core.log(`webview: ${String(m.msg)}`); return undefined; }
+    if (m.type === 'log') {
+      core.log(`webview: ${String(m.msg)}`);
+      return undefined;
+    }
     const done = Promise.resolve(session.onMessage(m)).catch((e: unknown) => {
       core.log(`${String(m.type)} failed: ${(e as { stack?: unknown } | null)?.stack || e}`);
       // Never leak raw OS error messages (e.g. fs.stat ENOENT paths) into the webview toast.
@@ -181,7 +224,13 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   }
   webview.onDidReceiveMessage((m) => {
     const link = core.link;
-    if (link && m) { link.sendUp(m, () => { const done = receive(m); if (done) fireAndLog(done, 'linked message', core.log); }); return undefined; }
+    if (link && m) {
+      link.sendUp(m, () => {
+        const done = receive(m);
+        if (done) fireAndLog(done, 'linked message', core.log);
+      });
+      return undefined;
+    }
     return receive(m);
   });
 
@@ -218,7 +267,10 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   session.setActive(!!panel.active);
 
   const viewer: UnifiedViewer = {
-    session, panel, receive, dispose,
+    session,
+    panel,
+    receive,
+    dispose,
     addUri: (uri, o) => loader.addUri(uri, o),
     grabFrame: (frame, signal, clipId) => p.frames.grabFrame(frame, signal, clipId),
     railHandoff: (intent) => p.rail.handoff(intent),
@@ -245,8 +297,10 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
           ...(decoder as object | null),
         };
       }),
-      exported: viewer.debugExported, clipExported: viewer.debugClipExported,
-      exportPaused: viewer.debugExportPaused, exportWaits: viewer.debugExportWaits,
+      exported: viewer.debugExported,
+      clipExported: viewer.debugClipExported,
+      exportPaused: viewer.debugExportPaused,
+      exportWaits: viewer.debugExportWaits,
     }),
     busy: () => decoders.decoders().some((d) => typeof d.busy === 'function' && d.busy()),
     async reloadAll(why) {
@@ -260,15 +314,27 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
         }
       });
     },
-    useOriginalVideo: () => session.clips.filter((c) => decoders.kindOf(c.id) === 'stream').map((c) => decoders.toBuiltIn(c.id)).some(Boolean),
-    lossyTiles: () => core.clips().filter((c) => { const d = decoders.decoderOf(c.id); return !!d && typeof d.lossy === 'function' && d.lossy(); }),
+    useOriginalVideo: () =>
+      session.clips
+        .filter((c) => decoders.kindOf(c.id) === 'stream')
+        .map((c) => decoders.toBuiltIn(c.id))
+        .some(Boolean),
+    lossyTiles: () =>
+      core.clips().filter((c) => {
+        const d = decoders.decoderOf(c.id);
+        return !!d && typeof d.lossy === 'function' && d.lossy();
+      }),
     onDispose: null,
-    get disposed() { return core.disposed; },
+    get disposed() {
+      return core.disposed;
+    },
     closed: closing.signal,
     show() {
       if (!core.disposed) session.render();
       const n = session.clips.length;
-      core.log(`opened, ${clip.size} bytes${clip.transcode ? ', live transcode' : clip.native ? ', native ffmpeg' : ''}${n >= 2 ? `, ${n} tiles` : ''}`);
+      core.log(
+        `opened, ${clip.size} bytes${clip.transcode ? ', live transcode' : clip.native ? ', native ffmpeg' : ''}${n >= 2 ? `, ${n} tiles` : ''}`,
+      );
     },
   };
   core.viewer = viewer;

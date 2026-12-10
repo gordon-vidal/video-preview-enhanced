@@ -22,7 +22,16 @@ export interface PcmSinkScope {
 
 /** Page -> processor. Every voice message carries the epoch it was made in; a reset starts a new one. */
 export type PcmSinkMessage =
-  | { type: 'voice'; epoch: number; id: number; planes: Float32Array[]; rate: number; when: number; offset: number; ramp: [number, number] | null }
+  | {
+      type: 'voice';
+      epoch: number;
+      id: number;
+      planes: Float32Array[];
+      rate: number;
+      when: number;
+      offset: number;
+      ramp: [number, number] | null;
+    }
   | { type: 'fade'; epoch: number; id: number; at: number | null; seconds: number }
   | { type: 'stop'; epoch: number; id: number }
   | { type: 'reset'; epoch: number; seq: number; fade: number }
@@ -93,7 +102,8 @@ export function definePcmSink(scope: PcmSinkScope): void {
         const now = scope.currentFrame;
         const fadeF = Math.max(0, m.fade * sr);
         // Only what sounds within the fade fades; a voice starting later never plays.
-        this.voices = fadeF > 0 ? this.voices.filter((v) => v.startF < now + fadeF && this.fadeVoice(v, now, fadeF)) : [];
+        this.voices =
+          fadeF > 0 ? this.voices.filter((v) => v.startF < now + fadeF && this.fadeVoice(v, now, fadeF)) : [];
         this.epoch = m.epoch;
         this.lastEnd = { frame: -Infinity, faded: true, ramp: null };
         this.acks.push({ seq: m.seq, epoch: m.epoch });
@@ -121,8 +131,19 @@ export function definePcmSink(scope: PcmSinkScope): void {
         const prev = this.predecessor(startF, null);
         if (prev !== null) startF = prev.frame;
         this.voices.push({
-          id: m.id, epoch: m.epoch, planes: m.planes, len, step, startF, pos0, endF: startF + (len - pos0) / step,
-          ramp: m.ramp ? [m.ramp[0] * sr, m.ramp[1] * sr] : undefined, firstF: null, tail: 'open', fadeAt: null, fadeF: 0,
+          id: m.id,
+          epoch: m.epoch,
+          planes: m.planes,
+          len,
+          step,
+          startF,
+          pos0,
+          endF: startF + (len - pos0) / step,
+          ramp: m.ramp ? [m.ramp[0] * sr, m.ramp[1] * sr] : undefined,
+          firstF: null,
+          tail: 'open',
+          fadeAt: null,
+          fadeF: 0,
         });
         return;
       }
@@ -174,7 +195,10 @@ export function definePcmSink(scope: PcmSinkScope): void {
           if (n < v.startF) continue;
           const pos = v.pos0 + (n - v.startF) * v.step;
           const i = Math.floor(pos);
-          if (i >= v.len) { done.push(v); break; }
+          if (i >= v.len) {
+            done.push(v);
+            break;
+          }
           if (v.firstF === null) {
             v.firstF = n;
             // It continues a voice only when that one plays up to here unfaded and it starts on time; then it carries
@@ -190,7 +214,10 @@ export function definePcmSink(scope: PcmSinkScope): void {
           if (v.tail === 'faded' && v.endF > tailFrom) g *= Math.max(0, (v.endF - n) / (v.endF - tailFrom));
           if (v.fadeAt !== null && n >= v.fadeAt) {
             const left1 = 1 - (n - v.fadeAt) / v.fadeF;
-            if (left1 <= 0) { done.push(v); break; }
+            if (left1 <= 0) {
+              done.push(v);
+              break;
+            }
             g *= left1;
           }
           const frac = pos - i;
@@ -203,10 +230,20 @@ export function definePcmSink(scope: PcmSinkScope): void {
           let l: number;
           let r: number;
           // Web Audio's own down-mix rules (speakers) for quad and 5.1; mono plays on both sides.
-          if (p.length === 1) { l = at(0); r = l; }
-          else if (p.length === 4) { l = 0.5 * (at(0) + at(2)); r = 0.5 * (at(1) + at(3)); }
-          else if (p.length === 6) { const c = at(2); l = at(0) + SQRT1_2 * (c + at(4)); r = at(1) + SQRT1_2 * (c + at(5)); }
-          else { l = at(0); r = p.length > 1 ? at(1) : l; }
+          if (p.length === 1) {
+            l = at(0);
+            r = l;
+          } else if (p.length === 4) {
+            l = 0.5 * (at(0) + at(2));
+            r = 0.5 * (at(1) + at(3));
+          } else if (p.length === 6) {
+            const c = at(2);
+            l = at(0) + SQRT1_2 * (c + at(4));
+            r = at(1) + SQRT1_2 * (c + at(5));
+          } else {
+            l = at(0);
+            r = p.length > 1 ? at(1) : l;
+          }
           left[k] = (left[k] as number) + l * g;
           if (right) right[k] = (right[k] as number) + r * g;
         }

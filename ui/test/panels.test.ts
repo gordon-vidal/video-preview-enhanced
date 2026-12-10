@@ -19,22 +19,44 @@ const inside = (inner: Bounds, outer: Bounds): boolean =>
 
 function fakeTranscode(extra: Partial<TranscodeStatus> = {}) {
   const state = signal<TranscodeStatus>({
-    active: true, height: 1080, resolution: 0, defaultResolution: 0, sourceHeight: 2160, maxBitrateMbps: 0,
-    pipeline: 'NVENC H.264 · 1080p · 8.2 Mb/s', ...extra,
+    active: true,
+    height: 1080,
+    resolution: 0,
+    defaultResolution: 0,
+    sourceHeight: 2160,
+    maxBitrateMbps: 0,
+    pipeline: 'NVENC H.264 · 1080p · 8.2 Mb/s',
+    ...extra,
   });
   const calls: unknown[][] = [];
   const controls: TranscodeControls = {
     state,
-    setResolution(height) { calls.push(['setResolution', height]); state.value = { ...state.value, resolution: height }; },
-    saveDefaultResolution(height) { calls.push(['saveDefaultResolution', height]); state.value = { ...state.value, defaultResolution: height }; },
-    setMaxBitrate(mbps) { calls.push(['setMaxBitrate', mbps]); state.value = { ...state.value, maxBitrateMbps: mbps }; },
-    useOriginal() { calls.push(['useOriginal']); },
+    setResolution(height) {
+      calls.push(['setResolution', height]);
+      state.value = { ...state.value, resolution: height };
+    },
+    saveDefaultResolution(height) {
+      calls.push(['saveDefaultResolution', height]);
+      state.value = { ...state.value, defaultResolution: height };
+    },
+    setMaxBitrate(mbps) {
+      calls.push(['setMaxBitrate', mbps]);
+      state.value = { ...state.value, maxBitrateMbps: mbps };
+    },
+    useOriginal() {
+      calls.push(['useOriginal']);
+    },
   };
   return { controls, calls, state };
 }
 
 async function mount(
-  options: FakeOptions, theme?: string, height?: 300 | 180, withPopover?: boolean, transcode?: TranscodeControls, autoplay?: AutoplayControls,
+  options: FakeOptions,
+  theme?: string,
+  height?: 300 | 180,
+  withPopover?: boolean,
+  transcode?: TranscodeControls,
+  autoplay?: AutoplayControls,
 ) {
   const session = fakeSession(options);
   const screen = await render(ChromeHarness, { session, theme, height, withPopover, transcode, autoplay });
@@ -71,7 +93,11 @@ describe('panels in a 480×300 player', () => {
 
   it.each(PANELS)('%s scrolls inside the player when its rows are taller than the player', async (name, options) => {
     const mounted = await mount(
-      options, undefined, options.panel === 'compare' ? 300 : 180, false, options.panel === 'settings' ? fakeTranscode().controls : undefined,
+      options,
+      undefined,
+      options.panel === 'compare' ? 300 : 180,
+      false,
+      options.panel === 'settings' ? fakeTranscode().controls : undefined,
     );
     session = mounted.session;
     const panel = page.getByRole('dialog', { name });
@@ -85,17 +111,20 @@ describe('panels in a 480×300 player', () => {
     expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
   });
 
-  it.each(PANELS)('%s closes on one Escape without the player hearing it, so Adding stays on', async (name, options) => {
-    const mounted = await mount({ ...options, capture: true, tiles: options.panel === 'compare' ? 3 : 1 });
-    session = mounted.session;
-    await expect.element(page.getByRole('dialog', { name })).toBeVisible();
-    (mounted.screen.getByTestId('play').element() as HTMLElement).focus();
-    await userEvent.keyboard('{Escape}');
-    expect(session.commands).toEqual([{ type: 'closePanel' }]);
-    await expect.element(page.getByRole('dialog', { name })).not.toBeInTheDocument();
-    expect(keys.dispatched).toEqual([]);
-    expect(session.chrome.value.capture).toBe(true);
-  });
+  it.each(PANELS)(
+    '%s closes on one Escape without the player hearing it, so Adding stays on',
+    async (name, options) => {
+      const mounted = await mount({ ...options, capture: true, tiles: options.panel === 'compare' ? 3 : 1 });
+      session = mounted.session;
+      await expect.element(page.getByRole('dialog', { name })).toBeVisible();
+      (mounted.screen.getByTestId('play').element() as HTMLElement).focus();
+      await userEvent.keyboard('{Escape}');
+      expect(session.commands).toEqual([{ type: 'closePanel' }]);
+      await expect.element(page.getByRole('dialog', { name })).not.toBeInTheDocument();
+      expect(keys.dispatched).toEqual([]);
+      expect(session.chrome.value.capture).toBe(true);
+    },
+  );
 
   it.each(PANELS)('%s gives focus back when it closes from inside', async (name, options) => {
     const mounted = await mount({ ...options, panel: null });
@@ -129,7 +158,10 @@ describe('panels in a 480×300 player', () => {
     (page.getByRole('button', { name: 'Close' }).element() as HTMLElement).focus();
     keys.reachedDocument.length = 0;
     await userEvent.keyboard('{ArrowLeft}{Space}');
-    expect(session.commands.filter((c) => c.type !== 'closePanel').map((c) => c.type)).toEqual(['setPicture', 'setPicture']);
+    expect(session.commands.filter((c) => c.type !== 'closePanel').map((c) => c.type)).toEqual([
+      'setPicture',
+      'setPicture',
+    ]);
     expect(keys.dispatched).toEqual([]);
     expect(keys.reachedDocument).toEqual([]);
     await userEvent.keyboard('m');
@@ -148,7 +180,9 @@ describe('panels in a 480×300 player', () => {
     (page.getByRole('button', { name: 'Spotlight B' }).element() as HTMLElement).focus();
     await userEvent.keyboard('{Enter}');
     expect(session.commands).toEqual([
-      { type: 'setLayout', layout: 'grid' }, { type: 'toggleSyncMode' }, { type: 'swapSides' },
+      { type: 'setLayout', layout: 'grid' },
+      { type: 'toggleSyncMode' },
+      { type: 'swapSides' },
       { type: 'toggleEnlarge', clipId: 'clip-0' },
     ]);
     expect(keys.dispatched).toEqual([]);
@@ -173,8 +207,10 @@ describe('SettingsPanel commands', () => {
     await page.getByRole('radio', { name: 'Actual' }).click();
     await page.getByRole('radio', { name: 'Always' }).click();
     expect(session.commands).toEqual([
-      { type: 'setOnEnd', mode: 'loop' }, { type: 'setOnEnd', mode: 'next' },
-      { type: 'setPicture', mode: 'stretch' }, { type: 'setPicture', mode: 'actual' },
+      { type: 'setOnEnd', mode: 'loop' },
+      { type: 'setOnEnd', mode: 'next' },
+      { type: 'setPicture', mode: 'stretch' },
+      { type: 'setPicture', mode: 'actual' },
       { type: 'setTranscodeMode', mode: 'always' },
     ]);
     await expect.element(page.getByRole('radio', { name: 'Always' })).toHaveAttribute('aria-checked', 'true');
@@ -187,7 +223,8 @@ describe('SettingsPanel commands', () => {
     await page.getByRole('button', { name: 'Zoom out' }).click();
     await expect.element(page.getByRole('button', { name: 'Reset', exact: true })).toBeDisabled();
     expect(session.commands).toEqual([
-      { type: 'zoomBy', factor: 1.25 }, { type: 'zoomBy', factor: 1 / 1.25 },
+      { type: 'zoomBy', factor: 1.25 },
+      { type: 'zoomBy', factor: 1 / 1.25 },
     ]);
   });
 
@@ -200,7 +237,11 @@ describe('SettingsPanel commands', () => {
     const state = signal(true);
     const calls: boolean[] = [];
     await mount({ panel: 'settings' }, undefined, undefined, undefined, undefined, {
-      state, set(on) { calls.push(on); state.value = on; },
+      state,
+      set(on) {
+        calls.push(on);
+        state.value = on;
+      },
     });
     const sw = page.getByRole('switch', { name: 'Play when opened' });
     await expect.element(sw).toHaveAttribute('aria-checked', 'true');
@@ -259,14 +300,22 @@ describe('SettingsPanel live transcode', () => {
     for (const row of [rowOf(resButton), rowOf(bitrateGroup)]) {
       const label = getComputedStyle(labelOf(row));
       const reference = getComputedStyle(labelOf(pictureRow));
-      expect([label.color, label.fontSize, label.fontWeight, label.fontFamily])
-        .toEqual([reference.color, reference.fontSize, reference.fontWeight, reference.fontFamily]);
+      expect([label.color, label.fontSize, label.fontWeight, label.fontFamily]).toEqual([
+        reference.color,
+        reference.fontSize,
+        reference.fontWeight,
+        reference.fontFamily,
+      ]);
     }
     const seg = getComputedStyle(pictureGroup);
     for (const control of [resButton, bitrateGroup]) {
       const style = getComputedStyle(control);
       expect(control.getBoundingClientRect().height).toBe(pictureGroup.getBoundingClientRect().height);
-      expect([style.borderTopColor, style.borderRadius, style.fontSize]).toEqual([seg.borderTopColor, seg.borderRadius, seg.fontSize]);
+      expect([style.borderTopColor, style.borderRadius, style.fontSize]).toEqual([
+        seg.borderTopColor,
+        seg.borderRadius,
+        seg.fontSize,
+      ]);
     }
     const useOriginal = page.getByRole('button', { name: 'Use original' }).element();
     expect(useOriginal.getBoundingClientRect().height).toBe(28);
@@ -309,11 +358,22 @@ describe('SettingsPanel live transcode', () => {
     await mount({ panel: 'settings', liveTranscode: true }, undefined, 300, false, controls);
     await page.getByRole('button', { name: 'Quality: Auto (1080p)' }).click();
     const radios = page.getByRole('radiogroup', { name: 'Transcode resolution' }).getByRole('radio');
-    expect(radios.elements().map((r) => r.textContent?.trim())).toEqual(['Auto', '1080p', '720p', '480p', '360p', '240p', '144p']);
+    expect(radios.elements().map((r) => r.textContent?.trim())).toEqual([
+      'Auto',
+      '1080p',
+      '720p',
+      '480p',
+      '360p',
+      '240p',
+      '144p',
+    ]);
     for (const r of radios.elements()) expect(r.getBoundingClientRect().height).toBe(28);
     await page.getByRole('radio', { name: 'Global' }).click();
     await page.getByRole('radio', { name: '720p' }).click();
-    expect(calls).toEqual([['setResolution', 720], ['saveDefaultResolution', 720]]);
+    expect(calls).toEqual([
+      ['setResolution', 720],
+      ['saveDefaultResolution', 720],
+    ]);
     await expect.element(page.getByRole('button', { name: /^Quality: 720p/ })).toBeVisible();
   });
 });
@@ -330,8 +390,13 @@ describe('ComparePanel commands', () => {
     await expect.element(page.getByRole('button', { name: /Add videos/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Exit compare' }).click();
     expect(session.commands).toEqual([
-      { type: 'setLayout', layout: 'spotlight' }, { type: 'swapSides' }, { type: 'toggleSyncMode' },
-      { type: 'toggleEnlarge', clipId: 'clip-1' }, { type: 'toggleCapture' }, { type: 'leaveCompare' }, { type: 'closePanel' },
+      { type: 'setLayout', layout: 'spotlight' },
+      { type: 'swapSides' },
+      { type: 'toggleSyncMode' },
+      { type: 'toggleEnlarge', clipId: 'clip-1' },
+      { type: 'toggleCapture' },
+      { type: 'leaveCompare' },
+      { type: 'closePanel' },
     ]);
   });
 
@@ -372,8 +437,10 @@ describe('ComparePanel commands', () => {
     await page.getByRole('switch', { name: 'Edit sync offsets' }).click();
     await expect.element(page.getByRole('group', { name: 'Offset B' })).not.toBeInTheDocument();
     expect(session.commands).toEqual([
-      { type: 'setClock', clipId: 'clip-1' }, { type: 'setSound', clipId: 'clip-1' },
-      { type: 'nudgeOffset', clipId: 'clip-1', direction: -1 }, { type: 'toggleSyncMode' },
+      { type: 'setClock', clipId: 'clip-1' },
+      { type: 'setSound', clipId: 'clip-1' },
+      { type: 'nudgeOffset', clipId: 'clip-1', direction: -1 },
+      { type: 'toggleSyncMode' },
     ]);
   });
 
@@ -388,7 +455,9 @@ describe('ComparePanel commands', () => {
 
 describe('panel review fixes', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('closes the Compare panel when Exit compare ends Compare', async () => {

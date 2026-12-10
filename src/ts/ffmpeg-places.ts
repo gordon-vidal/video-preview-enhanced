@@ -57,7 +57,11 @@ export function dirOf(file: string): string {
 }
 
 export class UsualFolders {
-  constructor(private readonly platform: NodeJS.Platform, private readonly env: Env, private readonly fs: LocatorFs) {}
+  constructor(
+    private readonly platform: NodeJS.Platform,
+    private readonly env: Env,
+    private readonly fs: LocatorFs,
+  ) {}
 
   async places(): Promise<Place[]> {
     const all = this.platform === 'win32' ? await this.windows() : this.posix();
@@ -72,7 +76,12 @@ export class UsualFolders {
       const dir = win32.join(...parts);
       out.push({ dir, ffmpeg: win32.join(dir, 'ffmpeg.exe'), ffprobe: win32.join(dir, 'ffprobe.exe'), auto });
     };
-    const { LOCALAPPDATA: local, USERPROFILE: profile, ProgramFiles: programFiles, ProgramData: programData } = this.env;
+    const {
+      LOCALAPPDATA: local,
+      USERPROFILE: profile,
+      ProgramFiles: programFiles,
+      ProgramData: programData,
+    } = this.env;
     add(true, local, 'Microsoft', 'WinGet', 'Links');
     if (local) {
       const packages = win32.join(local, 'Microsoft', 'WinGet', 'Packages');
@@ -95,7 +104,9 @@ export class UsualFolders {
     const add = (dir: string, ffprobe = 'ffprobe'): void => {
       out.push({ dir, ffmpeg: posix.join(dir, 'ffmpeg'), ffprobe: posix.join(dir, ffprobe), auto: true });
     };
-    const inHome = (...parts: string[]): void => { if (home) add(posix.join(home, ...parts)); };
+    const inHome = (...parts: string[]): void => {
+      if (home) add(posix.join(home, ...parts));
+    };
     add('/opt/homebrew/bin');
     add('/usr/local/bin');
     add('/opt/local/bin');
@@ -130,7 +141,11 @@ function foldersAbove(file: string): string[] {
 
 export class FileTrust {
   /** `uid` is undefined where the platform has none (Windows). */
-  constructor(private readonly fs: LocatorFs, private readonly platform: NodeJS.Platform, private readonly uid: number | undefined) {}
+  constructor(
+    private readonly fs: LocatorFs,
+    private readonly platform: NodeJS.Platform,
+    private readonly uid: number | undefined,
+  ) {}
 
   async exists(file: string): Promise<boolean> {
     return !!(await this.fs.stat(file))?.isFile;

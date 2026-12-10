@@ -3,7 +3,9 @@ import { bestEffort, fireAndLog } from '../../src/ts/best-effort';
 
 describe('bestEffort', () => {
   it('runs the step and drops a throw', () => {
-    const step = vi.fn(() => { throw new Error('already closed'); });
+    const step = vi.fn(() => {
+      throw new Error('already closed');
+    });
     expect(() => bestEffort(step)).not.toThrow();
     expect(step).toHaveBeenCalledOnce();
   });

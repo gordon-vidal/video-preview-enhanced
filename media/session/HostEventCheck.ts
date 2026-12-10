@@ -1,7 +1,5 @@
 import * as v from 'valibot';
-import {
-  bool, drop, hasKey, list, openRecord, orDefault, read, record, str, typeOf, type Wire,
-} from '../wire/schema';
+import { bool, drop, hasKey, list, openRecord, orDefault, read, record, str, typeOf, type Wire } from '../wire/schema';
 import type { ClipInput, HostEvent, NoticeSpec, SessionPrefs } from './contracts';
 
 const id = v.pipe(str, v.nonEmpty());
@@ -11,19 +9,32 @@ const frame = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 const flag = v.optional(bool, false);
 
 const clip: Wire<unknown, ClipInput> = record({
-  id, name: drop(str), fps: drop(count), frames: drop(count), duration: drop(count), width: drop(count),
-  height: drop(count), hasAudio: drop(bool), codec: drop(str),
+  id,
+  name: drop(str),
+  fps: drop(count),
+  frames: drop(count),
+  duration: drop(count),
+  width: drop(count),
+  height: drop(count),
+  hasAudio: drop(bool),
+  codec: drop(str),
 });
 
 // As the notice list reads a wire notice: an unknown priority ranks lowest, no actions list is none, × unless false.
 const notice: Wire<unknown, NoticeSpec> = record({
-  id, text: str, priority: orDefault(v.picklist(['info', 'warning', 'error']), 'info'),
-  actions: orDefault(list(record({ id, label: str })), []), dismissible: orDefault(bool, true),
+  id,
+  text: str,
+  priority: orDefault(v.picklist(['info', 'warning', 'error']), 'info'),
+  actions: orDefault(list(record({ id, label: str })), []),
+  dismissible: orDefault(bool, true),
 });
 
 const CHECKERS = {
   sessionState: record({
-    type: v.literal('sessionState'), clips: list(clip), order: list(id), capture: flag,
+    type: v.literal('sessionState'),
+    clips: list(clip),
+    order: list(id),
+    capture: flag,
     maxVideos: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   }),
   openVideo: record({ type: v.literal('openVideo'), clip, compare: flag }),

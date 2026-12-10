@@ -71,50 +71,69 @@ describe('PlayerBar', () => {
   it.each(STATES)('every bar button and chip is 30px high (%s)', async (_, options) => {
     const { row } = await mount(options, options.tiles === 2 ? 480 : 1100);
     const buttons = [...row.querySelectorAll('button:not([data-step-badge])')];
-    const shared = ['Previous frame', 'Play', 'Next frame', 'Time display (click to cycle format)', 'Playback speed', 'Settings', 'Fullscreen'];
+    const shared = [
+      'Previous frame',
+      'Play',
+      'Next frame',
+      'Time display (click to cycle format)',
+      'Playback speed',
+      'Settings',
+      'Fullscreen',
+    ];
     const modes = options.tiles === 2 ? ['Volume', 'Compare options'] : ['Mute'];
     expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([...shared, ...modes].sort());
     for (const button of buttons) expect(button.getBoundingClientRect().height).toBe(30);
   });
 
-  it.each(STATES.flatMap(([name, options]) => ([480, 720, 1100] as const).map((width) => [name, width, options] as const)))(
-    '%s never overflows at %ipx', async (_, width, options) => {
-      const { screen, row } = await mount(options, width);
-      const bar = screen.container.querySelector<HTMLElement>('[data-player-bar]')!;
-      const player = bounds(screen.getByTestId('player').element());
-      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-      expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
-      for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
-    },
-  );
+  it.each(
+    STATES.flatMap(([name, options]) => ([480, 720, 1100] as const).map((width) => [name, width, options] as const)),
+  )('%s never overflows at %ipx', async (_, width, options) => {
+    const { screen, row } = await mount(options, width);
+    const bar = screen.container.querySelector<HTMLElement>('[data-player-bar]')!;
+    const player = bounds(screen.getByTestId('player').element());
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+    for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
+  });
 
-  it.each([[1, 'wide letters (a wider Linux monospace)'], [1.35, 'much wider letters']] as const)(
-    'the time display never clips at 360px with %s: %s', async (spacing, _name) => {
-      const style = document.createElement('style');
-      style.textContent = `[data-timecode] { letter-spacing: ${spacing === 1 ? 0.12 : 0.3}em; }`;
-      document.head.append(style);
-      try {
-        for (const [, options] of STATES) {
-          const { screen, row } = await mount(options, 360);
-          const time = row.querySelector<HTMLElement>('[data-timecode]')!;
-          const player = bounds(screen.getByTestId('player').element());
-          await expect.poll(() => time.scrollWidth <= time.clientWidth).toBe(true);
-          expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-          expect(inside(bounds(time), player)).toBe(true);
-          for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
-          await screen.unmount();
-        }
-      } finally { style.remove(); }
-    },
-  );
+  it.each([
+    [1, 'wide letters (a wider Linux monospace)'],
+    [1.35, 'much wider letters'],
+  ] as const)('the time display never clips at 360px with %s: %s', async (spacing, _name) => {
+    const style = document.createElement('style');
+    style.textContent = `[data-timecode] { letter-spacing: ${spacing === 1 ? 0.12 : 0.3}em; }`;
+    document.head.append(style);
+    try {
+      for (const [, options] of STATES) {
+        const { screen, row } = await mount(options, 360);
+        const time = row.querySelector<HTMLElement>('[data-timecode]')!;
+        const player = bounds(screen.getByTestId('player').element());
+        await expect.poll(() => time.scrollWidth <= time.clientWidth).toBe(true);
+        expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+        expect(inside(bounds(time), player)).toBe(true);
+        for (const button of row.querySelectorAll('button')) expect(inside(bounds(button), player)).toBe(true);
+        await screen.unmount();
+      }
+    } finally {
+      style.remove();
+    }
+  });
 
   it('hands the time display mode to the page when it keeps it, and shows the one the page holds', async () => {
     const session = fakeSession({ tiles: 1 });
     const mode = signal<0 | 1 | 2>(2);
     const sets: number[] = [];
     const screen = await render(PlayerBarHarness, {
-      session, clock: signal(clockAt(2.5)), width: 720,
-      timeDisplay: { state: mode, set: (m: 0 | 1 | 2) => { sets.push(m); mode.value = m; } },
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      timeDisplay: {
+        state: mode,
+        set: (m: 0 | 1 | 2) => {
+          sets.push(m);
+          mode.value = m;
+        },
+      },
     });
     const time = screen.getByRole('button', { name: 'Time display (click to cycle format)' });
     await expect.poll(() => time.element().textContent?.trim().startsWith('f')).toBe(true);
@@ -192,7 +211,10 @@ describe('PlayerBar', () => {
     adapter.bindKeyboard(document, {
       ownsKey: () => false,
       handleToolKey: () => false,
-      dispatch: (command) => { dispatched.push(command.action); return true; },
+      dispatch: (command) => {
+        dispatched.push(command.action);
+        return true;
+      },
       onUnhandledEscape: () => {},
     });
     const { screen } = await mount({ tiles: 1 }, 720);
@@ -294,7 +316,9 @@ describe('PlayerBar', () => {
     await dialog.getByRole('button', { name: 'Slower' }).click();
     await dialog.getByRole('button', { name: 'Slower' }).click();
     expect(session.commands).toEqual([
-      { type: 'setRate', rate: 1.5 }, { type: 'setRate', rate: 1.55 }, { type: 'setRate', rate: 1.5 },
+      { type: 'setRate', rate: 1.5 },
+      { type: 'setRate', rate: 1.55 },
+      { type: 'setRate', rate: 1.5 },
       { type: 'setRate', rate: 1.45 },
     ]);
     await expect.element(screen.getByRole('button', { name: 'Reset speed to 1×' })).toBeInTheDocument();
@@ -334,7 +358,10 @@ describe('PlayerBar', () => {
     badges[1]!.click();
     await tick();
     await screen.getByRole('button', { name: 'Back 1 second' }).click();
-    expect(session.commands).toEqual([{ type: 'step', frames: 5 }, { type: 'skip', seconds: -1 }]);
+    expect(session.commands).toEqual([
+      { type: 'step', frames: 5 },
+      { type: 'skip', seconds: -1 },
+    ]);
   });
 
   it('cycles through all five step sizes, 10 s included, and hands each choice to the page', async () => {
@@ -342,11 +369,24 @@ describe('PlayerBar', () => {
     const state = signal<StepSizeValue | null>(null);
     const sets: StepSizeValue[] = [];
     const screen = await render(PlayerBarHarness, {
-      session, clock: signal(clockAt(2.5)), width: 720,
-      stepSize: { state, mode: signal<'frame' | 'jump'>('frame'), ctrlJump: signal<'frame' | number>('frame'), set: (s: StepSizeValue) => { sets.push(s); state.value = s; } },
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      stepSize: {
+        state,
+        mode: signal<'frame' | 'jump'>('frame'),
+        ctrlJump: signal<'frame' | number>('frame'),
+        set: (s: StepSizeValue) => {
+          sets.push(s);
+          state.value = s;
+        },
+      },
     });
     const badge = (): HTMLButtonElement => screen.container.querySelector<HTMLButtonElement>('[data-step-badge]')!;
-    for (let i = 0; i < 5; i++) { badge().click(); await tick(); }
+    for (let i = 0; i < 5; i++) {
+      badge().click();
+      await tick();
+    }
     expect(sets).toEqual(['frames5', 1, 5, 10, 'frame']);
     state.value = 10;
     await tick();
@@ -361,7 +401,10 @@ describe('PlayerBar', () => {
     const mode = signal<'frame' | 'jump'>('jump');
     const ctrl = signal<'frame' | number>(5);
     const screen = await render(PlayerBarHarness, {
-      session, clock: signal(clockAt(2.5)), width: 720, stepSize: { state, mode, ctrlJump: ctrl, set: () => {} },
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      stepSize: { state, mode, ctrlJump: ctrl, set: () => {} },
     });
     const badge = (): HTMLButtonElement => screen.container.querySelector<HTMLButtonElement>('[data-step-badge]')!;
     expect(badge().textContent?.trim()).toBe('5s');
@@ -381,7 +424,9 @@ describe('PlayerBar', () => {
     const slider = row.querySelector<HTMLElement>('[data-vol-slider]')!;
     expect(getComputedStyle(slider).opacity).toBe('1');
     expect(slider.getBoundingClientRect().width).toBe(72);
-    expect(screen.container.querySelector('[aria-label="Show tools & folder"], [aria-label="Hide sidebar"]')).toBeNull();
+    expect(
+      screen.container.querySelector('[aria-label="Show tools & folder"], [aria-label="Hide sidebar"]'),
+    ).toBeNull();
   });
 
   it('changes the volume by 5% per wheel notch over the volume control', async () => {
@@ -469,9 +514,20 @@ describe('PlayerBar', () => {
       const { session, thumb } = await open();
       const box = thumb.closest<HTMLElement>('[data-slider-root]')!.getBoundingClientRect();
       const y = box.top + box.height / 2;
-      const fire = (target: EventTarget, type: string, clientX: number, clientY: number) => target.dispatchEvent(new PointerEvent(type, {
-        clientX, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
-      }));
+      const fire = (target: EventTarget, type: string, clientX: number, clientY: number) =>
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            clientX,
+            clientY,
+            button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
+            pointerId: 1,
+            pointerType: 'mouse',
+            isPrimary: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
       fire(thumb, 'pointerdown', box.left + box.width / 2, y);
       fire(document, 'pointermove', box.right + 300, y - 200);
       await tick();
@@ -505,8 +561,14 @@ describe('PlayerBar', () => {
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     const at = (fraction: number) => ({
-      clientX: box.left + box.width * fraction, clientY: box.top + box.height / 2,
-      button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+      clientX: box.left + box.width * fraction,
+      clientY: box.top + box.height / 2,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      bubbles: true,
+      cancelable: true,
     });
 
     seek.dispatchEvent(new PointerEvent('pointerdown', at(0.25)));
@@ -545,7 +607,9 @@ describe('PlayerBar inside the player keyboard routing', () => {
   let adapter: DesktopInputAdapter;
   let dispatched: string[];
   let reachedDocument: string[];
-  const onDocumentKey = (event: KeyboardEvent): void => { reachedDocument.push(event.key); };
+  const onDocumentKey = (event: KeyboardEvent): void => {
+    reachedDocument.push(event.key);
+  };
 
   beforeEach(async () => {
     await page.viewport(1200, 600);
@@ -583,9 +647,14 @@ describe('PlayerBar inside the player keyboard routing', () => {
     await expect.element(seek).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}{ArrowLeft}{ArrowUp}{ArrowDown}{PageUp}{PageDown}{Home}{End}');
     expect(session.commands).toEqual([
-      { type: 'step', frames: 1 }, { type: 'step', frames: -1 }, { type: 'step', frames: 1 }, { type: 'step', frames: -1 },
-      { type: 'skip', seconds: 10 }, { type: 'skip', seconds: -10 },
-      { type: 'seekFrame', frame: 0 }, { type: 'seekFrame', frame: 239 },
+      { type: 'step', frames: 1 },
+      { type: 'step', frames: -1 },
+      { type: 'step', frames: 1 },
+      { type: 'step', frames: -1 },
+      { type: 'skip', seconds: 10 },
+      { type: 'skip', seconds: -10 },
+      { type: 'seekFrame', frame: 0 },
+      { type: 'seekFrame', frame: 239 },
     ]);
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
@@ -594,10 +663,20 @@ describe('PlayerBar inside the player keyboard routing', () => {
 
   it('PlayerBar clock and SeekBar share effective duration when duration is Infinity', async () => {
     const { clock, screen } = await mount({ tiles: 1 });
-    clock.value = { time: 2.5, frame: 60, duration: Number.POSITIVE_INFINITY, frames: 240, fps: 24, playing: false, bufferedEnd: 0 };
+    clock.value = {
+      time: 2.5,
+      frame: 60,
+      duration: Number.POSITIVE_INFINITY,
+      frames: 240,
+      fps: 24,
+      playing: false,
+      bufferedEnd: 0,
+    };
     await tick();
     expect(screen.container.querySelector('[data-timecode]')?.textContent?.trim()).toBe('0:02.50 / 0:10.00');
-    await expect.element(screen.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-valuetext', '0:02.50 of 0:10.00');
+    await expect
+      .element(screen.getByRole('slider', { name: 'Seek' }))
+      .toHaveAttribute('aria-valuetext', '0:02.50 of 0:10.00');
   });
 
   it('seconds-based SeekBar steps by 1 second on arrow keys without leaking to the player', async () => {
@@ -609,8 +688,10 @@ describe('PlayerBar inside the player keyboard routing', () => {
     await expect.element(seek).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}{ArrowLeft}{ArrowUp}{ArrowDown}');
     expect(session.commands).toEqual([
-      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
-      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: -1 },
     ]);
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
@@ -632,7 +713,9 @@ describe('PlayerBar inside the player keyboard routing', () => {
     (page.getByRole('button', { name: /Swap/ }).element() as HTMLElement).focus();
     await userEvent.keyboard('{Enter}');
     expect(session.commands).toEqual([
-      { type: 'setLayout', layout: 'grid' }, { type: 'toggleSyncMode' }, { type: 'swapSides' },
+      { type: 'setLayout', layout: 'grid' },
+      { type: 'toggleSyncMode' },
+      { type: 'swapSides' },
     ]);
     expect(dispatched).toEqual([]);
     expect(reachedDocument).toEqual([]);
@@ -658,8 +741,12 @@ function fakeTracks(extra: Partial<TracksState> = {}) {
   });
   const controls: TrackControls = {
     state,
-    selectAudio(id) { state.value = { ...state.value, activeAudioId: id }; },
-    selectSubtitle(id) { state.value = { ...state.value, activeSubtitleId: id }; },
+    selectAudio(id) {
+      state.value = { ...state.value, activeAudioId: id };
+    },
+    selectSubtitle(id) {
+      state.value = { ...state.value, activeSubtitleId: id };
+    },
     adjustSubtitleDelay() {},
   };
   return { controls, state };
@@ -684,14 +771,24 @@ function fakeSubtitles(sizePct = 100, background: SubtitleBackground = 'outline'
 }
 
 async function mountWith(
-  options: FakeOptions, width: 480 | 720 | 1100 = 720, extra: Partial<TracksState> = {}, subtitles?: SubtitleControls,
+  options: FakeOptions,
+  width: 480 | 720 | 1100 = 720,
+  extra: Partial<TracksState> = {},
+  subtitles?: SubtitleControls,
 ) {
   const session = fakeSession(options);
   const clock = signal(clockAt(2.5));
   const tracks = fakeTracks(extra);
   const feedback: string[] = [];
   const screen = await render(PlayerBarHarness, {
-    session, clock, width, tracks: tracks.controls, subtitles, onFeedback: (label: string) => { feedback.push(label); },
+    session,
+    clock,
+    width,
+    tracks: tracks.controls,
+    subtitles,
+    onFeedback: (label: string) => {
+      feedback.push(label);
+    },
   });
   const row = screen.container.querySelector<HTMLElement>('[data-bar-row]')!;
   return { session, screen, row, tracks, feedback };
@@ -700,16 +797,27 @@ async function mountWith(
 const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 describe('PlayerBar audio and subtitle buttons', () => {
-  beforeEach(async () => { await page.viewport(1200, 600); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1200, 600);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   it('keeps the Subtitles button with no tracks when a file can be loaded, and hides it otherwise', async () => {
     const session = fakeSession({ tiles: 1 });
     const loads: number[] = [];
     const none = fakeTracks({ subtitles: [], activeSubtitleId: null });
     const screen = await render(PlayerBarHarness, {
-      session, clock: signal(clockAt(2.5)), width: 720,
-      tracks: { ...none.controls, loadSubtitleFile: () => { loads.push(1); } },
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      tracks: {
+        ...none.controls,
+        loadSubtitleFile: () => {
+          loads.push(1);
+        },
+      },
     });
     await screen.getByRole('button', { name: 'Subtitles' }).click();
     expect(document.querySelector('[data-no-subtitles]')).not.toBeNull();
@@ -718,7 +826,12 @@ describe('PlayerBar audio and subtitle buttons', () => {
     await page.getByRole('button', { name: 'Load subtitle file…' }).click();
     expect(loads).toEqual([1]);
     await screen.unmount();
-    const bare = await render(PlayerBarHarness, { session, clock: signal(clockAt(2.5)), width: 720, tracks: none.controls });
+    const bare = await render(PlayerBarHarness, {
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      tracks: none.controls,
+    });
     expect(bare.getByRole('button', { name: 'Subtitles' }).query()).toBeNull();
   });
 
@@ -775,7 +888,11 @@ describe('PlayerBar audio and subtitle buttons', () => {
     await larger.click();
     expect(readout()).toBe('60%');
     await menu.getByRole('radio', { name: 'Box' }).click();
-    expect(subs.calls).toEqual([['adjustSize', -1], ['adjustSize', 1], ['setBackground', 'box']]);
+    expect(subs.calls).toEqual([
+      ['adjustSize', -1],
+      ['adjustSize', 1],
+      ['setBackground', 'box'],
+    ]);
     subs.state.value = { sizePct: 250, background: 'box' };
     await tick();
     await expect.element(larger).toBeDisabled();
@@ -810,7 +927,10 @@ describe('PlayerBar audio and subtitle buttons', () => {
     expect((window as any).__m).toEqual([]);
     expect(row.querySelector('[data-opt="full"]')).toBeNull();
     expect(fits()).toBe(true);
-    const shape = () => [...row.children].map((c) => (c as HTMLElement).dataset['opt'] ?? c.getAttribute('aria-label') ?? c.tagName).join(',');
+    const shape = () =>
+      [...row.children]
+        .map((c) => (c as HTMLElement).dataset['opt'] ?? c.getAttribute('aria-label') ?? c.tagName)
+        .join(',');
     const seen = new Set<string>();
     for (let i = 0; i < 6; i++) {
       await nextFrame();
@@ -821,8 +941,12 @@ describe('PlayerBar audio and subtitle buttons', () => {
 });
 
 describe('PlayerBar re-measure on removal', () => {
-  beforeEach(async () => { await page.viewport(1200, 600); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1200, 600);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   it('restores a shed control when a chip or tag disappears from a saturated row', async () => {
     const { session, screen, row, tracks } = await mountWith({ tiles: 1 }, 480, { activeSubtitleId: null });
@@ -845,8 +969,12 @@ describe('PlayerBar re-measure on removal', () => {
 });
 
 describe('PlayerBar picture chip', () => {
-  beforeEach(async () => { await page.viewport(1200, 600); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1200, 600);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   const chip = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('[data-picture-chip]');
 
@@ -893,15 +1021,20 @@ describe('PlayerBar picture chip', () => {
 });
 
 describe('PlayerBar feedback names the state the click produced', () => {
-  beforeEach(async () => { await page.viewport(1200, 600); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1200, 600);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   const applyStateInsideExecute = (session: ReturnType<typeof fakeSession>, clock: Signal<PlaybackClockSnapshot>) => {
     const run = session.execute.bind(session);
     session.execute = (command) => {
       run(command);
       if (command.type === 'togglePlay') clock.value = { ...clock.value, playing: !clock.value.playing };
-      if (command.type === 'toggleFullscreen') session.handleHostEvent({ type: 'fullscreen', active: !session.chrome.peek().fullscreen });
+      if (command.type === 'toggleFullscreen')
+        session.handleHostEvent({ type: 'fullscreen', active: !session.chrome.peek().fullscreen });
     };
   };
 
@@ -910,7 +1043,14 @@ describe('PlayerBar feedback names the state the click produced', () => {
     const clock = signal(clockAt(2.5, { playing }));
     applyStateInsideExecute(session, clock);
     const feedback: string[] = [];
-    await render(PlayerBarHarness, { session, clock, width, onFeedback: (label: string) => { feedback.push(label); } });
+    await render(PlayerBarHarness, {
+      session,
+      clock,
+      width,
+      onFeedback: (label: string) => {
+        feedback.push(label);
+      },
+    });
     return { session, feedback };
   }
 

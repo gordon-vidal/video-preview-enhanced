@@ -10,7 +10,9 @@ describe('controls inside the player keyboard routing', () => {
   let adapter: DesktopInputAdapter;
   let dispatched: string[];
   let reachedDocument: string[];
-  const onDocumentKey = (event: KeyboardEvent): void => { reachedDocument.push(event.key); };
+  const onDocumentKey = (event: KeyboardEvent): void => {
+    reachedDocument.push(event.key);
+  };
 
   beforeEach(() => {
     dispatched = [];
@@ -46,8 +48,14 @@ describe('controls inside the player keyboard routing', () => {
     await expect.element(thumb).toHaveFocus();
     reachedDocument.length = 0;
     const steps: [string, string][] = [
-      ['{ArrowRight}', '51'], ['{ArrowLeft}', '50'], ['{ArrowUp}', '51'], ['{ArrowDown}', '50'],
-      ['{PageUp}', '60'], ['{PageDown}', '50'], ['{End}', '100'], ['{Home}', '0'],
+      ['{ArrowRight}', '51'],
+      ['{ArrowLeft}', '50'],
+      ['{ArrowUp}', '51'],
+      ['{ArrowDown}', '50'],
+      ['{PageUp}', '60'],
+      ['{PageDown}', '50'],
+      ['{End}', '100'],
+      ['{Home}', '0'],
     ];
     for (const [key, value] of steps) {
       await userEvent.keyboard(key);
@@ -106,7 +114,12 @@ describe('controls inside the player keyboard routing', () => {
     await userEvent.tab();
     await expect.element(radio('Fit')).toHaveFocus();
     reachedDocument.length = 0;
-    const moves: [string, string][] = [['{ArrowRight}', 'Fill'], ['{ArrowLeft}', 'Fit'], ['{End}', '1:1'], ['{Home}', 'Fit']];
+    const moves: [string, string][] = [
+      ['{ArrowRight}', 'Fill'],
+      ['{ArrowLeft}', 'Fit'],
+      ['{End}', '1:1'],
+      ['{Home}', 'Fit'],
+    ];
     for (const [key, name] of moves) {
       await userEvent.keyboard(key);
       await expect.element(radio(name)).toHaveFocus();

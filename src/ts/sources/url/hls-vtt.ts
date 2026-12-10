@@ -12,8 +12,15 @@ export const MAX_SUB_RENDITIONS = 16;
 
 /** One subtitle rendition joined into a single WebVTT text, or why it could not be loaded. */
 export type HlsSubtitle =
-  | { readonly id: string; readonly name: string; readonly lang: string; readonly default: boolean; readonly autoselect: boolean;
-    readonly forced: boolean; readonly text: string }
+  | {
+      readonly id: string;
+      readonly name: string;
+      readonly lang: string;
+      readonly default: boolean;
+      readonly autoselect: boolean;
+      readonly forced: boolean;
+      readonly text: string;
+    }
   | { readonly id: string; readonly name: string; readonly error: string };
 
 /** The first PTS in seconds of an MPEG-TS (audio/video PES) or fMP4 (mdhd timescale + tfdt) segment, null if unknown. */
@@ -34,7 +41,10 @@ export function streamStart(buf: Uint8Array | null | undefined): number | null {
       if (sid < 0xc0 || sid > 0xef) continue;
       if (!(at(p + 7) & 0x80)) continue;
       const q = p + 9;
-      const pts = (at(q) >> 1 & 7) * 2 ** 30 + ((at(q + 1) << 7) | (at(q + 2) >> 1)) * 2 ** 15 + ((at(q + 3) << 7) | (at(q + 4) >> 1));
+      const pts =
+        ((at(q) >> 1) & 7) * 2 ** 30 +
+        ((at(q + 1) << 7) | (at(q + 2) >> 1)) * 2 ** 15 +
+        ((at(q + 3) << 7) | (at(q + 4) >> 1));
       const t = pts / 90000;
       min = min === null ? t : Math.min(min, t);
       found++;
@@ -99,13 +109,21 @@ export function joinVtt(texts: readonly unknown[], start?: number | null): strin
       const keyStr = `${s.toFixed(3)}|${e.toFixed(3)}|${body}`;
       if (seen.has(keyStr)) continue;
       seen.add(keyStr);
-      out.push(`${vttStamp(s)} --> ${vttStamp(e)}${restParts.length > 1 ? ` ${restParts.slice(1).join(' ')}` : ''}`, body, '');
+      out.push(
+        `${vttStamp(s)} --> ${vttStamp(e)}${restParts.length > 1 ? ` ${restParts.slice(1).join(' ')}` : ''}`,
+        body,
+        '',
+      );
     }
   }
   return out.join('\n');
 }
 
-async function renditionText(m: HlsRendition & { readonly url: string }, opts: NetOptions, start: number | null): Promise<string> {
+async function renditionText(
+  m: HlsRendition & { readonly url: string },
+  opts: NetOptions,
+  start: number | null,
+): Promise<string> {
   const r = await fetchRange(m.url, undefined, undefined, opts);
   const pl = parseM3u8(r.body.toString('utf8'), r.url);
   if (pl.master) throw new Error('a master playlist as a subtitle rendition');
@@ -113,7 +131,9 @@ async function renditionText(m: HlsRendition & { readonly url: string }, opts: N
   const texts = new Array<string>(pl.segments.length);
   let bytes = 0;
   await pool(pl.segments, SIZE_CONCURRENCY, async (s, i) => {
-    const b = s.range ? await fetchRange(s.url, s.range.start, s.range.start + s.range.len - 1, opts) : await fetchRange(s.url, undefined, undefined, opts);
+    const b = s.range
+      ? await fetchRange(s.url, s.range.start, s.range.start + s.range.len - 1, opts)
+      : await fetchRange(s.url, undefined, undefined, opts);
     const body = s.range && b.status === 200 ? b.body.subarray(s.range.start, s.range.start + s.range.len) : b.body;
     bytes += body.length;
     if (bytes > MAX_SUBS_BYTES) throw new Error('more than 20 MB of subtitles');
@@ -122,8 +142,11 @@ async function renditionText(m: HlsRendition & { readonly url: string }, opts: N
   return joinVtt(texts, start);
 }
 
-export async function hlsSubtitles(plan: Pick<HlsPlan, 'master' | 'variant'>, opts: NetOptions = {},
-  { start = null }: { readonly start?: number | null } = {}): Promise<HlsSubtitle[]> {
+export async function hlsSubtitles(
+  plan: Pick<HlsPlan, 'master' | 'variant'>,
+  opts: NetOptions = {},
+  { start = null }: { readonly start?: number | null } = {},
+): Promise<HlsSubtitle[]> {
   if (!plan.master) return [];
   const group = plan.variant && plan.variant.subtitles;
   const list: (HlsRendition & { readonly url: string })[] = [];

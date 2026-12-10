@@ -35,7 +35,8 @@ export interface RecordState {
   update(key: string, value: unknown): PromiseLike<void>;
 }
 
-const asRecord = (value: unknown): BenchRecord | null => (value && typeof value === 'object' ? value as BenchRecord : null);
+const asRecord = (value: unknown): BenchRecord | null =>
+  value && typeof value === 'object' ? (value as BenchRecord) : null;
 
 /** The stored record when it was a complete run on this machine and ffmpeg (`fp`); else null. */
 export function stored(state: RecordState, fp: string): BenchRecord | null {
@@ -56,13 +57,19 @@ type TableRow = Pick<ClassResult, 'method' | 'fps' | 'realtimeFactor'> & {
 };
 
 /** The record as a text table for the output channel. */
-export function table(record: Pick<BenchRecord, 'gpus'> & Partial<Pick<BenchRecord, 'ffmpeg' | 'secs'>>
-  & { readonly results: Readonly<Record<string, TableRow>> }): string {
-  const rows = [`ffmpeg probe (${record.ffmpeg ? record.ffmpeg.replace(/ Copyright.*/, '') : '?'}; ${record.gpus.join(', ') || 'no GPU found'}${record.secs ? `; ${record.secs} s` : ''})`];
+export function table(
+  record: Pick<BenchRecord, 'gpus'> &
+    Partial<Pick<BenchRecord, 'ffmpeg' | 'secs'>> & { readonly results: Readonly<Record<string, TableRow>> },
+): string {
+  const rows = [
+    `ffmpeg probe (${record.ffmpeg ? record.ffmpeg.replace(/ Copyright.*/, '') : '?'}; ${record.gpus.join(', ') || 'no GPU found'}${record.secs ? `; ${record.secs} s` : ''})`,
+  ];
   rows.push('class            method     fps  x real time  (all tried)');
   for (const [cls, r] of Object.entries(record.results)) {
-    rows.push(`${cls.padEnd(16)} ${String(r.method || '-').padEnd(9)} ${String(r.fps).padStart(5)}  ${String(r.realtimeFactor).padStart(5)}×  `
-      + `(${r.tried.map((t) => `${t.method} ${t.ok ? t.fps : t.fallback ? 'fallback' : 'fail'}`).join(', ')})`);
+    rows.push(
+      `${cls.padEnd(16)} ${String(r.method || '-').padEnd(9)} ${String(r.fps).padStart(5)}  ${String(r.realtimeFactor).padStart(5)}×  ` +
+        `(${r.tried.map((t) => `${t.method} ${t.ok ? t.fps : t.fallback ? 'fallback' : 'fail'}`).join(', ')})`,
+    );
   }
   return rows.join('\n');
 }

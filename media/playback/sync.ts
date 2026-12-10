@@ -17,8 +17,13 @@ export interface TileSync {
   current?: boolean;
 }
 
-export function followerTime(clockTime: number, clockOffset: number, tileOffset: number, tileRate: number,
-  nudge = presentation.followerNudge): number {
+export function followerTime(
+  clockTime: number,
+  clockOffset: number,
+  tileOffset: number,
+  tileRate: number,
+  nudge = presentation.followerNudge,
+): number {
   return clockTime - clockOffset + tileOffset + nudge / tileRate;
 }
 
@@ -32,11 +37,13 @@ export function clockIdOf(tiles: readonly string[], clockId?: string | null): st
 
 export function leaderOf(tiles: readonly string[], clockId: string | null | undefined, id: string): string | null {
   const cid = clockIdOf(tiles, clockId);
-  return tiles.length >= 2 && id !== cid ? cid ?? null : null;
+  return tiles.length >= 2 && id !== cid ? (cid ?? null) : null;
 }
 
-export function soundIdOf(tiles: readonly string[], o: { source?: string | null; soundId?: string | null;
-  clockId?: string | null }): string | null {
+export function soundIdOf(
+  tiles: readonly string[],
+  o: { source?: string | null; soundId?: string | null; clockId?: string | null },
+): string | null {
   if (o.source && tiles.includes(o.source)) return o.source;
   if (o.soundId && tiles.includes(o.soundId)) return o.soundId;
   return clockIdOf(tiles, o.clockId) ?? null;
@@ -79,10 +86,15 @@ export function lagOf(st: TileSync, due: number): number | null {
 export class FollowerPacer {
   private pos: { t: number; ms: number } | null = null;
 
-  reset(): void { this.pos = null; }
+  reset(): void {
+    this.pos = null;
+  }
 
   limit(o: { active: boolean; clockT: number; shownT: number | null; ms: number; rate: number; fps: number }): number {
-    if (!o.active || o.shownT === null) { this.pos = null; return Infinity; }
+    if (!o.active || o.shownT === null) {
+      this.pos = null;
+      return Infinity;
+    }
     const last = this.pos ?? { t: o.shownT, ms: o.ms };
     const ran = (Math.max(0, o.ms - last.ms) / 1000) * NUDGE_RATE_MAX * Math.max(0.01, o.rate);
     const t = Math.max(o.shownT, Math.min(last.t + ran, o.clockT));
@@ -123,7 +135,9 @@ export class GroupCadence {
   private ref: { sec: number; ms: number } | null = null;
   private runSec = 0;
 
-  get realTime(): boolean { return this.open; }
+  get realTime(): boolean {
+    return this.open;
+  }
 
   reset(): boolean {
     this.open = true;
@@ -142,7 +156,10 @@ export class GroupCadence {
     const frame = 1 / (o.fps > 0 ? o.fps : FALLBACK_FPS);
     const ref = this.ref;
     if (o.offCadence || !ref) {
-      if (o.offCadence) { this.open = false; this.runSec = 0; }
+      if (o.offCadence) {
+        this.open = false;
+        this.runSec = 0;
+      }
       this.ref = { sec: o.sec, ms: o.ms };
       return this.open;
     }
@@ -157,7 +174,10 @@ export class GroupCadence {
     this.ref = { sec: o.sec, ms: o.ms };
     // The clock follows the shown picture: over a window it may read up to a frame short at full speed.
     if (ran < CADENCE_MIN * wall - frame) {
-      if (ran > frame / 2) { this.open = false; this.runSec = 0; }
+      if (ran > frame / 2) {
+        this.open = false;
+        this.runSec = 0;
+      }
       return this.open;
     }
     if (!this.open) {
@@ -169,7 +189,9 @@ export class GroupCadence {
 }
 
 /** The port of the tile the Compare group is heard through. */
-export interface GatePort { setGroupGate?(realTime: boolean): void }
+export interface GatePort {
+  setGroupGate?(realTime: boolean): void;
+}
 
 /**
  * Tells the sound tile whether its Compare group plays at real time (GroupCadence), once per change; a tile that
@@ -191,7 +213,9 @@ export class SoundGate {
     this.send(port, this.cadence.realTime);
   }
 
-  step(o: Parameters<GroupCadence['step']>[0], port: GatePort | null): void { this.send(port, this.cadence.step(o)); }
+  step(o: Parameters<GroupCadence['step']>[0], port: GatePort | null): void {
+    this.send(port, this.cadence.step(o));
+  }
 
   private send(port: GatePort | null, realTime: boolean): void {
     if (port !== this.port) {
@@ -205,7 +229,11 @@ export class SoundGate {
   }
 
   private tell(port: GatePort, realTime: boolean): void {
-    try { port.setGroupGate?.(realTime); } catch (error) { this.report(error); }
+    try {
+      port.setGroupGate?.(realTime);
+    } catch (error) {
+      this.report(error);
+    }
   }
 }
 
@@ -255,8 +283,12 @@ export function createSync({ clock }: { clock: Clock }) {
       for (const id of [...corrected.keys()]) if (!tiles.includes(id)) corrected.delete(id);
       return { tilesChanged };
     },
-    setUpFor(tiles: readonly string[]) { return setupKey !== null && tilesOf(setupKey) === tiles.join(','); },
-    invalidate() { setupKey = null; },
+    setUpFor(tiles: readonly string[]) {
+      return setupKey !== null && tilesOf(setupKey) === tiles.join(',');
+    },
+    invalidate() {
+      setupKey = null;
+    },
 
     follow(decoder: object, leader: string | null) {
       if ((roles.get(decoder) ?? null) === leader) return false;
@@ -269,23 +301,41 @@ export function createSync({ clock }: { clock: Clock }) {
       corrected.set(id, target);
       return true;
     },
-    release(id: string) { corrected.delete(id); },
-    reset() { setupKey = null; corrected.clear(); stalls.clear(); lockClock = null; lockGen = -1; pacer = null; },
+    release(id: string) {
+      corrected.delete(id);
+    },
+    reset() {
+      setupKey = null;
+      corrected.clear();
+      stalls.clear();
+      lockClock = null;
+      lockGen = -1;
+      pacer = null;
+    },
 
     pace(o: { active: boolean; frame: number; fps: number; rate: number; now?: number }) {
-      if (!o.active || !(o.fps > 0)) { pacer = null; return null; }
+      if (!o.active || !(o.fps > 0)) {
+        pacer = null;
+        return null;
+      }
       const now = o.now ?? clock.now();
       if (!pacer || pacer.frame !== o.frame) pacer = { sec: o.frame / o.fps, at: now, rate: o.rate, frame: o.frame };
       else if (pacer.rate !== o.rate) pacer = { ...pacer, sec: pacedAt(pacer, now), at: now, rate: o.rate };
       const sec = pacedAt(pacer, now);
       return { sec, frame: Math.floor(sec * o.fps + 1e-6) };
     },
-    paced(frame: number) { if (pacer) pacer.frame = frame; },
+    paced(frame: number) {
+      if (pacer) pacer.frame = frame;
+    },
     pacedSec: (frame: number, fps: number) => (pacer && pacer.frame === frame && fps > 0 ? frame / fps : null),
 
     /** One sample of the clock per tick: every follower's time this tick comes from it. */
-    begin(s: Sample | null) { sample = s; },
-    end() { sample = undefined; },
+    begin(s: Sample | null) {
+      sample = s;
+    },
+    end() {
+      sample = undefined;
+    },
     sample: () => sample ?? null,
 
     followerTimeOf(tile: { startT: number; tileOffset: number; fps: number }, live: () => Sample | null) {
@@ -296,25 +346,40 @@ export function createSync({ clock }: { clock: Clock }) {
 
     /** offCadence: a follower is off the group's cadence while the clock runs (GroupCadence). */
     lockstep(o: LockstepInput | null): { holdAt: number | null; lagging: string | null; offCadence: boolean } {
-      if (!o) { stalls.clear(); return { holdAt: null, lagging: null, offCadence: false }; }
+      if (!o) {
+        stalls.clear();
+        return { holdAt: null, lagging: null, offCadence: false };
+      }
       const { cs } = o;
       if (cs.startT === null) return { holdAt: null, lagging: null, offCadence: false };
-      if (o.clockKey !== lockClock || cs.gen !== lockGen) { lockClock = o.clockKey; lockGen = cs.gen; stalls.clear(); }
+      if (o.clockKey !== lockClock || cs.gen !== lockGen) {
+        lockClock = o.clockKey;
+        lockGen = cs.gen;
+        stalls.clear();
+      }
       let lagging: string | null = null;
       let offCadence = false;
       for (const f of o.followers) {
         const { st } = f;
-        if (!st) { stalls.delete(f.key); continue; }
+        if (!st) {
+          stalls.delete(f.key);
+          continue;
+        }
         if (st.startT === null) continue;
         const due = st.startT + followerTime(o.clockRel, o.clockOffset, f.tileOffset, st.fps);
         if (!onCadence(st, due)) offCadence = true;
         const lag = lagOf(st, due);
         // Too far behind to catch up: it seeks (PlaybackCore.correctDrift); holding the group would only freeze it.
-        if (lag === null || (Number.isFinite(lag) && catchUpStep(lag, st.fps) === 'seek')) { stalls.delete(f.key); continue; }
+        if (lag === null || (Number.isFinite(lag) && catchUpStep(lag, st.fps) === 'seek')) {
+          stalls.delete(f.key);
+          continue;
+        }
         const mark = `${st.gen}|${st.shownCount}|${st.nextQueuedT}|${st.seekTarget}`;
         const seen = stalls.get(f.key);
-        if (!seen || seen.mark !== mark) { stalls.set(f.key, { mark, since: o.now }); lagging ??= f.id; }
-        else if (o.now - seen.since <= LOCK_STALL_MS) lagging ??= f.id;
+        if (!seen || seen.mark !== mark) {
+          stalls.set(f.key, { mark, since: o.now });
+          lagging ??= f.id;
+        } else if (o.now - seen.since <= LOCK_STALL_MS) lagging ??= f.id;
       }
       // Not while the clock's own picture is about to jump: holding at the old picture would take its time back.
       const running = cs.shownT !== null && cs.seekTarget === null && cs.current !== false;
@@ -334,7 +399,10 @@ export class JoinTiming {
   private latencyMs: number;
   private factor = 1;
 
-  constructor(initialMs = JOIN_LATENCY_MS, private readonly weight = 0.3) {
+  constructor(
+    initialMs = JOIN_LATENCY_MS,
+    private readonly weight = 0.3,
+  ) {
     this.latencyMs = initialMs;
   }
 

@@ -28,7 +28,13 @@ export interface ExitReport {
   readonly why: string;
 }
 
-export function describeExit(err: StderrTail, code: number | null, signal: string | null, error: Error | null, redact: (text: string) => string): ExitReport {
+export function describeExit(
+  err: StderrTail,
+  code: number | null,
+  signal: string | null,
+  error: Error | null,
+  redact: (text: string) => string,
+): ExitReport {
   const failed = !!error || code !== 0 || !!signal;
   const exit = error ? redact(error.message) : signal || `exit ${code}`;
   // A clipped first line may start halfway through a URL, so it cannot be safely redacted.
@@ -89,7 +95,12 @@ export function exitPlan(f: ExitFacts): ExitPlan {
 }
 
 /** A spawn error or external kill says nothing about whether the media can be decoded. */
-export function rejectedMedia(error: Error | null, pid: number | undefined, code: number | null, signal: string | null): boolean {
+export function rejectedMedia(
+  error: Error | null,
+  pid: number | undefined,
+  code: number | null,
+  signal: string | null,
+): boolean {
   return !error && !!pid && Number.isInteger(code) && (code ?? 0) > 0 && !signal;
 }
 
@@ -136,17 +147,35 @@ export interface ExitView<R> {
 }
 
 /** A run serving the seek at `t` ended: resume after a loss, fall back one step, report the failure, or end the file. */
-export function runEnded<R extends EndedRun>(view: ExitView<R>, proc: R, t: number, end: { code: number | null; signal: NodeJS.Signals | null; error: Error | null }, redact: (text: string) => string): void {
+export function runEnded<R extends EndedRun>(
+  view: ExitView<R>,
+  proc: R,
+  t: number,
+  end: { code: number | null; signal: NodeJS.Signals | null; error: Error | null },
+  redact: (text: string) => string,
+): void {
   const { code, signal, error } = end;
   const { failed, exit, why } = describeExit(proc.err, code, signal, error, redact);
   if (error) view.log(`native ffmpeg spawn failed: ${why}`);
   else if (failed) view.log(`native ffmpeg exited ${signal || code}: ${why}`);
   if (failed && view.gotOutput) {
     // Not the end of the file: that would make Loop restart into the same fault and Autoplay leave the file.
-    const loss = lossPoint({ hasVideo: !!view.pr?.video, base: view.base, t, fps: fpsOr(view.fps), frameIndex: view.frameIndex, read: proc.read, samples: view.samples, rate: view.rate, audioBytes: view.audioBytes });
+    const loss = lossPoint({
+      hasVideo: !!view.pr?.video,
+      base: view.base,
+      t,
+      fps: fpsOr(view.fps),
+      frameIndex: view.frameIndex,
+      read: proc.read,
+      samples: view.samples,
+      rate: view.rate,
+      audioBytes: view.audioBytes,
+    });
     if (!(loss.reached <= view.lossAt + LOSS_PROGRESS_S)) {
       view.lossAt = loss.reached;
-      view.log(`native ffmpeg stopped at ${loss.reached.toFixed(3)} s, before the end of the file; decoding again from ${loss.resume.toFixed(3)} s`);
+      view.log(
+        `native ffmpeg stopped at ${loss.reached.toFixed(3)} s, before the end of the file; decoding again from ${loss.resume.toFixed(3)} s`,
+      );
       view.takeStandby(NaN);
       view.startAt(loss.resume, view.credits);
       view.audioFrom = Math.max(loss.sentTo, view.audioFrom);
@@ -155,7 +184,16 @@ export function runEnded<R extends EndedRun>(view: ExitView<R>, proc: R, t: numb
     view.log(`native ffmpeg stopped again at ${loss.reached.toFixed(3)} s`);
     view.gotOutput = false;
   }
-  switch (exitPlan({ failed, gotOutput: view.gotOutput, stamped: proc.stamped, stderr: proc.err.text, gpuFilter: proc.gpuFilter, method: view.method })) {
+  switch (
+    exitPlan({
+      failed,
+      gotOutput: view.gotOutput,
+      stamped: proc.stamped,
+      stderr: proc.err.text,
+      gpuFilter: proc.gpuFilter,
+      method: view.method,
+    })
+  ) {
     case 'no-stamps': {
       view.log(`ffmpeg refused the timestamp filter (${why}); decoding without source timestamps`);
       view.noStamps = true;
@@ -172,7 +210,9 @@ export function runEnded<R extends EndedRun>(view: ExitView<R>, proc: R, t: numb
       return view.startAt(t, view.credits);
     case 'method': {
       const next = view.methodGuessed ? 'auto' : 'none';
-      view.log(`${view.method} failed on this file; ${next === 'auto' ? "decoding with ffmpeg's own pick (-hwaccel auto)" : 'decoding in software'}`);
+      view.log(
+        `${view.method} failed on this file; ${next === 'auto' ? "decoding with ffmpeg's own pick (-hwaccel auto)" : 'decoding in software'}`,
+      );
       if (view.methodGuessed && view.pr?.video) toolMemory.failGuessedMethod(view.tools, view.method, view.pr.video);
       view.methodGuessed = false;
       view.method = next;

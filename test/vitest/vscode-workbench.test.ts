@@ -7,11 +7,21 @@ const GLOBAL = Symbol('global target');
 const PLAYER = 'videoPreviewEnhanced.player';
 const COMPARE = 'videoPreviewEnhanced.compare';
 
-interface Group { viewColumn: number | undefined; activeTab?: { input?: unknown } | undefined }
+interface Group {
+  viewColumn: number | undefined;
+  activeTab?: { input?: unknown } | undefined;
+}
 
-const makeViewer = (viewType: string, overrides: { active?: boolean; viewColumn?: number | undefined; disposed?: boolean } = {}): WorkbenchViewer => ({
+const makeViewer = (
+  viewType: string,
+  overrides: { active?: boolean; viewColumn?: number | undefined; disposed?: boolean } = {},
+): WorkbenchViewer => ({
   disposed: overrides.disposed ?? false,
-  panel: { active: overrides.active ?? true, viewColumn: 'viewColumn' in overrides ? overrides.viewColumn : 1, viewType },
+  panel: {
+    active: overrides.active ?? true,
+    viewColumn: 'viewColumn' in overrides ? overrides.viewColumn : 1,
+    viewType,
+  },
   post: () => undefined,
 });
 
@@ -26,41 +36,94 @@ function setup(options: { group?: Group | undefined; viewers?: WorkbenchViewer[]
   const updates: Array<{ key: string; value: unknown; target: unknown }> = [];
   const executed: string[] = [];
   const warnings: string[] = [];
-  const tabGroups: NonNullable<WorkbenchVscode['window']['tabGroups']> | undefined = 'group' in options && options.group === undefined && !options.tabEvents
-    ? undefined
-    : {
-      activeTabGroup: options.group,
-      ...(options.tabEvents === false ? {} : {
-        onDidChangeTabs: (l: () => void) => { tabsListeners.push(l); return { dispose: () => { disposed.push('tabs'); } }; },
-        onDidChangeTabGroups: (l: () => void) => { layoutListeners.push(l); return { dispose: () => { disposed.push('layout'); } }; },
-      }),
-    };
+  const tabGroups: NonNullable<WorkbenchVscode['window']['tabGroups']> | undefined =
+    'group' in options && options.group === undefined && !options.tabEvents
+      ? undefined
+      : {
+          activeTabGroup: options.group,
+          ...(options.tabEvents === false
+            ? {}
+            : {
+                onDidChangeTabs: (l: () => void) => {
+                  tabsListeners.push(l);
+                  return {
+                    dispose: () => {
+                      disposed.push('tabs');
+                    },
+                  };
+                },
+                onDidChangeTabGroups: (l: () => void) => {
+                  layoutListeners.push(l);
+                  return {
+                    dispose: () => {
+                      disposed.push('layout');
+                    },
+                  };
+                },
+              }),
+        };
   const vscode: WorkbenchVscode = {
-    window: { tabGroups, showWarningMessage: (m) => { warnings.push(m); } },
+    window: {
+      tabGroups,
+      showWarningMessage: (m) => {
+        warnings.push(m);
+      },
+    },
     workspace: {
-      onDidChangeConfiguration: (l) => { configListeners.push(l); return { dispose: () => { disposed.push('config'); } }; },
+      onDidChangeConfiguration: (l) => {
+        configListeners.push(l);
+        return {
+          dispose: () => {
+            disposed.push('config');
+          },
+        };
+      },
       getConfiguration: () => ({
         inspect: <T>(key: string) => (settings.has(key) ? { globalValue: settings.get(key) as T } : {}),
-        update: async (key, value, target) => { updates.push({ key, value, target }); },
+        update: async (key, value, target) => {
+          updates.push({ key, value, target });
+        },
       }),
     },
-    commands: { executeCommand: async (command) => { executed.push(command); return 'result'; } },
+    commands: {
+      executeCommand: async (command) => {
+        executed.push(command);
+        return 'result';
+      },
+    },
     ConfigurationTarget: { Global: GLOBAL },
   };
   const store = new Map<string, unknown>();
   const state: WorkbenchState = {
     get: <T>(key: string) => store.get(key) as T | undefined,
-    update: async (key, value) => { store.set(key, value); },
+    update: async (key, value) => {
+      store.set(key, value);
+    },
   };
   const viewers = new Set<WorkbenchViewer>(options.viewers ?? []);
   const workbench = new VscodeWorkbench(vscode, state, viewers, new Set([PLAYER, COMPARE]));
-  return { workbench, viewers, tabsListeners, layoutListeners, configListeners, disposed, settings, updates, executed, warnings, store };
+  return {
+    workbench,
+    viewers,
+    tabsListeners,
+    layoutListeners,
+    configListeners,
+    disposed,
+    settings,
+    updates,
+    executed,
+    warnings,
+    store,
+  };
 }
 
 describe('activeViewer with tab groups', () => {
   it('recognizes the registered Compare panel in the active group', () => {
     const viewer = makeViewer(COMPARE);
-    const { workbench } = setup({ group: { viewColumn: 1, activeTab: tabInput(`mainThreadWebview-${COMPARE}`) }, viewers: [viewer] });
+    const { workbench } = setup({
+      group: { viewColumn: 1, activeTab: tabInput(`mainThreadWebview-${COMPARE}`) },
+      viewers: [viewer],
+    });
     expect(workbench.activeViewer()).toBe(viewer);
   });
 
@@ -72,13 +135,18 @@ describe('activeViewer with tab groups', () => {
 
   it('answers undefined while the panel has not reported view state yet', () => {
     const viewer = makeViewer(COMPARE, { active: false });
-    const { workbench } = setup({ group: { viewColumn: 1, activeTab: tabInput(`mainThreadWebview-${COMPARE}`) }, viewers: [viewer] });
+    const { workbench } = setup({
+      group: { viewColumn: 1, activeTab: tabInput(`mainThreadWebview-${COMPARE}`) },
+      viewers: [viewer],
+    });
     expect(workbench.activeViewer()).toBeUndefined();
   });
 
   it('answers undefined for a disposed viewer and for one in another column', () => {
     const group = { viewColumn: 1, activeTab: tabInput(PLAYER) };
-    expect(setup({ group, viewers: [makeViewer(PLAYER, { disposed: true })] }).workbench.activeViewer()).toBeUndefined();
+    expect(
+      setup({ group, viewers: [makeViewer(PLAYER, { disposed: true })] }).workbench.activeViewer(),
+    ).toBeUndefined();
     expect(setup({ group, viewers: [makeViewer(PLAYER, { viewColumn: 2 })] }).workbench.activeViewer()).toBeUndefined();
   });
 
@@ -86,25 +154,41 @@ describe('activeViewer with tab groups', () => {
     const other = makeViewer(PLAYER, { viewColumn: 2 });
     const wrongType = makeViewer(COMPARE, { viewColumn: 1 });
     const right = makeViewer(PLAYER, { viewColumn: 1 });
-    const { workbench } = setup({ group: { viewColumn: 1, activeTab: tabInput(PLAYER) }, viewers: [other, wrongType, right] });
+    const { workbench } = setup({
+      group: { viewColumn: 1, activeTab: tabInput(PLAYER) },
+      viewers: [other, wrongType, right],
+    });
     expect(workbench.activeViewer()).toBe(right);
   });
 
   it('answers null for an unrelated webview, so Theater exits', () => {
-    const { workbench } = setup({ group: { viewColumn: 1, activeTab: tabInput('mainThreadWebview-other.extension') }, viewers: [makeViewer(COMPARE)] });
+    const { workbench } = setup({
+      group: { viewColumn: 1, activeTab: tabInput('mainThreadWebview-other.extension') },
+      viewers: [makeViewer(COMPARE)],
+    });
     expect(workbench.activeViewer()).toBeNull();
   });
 
   it('answers null for a text editor even while a panel claims to be active', () => {
     const viewer = makeViewer(COMPARE);
-    for (const activeTab of [{ input: {} }, { input: undefined }, { input: null }, { input: 'text' }, undefined, tabInput(7)]) {
+    for (const activeTab of [
+      { input: {} },
+      { input: undefined },
+      { input: null },
+      { input: 'text' },
+      undefined,
+      tabInput(7),
+    ]) {
       expect(setup({ group: { viewColumn: 1, activeTab }, viewers: [viewer] }).workbench.activeViewer()).toBeNull();
     }
   });
 
   it('accepts a panel type no registered type names when a viewer holds it', () => {
     const viewer = makeViewer('videoPreviewEnhanced.extra');
-    const { workbench } = setup({ group: { viewColumn: 1, activeTab: tabInput('mainThreadWebview-videoPreviewEnhanced.extra') }, viewers: [viewer] });
+    const { workbench } = setup({
+      group: { viewColumn: 1, activeTab: tabInput('mainThreadWebview-videoPreviewEnhanced.extra') },
+      viewers: [viewer],
+    });
     expect(workbench.activeViewer()).toBe(viewer);
   });
 
@@ -127,7 +211,9 @@ describe('activeViewer without tab groups', () => {
   });
 
   it('answers null when no panel is active', () => {
-    expect(setup({ group: undefined, viewers: [makeViewer(PLAYER, { active: false })] }).workbench.activeViewer()).toBeNull();
+    expect(
+      setup({ group: undefined, viewers: [makeViewer(PLAYER, { active: false })] }).workbench.activeViewer(),
+    ).toBeNull();
     expect(setup({ group: undefined }).workbench.activeViewer()).toBeNull();
   });
 });
@@ -173,7 +259,12 @@ describe('onSavedChange', () => {
     const listener = vi.fn().mockReturnValue('listened');
     workbench.onSavedChange(listener);
     const seen: string[] = [];
-    const result = configListeners[0]?.({ affectsConfiguration: (s) => { seen.push(s); return s === SAVED; } });
+    const result = configListeners[0]?.({
+      affectsConfiguration: (s) => {
+        seen.push(s);
+        return s === SAVED;
+      },
+    });
     expect(seen).toEqual([SAVED]);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(result).toBe('listened');

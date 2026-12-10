@@ -7,7 +7,20 @@ const isOurs = (v: unknown): boolean => typeof v === 'string' && v.startsWith('v
 
 // Seti gives only some video extensions its video icon; "vpe-video" (no extensions, no name) carries a copy of it.
 // Never .mts or .ts: a mapping would break TypeScript source files.
-export const FILE_ICON_EXTS: readonly string[] = ['mkv', 'flv', 'mpeg', 'm2ts', 'wmv', '3gp', 'm4v', 'vob', 'divx', 'asf', 'mxf', 'y4m'];
+export const FILE_ICON_EXTS: readonly string[] = [
+  'mkv',
+  'flv',
+  'mpeg',
+  'm2ts',
+  'wmv',
+  '3gp',
+  'm4v',
+  'vob',
+  'divx',
+  'asf',
+  'mxf',
+  'y4m',
+];
 const FILE_ICON_LANG = 'vpe-video';
 const FILE_ICONS_KEY = 'videoPreviewEnhanced.fileIcons';
 
@@ -45,8 +58,12 @@ export interface PatternRecord {
   readonly seen: readonly string[];
 }
 
-export interface QuietOption { readonly silent?: boolean }
-export interface FileIconsOption { readonly force?: boolean }
+export interface QuietOption {
+  readonly silent?: boolean;
+}
+export interface FileIconsOption {
+  readonly force?: boolean;
+}
 
 export interface Associations {
   makeDefault(on: boolean, options?: QuietOption): Promise<string[]>;
@@ -82,18 +99,31 @@ export function createAssociations(deps: AssociationsDeps): Associations {
     const assoc = userAssociations();
     const changed: string[] = [];
     for (const p of DEFAULT_PATTERNS) {
-      if (on) { if (assoc[p] === undefined) { assoc[p] = OURS; changed.push(p); } }
-      else if (isOurs(assoc[p])) { delete assoc[p]; changed.push(p); }
+      if (on) {
+        if (assoc[p] === undefined) {
+          assoc[p] = OURS;
+          changed.push(p);
+        }
+      } else if (isOurs(assoc[p])) {
+        delete assoc[p];
+        changed.push(p);
+      }
     }
     try {
-      if (changed.length) await vscode.workspace.getConfiguration('workbench').update('editorAssociations', assoc, vscode.ConfigurationTarget.Global);
+      if (changed.length)
+        await vscode.workspace
+          .getConfiguration('workbench')
+          .update('editorAssociations', assoc, vscode.ConfigurationTarget.Global);
     } catch (e) {
       log(`editorAssociations: write failed: ${messageOf(e)}`);
       return [];
     }
-    if (!silent) vscode.window.showInformationMessage(on
-      ? 'Video Preview Enhanced now opens MP4 and WebM files. Undo with "Video Preview: Use VS Code\'s Preview for MP4/WebM".'
-      : 'MP4 and WebM open in VS Code\'s own preview again.');
+    if (!silent)
+      vscode.window.showInformationMessage(
+        on
+          ? 'Video Preview Enhanced now opens MP4 and WebM files. Undo with "Video Preview: Use VS Code\'s Preview for MP4/WebM".'
+          : "MP4 and WebM open in VS Code's own preview again.",
+      );
     return changed;
   }
 
@@ -112,12 +142,19 @@ export function createAssociations(deps: AssociationsDeps): Associations {
       const assoc = userAssociations();
       const added: string[] = [];
       for (const p of todo) {
-        if (assoc[p] === undefined && effectiveAssociation(p) === undefined) { assoc[p] = OURS; added.push(p); }
+        if (assoc[p] === undefined && effectiveAssociation(p) === undefined) {
+          assoc[p] = OURS;
+          added.push(p);
+        }
       }
-      if (added.length) await vscode.workspace.getConfiguration('workbench').update('editorAssociations', assoc, vscode.ConfigurationTarget.Global);
+      if (added.length)
+        await vscode.workspace
+          .getConfiguration('workbench')
+          .update('editorAssociations', assoc, vscode.ConfigurationTarget.Global);
       await state().update(AUTO_DEFAULT_KEY, { seen: [...st.seen, ...todo], added: [...st.added, ...added] });
       // No notification on purpose: installing the extension is the request; undoDefault reverts it.
-      if (added.length) log(`default viewer for ${added.join(', ')} (undo: the "Use VS Code's Preview for MP4/WebM" command)`);
+      if (added.length)
+        log(`default viewer for ${added.join(', ')} (undo: the "Use VS Code's Preview for MP4/WebM" command)`);
     } catch (e) {
       log(`autoDefault failed: ${messageOf(e)}`);
     }
@@ -140,10 +177,18 @@ export function createAssociations(deps: AssociationsDeps): Associations {
           if (!force && seen.includes(p)) continue; // the user may have removed it on purpose
           if (!seen.includes(p)) seen.push(p);
           const other = isRecord(eff) ? eff[p] : undefined;
-          if (assoc[p] === undefined && other === undefined) { assoc[p] = FILE_ICON_LANG; if (!added.includes(p)) added.push(p); changed = true; }
+          if (assoc[p] === undefined && other === undefined) {
+            assoc[p] = FILE_ICON_LANG;
+            if (!added.includes(p)) added.push(p);
+            changed = true;
+          }
         }
       } else {
-        for (const p of added) if (assoc[p] === FILE_ICON_LANG) { delete assoc[p]; changed = true; }
+        for (const p of added)
+          if (assoc[p] === FILE_ICON_LANG) {
+            delete assoc[p];
+            changed = true;
+          }
         added = [];
         seen = [];
       }

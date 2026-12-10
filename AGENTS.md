@@ -30,7 +30,8 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 npm ci && npm --prefix ui ci                      # Node 22.15+, Git LFS, ffmpeg on PATH; also in fresh worktrees
 npm run build                                     # rebuild all TS/UI bundles in parallel (--check to verify)
 npm run where                                     # repo orientation: what lives where, which tool to use
-npm run verify:fast                               # typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
+npm run format                                    # Biome formats TS, CSS and JSON (biome.json lists the paths)
+npm run verify:fast                               # format:check, typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
 node test/run.js unit engine --changed            # layers 1-2 for files changed against main (thin local loop)
 node test/run.js twin                             # page in headless Chromium over the real host
 node test/run.js vscode --thin --serve --grep <re>    # layer 4 on a hidden desktop, warm profile (Windows)

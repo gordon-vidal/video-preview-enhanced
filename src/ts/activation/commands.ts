@@ -33,7 +33,13 @@ export interface CommandFeatures {
   readonly fullscreen: FullscreenController;
 }
 
-const TRANSCODE_SETTINGS = ['transcode', 'transcodeMaxBitrate', 'transcodeSplitBitrate', 'transcodeResolution', 'remoteStream'];
+const TRANSCODE_SETTINGS = [
+  'transcode',
+  'transcodeMaxBitrate',
+  'transcodeSplitBitrate',
+  'transcodeResolution',
+  'remoteStream',
+];
 
 /** The single-webview "AI Tool Video-Link Instructions" page: one at a time, revealed when asked again. */
 class AgentInstructionsPanel {
@@ -42,22 +48,37 @@ class AgentInstructionsPanel {
   constructor(private readonly core: Core) {}
 
   show(): void {
-    const { vscode, modules: { agentInstructions, walkthrough } } = this.core;
+    const {
+      vscode,
+      modules: { agentInstructions, walkthrough },
+    } = this.core;
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Active);
       return;
     }
-    const panel = vscode.window.createWebviewPanel('videoPreviewEnhanced.agentInstructions', 'AI Tool Video-Link Instructions',
-      vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [] });
+    const panel = vscode.window.createWebviewPanel(
+      'videoPreviewEnhanced.agentInstructions',
+      'AI Tool Video-Link Instructions',
+      vscode.ViewColumn.Active,
+      { enableScripts: true, localResourceRoots: [] },
+    );
     this.panel = panel;
-    panel.onDidDispose(() => { if (this.panel === panel) this.panel = null; });
+    panel.onDidDispose(() => {
+      if (this.panel === panel) this.panel = null;
+    });
     const nonce = randomBytes(16).toString('hex');
-    panel.webview.html = agentInstructions.renderHtml({ snippet: walkthrough.AGENT_SNIPPET, skillCommand: walkthrough.SKILL_COMMAND, nonce });
+    panel.webview.html = agentInstructions.renderHtml({
+      snippet: walkthrough.AGENT_SNIPPET,
+      skillCommand: walkthrough.SKILL_COMMAND,
+      nonce,
+    });
     panel.webview.onDidReceiveMessage(async (msg: unknown) => {
       const m = agentPanelMessage(msg);
       if (!m) return;
       if (m.type === 'copy') {
-        await vscode.env.clipboard.writeText(m.which === 'skill' ? walkthrough.SKILL_COMMAND : walkthrough.AGENT_SNIPPET);
+        await vscode.env.clipboard.writeText(
+          m.which === 'skill' ? walkthrough.SKILL_COMMAND : walkthrough.AGENT_SNIPPET,
+        );
       } else if (m.type === 'runSkill') {
         await vscode.commands.executeCommand('videoPreviewEnhanced.installAgentSkill');
       }
@@ -69,21 +90,29 @@ class AgentInstructionsPanel {
 export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[] {
   const { vscode, log, out } = core;
   const agentPanel = new AgentInstructionsPanel(core);
-  const command = (id: string, run: (...args: unknown[]) => unknown): vs.Disposable => vscode.commands.registerCommand(id, run);
+  const command = (id: string, run: (...args: unknown[]) => unknown): vs.Disposable =>
+    vscode.commands.registerCommand(id, run);
   const viewers = f.viewers;
   const activeEditorChange = onActiveEditorChange(vscode);
   return [
     command('videoPreviewEnhanced.openWith', (arg?: unknown) => {
       const target = uriArg(arg) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
-      if (target) fireAndLog(vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target)), 'command', log);
+      if (target)
+        fireAndLog(vscode.commands.executeCommand('vscode.openWith', target, playerViewType(target)), 'command', log);
     }),
     command('videoPreviewEnhanced.openVideoFile', () => f.open.openLocalVideo('active')),
     command('videoPreviewEnhanced.playToSide', (uri?: unknown) => f.open.openLocalVideo('side', clickedArg(uri))),
-    command('videoPreviewEnhanced.playInNewWindow', (uri?: unknown) => f.open.openLocalVideo('window', clickedArg(uri))),
+    command('videoPreviewEnhanced.playInNewWindow', (uri?: unknown) =>
+      f.open.openLocalVideo('window', clickedArg(uri)),
+    ),
     command('videoPreviewEnhanced.playSequence', async (arg?: unknown) => {
       let target = uriArg(arg);
       if (!target) {
-        const pick = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: true, openLabel: 'Play sequence' });
+        const pick = await vscode.window.showOpenDialog({
+          canSelectFolders: true,
+          canSelectFiles: true,
+          openLabel: 'Play sequence',
+        });
         if (!pick || !pick[0]) return;
         target = pick[0];
       }
@@ -104,7 +133,9 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
       const url = await f.open.promptUrl();
       if (url) await f.open.openUrl(url, 'window');
     }),
-    vscode.window.registerUriHandler({ handleUri: (uri) => f.links.openLink(uri).catch((e: unknown) => log(`link failed: ${stackOf(e)}`)) }),
+    vscode.window.registerUriHandler({
+      handleUri: (uri) => f.links.openLink(uri).catch((e: unknown) => log(`link failed: ${stackOf(e)}`)),
+    }),
     command('videoPreviewEnhanced.setupFfmpeg', () => f.setup.setupFfmpeg()),
     command('videoPreviewEnhanced.retestFfmpeg', () => f.machine.retestFfmpeg()),
     command('videoPreviewEnhanced.makeDefault', () => core.associations.makeDefault(true)),
@@ -132,31 +163,50 @@ export function registerCommands(core: Core, f: CommandFeatures): vs.Disposable[
     command('videoPreviewEnhanced.loadSubtitles', () => {
       const v = viewers.active();
       if (v) return v.session.onMessage({ type: 'loadSubs' });
-      fireAndLog(vscode.window.showInformationMessage('Video Preview: open a video first, then load subtitles for it.'), 'toast', log);
+      fireAndLog(
+        vscode.window.showInformationMessage('Video Preview: open a video first, then load subtitles for it.'),
+        'toast',
+        log,
+      );
       return undefined;
     }),
     command('videoPreviewEnhanced.exportRange', () => f.exports.askRange('export')),
     command('videoPreviewEnhanced.copyFfmpegRange', () => f.exports.askRange('ffmpeg')),
     command('videoPreviewEnhanced.exportVideoRange', () => f.exports.askClipRange(false)),
     command('videoPreviewEnhanced.exportCompareVideoRange', () => f.exports.askClipRange(true)),
-    command('videoPreviewEnhanced.startCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
-    command('videoPreviewEnhanced.addToCompare', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
-    command('videoPreviewEnhanced.compareFolder', (uri?: unknown, uris?: unknown) => f.compare.compareSelection(uriArg(uri), urisArg(uris))),
-    command('videoPreviewEnhanced.compare', (uri?: unknown, uris?: unknown) => f.compare.compareList(uriArg(uri), urisArg(uris))),
+    command('videoPreviewEnhanced.startCompare', (uri?: unknown, uris?: unknown) =>
+      f.compare.compareSelection(uriArg(uri), urisArg(uris)),
+    ),
+    command('videoPreviewEnhanced.addToCompare', (uri?: unknown, uris?: unknown) =>
+      f.compare.compareSelection(uriArg(uri), urisArg(uris)),
+    ),
+    command('videoPreviewEnhanced.compareFolder', (uri?: unknown, uris?: unknown) =>
+      f.compare.compareSelection(uriArg(uri), urisArg(uris)),
+    ),
+    command('videoPreviewEnhanced.compare', (uri?: unknown, uris?: unknown) =>
+      f.compare.compareList(uriArg(uri), urisArg(uris)),
+    ),
     command('videoPreviewEnhanced.compareWith', (uri?: unknown) => f.compare.compareWith(uriArg(uri))),
-    command('videoPreviewEnhanced.addToCompareFromPlayer', (uri?: unknown) => f.compare.addToCompareFromPlayer(uriArg(uri))),
+    command('videoPreviewEnhanced.addToCompareFromPlayer', (uri?: unknown) =>
+      f.compare.addToCompareFromPlayer(uriArg(uri)),
+    ),
     command('videoPreviewEnhanced.addFromExplorer', () => {
       const v = viewers.active();
       if (viewers.isFileViewer(v)) v.session.setCapture(!v.session.capture);
     }),
     command('videoPreviewEnhanced.stopAddFromExplorer', () => viewers.stopAllCapture('stopped')),
     // (test doubles of the vscode API may lack the event)
-    ...(activeEditorChange ? [activeEditorChange((editor) => {
-      if (!editor) return;
-      const doc = editor.document && editor.document.uri;
-      if (doc && FS_SCHEMES.has(doc.scheme) && COMPARE_VIDEO_EXT.test(doc.path) && viewers.sessions.capturing()) return;
-      viewers.stopAllCapture('switched editor');
-    })] : []),
+    ...(activeEditorChange
+      ? [
+          activeEditorChange((editor) => {
+            if (!editor) return;
+            const doc = editor.document && editor.document.uri;
+            if (doc && FS_SCHEMES.has(doc.scheme) && COMPARE_VIDEO_EXT.test(doc.path) && viewers.sessions.capturing())
+              return;
+            viewers.stopAllCapture('switched editor');
+          }),
+        ]
+      : []),
     vscode.workspace.onDidChangeConfiguration((e) => onConfigChange(core, f, e)),
   ];
 }

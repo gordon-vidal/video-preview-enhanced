@@ -16,8 +16,11 @@ export class ClipCatalog {
   private order: string[];
   private current: PageAdapter;
 
-  constructor(cfg: PageConfig, private readonly make: (clips: ClipSpec[]) => PageAdapter,
-    private readonly log: (line: string) => void) {
+  constructor(
+    cfg: PageConfig,
+    private readonly make: (clips: ClipSpec[]) => PageAdapter,
+    private readonly log: (line: string) => void,
+  ) {
     this.specs = new Map(clipsOf(cfg).map((c) => [c.id, c]));
     this.order = clipsOf(cfg).map((c) => c.id);
     this.current = make([...this.specs.values()]);
@@ -38,11 +41,16 @@ export class ClipCatalog {
   }
 
   learn(spec: ClipSpec): void {
-    if (!this.live()) { this.rebuild(); return; }
+    if (!this.live()) {
+      this.rebuild();
+      return;
+    }
     try {
       this.current.registerClip?.(spec);
       this.registered.add(spec.id);
-    } catch (err) { this.log(`registerClip ${spec.id}: ${(err as { message?: unknown } | null)?.message || err}`); }
+    } catch (err) {
+      this.log(`registerClip ${spec.id}: ${(err as { message?: unknown } | null)?.message || err}`);
+    }
   }
 
   forget(id: string): void {
@@ -87,7 +95,10 @@ export class ClipCatalog {
 
   /** Each tile's place in the order the clips joined: the debug probe loads them in it. */
   loadOrder(tiles: readonly string[]): number[] {
-    const at = (id: string) => { const i = this.order.indexOf(id); return i < 0 ? this.order.length + tiles.indexOf(id) : i; };
+    const at = (id: string) => {
+      const i = this.order.indexOf(id);
+      return i < 0 ? this.order.length + tiles.indexOf(id) : i;
+    };
     const ranked = tiles.slice().sort((a, b) => at(a) - at(b));
     return tiles.map((id) => ranked.indexOf(id));
   }

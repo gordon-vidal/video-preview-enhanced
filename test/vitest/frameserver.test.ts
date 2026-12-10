@@ -5,7 +5,17 @@ import type { Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as server from '../../src/ts/frameserver';
 import {
-  Channel, HEADER, KIND_END, KIND_FRAME, MAGIC, SRC_UNKNOWN, frameHeader, parseHeader, start, stop, wsHeader,
+  Channel,
+  HEADER,
+  KIND_END,
+  KIND_FRAME,
+  MAGIC,
+  SRC_UNKNOWN,
+  frameHeader,
+  parseHeader,
+  start,
+  stop,
+  wsHeader,
 } from '../../src/ts/frameserver';
 import type { FrameHeader } from '../../src/ts/frameserver';
 
@@ -35,9 +45,14 @@ function request(url: string, headers: http.OutgoingHttpHeaders = {}, method = '
   });
 }
 
-const upgrade = (url: string, headers: http.OutgoingHttpHeaders = {}): Promise<Reply> => request(url.replace(/^ws:/, 'http:'), {
-  ...headers, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': WS_KEY, 'Sec-WebSocket-Version': '13',
-});
+const upgrade = (url: string, headers: http.OutgoingHttpHeaders = {}): Promise<Reply> =>
+  request(url.replace(/^ws:/, 'http:'), {
+    ...headers,
+    Connection: 'Upgrade',
+    Upgrade: 'websocket',
+    'Sec-WebSocket-Key': WS_KEY,
+    'Sec-WebSocket-Version': '13',
+  });
 
 type Record = FrameHeader & { data: Buffer };
 
@@ -53,7 +68,10 @@ function readRecords(stream: NodeJS.ReadableStream, n: number): Promise<Record[]
         if (!h || buf.length < HEADER + h.len) break;
         out.push({ ...h, data: buf.subarray(HEADER, HEADER + h.len) });
         buf = buf.subarray(HEADER + h.len);
-        if (out.length === n) { resolve(out); return; }
+        if (out.length === n) {
+          resolve(out);
+          return;
+        }
       }
     });
     stream.on('error', reject);
@@ -69,7 +87,10 @@ function readBytes(stream: NodeJS.ReadableStream, n: number): Promise<Buffer> {
     const onData = (d: Buffer): void => {
       chunks.push(d);
       total += d.length;
-      if (total >= n) { stream.removeListener('data', onData); resolve(Buffer.concat(chunks)); }
+      if (total >= n) {
+        stream.removeListener('data', onData);
+        resolve(Buffer.concat(chunks));
+      }
     };
     stream.on('data', onData);
     stream.on('error', reject);
@@ -87,14 +108,29 @@ describe('frame records', () => {
     const b = frameHeader(1, 7, 1.25, 1920, 1080, 1920 * 1088, 3133440, 1.5);
     expect(b.length).toBe(HEADER);
     expect(b.toString('ascii', 0, 4)).toBe('VPEF');
-    expect([b.readUInt32LE(4), b.readUInt32LE(8), b.readUInt32LE(12), b.readUInt32LE(16), b.readUInt32LE(20)]).toEqual([1, 7, 1920, 1080, 1920 * 1088]);
+    expect([b.readUInt32LE(4), b.readUInt32LE(8), b.readUInt32LE(12), b.readUInt32LE(16), b.readUInt32LE(20)]).toEqual([
+      1,
+      7,
+      1920,
+      1080,
+      1920 * 1088,
+    ]);
     expect(b.readDoubleLE(24)).toBe(1.25);
     expect(b.readUInt32LE(32)).toBe(3133440);
     expect(b.readInt32LE(36)).toBe(250000);
   });
 
   it('round-trips through parseHeader, with the source time as a microsecond offset', () => {
-    expect(parseHeader(frameHeader(1, 3, 1.5, 4, 2, 8, 12))).toEqual({ kind: 1, gen: 3, w: 4, h: 2, ys: 8, t: 1.5, len: 12, src: null });
+    expect(parseHeader(frameHeader(1, 3, 1.5, 4, 2, 8, 12))).toEqual({
+      kind: 1,
+      gen: 3,
+      w: 4,
+      h: 2,
+      ys: 8,
+      t: 1.5,
+      len: 12,
+      src: null,
+    });
     expect(parseHeader(frameHeader(1, 3, 2, 4, 2, 8, 12, 2.000123))?.src).toBeCloseTo(2.000123, 9);
     expect(parseHeader(frameHeader(1, 3, 0, 4, 2, 8, 12, -3))?.src).toBe(-3);
     expect(parseHeader(frameHeader(1, 3, 0, 4, 2, 8, 12, 1e7))?.src).toBeNull();
@@ -134,7 +170,13 @@ describe('wsHeader', () => {
 
 describe('Channel without a connection', () => {
   it('requires a vscode-webview origin', () => {
-    for (const bad of ['', 'https://evil.example', 'vscode-webview://ABC', 'vscode-webview://abc/x', 'vscode-webview://']) {
+    for (const bad of [
+      '',
+      'https://evil.example',
+      'vscode-webview://ABC',
+      'vscode-webview://abc/x',
+      'vscode-webview://',
+    ]) {
       expect(() => new Channel({ origin: bad })).toThrow('Missing or invalid frame channel origin');
     }
   });
@@ -183,7 +225,9 @@ describe('Channel without a connection', () => {
 
     const early = vi.fn();
     new Channel({ origin, expiresIn: 10, onClose: early }).close();
-    await new Promise((r) => { globalThis.setTimeout(r, 30); });
+    await new Promise((r) => {
+      globalThis.setTimeout(r, 30);
+    });
     expect(early).toHaveBeenCalledOnce();
   });
 });
@@ -202,7 +246,10 @@ describe('frame server on 127.0.0.1', () => {
     const srv = await start();
     expect(start()).toBe(start());
     const address = srv.address();
-    expect(address && typeof address === 'object' ? [address.address, address.port] : null).toEqual(['127.0.0.1', server.port]);
+    expect(address && typeof address === 'object' ? [address.address, address.port] : null).toEqual([
+      '127.0.0.1',
+      server.port,
+    ]);
   });
 
   it('streams frame and end records over HTTP to the owner, with CORS for its origin only', async () => {
@@ -225,7 +272,10 @@ describe('frame server on 127.0.0.1', () => {
     expect(ch.sendEnd(3)).toBe(true);
     const recs = await readRecords(res.stream, 4);
     expect(recs.map((r) => [r.kind, r.gen, r.w, r.h, r.ys, r.len])).toEqual([
-      [KIND_FRAME, 3, 20, 10, 200, 1000], [KIND_FRAME, 3, 20, 10, 200, 500], [KIND_FRAME, 3, 20, 10, 200, 0], [KIND_END, 3, 0, 0, 0, 0],
+      [KIND_FRAME, 3, 20, 10, 200, 1000],
+      [KIND_FRAME, 3, 20, 10, 200, 500],
+      [KIND_FRAME, 3, 20, 10, 200, 0],
+      [KIND_END, 3, 0, 0, 0, 0],
     ]);
     expect(recs[0]?.t).toBe(1.5);
     expect(recs[0]?.src).toBeCloseTo(1.52, 9);
@@ -278,7 +328,7 @@ describe('frame server on 127.0.0.1', () => {
     ch.close();
   });
 
-  it('answers the owner\'s CORS and Private Network Access preflight and no one else\'s', async () => {
+  it("answers the owner's CORS and Private Network Access preflight and no one else's", async () => {
     const ch = new Channel({ origin });
     const ok = await request(ch.urls().http, owner, 'OPTIONS');
     expect(ok.status).toBe(204);
@@ -317,13 +367,20 @@ describe('frame server on 127.0.0.1', () => {
     const ws = await upgrade(ch.urls().ws, owner);
     expect(ws.status).toBe(101);
     expect(ws.headers.upgrade).toBe('websocket');
-    expect(ws.headers['sec-websocket-accept']).toBe(createHash('sha1').update(`${WS_KEY}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64'));
+    expect(ws.headers['sec-websocket-accept']).toBe(
+      createHash('sha1').update(`${WS_KEY}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64'),
+    );
     expect(kinds).toEqual(['ws']);
     const small = Buffer.alloc(6, 5);
     expect(ch.sendFrame(1, 0, 2, 2, 4, small)).toBe(true);
     expect(ch.sendEnd(1)).toBe(true);
-    const expected = Buffer.concat([wsHeader(HEADER + small.length), frameHeader(1, 1, 0, 2, 2, 4, small.length), small,
-      wsHeader(HEADER), frameHeader(2, 1, 0, 0, 0, 0, 0)]);
+    const expected = Buffer.concat([
+      wsHeader(HEADER + small.length),
+      frameHeader(1, 1, 0, 2, 2, 4, small.length),
+      small,
+      wsHeader(HEADER),
+      frameHeader(2, 1, 0, 0, 0, 0, 0),
+    ]);
     expect((await readBytes(ws.stream, expected.length)).equals(expected)).toBe(true);
     ch.close();
   });
@@ -333,7 +390,7 @@ describe('frame server on 127.0.0.1', () => {
     const ws = await upgrade(ch.urls().ws, owner);
     const closing = readBytes(ws.stream, 2);
     ch.close();
-    expect([...await closing]).toEqual([0x88, 0]);
+    expect([...(await closing)]).toEqual([0x88, 0]);
     await once(ws.socket, 'close');
   });
 

@@ -17,7 +17,10 @@ export function machineId(src: MachineIdSources): string | undefined {
   const id = ID_FILES.map((f) => (src.readFile(f) ?? '').trim()).find((s) => VALID.test(s));
   const distro = src.env['WSL_DISTRO_NAME'] || '';
   if (!id && !distro) return undefined;
-  return createHash('sha256').update(`vpe-machine\0${(id ?? '').toLowerCase()}\0${distro}`).digest('hex').slice(0, 12);
+  return createHash('sha256')
+    .update(`vpe-machine\0${(id ?? '').toLowerCase()}\0${distro}`)
+    .digest('hex')
+    .slice(0, 12);
 }
 
 export const nodeMachineIdSources = (env: NodeJS.ProcessEnv = process.env): MachineIdSources => ({

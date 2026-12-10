@@ -23,14 +23,17 @@ const GRID_TOLERANCE = 0.15;
 /** The probed source, as far as the warm decoder decides on it. */
 export interface WarmProbe {
   readonly formatName?: string | null | undefined;
-  readonly video?: {
-    readonly codec?: string | undefined;
-    readonly cfr?: boolean | undefined;
-    readonly fieldOrder?: string | null | undefined;
-    readonly fps?: number | undefined;
-    readonly fileStart?: number | null | undefined;
-    readonly startTime?: number | string | null | undefined;
-  } | null | undefined;
+  readonly video?:
+    | {
+        readonly codec?: string | undefined;
+        readonly cfr?: boolean | undefined;
+        readonly fieldOrder?: string | null | undefined;
+        readonly fps?: number | undefined;
+        readonly fileStart?: number | null | undefined;
+        readonly startTime?: number | string | null | undefined;
+      }
+    | null
+    | undefined;
 }
 
 export interface RemuxOptions {
@@ -126,7 +129,7 @@ export function warmSourceRefusal(probed: WarmProbe | null | undefined): string 
   if (!(fps > 0) || typeof fileStart !== 'number' || !Number.isFinite(fileStart)) return 'no start time';
   // Must match src/ts/decode/stream/encode-args.ts, which seek to the file's start + t.
   const off = (Number(v.startTime) - fileStart) * fps;
-  if (!Number.isFinite(off) || Math.abs(off - Math.round(off)) > 0.01) return 'frames off the file\'s time grid';
+  if (!Number.isFinite(off) || Math.abs(off - Math.round(off)) > 0.01) return "frames off the file's time grid";
   return '';
 }
 
@@ -139,23 +142,70 @@ export function warmSelect(fps: number): string {
 // NVENC makes forced keyframes IDRs only when asked.
 export function warmKeyArgs(encoder: string, gopS: number, fps: number): string[] {
   const every = Math.max(0.05, gopS - 0.5 / fps);
-  return ['-force_key_frames', `expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+${every.toFixed(4)}))`,
-    ...(encoder === 'h264_nvenc' ? ['-forced-idr', '1'] : [])];
+  return [
+    '-force_key_frames',
+    `expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+${every.toFixed(4)}))`,
+    ...(encoder === 'h264_nvenc' ? ['-forced-idr', '1'] : []),
+  ];
 }
 
-export const WARM_INPUT: readonly string[] = ['-probesize', '1048576', '-analyzeduration', '0', '-copyts', '-f', 'mpegts', '-i', 'pipe:0'];
+export const WARM_INPUT: readonly string[] = [
+  '-probesize',
+  '1048576',
+  '-analyzeduration',
+  '0',
+  '-copyts',
+  '-f',
+  'mpegts',
+  '-i',
+  'pipe:0',
+];
 // With the PES length written, small frames complete at once.
-export const WARM_OUTPUT: readonly string[] = ['-muxdelay', '0', '-muxpreload', '0', '-omit_video_pes_length', '0', '-f', 'mpegts'];
+export const WARM_OUTPUT: readonly string[] = [
+  '-muxdelay',
+  '0',
+  '-muxpreload',
+  '0',
+  '-omit_video_pes_length',
+  '0',
+  '-f',
+  'mpegts',
+];
 
 export function remuxArgs({ file, streamIndex, t, fps, fileStart, S }: RemuxOptions): string[] {
   const tgt = (fileStart + t).toFixed(6);
   const k = (v: string): string => `((${v}*TB-${tgt})*${fps})`;
   // Frames before the target sit half a frame off the grid so warmSelect drops them.
-  const map = (v: string): string => `(${S.toFixed(6)}+if(lt(round(${k(v)})\\,0)\\,round(${k(v)})-0.5\\,${k(v)})/${fps})/TB`;
+  const map = (v: string): string =>
+    `(${S.toFixed(6)}+if(lt(round(${k(v)})\\,0)\\,round(${k(v)})-0.5\\,${k(v)})/${fps})/TB`;
   // A quarter frame past the target: a target on a keyframe starts there, not a GOP early.
-  return ['-hide_banner', '-nostdin', '-v', 'error', '-ss', Math.max(0, t + 0.25 / fps).toFixed(4), '-copyts',
-    '-noautorotate', '-protocol_whitelist', 'file', '-i', file, '-map', `0:${streamIndex}`, '-c', 'copy',
-    '-bsf:v', `setts=pts=${map('PTS')}:dts=${map('DTS')}`, '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts', 'pipe:1'];
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-v',
+    'error',
+    '-ss',
+    Math.max(0, t + 0.25 / fps).toFixed(4),
+    '-copyts',
+    '-noautorotate',
+    '-protocol_whitelist',
+    'file',
+    '-i',
+    file,
+    '-map',
+    `0:${streamIndex}`,
+    '-c',
+    'copy',
+    '-bsf:v',
+    `setts=pts=${map('PTS')}:dts=${map('DTS')}`,
+    '-muxdelay',
+    '0',
+    '-muxpreload',
+    '0',
+    '-f',
+    'mpegts',
+    'pipe:1',
+  ];
 }
 
 export function readPts(b: Uint8Array, q: number): number {
@@ -169,7 +219,8 @@ function videoPesAt(b: Uint8Array): number {
   const afc = (u8(b, 3) >> 4) & 3;
   if (!(afc & 1)) return -1;
   const q = afc & 2 ? 5 + u8(b, 4) : 4;
-  if (q + 14 > TS || u8(b, q) !== 0 || u8(b, q + 1) !== 0 || u8(b, q + 2) !== 1 || (u8(b, q + 3) & 0xf0) !== 0xe0) return -1;
+  if (q + 14 > TS || u8(b, q) !== 0 || u8(b, q + 1) !== 0 || u8(b, q + 2) !== 1 || (u8(b, q + 3) & 0xf0) !== 0xe0)
+    return -1;
   return q;
 }
 
@@ -221,7 +272,10 @@ export class TsFeed {
     for (; o + TS <= buf.length; o += TS) {
       if (u8(buf, o) !== 0x47) {
         const next = buf.indexOf(0x47, o + 1);
-        if (next < 0) { o = buf.length; break; }
+        if (next < 0) {
+          o = buf.length;
+          break;
+        }
         o = next - TS;
         continue;
       }
@@ -344,10 +398,15 @@ export class SegmentOutput extends EventEmitter {
     super();
   }
 
-  isPaused(): boolean { return this.paused; }
+  isPaused(): boolean {
+    return this.paused;
+  }
 
   pause(): this {
-    if (!this.paused) { this.paused = true; this.seg.dec.pauseFeed(this.seg); }
+    if (!this.paused) {
+      this.paused = true;
+      this.seg.dec.pauseFeed(this.seg);
+    }
     return this;
   }
 
@@ -405,7 +464,9 @@ export class WarmSegment extends EventEmitter {
     this.stdout = new SegmentOutput(this);
   }
 
-  get closed(): boolean { return this.exitCode !== null || this.signalCode !== null; }
+  get closed(): boolean {
+    return this.exitCode !== null || this.signalCode !== null;
+  }
 
   kill(signal = 'SIGKILL'): boolean {
     if (this.closed) return true;
@@ -441,11 +502,17 @@ export class WarmSegment extends EventEmitter {
     const pos = (pts - this.S) * fps;
     const n = Math.round(pos);
     if (!(Math.abs(pos - n) <= GRID_TOLERANCE) || n !== this.n) {
-      this.finish(1, `frame ${this.n === 0 ? 'at the target' : this.n} came out as ${pos.toFixed(2)} (frames off a constant rate?)`);
+      this.finish(
+        1,
+        `frame ${this.n === 0 ? 'at the target' : this.n} came out as ${pos.toFixed(2)} (frames off a constant rate?)`,
+      );
       return;
     }
     if (this.n === 0) {
-      if (!startsDecoder(data)) { this.finish(1, 'the first frame is not an IDR with SPS/PPS'); return; }
+      if (!startsDecoder(data)) {
+        this.finish(1, 'the first frame is not an IDR with SPS/PPS');
+        return;
+      }
       this.clearStall();
       this.firstMs = Date.now() - this.t0;
     }
@@ -498,29 +565,45 @@ export class WarmDecoder {
     this.stallMs = o.stallMs ?? STALL_MS;
     this.proc = this.spawnFn(this.ffmpeg, o.argv);
     const proc = this.proc;
-    proc.on('error', (e) => { this.err += messageOf(e); });
+    proc.on('error', (e) => {
+      this.err += messageOf(e);
+    });
     if (proc.stdin) proc.stdin.on('error', () => {});
-    if (proc.stderr) proc.stderr.on('data', (d) => { this.err = (this.err + String(d)).slice(-2000); });
-    proc.stdout.on('data', (d) => { for (const f of this.frames.push(d)) this.route(f); });
+    if (proc.stderr)
+      proc.stderr.on('data', (d) => {
+        this.err = (this.err + String(d)).slice(-2000);
+      });
+    proc.stdout.on('data', (d) => {
+      for (const f of this.frames.push(d)) this.route(f);
+    });
     proc.on('close', (code, signal) => {
       for (const f of this.frames.end()) this.route(f);
       const seg = this.seg;
       const why = this.err.trim().split(/\r?\n/).slice(-2).join(' | ');
       if (seg && !seg.closed) {
         if (this.ended && code === 0) seg.finish(0);
-        else seg.finish(code || 1, `kept-running decoder ${signal ? `signal ${signal}` : `exit ${code}`}${why ? `: ${why}` : ''}`);
+        else
+          seg.finish(
+            code || 1,
+            `kept-running decoder ${signal ? `signal ${signal}` : `exit ${code}`}${why ? `: ${why}` : ''}`,
+          );
       }
       this.finishAll(this.ended && code === 0 ? 'the source ended' : `exit ${signal || code}${why ? `: ${why}` : ''}`);
     });
   }
 
-  get usable(): boolean { return !this.dead && !this.ended; }
+  get usable(): boolean {
+    return !this.dead && !this.ended;
+  }
 
   // null when this process cannot take t (ended, or its clock would wrap): the caller makes a new one.
   segment(t: number): WarmSegment | null {
     if (!this.usable) return null;
     if (this.seg) this.seg.kill();
-    const S = this.segments === 0 ? firstS(this.fps) : Math.ceil((Math.max(this.fedUntil, FIRST_S) + GAP_S) * this.fps) / this.fps;
+    const S =
+      this.segments === 0
+        ? firstS(this.fps)
+        : Math.ceil((Math.max(this.fedUntil, FIRST_S) + GAP_S) * this.fps) / this.fps;
     if (S + Math.max(0, this.duration - t) + GAP_S > WRAP_S) return null;
     this.clearIdle();
     const seg = new WarmSegment(this, t, S);
@@ -530,7 +613,10 @@ export class WarmDecoder {
     this.seg = seg;
     let remux: WarmProcess;
     try {
-      remux = this.spawnFn(this.ffmpeg, remuxArgs({ file: this.file, streamIndex: this.streamIndex, t, fps: this.fps, fileStart: this.fileStart, S }));
+      remux = this.spawnFn(
+        this.ffmpeg,
+        remuxArgs({ file: this.file, streamIndex: this.streamIndex, t, fps: this.fps, fileStart: this.fileStart, S }),
+      );
     } catch (e) {
       seg.finish(1, `remux: ${messageOf(e)}`);
       return seg;
@@ -538,8 +624,13 @@ export class WarmDecoder {
     seg.remux = remux;
     this.armStall(seg, `no progress ${this.stallMs} ms before the target was fed`);
     let rerr = '';
-    remux.on('error', (e) => { rerr += messageOf(e); });
-    if (remux.stderr) remux.stderr.on('data', (d) => { rerr = (rerr + String(d)).slice(-1000); });
+    remux.on('error', (e) => {
+      rerr += messageOf(e);
+    });
+    if (remux.stderr)
+      remux.stderr.on('data', (d) => {
+        rerr = (rerr + String(d)).slice(-1000);
+      });
     remux.stdout.on('data', (d) => {
       if (this.seg !== seg || seg.closed || !seg.feed) return;
       const accepted = this.write(seg, seg.feed.push(d));
@@ -555,7 +646,10 @@ export class WarmDecoder {
     remux.on('close', (code, signal) => {
       if (this.seg !== seg || seg.closed || !seg.feed) return;
       if (code !== 0 || signal) {
-        seg.finish(1, `remux ${signal ? `signal ${signal}` : `exit ${code}`}${rerr.trim() ? `: ${rerr.trim().split(/\r?\n/).pop()}` : ''}`);
+        seg.finish(
+          1,
+          `remux ${signal ? `signal ${signal}` : `exit ${code}`}${rerr.trim() ? `: ${rerr.trim().split(/\r?\n/).pop()}` : ''}`,
+        );
         return;
       }
       // Its last frames come out only when the process sees the end of its input.
@@ -571,11 +665,14 @@ export class WarmDecoder {
     if (seg.closed || seg.n !== 0) return;
     const stall = new AbortController();
     seg.stall = stall;
-    delay(this.stallMs, undefined, { signal: stall.signal }).then(() => {
-      if (stall.signal.aborted || seg.closed || seg.n !== 0) return;
-      seg.stalled = true;
-      seg.finish(1, why);
-    }, () => {});
+    delay(this.stallMs, undefined, { signal: stall.signal }).then(
+      () => {
+        if (stall.signal.aborted || seg.closed || seg.n !== 0) return;
+        seg.stalled = true;
+        seg.finish(1, why);
+      },
+      () => {},
+    );
   }
 
   write(seg: WarmSegment, bytes: Buffer): boolean {
@@ -587,7 +684,8 @@ export class WarmDecoder {
         seg.remux.stdout.pause();
         stdin.once('drain', () => {
           if (this.seg === seg && !seg.closed) {
-            if (!seg.postStall && seg.n === 0) this.armStall(seg, `no progress ${this.stallMs} ms before the target was fed`);
+            if (!seg.postStall && seg.n === 0)
+              this.armStall(seg, `no progress ${this.stallMs} ms before the target was fed`);
             if (seg.remux && !seg.stdout.isPaused()) seg.remux.stdout.resume();
           }
         });
@@ -597,7 +695,9 @@ export class WarmDecoder {
     return true;
   }
 
-  pauseFeed(seg: WarmSegment): void { if (this.seg === seg && seg.remux) seg.remux.stdout.pause(); }
+  pauseFeed(seg: WarmSegment): void {
+    if (this.seg === seg && seg.remux) seg.remux.stdout.pause();
+  }
 
   resumeFeed(seg: WarmSegment): void {
     if (this.seg !== seg || !seg.remux || seg.closed) return;
@@ -626,9 +726,12 @@ export class WarmDecoder {
     this.clearIdle();
     const idle = new AbortController();
     this.idle = idle;
-    delay(this.idleMs, undefined, { signal: idle.signal, ref: false }).then(() => {
-      if (!idle.signal.aborted) this.dispose(`unused for ${Math.round(this.idleMs / 1000)} s`);
-    }, () => {});
+    delay(this.idleMs, undefined, { signal: idle.signal, ref: false }).then(
+      () => {
+        if (!idle.signal.aborted) this.dispose(`unused for ${Math.round(this.idleMs / 1000)} s`);
+      },
+      () => {},
+    );
   }
 
   dispose(why = 'stopped'): void {

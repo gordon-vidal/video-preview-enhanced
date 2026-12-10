@@ -22,13 +22,22 @@ interface Part {
 }
 
 /** Runs `fn` on every item, `n` at a time; after one failure nobody starts another (a cancelled load stops at once). */
-export async function pool<T>(items: readonly T[], n: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function pool<T>(
+  items: readonly T[],
+  n: number,
+  fn: (item: T, index: number) => Promise<void>,
+): Promise<void> {
   let i = 0;
   let failed = false;
   const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
     while (!failed && i < items.length) {
       const k = i++;
-      try { await fn(items[k] as T, k); } catch (e) { failed = true; throw e; }
+      try {
+        await fn(items[k] as T, k);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
     }
   });
   await Promise.all(workers);
@@ -42,7 +51,9 @@ export async function sizeOf(url: string, opts: NetOptions = {}): Promise<number
     const n = Number(res.headers['content-length']);
     if (st === 200 && n >= 0 && Number.isFinite(n)) return n;
     if (st >= 400 && st !== 405 && st !== 501) throw httpError(st, url);
-  } catch (e) { if (statusOf(e) || isAbort(e)) throw e; }
+  } catch (e) {
+    if (statusOf(e) || isAbort(e)) throw e;
+  }
   const r = await fetchRange(url, 0, 0, opts);
   const total = r.status === 206 ? totalOf(r.headers) : r.body.length;
   if (!Number.isFinite(total)) throw new Error(`${redact(url)}: unknown size`);
@@ -108,7 +119,8 @@ export class HlsFile {
   }
 
   async open(onProgress?: (done: number, all: number) => void): Promise<this> {
-    const plan = this.plan || await hlsOpen(this.info ?? { url: '' }, this.opts, { maxHeight: this.opts.maxHeight || 1080 });
+    const plan =
+      this.plan || (await hlsOpen(this.info ?? { url: '' }, this.opts, { maxHeight: this.opts.maxHeight || 1080 }));
     this.plan = plan;
     const pl = plan.playlist;
     this.playlistUrl = plan.playlistUrl;
@@ -120,12 +132,29 @@ export class HlsFile {
     this.duration = pl.segments.reduce((n, s) => n + s.duration, 0);
     this.fmp4 = !!pl.map;
     this.encrypted = pl.encrypted;
-    const part = (url: string, range: { start: number; len: number } | null, key: HlsKey | null, seq: number): Part =>
-      ({ url, start: range ? range.start : 0, len: range ? range.len : null, key: key || null, seq, iv: null, plain: 0, offset: 0 });
+    const part = (
+      url: string,
+      range: { start: number; len: number } | null,
+      key: HlsKey | null,
+      seq: number,
+    ): Part => ({
+      url,
+      start: range ? range.start : 0,
+      len: range ? range.len : null,
+      key: key || null,
+      seq,
+      iv: null,
+      plain: 0,
+      offset: 0,
+    });
     const parts: Part[] = [];
     if (pl.map) parts.push(part(pl.map.url, pl.map.range, pl.map.key, first.seq));
     for (const s of pl.segments) parts.push(part(s.url, s.range, s.key, s.seq));
-    for (const p of parts) if (p.key) { this.prefetchKey(p.key); p.iv = p.key.iv ? ivOf(p.key, 0) : ivOf(p.key, p.seq); }
+    for (const p of parts)
+      if (p.key) {
+        this.prefetchKey(p.key);
+        p.iv = p.key.iv ? ivOf(p.key, 0) : ivOf(p.key, p.seq);
+      }
     const unknown = parts.filter((p) => p.len === null || p.key);
     let done = 0;
     await pool(unknown, SIZE_CONCURRENCY, async (p) => {
@@ -135,7 +164,10 @@ export class HlsFile {
       if (onProgress && (done % 10 === 0 || done === unknown.length)) onProgress(done, unknown.length);
     });
     let off = 0;
-    for (const p of parts) { p.offset = off; off += p.key ? p.plain : p.len ?? 0; }
+    for (const p of parts) {
+      p.offset = off;
+      off += p.key ? p.plain : (p.len ?? 0);
+    }
     this.parts = parts;
     this.size = off;
     this.segments = pl.segments.length;
@@ -172,9 +204,10 @@ export class HlsFile {
       p.len = r.size;
       tail = r.tail;
     }
-    if (!p.len || p.len % 16 || tail.length < 16 || !p.key) throw new Error(`${redact(p.url)}: not an AES-128 encrypted segment (${p.len} bytes)`);
+    if (!p.len || p.len % 16 || tail.length < 16 || !p.key)
+      throw new Error(`${redact(p.url)}: not an AES-128 encrypted segment (${p.len} bytes)`);
     const key = await this.key(p.key);
-    const iv = p.len > 16 ? tail.subarray(tail.length - 32, tail.length - 16) : p.iv ?? ivOf(p.key, p.seq);
+    const iv = p.len > 16 ? tail.subarray(tail.length - 32, tail.length - 16) : (p.iv ?? ivOf(p.key, p.seq));
     const last = cbc(key, iv, tail.subarray(tail.length - 16));
     const pad = last[15] ?? 0;
     if (pad < 1 || pad > 16) throw new Error(`${redact(p.url)}: could not be decrypted (wrong key?)`);
@@ -186,7 +219,8 @@ export class HlsFile {
     let hi = this.parts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if ((this.parts[mid]?.offset ?? Infinity) <= pos) lo = mid; else hi = mid - 1;
+      if ((this.parts[mid]?.offset ?? Infinity) <= pos) lo = mid;
+      else hi = mid - 1;
     }
     return lo;
   }
@@ -199,7 +233,7 @@ export class HlsFile {
     for (let i = this.partAt(pos); i < this.parts.length; i++) {
       const p = this.parts[i];
       if (!p || p.offset >= end) break;
-      const size = p.key ? p.plain : p.len ?? 0;
+      const size = p.key ? p.plain : (p.len ?? 0);
       const a = Math.max(pos, p.offset) - p.offset;
       const b = Math.min(end, p.offset + size) - p.offset; // exclusive
       if (b > a) pieces.push(p.key ? this.readCipher(p, p.key, a, b) : this.readPart(p, a, b));
@@ -229,7 +263,7 @@ export class HlsFile {
     const bb = Math.min(p.len ?? 0, Math.ceil(b / 16) * 16);
     const from = ba >= 16 ? ba - 16 : 0;
     const [raw, key] = await Promise.all([this.readPart(p, from, bb), this.key(k)]);
-    const iv = ba >= 16 ? raw.subarray(0, 16) : p.iv ?? ivOf(k, p.seq);
+    const iv = ba >= 16 ? raw.subarray(0, 16) : (p.iv ?? ivOf(k, p.seq));
     const plain = cbc(key, iv, ba >= 16 ? raw.subarray(16) : raw);
     return plain.subarray(a - ba, b - ba);
   }

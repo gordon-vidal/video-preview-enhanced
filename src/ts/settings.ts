@@ -62,7 +62,8 @@ export interface PlaybackPrefs {
 }
 
 /** A base for sanitizing: older stored records may lack the later fields. */
-export type PlaybackPrefsBase = Omit<PlaybackPrefs, 'muted' | 'subSize' | 'subBg'> & Partial<Pick<PlaybackPrefs, 'muted' | 'subSize' | 'subBg'>>;
+export type PlaybackPrefsBase = Omit<PlaybackPrefs, 'muted' | 'subSize' | 'subBg'> &
+  Partial<Pick<PlaybackPrefs, 'muted' | 'subSize' | 'subBg'>>;
 
 export type PrefValue = string | number | boolean;
 
@@ -75,8 +76,11 @@ export interface PrefSpec {
 const JUMPS: readonly PrefValue[] = ['frame', 1, 5, 10, 30];
 const PREF_SPECS = {
   autoplay: { values: [true, false], dflt: true },
-  'jump.arrow': { values: JUMPS, dflt: 5 }, 'jump.shift': { values: JUMPS, dflt: 1 }, 'jump.ctrl': { values: JUMPS, dflt: 'frame' },
-  'jump.wheel': { values: JUMPS, dflt: 'frame' }, 'jump.wheelShift': { values: JUMPS, dflt: 1 },
+  'jump.arrow': { values: JUMPS, dflt: 5 },
+  'jump.shift': { values: JUMPS, dflt: 1 },
+  'jump.ctrl': { values: JUMPS, dflt: 'frame' },
+  'jump.wheel': { values: JUMPS, dflt: 'frame' },
+  'jump.wheelShift': { values: JUMPS, dflt: 1 },
   stepButtons: { values: ['frame', 'jump'], dflt: 'frame' },
 } satisfies Record<string, PrefSpec>;
 export type PrefKey = keyof typeof PREF_SPECS;
@@ -85,7 +89,15 @@ const isPrefKey = (key: string): key is PrefKey => key in PREFS;
 
 const PLAYBACK_PREFS_KEY = 'videoPreviewEnhanced.playbackPrefs';
 const FALLBACK_KEY = 'videoPreviewEnhanced.settingFallback';
-const DEFAULT_PLAYBACK_PREFS: PlaybackPrefs = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false, subSize: 100, subBg: 'outline' };
+const DEFAULT_PLAYBACK_PREFS: PlaybackPrefs = {
+  volume: 1,
+  rate: 1,
+  timeMode: 0,
+  stepSize: null,
+  muted: false,
+  subSize: 100,
+  subBg: 'outline',
+};
 // A null step size follows the stepButtons setting.
 const STEP_SIZES: readonly StepSize[] = ['frame', 'frames5', 1, 5, 10];
 const SHARED_KEYS = ['volume', 'rate', 'timeMode', 'stepSize', 'subSize', 'subBg'] as const;
@@ -109,7 +121,7 @@ export function frameCacheMBOf(v: unknown, totalBytes?: number): number | 'auto'
 }
 
 function recordOf(raw: unknown): Readonly<Record<string, unknown>> {
-  return raw && typeof raw === 'object' ? raw as Readonly<Record<string, unknown>> : {};
+  return raw && typeof raw === 'object' ? (raw as Readonly<Record<string, unknown>>) : {};
 }
 
 export function sanitizePlaybackPrefs(raw: unknown, base: PlaybackPrefsBase = DEFAULT_PLAYBACK_PREFS): PlaybackPrefs {
@@ -123,9 +135,12 @@ export function sanitizePlaybackPrefs(raw: unknown, base: PlaybackPrefsBase = DE
   const stepSize = src.stepSize === null || isStepSize(src.stepSize) ? src.stepSize : base.stepSize;
   const muted = typeof src.muted === 'boolean' ? src.muted : base.muted === true;
   const sub = Number(src.subSize);
-  const subSize = src.subSize !== undefined && src.subSize !== null && Number.isFinite(sub) && sub >= 50 && sub <= 250
-    ? Math.round(sub / 10) * 10 : base.subSize ?? DEFAULT_PLAYBACK_PREFS.subSize;
-  const subBg = src.subBg === 'outline' || src.subBg === 'box' ? src.subBg : base.subBg ?? DEFAULT_PLAYBACK_PREFS.subBg;
+  const subSize =
+    src.subSize !== undefined && src.subSize !== null && Number.isFinite(sub) && sub >= 50 && sub <= 250
+      ? Math.round(sub / 10) * 10
+      : (base.subSize ?? DEFAULT_PLAYBACK_PREFS.subSize);
+  const subBg =
+    src.subBg === 'outline' || src.subBg === 'box' ? src.subBg : (base.subBg ?? DEFAULT_PLAYBACK_PREFS.subBg);
   return { volume, rate, timeMode, stepSize, muted, subSize, subBg };
 }
 
@@ -155,13 +170,28 @@ export interface SettingsConfig {
   readonly pictureSize: string;
 }
 
-export type PrefsSource = Pick<SettingsConfig, 'jumps' | 'pictureSize' | 'transcode' | 'transcodeMaxBitrate' | 'transcodeSplitBitrate'
-  | 'transcodeResolution' | 'autoplay' | 'onEnd'>;
+export type PrefsSource = Pick<
+  SettingsConfig,
+  | 'jumps'
+  | 'pictureSize'
+  | 'transcode'
+  | 'transcodeMaxBitrate'
+  | 'transcodeSplitBitrate'
+  | 'transcodeResolution'
+  | 'autoplay'
+  | 'onEnd'
+>;
 
 export type SharedPlaybackPrefs = Omit<PlaybackPrefs, 'muted'>;
 
 export interface PagePrefs extends SharedPlaybackPrefs {
-  readonly jump: { readonly arrow: PrefValue; readonly shift: PrefValue; readonly ctrl: PrefValue; readonly wheel: PrefValue; readonly wheelShift: PrefValue };
+  readonly jump: {
+    readonly arrow: PrefValue;
+    readonly shift: PrefValue;
+    readonly ctrl: PrefValue;
+    readonly wheel: PrefValue;
+    readonly wheelShift: PrefValue;
+  };
   readonly stepButtons: PrefValue;
   readonly pictureSize: string;
   readonly transcode: TranscodeMode;
@@ -212,7 +242,10 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
     return gs.update(PLAYBACK_PREFS_KEY, next);
   }
 
-  const cacheMB = (v: unknown): number => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(2048, Math.max(0, n)) : 64; };
+  const cacheMB = (v: unknown): number => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(2048, Math.max(0, n)) : 64;
+  };
 
   function prefsOf(c: PrefsSource, initial = true): PagePrefs {
     const { muted, ...shared } = storedPlaybackPrefs();
@@ -221,7 +254,13 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
       return set !== undefined && includes(PREFS[k].values, set) ? set : PREFS[k].dflt;
     };
     return {
-      jump: { arrow: v('jump.arrow'), shift: v('jump.shift'), ctrl: v('jump.ctrl'), wheel: v('jump.wheel'), wheelShift: v('jump.wheelShift') },
+      jump: {
+        arrow: v('jump.arrow'),
+        shift: v('jump.shift'),
+        ctrl: v('jump.ctrl'),
+        wheel: v('jump.wheel'),
+        wheelShift: v('jump.wheelShift'),
+      },
       stepButtons: v('stepButtons'),
       pictureSize: c.pictureSize,
       transcode: c.transcode,
@@ -311,9 +350,12 @@ export function createSettings({ vscode, getState, log, transcodePolicy, pages }
       const gs = getState();
       if (!gs) throw new TypeError('no globalState');
       const fb = { ...gs.get<Readonly<Record<string, unknown>>>(FALLBACK_KEY) };
-      if (ok) delete fb[key]; else fb[key] = value;
+      if (ok) delete fb[key];
+      else fb[key] = value;
       await gs.update(FALLBACK_KEY, fb);
-    } catch (e) { log(`setting ${key}: fallback save failed: ${messageOf(e)}`); }
+    } catch (e) {
+      log(`setting ${key}: fallback save failed: ${messageOf(e)}`);
+    }
     if (!ok && (isPrefKey(key) || key.startsWith('transcode'))) {
       // No configuration-change event comes for a refused write, so the pages are told here.
       const prefs = prefsOf(config(), false);

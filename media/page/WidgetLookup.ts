@@ -7,7 +7,10 @@ export class WidgetLookup {
   private readonly win: Globals | null;
   private readonly G: Globals;
 
-  constructor(private readonly widgets: PageWidgets, win: Window | null) {
+  constructor(
+    private readonly widgets: PageWidgets,
+    win: Window | null,
+  ) {
     // Classic scripts publish their modules on the window: the one cast from the browser's globals to their types.
     this.win = win as unknown as Globals | null;
     this.G = globalThis as unknown as Globals;

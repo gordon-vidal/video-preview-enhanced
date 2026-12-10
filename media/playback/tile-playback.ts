@@ -19,10 +19,22 @@ const SEED_LATENCY_MS: Readonly<Record<DecoderKind, number>> = Object.freeze({
 
 export type TileLifecycle =
   | { readonly kind: 'opening'; readonly restart: boolean; readonly since: number; readonly retries: number }
-  | { readonly kind: 'prerolling'; readonly frame: TileFrame; readonly targetSec: TimelineSec; readonly gen: Gen;
-      readonly sentAt: number; readonly attempts: number; readonly ackRetries: number }
-  | { readonly kind: 'holding'; readonly frame: TileFrame; readonly targetSec: TimelineSec; readonly since: number;
-      readonly attempts: number }
+  | {
+      readonly kind: 'prerolling';
+      readonly frame: TileFrame;
+      readonly targetSec: TimelineSec;
+      readonly gen: Gen;
+      readonly sentAt: number;
+      readonly attempts: number;
+      readonly ackRetries: number;
+    }
+  | {
+      readonly kind: 'holding';
+      readonly frame: TileFrame;
+      readonly targetSec: TimelineSec;
+      readonly since: number;
+      readonly attempts: number;
+    }
   | { readonly kind: 'joining'; readonly gen: Gen; readonly sentAt: number; readonly retries: number }
   | { readonly kind: 'waiting-range' }
   | { readonly kind: 'running' }
@@ -40,7 +52,12 @@ export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
 
-  constructor(readonly id: string, readonly port: Decoder | null, options: TileOptions, restart = false) {
+  constructor(
+    readonly id: string,
+    readonly port: Decoder | null,
+    options: TileOptions,
+    restart = false,
+  ) {
     this.lifecycle = { kind: 'opening', restart, since: options.now, retries: 0 };
     this.queue = new OperationQueue({
       nextGen: options.nextGen,
@@ -48,18 +65,32 @@ export class TilePlayback {
     });
   }
 
-  get opening(): boolean { return this.lifecycle.kind === 'opening'; }
+  get opening(): boolean {
+    return this.lifecycle.kind === 'opening';
+  }
 
-  get restarting(): boolean { return this.lifecycle.kind === 'opening' && this.lifecycle.restart; }
+  get restarting(): boolean {
+    return this.lifecycle.kind === 'opening' && this.lifecycle.restart;
+  }
 
-  get failed(): boolean { return this.lifecycle.kind === 'failed'; }
+  get failed(): boolean {
+    return this.lifecycle.kind === 'failed';
+  }
 
-  get behind(): boolean { return this.lifecycle.kind === 'behind'; }
+  get behind(): boolean {
+    return this.lifecycle.kind === 'behind';
+  }
 
   get waiting(): boolean {
     const k = this.lifecycle.kind;
-    return k === 'opening' || k === 'prerolling' || k === 'holding' || k === 'joining'
-      || k === 'waiting-range' || k === 'behind';
+    return (
+      k === 'opening' ||
+      k === 'prerolling' ||
+      k === 'holding' ||
+      k === 'joining' ||
+      k === 'waiting-range' ||
+      k === 'behind'
+    );
   }
 
   get joining(): boolean {
@@ -95,7 +126,7 @@ export class JoinTimings {
 
   of(id: string, kind?: DecoderKind): JoinTiming {
     let t = this.byTile.get(id);
-    if (!t) this.byTile.set(id, t = new JoinTiming(kind ? SEED_LATENCY_MS[kind] : JOIN_LATENCY_MS));
+    if (!t) this.byTile.set(id, (t = new JoinTiming(kind ? SEED_LATENCY_MS[kind] : JOIN_LATENCY_MS)));
     return t;
   }
 }

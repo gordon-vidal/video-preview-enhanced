@@ -1,6 +1,19 @@
 import * as v from 'valibot';
 import {
-  bool, drop, finite, index, items, list, looseRecord, opaque, openRecord, read, str, typeOf, type Rec, type Wire,
+  bool,
+  drop,
+  finite,
+  index,
+  items,
+  list,
+  looseRecord,
+  opaque,
+  openRecord,
+  read,
+  str,
+  typeOf,
+  type Rec,
+  type Wire,
 } from './schema';
 
 const lit = <T extends string>(type: T) => v.literal(type);
@@ -34,8 +47,13 @@ const tileSize = sanitized<TileSize>();
 const tileList = drop(items<TileRef>());
 const ids = drop(items<string>());
 const prefs = {
-  prefs: sanitized<Rec>(), volume: sanitized<number>(), rate: sanitized<number>(), timeMode: sanitized<number | string>(),
-  stepSize: sanitized<string | number | null>(), muted: sanitized<boolean>(), subSize: sanitized<number>(),
+  prefs: sanitized<Rec>(),
+  volume: sanitized<number>(),
+  rate: sanitized<number>(),
+  timeMode: sanitized<number | string>(),
+  stepSize: sanitized<string | number | null>(),
+  muted: sanitized<boolean>(),
+  subSize: sanitized<number>(),
   subBg: sanitized<string>(),
 };
 const range = { ...tag, range: sanitized<Rec | null>() };
@@ -45,8 +63,19 @@ const range = { ...tag, range: sanitized<Rec | null>() };
  * read from the message's own keys and dropped when malformed; other own, safe keys ride along to the handler.
  */
 export const PAGE_TO_HOST = {
-  ready: message('ready', { tile: tileSize, origin: drop(str), view: sanitized<{ readonly w: number; readonly h: number }>() }),
-  tiles: message('tiles', { tabId: drop(str), tiles: tileList, order: tileList, clips: tileList, current: drop(v.nullable(str)), capture: drop(bool) }),
+  ready: message('ready', {
+    tile: tileSize,
+    origin: drop(str),
+    view: sanitized<{ readonly w: number; readonly h: number }>(),
+  }),
+  tiles: message('tiles', {
+    tabId: drop(str),
+    tiles: tileList,
+    order: tileList,
+    clips: tileList,
+    current: drop(v.nullable(str)),
+    capture: drop(bool),
+  }),
   tileOrder: message('tileOrder', { order: ids, current: drop(v.nullable(str)) }),
   tileSize: message('tileSize', { ...tag, tile: tileSize, w: sanitized<number>(), h: sanitized<number>() }),
   capture: message('capture', { on: drop(bool), capture: drop(bool) }),
@@ -60,7 +89,11 @@ export const PAGE_TO_HOST = {
   copyLink: message('copyLink', { ...tag, frame: drop(finite), t: drop(finite), id: drop(finite) }),
   saveFrame: message('saveFrame', { ...tag, frame: drop(finite), data: drop(opaque<unknown>()) }),
   exportFrame: message('exportFrame', {
-    ...tag, id: drop(finite), frame: drop(finite), data: drop(opaque<unknown>()), error: drop(str),
+    ...tag,
+    id: drop(finite),
+    frame: drop(finite),
+    data: drop(opaque<unknown>()),
+    error: drop(str),
   }),
   exportRange: message('exportRange', range),
   clipRange: message('clipRange', range),
@@ -75,7 +108,11 @@ export const PAGE_TO_HOST = {
   fullscreenAnswer: message('fullscreenAnswer', { answer: drop(v.picklist(['remember', 'once', 'cancel'])) }),
   action: message('action', { id: drop(str), noticeId: drop(str) }),
   whenSlow: message('whenSlow', { value: drop(str) }),
-  transcodePref: message('transcodePref', { mode: drop(str), maxBitrateMbps: sanitized<number>(), resolution: sanitized<number>() }),
+  transcodePref: message('transcodePref', {
+    mode: drop(str),
+    maxBitrateMbps: sanitized<number>(),
+    resolution: sanitized<number>(),
+  }),
   transcodeResolution: message('transcodeResolution', { ...tag, height: drop(finite), pick: drop(bool) }),
   originalTile: tagged('originalTile'),
   quality: message('quality', { ...tag, pick: drop(v.union([v.literal('auto'), finite])) }),
@@ -91,9 +128,16 @@ export const PAGE_TO_HOST = {
   // src/ts/activation/page-messages.ts onPageMessage.
   wcFailed: message('wcFailed', { codec: drop(str), reason: sanitized<string>() }),
   decodeSpeed: message('decodeSpeed', {
-    clipId: drop(str), codec: sanitized<string>(), depth: sanitized<number>(), width: sanitized<number>(),
-    height: sanitized<number>(), fps: sanitized<number>(), ratio: sanitized<number>(), realtime: sanitized<boolean>(),
-    native: sanitized<boolean>(), remoteStream: sanitized<boolean>(),
+    clipId: drop(str),
+    codec: sanitized<string>(),
+    depth: sanitized<number>(),
+    width: sanitized<number>(),
+    height: sanitized<number>(),
+    fps: sanitized<number>(),
+    ratio: sanitized<number>(),
+    realtime: sanitized<boolean>(),
+    native: sanitized<boolean>(),
+    remoteStream: sanitized<boolean>(),
   }),
   pref: message('pref', { key: drop(str), value: drop(v.union([str, finite, bool])) }),
   compareDrop: message('compareDrop', { uris: ids }),

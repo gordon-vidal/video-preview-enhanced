@@ -35,7 +35,11 @@ export function findIn(dir: string): ToolPair | null {
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const [d, depth] = next;
     let entries: fs.Dirent[] = [];
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      continue;
+    }
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       const p = path.join(d, e.name);
@@ -54,24 +58,37 @@ export async function unpack(archive: string, storageDir: string, runFn: RunTool
     await extractArchive(archive, dir, { run: runFn });
   } catch (e) {
     await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
-    throw new Error(`${e instanceof Error ? e.message : String(e)}${/\.7z$/i.test(archive) ? ' (unpack it yourself and choose the folder)' : ''}`);
+    throw new Error(
+      `${e instanceof Error ? e.message : String(e)}${/\.7z$/i.test(archive) ? ' (unpack it yourself and choose the folder)' : ''}`,
+    );
   }
   return dir;
 }
 
-const unpackedAt = (name: string): number => (UNPACKED_RE.test(name) ? parseInt(name.slice(name.indexOf('-') + 1), 36) : NaN);
+const unpackedAt = (name: string): number =>
+  UNPACKED_RE.test(name) ? parseInt(name.slice(name.indexOf('-') + 1), 36) : NaN;
 
 /** Removes archives unpacked before `keep`, never a newer one; a folder an ffmpeg still runs from on Windows stays until the next pick. Call it once `keep` is saved: until then the setting still names an older one. */
 export async function pruneUnpacked(storageDir: string, keep: string): Promise<string[]> {
   const root = path.join(storageDir, UNPACK_DIR);
   const keepAt = unpackedAt(path.basename(keep));
   let entries: fs.Dirent[];
-  try { entries = await fs.promises.readdir(root, { withFileTypes: true }); } catch { return []; }
+  try {
+    entries = await fs.promises.readdir(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const removed: string[] = [];
   for (const e of entries) {
     const p = path.join(root, e.name);
     if (!e.isDirectory() || !(unpackedAt(e.name) < keepAt)) continue;
-    if (await fs.promises.rm(p, { recursive: true, force: true }).then(() => true, () => false)) removed.push(p);
+    if (
+      await fs.promises.rm(p, { recursive: true, force: true }).then(
+        () => true,
+        () => false,
+      )
+    )
+      removed.push(p);
   }
   return removed;
 }
@@ -79,7 +96,11 @@ export async function pruneUnpacked(storageDir: string, keep: string): Promise<s
 export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {}): Promise<LocalTools> {
   const runFn = opts.run || run;
   let st: fs.Stats;
-  try { st = fs.statSync(picked); } catch { throw new Error(`${picked} does not exist`); }
+  try {
+    st = fs.statSync(picked);
+  } catch {
+    throw new Error(`${picked} does not exist`);
+  }
   let found: ToolPair | null = null;
   let unpackedTo: string | null = null;
   const drop = async (): Promise<void> => {
@@ -87,7 +108,8 @@ export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {
   };
   if (st.isDirectory()) {
     found = findIn(picked);
-    if (!found) throw new Error(`no ffmpeg${EXE} with ffprobe${EXE} next to it in ${picked} (looked in bin/ and below)`);
+    if (!found)
+      throw new Error(`no ffmpeg${EXE} with ffprobe${EXE} next to it in ${picked} (looked in bin/ and below)`);
   } else if (ARCHIVE_RE.test(picked)) {
     if (!opts.storageDir) throw new Error('no folder to unpack into');
     unpackedTo = await unpack(picked, opts.storageDir, runFn);
@@ -100,13 +122,18 @@ export async function resolveLocal(picked: string, opts: ResolveLocalOptions = {
     const base = path.basename(picked).toLowerCase();
     if (base === `ffprobe${EXE}`) found = { ffmpeg: path.join(path.dirname(picked), `ffmpeg${EXE}`), ffprobe: picked };
     else found = { ffmpeg: picked, ffprobe: path.join(path.dirname(picked), `ffprobe${EXE}`) };
-    if (!fs.existsSync(found.ffprobe)) throw new Error(`ffprobe${EXE} is missing next to ${path.basename(found.ffmpeg)} (both come in every ffmpeg build)`);
+    if (!fs.existsSync(found.ffprobe))
+      throw new Error(
+        `ffprobe${EXE} is missing next to ${path.basename(found.ffmpeg)} (both come in every ffmpeg build)`,
+      );
   }
   const v = await runFn(found.ffmpeg, ['-hide_banner', '-version'], 15000);
   const line = firstLine(v.stdout);
   if (v.code !== 0 || !/^ffmpeg version/i.test(line)) {
     await drop();
-    throw new Error(`${found.ffmpeg} does not run as ffmpeg: ${firstLine((v.stderr || '').trim()) || line || `exit ${v.code}`}`);
+    throw new Error(
+      `${found.ffmpeg} does not run as ffmpeg: ${firstLine((v.stderr || '').trim()) || line || `exit ${v.code}`}`,
+    );
   }
   const p = await runFn(found.ffprobe, ['-hide_banner', '-version'], 15000);
   if (p.code !== 0 || !/^ffprobe version/i.test(firstLine(p.stdout))) {

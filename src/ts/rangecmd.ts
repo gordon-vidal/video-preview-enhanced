@@ -64,13 +64,19 @@ export function strideProblem(value: unknown): string | null {
 
 const isFrameIndex = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 
-export function rangeFrameCount(r: RangeInput | null | undefined, stride: unknown = r && r.stride !== undefined ? r.stride : 1): number {
+export function rangeFrameCount(
+  r: RangeInput | null | undefined,
+  stride: unknown = r && r.stride !== undefined ? r.stride : 1,
+): number {
   const st = parseStride(stride);
   if (!st || !r || !isFrameIndex(r.fa) || !isFrameIndex(r.fb) || r.fa < 0 || r.fb < r.fa) return 0;
   return Math.floor((r.fb - r.fa) / st) + 1;
 }
 
-export function rangeFrames(r: RangeInput | null | undefined, stride: unknown = r && r.stride !== undefined ? r.stride : 1): number[] {
+export function rangeFrames(
+  r: RangeInput | null | undefined,
+  stride: unknown = r && r.stride !== undefined ? r.stride : 1,
+): number[] {
   const count = rangeFrameCount(r, stride);
   const st = parseStride(stride);
   if (!count || !r || st === null || !isFrameIndex(r.fa)) return [];
@@ -100,7 +106,11 @@ export function strideInputOptions(range: FrameRange): StrideInputOptions {
 const secs = (t: number): string => String(Math.round(Math.max(0, t) * 1e4) / 1e4);
 
 export function shellKind(platform: string = defaultPlatform, shell: unknown = ''): ShellKind {
-  const exe = (String(shell || '').split(/[\\/]/).pop() ?? '').toLowerCase();
+  const exe = (
+    String(shell || '')
+      .split(/[\\/]/)
+      .pop() ?? ''
+  ).toLowerCase();
   if (/^(pwsh|powershell)(\.exe)?$/.test(exe)) return 'powershell';
   if (/^fish(\.exe)?$/.test(exe)) return 'fish';
   if (platform !== 'win32') return 'posix';
@@ -116,14 +126,22 @@ export function quote(p: unknown, platform: string = defaultPlatform, shell: unk
   if (kind === 'powershell') return `'${str.replace(/['‘-‛]/g, '$&$&')}'`;
   if (kind === 'fish') return `'${str.replace(/[\\']/g, '\\$&')}'`;
   if (kind === 'cmd') {
-    if (/[%"!^]/.test(str)) throw new Error('The file name contains characters (% " ! ^) that cmd.exe would interpret; use PowerShell or another shell for this command.');
+    if (/[%"!^]/.test(str))
+      throw new Error(
+        'The file name contains characters (% " ! ^) that cmd.exe would interpret; use PowerShell or another shell for this command.',
+      );
     return `"${str}"`;
   }
   return `'${str.replace(/'/g, `'\\''`)}'`;
 }
 
 // Cut half a frame outside A and B so the exact cut keeps those frames whatever the container's time rounding.
-export function ffmpegRange(file: string, range: TimedFrameRange, platform: string = defaultPlatform, shell: unknown = ''): FfmpegRangeCommands {
+export function ffmpegRange(
+  file: string,
+  range: TimedFrameRange,
+  platform: string = defaultPlatform,
+  shell: unknown = '',
+): FfmpegRangeCommands {
   const { fa, fb, fps } = range;
   const ss = secs((fa - 0.5) / fps);
   const to = secs((fb + 0.5) / fps);
@@ -135,14 +153,16 @@ export function ffmpegRange(file: string, range: TimedFrameRange, platform: stri
   const outCopy = quote(`${here}${p.name}_${tag}_copy${p.ext || '.mkv'}`, platform, shell);
   const input = `-ss ${ss} -to ${to} -i ${quote(file, platform, shell)}`;
   return {
-    ss, to,
+    ss,
+    to,
     exact: `ffmpeg ${input} -map 0:v:0 -map 0:a:0? -c:v libx264 -crf 16 -preset medium -pix_fmt yuv420p -c:a aac -b:a 192k ${outExact}`,
     copy: `ffmpeg ${input} -map 0 -c copy -avoid_negative_ts make_zero ${outCopy}`,
   };
 }
 
 export function rangeProblem(r: RangeInput | null | undefined): string | null {
-  if (!r || r.fa === undefined || r.fb === undefined || r.fa === null || r.fb === null) return 'Set an A-B loop first: press A at the first frame and B at the last.';
+  if (!r || r.fa === undefined || r.fb === undefined || r.fa === null || r.fb === null)
+    return 'Set an A-B loop first: press A at the first frame and B at the last.';
   // Frame indices name the exported files: whole safe integers only, whatever the page sends.
   if (!isFrameIndex(r.fa) || !isFrameIndex(r.fb) || r.fa < 0) return 'The A-B range is not valid.';
   if (typeof r.fps !== 'number' || !(r.fps > 0)) return 'The frame rate is not known yet; try again in a moment.';

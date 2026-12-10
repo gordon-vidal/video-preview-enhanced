@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  LINK_PRESETS, createLinkSimulator, effectiveRemoteName, estimateMessageBytes, linkSimulatorFromEnv, parseLinkSpec,
+  LINK_PRESETS,
+  createLinkSimulator,
+  effectiveRemoteName,
+  estimateMessageBytes,
+  linkSimulatorFromEnv,
+  parseLinkSpec,
 } from '../../src/ts/link-sim';
 import type { LinkClock, LinkSimulator, LinkSimulatorOptions } from '../../src/ts/link-sim';
 
-interface Timer { readonly at: number; readonly fn: () => void }
+interface Timer {
+  readonly at: number;
+  readonly fn: () => void;
+}
 
 /** A clock moved by hand; `lateMs` makes every timer fire that much late (a busy event loop). */
 class FakeClock implements LinkClock {
@@ -13,9 +21,13 @@ class FakeClock implements LinkClock {
   readonly timers = new Map<number, Timer>();
   private seq = 0;
 
-  constructor(start = 0) { this.t = start; }
+  constructor(start = 0) {
+    this.t = start;
+  }
 
-  now(): number { return this.t; }
+  now(): number {
+    return this.t;
+  }
 
   setTimeout(fn: () => void, ms: number): number {
     const id = ++this.seq;
@@ -43,15 +55,19 @@ class FakeClock implements LinkClock {
 }
 
 const sims: LinkSimulator[] = [];
-afterEach(() => { for (const sim of sims.splice(0)) sim.dispose(); });
+afterEach(() => {
+  for (const sim of sims.splice(0)) sim.dispose();
+});
 
 function rig(spec: Parameters<typeof createLinkSimulator>[0], opts: LinkSimulatorOptions = {}, start = 0) {
   const clock = new FakeClock(start);
   const sim = createLinkSimulator(spec, { clock, ...opts });
   sims.push(sim);
   const log: Array<[string, number]> = [];
-  const down = (name: string, msg: unknown, via: Pick<LinkSimulator, 'sendDown'> = sim) => via.sendDown(msg, () => log.push([name, clock.now()]));
-  const up = (name: string, msg: unknown, via: Pick<LinkSimulator, 'sendUp'> = sim) => via.sendUp(msg, () => log.push([name, clock.now()]));
+  const down = (name: string, msg: unknown, via: Pick<LinkSimulator, 'sendDown'> = sim) =>
+    via.sendDown(msg, () => log.push([name, clock.now()]));
+  const up = (name: string, msg: unknown, via: Pick<LinkSimulator, 'sendUp'> = sim) =>
+    via.sendUp(msg, () => log.push([name, clock.now()]));
   return { clock, sim, log, down, up };
 }
 
@@ -62,7 +78,13 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
   it('has the four documented links, frozen', () => {
     expect(Object.keys(LINK_PRESETS)).toEqual(['fast-ssh', 'typical-ssh', 'slow-ssh', 'flaky-ssh']);
     expect(LINK_PRESETS['flaky-ssh']).toEqual({
-      label: 'Flaky SSH', downMbps: 4, upMbps: 4, rttMs: 120, jitterMs: 40, blackoutEveryMs: 8000, blackoutDurationMs: 1500,
+      label: 'Flaky SSH',
+      downMbps: 4,
+      upMbps: 4,
+      rttMs: 120,
+      jitterMs: 40,
+      blackoutEveryMs: 8000,
+      blackoutDurationMs: 1500,
     });
     expect(Object.isFrozen(LINK_PRESETS)).toBe(true);
     expect(Object.isFrozen(LINK_PRESETS['fast-ssh'])).toBe(true);
@@ -70,7 +92,14 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
 
   it('reads a preset in any case with every field filled in', () => {
     expect(parseLinkSpec(' Typical-SSH ')).toEqual({
-      label: 'Typical SSH', downMbps: 8, upMbps: 8, rttMs: 40, jitterMs: 10, blackoutEveryMs: 0, blackoutDurationMs: 0, seed: 1,
+      label: 'Typical SSH',
+      downMbps: 8,
+      upMbps: 8,
+      rttMs: 40,
+      jitterMs: 10,
+      blackoutEveryMs: 0,
+      blackoutDurationMs: 0,
+      seed: 1,
     });
     expect(parseLinkSpec('FLAKY-SSH')).toMatchObject({ blackoutEveryMs: 8000, blackoutDurationMs: 1500 });
   });
@@ -81,9 +110,22 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
 
   it('reads key=val specs', () => {
     expect(parseLinkSpec('mbps=5, rtt=60 ,jitter=15,blackout=1500/8000,seed=42,label=My link')).toEqual({
-      label: 'My link', downMbps: 5, upMbps: 5, rttMs: 60, jitterMs: 15, blackoutEveryMs: 8000, blackoutDurationMs: 1500, seed: 42,
+      label: 'My link',
+      downMbps: 5,
+      upMbps: 5,
+      rttMs: 60,
+      jitterMs: 15,
+      blackoutEveryMs: 8000,
+      blackoutDurationMs: 1500,
+      seed: 42,
     });
-    expect(parseLinkSpec('down=10,up=2')).toMatchObject({ label: '10/2 Mb/s', downMbps: 10, upMbps: 2, rttMs: 0, jitterMs: 0 });
+    expect(parseLinkSpec('down=10,up=2')).toMatchObject({
+      label: '10/2 Mb/s',
+      downMbps: 10,
+      upMbps: 2,
+      rttMs: 0,
+      jitterMs: 0,
+    });
     expect(parseLinkSpec('down=3')).toMatchObject({ downMbps: 3, upMbps: 3 });
     expect(parseLinkSpec('up=3')).toMatchObject({ downMbps: 3, upMbps: 3 });
     expect(parseLinkSpec('MBPS=1,seed=2.9')).toMatchObject({ downMbps: 1, seed: 2 });
@@ -92,9 +134,19 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
 
   it('uses a preset as the base whatever the key order', () => {
     expect(parseLinkSpec('rtt=200,preset=Slow-SSH')).toEqual({
-      label: 'Slow SSH', downMbps: 2.5, upMbps: 2.5, rttMs: 200, jitterMs: 20, blackoutEveryMs: 0, blackoutDurationMs: 0, seed: 1,
+      label: 'Slow SSH',
+      downMbps: 2.5,
+      upMbps: 2.5,
+      rttMs: 200,
+      jitterMs: 20,
+      blackoutEveryMs: 0,
+      blackoutDurationMs: 0,
+      seed: 1,
     });
-    expect(parseLinkSpec('preset=flaky-ssh,blackout=0/8000')).toMatchObject({ blackoutEveryMs: 0, blackoutDurationMs: 0 });
+    expect(parseLinkSpec('preset=flaky-ssh,blackout=0/8000')).toMatchObject({
+      blackoutEveryMs: 0,
+      blackoutDurationMs: 0,
+    });
   });
 
   it('drops half a blackout', () => {
@@ -177,9 +229,25 @@ describe('estimateMessageBytes', () => {
     let deep: unknown = 'leaf';
     for (let i = 0; i < 40; i++) deep = [deep];
     expect(estimateMessageBytes(deep)).toBe(33 * 2 + 33);
-    const getter = Object.defineProperty({ ok: 1 }, 'bad', { enumerable: true, get() { throw new Error('no'); } });
+    const getter = Object.defineProperty({ ok: 1 }, 'bad', {
+      enumerable: true,
+      get() {
+        throw new Error('no');
+      },
+    });
     expect(estimateMessageBytes(getter)).toBe(2 + (2 + 3 + 1));
-    expect(estimateMessageBytes(new Proxy({}, { ownKeys() { throw new Error('no'); } }))).toBe(0);
+    expect(
+      estimateMessageBytes(
+        new Proxy(
+          {},
+          {
+            ownKeys() {
+              throw new Error('no');
+            },
+          },
+        ),
+      ),
+    ).toBe(0);
   });
 });
 
@@ -200,9 +268,19 @@ describe('createLinkSimulator timing', () => {
     down('d2', bytes(1000));
     up('u1', bytes(125));
     clock.advance(10);
-    expect(log).toEqual([['d1', 1], ['u1', 1], ['d2', 2]]);
+    expect(log).toEqual([
+      ['d1', 1],
+      ['u1', 1],
+      ['d2', 2],
+    ]);
     expect(sim.stats()).toEqual({
-      downBytes: 2000, upBytes: 125, downMsgs: 2, upMsgs: 1, downPending: 0, upPending: 0, inBlackout: false,
+      downBytes: 2000,
+      upBytes: 125,
+      downMsgs: 2,
+      upMsgs: 1,
+      downPending: 0,
+      upPending: 0,
+      inBlackout: false,
     });
   });
 
@@ -231,10 +309,19 @@ describe('createLinkSimulator timing', () => {
 
   it('takes a config object and refuses an off spec', () => {
     expect(rig({ downMbps: 2, rttMs: 10 }).sim.config).toEqual({
-      label: '2/2 Mb/s', downMbps: 2, upMbps: 2, rttMs: 10, jitterMs: 0, blackoutEveryMs: 0, blackoutDurationMs: 0, seed: 1,
+      label: '2/2 Mb/s',
+      downMbps: 2,
+      upMbps: 2,
+      rttMs: 10,
+      jitterMs: 0,
+      blackoutEveryMs: 0,
+      blackoutDurationMs: 0,
+      seed: 1,
     });
     expect(() => createLinkSimulator('off', { clock: new FakeClock() })).toThrow('nothing to simulate');
-    expect(() => createLinkSimulator({ upMbps: -1 }, { clock: new FakeClock() })).toThrow(/downMbps must be a positive number/);
+    expect(() => createLinkSimulator({ upMbps: -1 }, { clock: new FakeClock() })).toThrow(
+      /downMbps must be a positive number/,
+    );
   });
 });
 
@@ -321,13 +408,17 @@ describe('createLinkSimulator cancel, errors and dispose', () => {
     const errors: unknown[] = [];
     const { clock, sim, log, down } = rig('mbps=8,rtt=0', { onError: (e) => errors.push(e) });
     const boom = new Error('boom');
-    sim.sendDown('x', () => { throw boom; });
+    sim.sendDown('x', () => {
+      throw boom;
+    });
     down('after', 'x');
     clock.advance(10);
     expect(errors).toEqual([boom]);
     expect(log.map(([name]) => name)).toEqual(['after']);
     const quiet = rig('mbps=8,rtt=0');
-    quiet.sim.sendDown('x', () => { throw boom; });
+    quiet.sim.sendDown('x', () => {
+      throw boom;
+    });
     expect(() => quiet.clock.advance(10)).not.toThrow();
   });
 
@@ -345,7 +436,10 @@ describe('createLinkSimulator cancel, errors and dispose', () => {
 
   it('stops delivering mid-batch when a delivery disposes the simulator', () => {
     const { clock, sim, log, down } = rig('mbps=1000,rtt=10');
-    sim.sendDown('first', () => { log.push(['first', clock.now()]); sim.dispose(); });
+    sim.sendDown('first', () => {
+      log.push(['first', clock.now()]);
+      sim.dispose();
+    });
     down('second', 'x');
     clock.advance(100);
     expect(log.map(([name]) => name)).toEqual(['first']);
@@ -408,7 +502,11 @@ describe('linkSimulatorFromEnv', () => {
     const sim = linkSimulatorFromEnv({ VPE_SIMULATE_LINK: 'typical-ssh' }, (m) => lines.push(m), { clock });
     if (sim) sims.push(sim);
     expect(sim?.config.downMbps).toBe(8);
-    const asym = linkSimulatorFromEnv({ VPE_SIMULATE_LINK: 'down=4,up=2,rtt=30,blackout=100/1000,seed=5,label=Test' }, (m) => lines.push(m), { clock });
+    const asym = linkSimulatorFromEnv(
+      { VPE_SIMULATE_LINK: 'down=4,up=2,rtt=30,blackout=100/1000,seed=5,label=Test' },
+      (m) => lines.push(m),
+      { clock },
+    );
     if (asym) sims.push(asym);
     expect(lines).toEqual([
       '[link-sim] active: Typical SSH: 8 Mb/s, 40 ms RTT, 10 ms jitter, seed 1',

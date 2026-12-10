@@ -6,7 +6,11 @@ import * as exclusiveWrite from '../../src/ts/exclusivewrite';
 import * as rangecmd from '../../src/ts/rangecmd';
 import type { ExportReply, UnifiedViewer, ViewerClip } from '../../src/ts/viewer/ports';
 
-interface Uri { readonly scheme: string; readonly fsPath: string; toString(): string }
+interface Uri {
+  readonly scheme: string;
+  readonly fsPath: string;
+  toString(): string;
+}
 const uri = (p: string): Uri => ({ scheme: 'file', fsPath: p, toString: () => `file://${p}` });
 
 interface Rig {
@@ -27,8 +31,12 @@ function rig(): Rig {
   const posted: unknown[] = [];
   const fs = {
     readDirectory: async () => [],
-    stat: async () => { throw Object.assign(new Error('missing'), { code: 'FileNotFound' }); },
-    writeFile: async (u: Uri) => { written.push(u.fsPath); },
+    stat: async () => {
+      throw Object.assign(new Error('missing'), { code: 'FileNotFound' });
+    },
+    writeFile: async (u: Uri) => {
+      written.push(u.fsPath);
+    },
   };
   const vscode = {
     Uri: { file: uri, joinPath: (u: Uri, name: string) => uri(`${u.fsPath}/${name}`) },
@@ -38,8 +46,10 @@ function rig(): Rig {
       showInformationMessage: async () => undefined,
       showWarningMessage: async () => undefined,
       showErrorMessage: async () => undefined,
-      withProgress: async (_o: unknown, task: (p: { report(): void }, t: { onCancellationRequested(): { dispose(): void } }) => Promise<void>) =>
-        task({ report: () => {} }, { onCancellationRequested: () => ({ dispose: () => {} }) }),
+      withProgress: async (
+        _o: unknown,
+        task: (p: { report(): void }, t: { onCancellationRequested(): { dispose(): void } }) => Promise<void>,
+      ) => task({ report: () => {} }, { onCancellationRequested: () => ({ dispose: () => {} }) }),
     },
   };
   const core = {
@@ -50,17 +60,26 @@ function rig(): Rig {
   } as unknown as Core;
   const viewer = {
     panel,
-    get disposed() { return closing.signal.aborted; },
+    get disposed() {
+      return closing.signal.aborted;
+    },
     closed: closing.signal,
     decoderOf: () => null,
-    post: (m: unknown) => { posted.push(m); },
+    post: (m: unknown) => {
+      posted.push(m);
+    },
     grabFrame: (_k: number, signal?: AbortSignal): Promise<ExportReply> => {
       if (signal) grabs.push(signal);
       if (r.reply) return Promise.resolve(r.reply);
-      return new Promise((resolve) => signal?.addEventListener('abort', () => resolve({ error: 'export cancelled' }), { once: true }));
+      return new Promise((resolve) =>
+        signal?.addEventListener('abort', () => resolve({ error: 'export cancelled' }), { once: true }),
+      );
     },
   } as unknown as UnifiedViewer;
-  const exporter = new FrameExport(core, { baseNameOf: () => 'clip', folderOf: () => uri('/out') as unknown as vs.Uri });
+  const exporter = new FrameExport(core, {
+    baseNameOf: () => 'clip',
+    folderOf: () => uri('/out') as unknown as vs.Uri,
+  });
   const r: Rig = { exporter, viewer, panel, grabs, written, reply: null, close: () => closing.abort() };
   return r;
 }
@@ -69,13 +88,19 @@ const range = { fa: 0, fb: 4, a: 0, b: 4 / 25, fps: 25 } as unknown as ExportRan
 const clip = { id: 'c1', label: 'clip' } as unknown as ViewerClip;
 
 describe('FrameExport', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it('stops a running export the moment its viewer closes, without waiting for a timer', async () => {
     const r = rig();
     let ended = false;
-    const run = r.exporter.exportRange(r.viewer, clip, range).then(() => { ended = true; });
+    const run = r.exporter.exportRange(r.viewer, clip, range).then(() => {
+      ended = true;
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(r.grabs).toHaveLength(1);
     expect(r.grabs[0]?.aborted).toBe(false);
@@ -92,7 +117,9 @@ describe('FrameExport', () => {
     const r = rig();
     r.panel.visible = false;
     let ended = false;
-    const run = r.exporter.exportRange(r.viewer, clip, range).then(() => { ended = true; });
+    const run = r.exporter.exportRange(r.viewer, clip, range).then(() => {
+      ended = true;
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(r.grabs).toHaveLength(0);
     r.close();

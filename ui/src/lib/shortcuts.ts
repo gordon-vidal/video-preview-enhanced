@@ -80,25 +80,31 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
     {
       title: 'Frame & A–B',
       rows: [
-        row(compare ? 'Previous / next frame (all videos)' : 'Previous / next frame', chord('stepBack'), chord('stepForward')),
+        row(
+          compare ? 'Previous / next frame (all videos)' : 'Previous / next frame',
+          chord('stepBack'),
+          chord('stepForward'),
+        ),
         ...(compare ? [] : [row('Previous / next keyframe', ['{'], ['}'])]),
         row('A–B range start / end', ['A'], ['B']),
-        ...(compare ? [] : [
-          row('Clear the A–B range', ['Backspace']),
-          row('Go to a frame or time', [mod, 'G']),
-          row('Copy the timestamp', ['T']),
-        ]),
+        ...(compare
+          ? []
+          : [
+              row('Clear the A–B range', ['Backspace']),
+              row('Go to a frame or time', [mod, 'G']),
+              row('Copy the timestamp', ['T']),
+            ]),
       ],
     },
     {
       title: 'Compare',
       rows: compare
         ? [
-          row('Nudge the video under the pointer', ['−'], ['+']),
-          row('Swap sides (2 videos)', chord('swapSides')),
-          row('Add videos by clicking them in the Explorer', chord('compare')),
-          row('Copy the view', [mod, 'C']),
-        ]
+            row('Nudge the video under the pointer', ['−'], ['+']),
+            row('Swap sides (2 videos)', chord('swapSides')),
+            row('Add videos by clicking them in the Explorer', chord('compare')),
+            row('Copy the view', [mod, 'C']),
+          ]
         : [row('Compare with the next video clicked in the Explorer', chord('compare'))],
     },
     {
@@ -106,12 +112,14 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
       rows: [
         row('Fullscreen', chord('fullscreen')),
         row(compare ? 'Picture size (all videos)' : 'Picture size: Fit, Fill, Stretch, 100 %', ['Z']),
-        ...(compare ? [] : [
-          row('Save the frame as PNG', ['S']),
-          row('Copy the frame', [mod, 'C']),
-          row('Subtitles on / off', ['C']),
-          row('Scopes', ['W']),
-        ]),
+        ...(compare
+          ? []
+          : [
+              row('Save the frame as PNG', ['S']),
+              row('Copy the frame', [mod, 'C']),
+              row('Subtitles on / off', ['C']),
+              row('Scopes', ['W']),
+            ]),
         row(compare ? 'About these videos' : 'About this video', ['I']),
         row('This list', chord('shortcuts')),
         row('Close', ['Esc']),

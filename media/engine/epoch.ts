@@ -72,8 +72,12 @@ export class TimerSlot {
 }
 
 class Request implements RequestEpoch {
-  constructor(readonly id: number, readonly gen: number, readonly lifetime: Lifetime,
-    private readonly tracker: EpochTracker) {}
+  constructor(
+    readonly id: number,
+    readonly gen: number,
+    readonly lifetime: Lifetime,
+    private readonly tracker: EpochTracker,
+  ) {}
 
   get current(): boolean {
     return !this.lifetime.ended && this.gen === this.tracker.presentation;
@@ -183,7 +187,7 @@ export class EpochTracker {
   timer(name: SideChannel): TimerSlot {
     assertKey(SIDE_CHANNELS, 'timer', name);
     let slot = this.slots.get(name);
-    if (!slot) this.slots.set(name, slot = new TimerSlot(this.root));
+    if (!slot) this.slots.set(name, (slot = new TimerSlot(this.root)));
     return slot;
   }
 

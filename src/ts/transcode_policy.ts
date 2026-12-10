@@ -153,7 +153,10 @@ export function exceedsRawTransfer(v: TranscodeVideo | null | undefined): boolea
   return v.width * v.height * 1.5 * fps > FRAME_SERVER_BPS * 0.98;
 }
 
-export function canDirectStreamVideo(video: TranscodeVideo | null | undefined, opts: DirectStreamOptions = {}): boolean {
+export function canDirectStreamVideo(
+  video: TranscodeVideo | null | undefined,
+  opts: DirectStreamOptions = {},
+): boolean {
   if (!video) return false;
   if (video.codec !== 'h264') return false;
   if ((Number(video.depth) || 8) > 8) return false;
@@ -173,7 +176,10 @@ export function canDirectStreamVideo(video: TranscodeVideo | null | undefined, o
   return true;
 }
 
-export function remoteQualifies(v: TranscodeVideo | null | undefined, { maxBitrateMbps = 0, viewHeight = 0 }: RemoteBudget = {}): boolean {
+export function remoteQualifies(
+  v: TranscodeVideo | null | undefined,
+  { maxBitrateMbps = 0, viewHeight = 0 }: RemoteBudget = {},
+): boolean {
   if (!v) return false;
   if (!webcodecsPlays(v)) return true;
   if (v.codec === 'h264') {
@@ -189,9 +195,12 @@ export function autoMaxKbps({ w, h, fps = 30, remote = false }: TileSpec): numbe
   const px = (w || 1920) * (h || 1080);
   const f = fpsOr(fps);
   let kbps: number;
-  if (px > 2560 * 1440) kbps = f > 45 ? 24000 : 16000; // 4K60 -> 24 Mb/s, 4K30 -> 16 Mb/s
-  else if (px > 1920 * 1088) kbps = f > 45 ? 18000 : 12000; // 1440p
-  else if (px > 1280 * 720) kbps = f > 45 ? 12000 : 8000; // 1080p
+  if (px > 2560 * 1440)
+    kbps = f > 45 ? 24000 : 16000; // 4K60 -> 24 Mb/s, 4K30 -> 16 Mb/s
+  else if (px > 1920 * 1088)
+    kbps = f > 45 ? 18000 : 12000; // 1440p
+  else if (px > 1280 * 720)
+    kbps = f > 45 ? 12000 : 8000; // 1080p
   else kbps = 4000;
   return remote ? Math.min(kbps, 20000) : kbps;
 }
@@ -203,27 +212,36 @@ export function effectiveMaxKbps(o: BitrateCapInput): number {
   return autoMaxKbps(o);
 }
 
-export function compareCapsKbps(tiles: readonly TileSpec[], maxBitrateMbps: number | null | undefined, split = true): number[] {
+export function compareCapsKbps(
+  tiles: readonly TileSpec[],
+  maxBitrateMbps: number | null | undefined,
+  split = true,
+): number[] {
   if (!positive(maxBitrateMbps)) return tiles.map((tile) => autoMaxKbps(tile));
-  const share = maxBitrateMbps * 1000 / (split ? tiles.length : 1);
+  const share = (maxBitrateMbps * 1000) / (split ? tiles.length : 1);
   return tiles.map(() => Math.max(MIN_BITRATE_KBPS, Math.floor(share)));
 }
 
 // Below ZOOM_UPGRADE_THRESHOLD keep the cell's size: a small Ctrl+wheel tweak must not restart ffmpeg.
 export function compareTileSize(
-  video: Pick<TranscodeVideo, 'width' | 'height' | 'fps'>, maxHeight: number,
-  { w, h, cols, rows, factor, zoom, actual }: TileView = {}, rotated = false,
+  video: Pick<TranscodeVideo, 'width' | 'height' | 'fps'>,
+  maxHeight: number,
+  { w, h, cols, rows, factor, zoom, actual }: TileView = {},
+  rotated = false,
 ): TileSize {
   const factorScale = Math.max(0.1, Math.min(64, Number(factor) || 1));
   const z = Number(zoom) > 0 ? Math.max(0.1, Math.min(64, Number(zoom))) : 0;
   let scale = factorScale;
   if (z >= ZOOM_UPGRADE_THRESHOLD) scale = Math.max(factorScale, z);
   else if (z > 1 && factorScale <= z + 0.05) scale = 1;
-  const cellW = !actual && positive(w) ? w * scale / Math.max(1, Number(cols) || 1) : Infinity;
-  const cellH = !actual && positive(h) ? h * scale / Math.max(1, Number(rows) || 1) : Infinity;
+  const cellW = !actual && positive(w) ? (w * scale) / Math.max(1, Number(cols) || 1) : Infinity;
+  const cellH = !actual && positive(h) ? (h * scale) / Math.max(1, Number(rows) || 1) : Infinity;
   const [width, height] = rotated ? [cellH, cellW] : [cellW, cellH];
-  const hOut = Math.max(2, Math.floor(Math.min(video.height, maxHeight, height, width * video.height / video.width) / 2) * 2);
-  const wOut = Math.max(2, Math.floor(Math.round(hOut * video.width / video.height) / 2) * 2);
+  const hOut = Math.max(
+    2,
+    Math.floor(Math.min(video.height, maxHeight, height, (width * video.height) / video.width) / 2) * 2,
+  );
+  const wOut = Math.max(2, Math.floor(Math.round((hOut * video.width) / video.height) / 2) * 2);
   return { w: wOut, h: hOut, fps: video.fps };
 }
 
@@ -234,15 +252,26 @@ export function shouldTranscodeOnOpen(o: OpenPolicyInput): OpenDecision {
   const isRemoteLink = !!remote && remote !== 'wsl';
   if (isHdr(video)) {
     if (mode === 'off' && !forced) return { action: 'skip', reason: 'transcode off' };
-    if (!(isRemoteLink || mode === 'always' || forced)) return { action: 'skip', reason: 'local HDR stays on the exact native path' };
-    if (isDvProfile5(video)) return { action: 'skip', reason: 'Dolby Vision profile 5 cannot be tone-mapped faithfully' };
+    if (!(isRemoteLink || mode === 'always' || forced))
+      return { action: 'skip', reason: 'local HDR stays on the exact native path' };
+    if (isDvProfile5(video))
+      return { action: 'skip', reason: 'Dolby Vision profile 5 cannot be tone-mapped faithfully' };
     if (!(o.toneMap && o.toneMap.any)) return { action: 'skip', reason: 'no HDR tone-mapping filter in this ffmpeg' };
-    return { action: 'stream', hdrTonemap: true, reason: `HDR tone-mapped to SDR (${isRemoteLink ? `remote window (${remote})` : 'forced'}, transcode ${mode})` };
+    return {
+      action: 'stream',
+      hdrTonemap: true,
+      reason: `HDR tone-mapped to SDR (${isRemoteLink ? `remote window (${remote})` : 'forced'}, transcode ${mode})`,
+    };
   }
   if (forced) return { action: 'stream', reason: 'enabled for this session' };
   if (mode === 'off') return { action: 'skip', reason: 'transcode off' };
   if (mode === 'always') {
-    return { action: 'stream', reason: isRemoteLink ? `remote window (${remote}), transcode always` : `transcode always${compare ? ' in Compare' : ''}` };
+    return {
+      action: 'stream',
+      reason: isRemoteLink
+        ? `remote window (${remote}), transcode always`
+        : `transcode always${compare ? ' in Compare' : ''}`,
+    };
   }
 
   if (isRemoteLink) {

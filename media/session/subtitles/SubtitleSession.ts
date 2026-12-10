@@ -4,7 +4,10 @@ import type { Cue, TextCue } from './cue';
 import type { EmbeddedTextPacket } from './parse';
 import type { SubtitleBackground, SubtitleSettings } from './SubtitleSettings';
 import {
-  TrackCatalog, type HostSubtitleFiles, type StreamInfo, type SubtitleTrackView,
+  TrackCatalog,
+  type HostSubtitleFiles,
+  type StreamInfo,
+  type SubtitleTrackView,
   type TrackKey,
 } from './TrackCatalog';
 import { isRec } from '../../wire/schema';
@@ -54,7 +57,13 @@ export interface SubtitleSessionDeps {
 }
 
 const PREVIEW_CUE: TextCue = {
-  kind: 'text', start: 0, end: Infinity, an: 2, pos: null, scale: 1, layer: 0,
+  kind: 'text',
+  start: 0,
+  end: Infinity,
+  an: 2,
+  pos: null,
+  scale: 1,
+  layer: 0,
   lines: [[{ text: 'Subtitle preview', i: false, b: false, u: false, s: false, c: '' }]],
 };
 
@@ -65,7 +74,12 @@ function savedOf(v: unknown): SavedSubtitleState | null {
   const clip = strOrNull(v['clip']);
   if (clip === null) return null;
   const delay = Number(v['delayMs']);
-  return { clip, sel: strOrNull(v['sel']), lastOn: strOrNull(v['lastOn']), delayMs: Number.isFinite(delay) ? delay : 0 };
+  return {
+    clip,
+    sel: strOrNull(v['sel']),
+    lastOn: strOrNull(v['lastOn']),
+    delayMs: Number.isFinite(delay) ? delay : 0,
+  };
 }
 
 const streamOf = (v: unknown): StreamInfo | null => {
@@ -74,7 +88,12 @@ const streamOf = (v: unknown): StreamInfo | null => {
   if (typeof id !== 'number' && typeof id !== 'string') return null;
   const s = (k: string): string | undefined => (typeof v[k] === 'string' ? (v[k] as string) : undefined);
   return {
-    id, lang: s('lang'), title: s('title'), codec: s('codec'), kind: s('kind'), default: v['default'] === true,
+    id,
+    lang: s('lang'),
+    title: s('title'),
+    codec: s('codec'),
+    kind: s('kind'),
+    default: v['default'] === true,
     forced: v['forced'] === true,
   };
 };
@@ -115,12 +134,15 @@ export class SubtitleSession {
       const selectedKey = sel && sel !== OFF && cat?.has(sel) ? sel : null;
       const look = this.settings.state.value;
       return {
-        tracks, selectedKey,
+        tracks,
+        selectedKey,
         isBitmap: !!selectedKey && cat?.kindOf(selectedKey) === 'bitmap',
         ccVisible: tracks.length > 0,
         ccOn: selectedKey !== null,
         ccLabel: selectedKey && cat ? cat.describe(selectedKey) : 'Off',
-        sizePct: look.sizePct, background: look.background, delayMs: look.delayMs,
+        sizePct: look.sizePct,
+        background: look.background,
+        delayMs: look.delayMs,
         previewCueActive: this.preview.value,
       };
     });
@@ -176,7 +198,10 @@ export class SubtitleSession {
       else if (user) this.feedback.toast(`No subtitles found in ${f.name}`);
     }
     this.version.value++;
-    if (pick !== null && cat.clipId === this.clip.peek()) { this.choose(pick, true); return; }
+    if (pick !== null && cat.clipId === this.clip.peek()) {
+      this.choose(pick, true);
+      return;
+    }
     this.autoChoose();
   }
 
@@ -215,29 +240,52 @@ export class SubtitleSession {
 
   toggle(): void {
     const v = this.state.peek();
-    if (v.selectedKey !== null) { this.choose(OFF, true); return; }
+    if (v.selectedKey !== null) {
+      this.choose(OFF, true);
+      return;
+    }
     const keys = v.tracks.map((t) => t.key);
     const next = this.lastOn && keys.includes(this.lastOn) ? this.lastOn : keys[0];
-    if (next === undefined) { this.feedback.toast(NO_SUBS); return; }
+    if (next === undefined) {
+      this.feedback.toast(NO_SUBS);
+      return;
+    }
     this.choose(next, true);
   }
 
   next(): void {
     const v = this.state.peek();
-    if (!v.tracks.length) { this.feedback.toast(NO_SUBS); return; }
+    if (!v.tracks.length) {
+      this.feedback.toast(NO_SUBS);
+      return;
+    }
     const list: TrackKey[] = [...v.tracks.map((t) => t.key), OFF];
     const i = list.indexOf(v.selectedKey ?? OFF);
     this.choose(list[(i + 1) % list.length] ?? OFF, true);
   }
 
-  adjustSize(steps: number): void { this.changeLook(() => this.settings.adjustSize(steps)); }
-  resetSize(): void { this.changeLook(() => this.settings.resetSize()); }
-  setBackground(background: SubtitleBackground): void { this.changeLook(() => this.settings.setBackground(background)); }
+  adjustSize(steps: number): void {
+    this.changeLook(() => this.settings.adjustSize(steps));
+  }
+  resetSize(): void {
+    this.changeLook(() => this.settings.resetSize());
+  }
+  setBackground(background: SubtitleBackground): void {
+    this.changeLook(() => this.settings.setBackground(background));
+  }
 
-  adjustDelay(steps: number): void { this.settings.adjustDelay(steps); this.toastDelay(); }
-  resetDelay(): void { this.settings.setDelay(0); this.toastDelay(); }
+  adjustDelay(steps: number): void {
+    this.settings.adjustDelay(steps);
+    this.toastDelay();
+  }
+  resetDelay(): void {
+    this.settings.setDelay(0);
+    this.toastDelay();
+  }
 
-  endPreview(): void { this.preview.value = false; }
+  endPreview(): void {
+    this.preview.value = false;
+  }
 
   /** `gen`: nothing shows between a seek and the first picture read after it. */
   cuesAt(seconds: number, gen?: number): readonly Cue[] {
@@ -264,7 +312,9 @@ export class SubtitleSession {
 
   saved(): SavedSubtitleState {
     return {
-      clip: this.clip.peek(), sel: this.chosen ? this.sel.peek() : null, lastOn: this.lastOn,
+      clip: this.clip.peek(),
+      sel: this.chosen ? this.sel.peek() : null,
+      lastOn: this.lastOn,
       delayMs: this.settings.state.peek().delayMs,
     };
   }
@@ -275,12 +325,15 @@ export class SubtitleSession {
   }
 
   private catalogOf(clipId: string | null): TrackCatalog | null {
-    return clipId === null ? null : this.catalogs.get(clipId) ?? null;
+    return clipId === null ? null : (this.catalogs.get(clipId) ?? null);
   }
 
   private catalogFor(clipId: string): TrackCatalog {
     let cat = this.catalogs.get(clipId);
-    if (!cat) { cat = new TrackCatalog(clipId, this.uiLocale); this.catalogs.set(clipId, cat); }
+    if (!cat) {
+      cat = new TrackCatalog(clipId, this.uiLocale);
+      this.catalogs.set(clipId, cat);
+    }
     return cat;
   }
 
@@ -315,7 +368,7 @@ export class SubtitleSession {
   private syncDecoders(force: boolean): void {
     const clip = this.clip.peek();
     if (clip === null || this.disposed) return;
-    const id = this.active ? this.catalogOf(clip)?.streamOf(this.sel.peek())?.id ?? null : null;
+    const id = this.active ? (this.catalogOf(clip)?.streamOf(this.sel.peek())?.id ?? null) : null;
     const key = `${clip}\n${id}`;
     if (!force && key === this.lastSync) return;
     this.lastSync = key;

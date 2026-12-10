@@ -4,7 +4,7 @@ import { restoreFocus, stopEvents } from '../src/lib/attach';
 import AttachHarness from './fixtures/AttachHarness.svelte';
 
 describe('stopEvents', () => {
-  it('keeps the listed events from the parent but lets the card\'s own delegated handlers run first', async () => {
+  it("keeps the listed events from the parent but lets the card's own delegated handlers run first", async () => {
     const onInner = vi.fn();
     const onOuter = vi.fn();
     const screen = await render(AttachHarness, { onInner, onOuter });

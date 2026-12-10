@@ -48,25 +48,47 @@ const answer = (req: http.IncomingMessage, res: http.ServerResponse): void => {
   const path = (req.url ?? '').replace(/\?.*$/, '');
   hits.push(`${req.method} ${path}`);
   const route = routes.get(path);
-  if (!route) { res.writeHead(404); res.end(); return; }
-  if (route.status) { res.writeHead(route.status, route.headers); res.end(); return; }
+  if (!route) {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  if (route.status) {
+    res.writeHead(route.status, route.headers);
+    res.end();
+    return;
+  }
   const body = route.body ?? Buffer.alloc(0);
   if (req.method === 'HEAD') {
-    if (route.noHead) { res.writeHead(405); res.end(); return; }
-    res.writeHead(200, { 'Content-Length': body.length, ...route.headers }); res.end(); return;
+    if (route.noHead) {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Length': body.length, ...route.headers });
+    res.end();
+    return;
   }
   const r = route.ranges !== false && req.headers.range ? rangeOf(req.headers.range, body.length) : null;
   const part = r ? body.subarray(r[0], r[1] + 1) : body;
   res.writeHead(r ? 206 : 200, {
-    'Content-Length': part.length, ...(r ? { 'Content-Range': `bytes ${r[0]}-${r[1]}/${body.length}` } : {}), ...route.headers,
+    'Content-Length': part.length,
+    ...(r ? { 'Content-Range': `bytes ${r[0]}-${r[1]}/${body.length}` } : {}),
+    ...route.headers,
   });
-  if (route.stall !== undefined) { res.write(part.subarray(0, route.stall)); return; }
+  if (route.stall !== undefined) {
+    res.write(part.subarray(0, route.stall));
+    return;
+  }
   res.end(part);
 };
 
 beforeAll(async () => {
   server = http.createServer(answer);
-  server.on('connection', (s: net.Socket) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+  server.on('connection', (s: net.Socket) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -77,16 +99,47 @@ afterAll(async () => {
 });
 
 const bytes = (n: number, seed = 1): Buffer => Buffer.from(Array.from({ length: n }, (_, i) => (i * 31 + seed) & 0xff));
-const serve = (path: string, route: Route): string => { routes.set(path, route); return `${base}${path}`; };
+const serve = (path: string, route: Route): string => {
+  routes.set(path, route);
+  return `${base}${path}`;
+};
 const text = (s: string): Buffer => Buffer.from(s, 'utf8');
 const aborted = (p: Promise<unknown>): Promise<void> => expect(p).rejects.toMatchObject({ name: 'AbortError' });
 
 describe('compatibility facade', () => {
   it('exposes the legacy surface and satisfies the unified-sources port', () => {
-    for (const name of ['checkUrl', 'redact', 'displayName', 'recentUrls', 'rememberUrl', 'open', 'fetchRange', 'inspect', 'isAbort', 'onAbort',
-      'kindOf', 'describeError', 'parseM3u8', 'pickVariant', 'chooseVariant', 'hlsOpen', 'hlsLive', 'dashLive', 'hlsSubtitles', 'joinVtt',
-      'streamStart', 'noteRate', 'rateFor']) expect(typeof (us as Record<string, unknown>)[name], name).toBe('function');
-    expect([us.RECENT_KEY, us.MAX_RECENT, us.HEAD_BYTES, us.MAX_WHOLE]).toEqual(['videoPreviewEnhanced.recentUrls', 10, 65536, 512 * 1024 * 1024]);
+    for (const name of [
+      'checkUrl',
+      'redact',
+      'displayName',
+      'recentUrls',
+      'rememberUrl',
+      'open',
+      'fetchRange',
+      'inspect',
+      'isAbort',
+      'onAbort',
+      'kindOf',
+      'describeError',
+      'parseM3u8',
+      'pickVariant',
+      'chooseVariant',
+      'hlsOpen',
+      'hlsLive',
+      'dashLive',
+      'hlsSubtitles',
+      'joinVtt',
+      'streamStart',
+      'noteRate',
+      'rateFor',
+    ])
+      expect(typeof (us as Record<string, unknown>)[name], name).toBe('function');
+    expect([us.RECENT_KEY, us.MAX_RECENT, us.HEAD_BYTES, us.MAX_WHOLE]).toEqual([
+      'videoPreviewEnhanced.recentUrls',
+      10,
+      65536,
+      512 * 1024 * 1024,
+    ]);
     expect(port.inspect).toBe(us.inspect);
   });
 });
@@ -94,14 +147,25 @@ describe('compatibility facade', () => {
 describe('error classes and messages', () => {
   it('NeedsFfmpeg and Protected carry why and a flag', () => {
     const n = new us.NeedsFfmpeg('A live HLS stream');
-    expect(n).toMatchObject({ message: 'A live HLS stream needs native ffmpeg', why: 'A live HLS stream', needsFfmpeg: true });
+    expect(n).toMatchObject({
+      message: 'A live HLS stream needs native ffmpeg',
+      why: 'A live HLS stream',
+      needsFfmpeg: true,
+    });
     const p = new us.Protected('Widevine');
-    expect(p).toMatchObject({ message: 'This stream is protected (Widevine)', why: 'This stream is protected (Widevine)', protected: true });
+    expect(p).toMatchObject({
+      message: 'This stream is protected (Widevine)',
+      why: 'This stream is protected (Widevine)',
+      protected: true,
+    });
     expect(p).toBeInstanceOf(Error);
   });
 
   it('httpError redacts the URL and names the status', () => {
-    expect(httpError(403, 'https://h.test/v.mp4?token=abc')).toMatchObject({ status: 403, message: 'https://h.test/v.mp4?…: access denied: the link may have expired or need a login (HTTP 403)' });
+    expect(httpError(403, 'https://h.test/v.mp4?token=abc')).toMatchObject({
+      status: 403,
+      message: 'https://h.test/v.mp4?…: access denied: the link may have expired or need a login (HTTP 403)',
+    });
     expect(httpError(503, 'https://h.test/a').message).toMatch(/server error \(HTTP 503\)/);
     expect(httpError(418, 'https://h.test/a').message).toMatch(/unexpected answer/);
     expect(closedError()).toMatchObject({ code: 'CLOSED' });
@@ -109,10 +173,14 @@ describe('error classes and messages', () => {
 
   it('describeError turns socket codes into sentences', () => {
     const e = (code: string, message = 'x'): Error => Object.assign(new Error(message), { code });
-    expect(us.describeError(e('ENOTFOUND'), 'https://h.test/a')).toBe("Can't find the server h.test (no DNS entry or no network)");
+    expect(us.describeError(e('ENOTFOUND'), 'https://h.test/a')).toBe(
+      "Can't find the server h.test (no DNS entry or no network)",
+    );
     expect(us.describeError(e('ECONNREFUSED'), 'https://h.test/a')).toBe('h.test refused the connection');
     expect(us.describeError(e('TIMEOUT'), 'https://h.test/a')).toBe('h.test did not answer within 20 s');
-    expect(us.describeError(e('DEPTH_ZERO_SELF_SIGNED_CERT'), 'https://h.test/a')).toMatch(/TLS certificate of h.test is not trusted/);
+    expect(us.describeError(e('DEPTH_ZERO_SELF_SIGNED_CERT'), 'https://h.test/a')).toMatch(
+      /TLS certificate of h.test is not trusted/,
+    );
     expect(us.describeError('plain', 'bad')).toBe('plain');
   });
 
@@ -127,8 +195,13 @@ describe('error classes and messages', () => {
 describe('recent URLs', () => {
   const store = (initial: unknown): RecentStore & { value: unknown } => ({
     value: initial,
-    get() { return this.value; },
-    update(_key: string, value: unknown) { this.value = value; return Promise.resolve(); },
+    get() {
+      return this.value;
+    },
+    update(_key: string, value: unknown) {
+      this.value = value;
+      return Promise.resolve();
+    },
   });
 
   it('keeps the newest ten valid URLs, the latest first and without duplicates', async () => {
@@ -168,9 +241,14 @@ describe('HTTP: open, redirects and range fetches', () => {
     const seen: string[] = [];
     // An https URL served by the plain test server through the client seam.
     const client: HttpClient = {
-      request: (url, options) => { seen.push(String(url)); return http.request(String(url).replace(/^https:/, 'http:'), { ...options, agent: false }); },
+      request: (url, options) => {
+        seen.push(String(url));
+        return http.request(String(url).replace(/^https:/, 'http:'), { ...options, agent: false });
+      },
     };
-    await expect(us.fetchRange(`${base.replace('http:', 'https:')}/secure`, undefined, undefined, { client })).rejects.toThrow(/from https to http: refused/);
+    await expect(
+      us.fetchRange(`${base.replace('http:', 'https:')}/secure`, undefined, undefined, { client }),
+    ).rejects.toThrow(/from https to http: refused/);
     expect(seen).toEqual([`${base.replace('http:', 'https:')}/secure`]);
   });
 
@@ -187,12 +265,17 @@ describe('HTTP: open, redirects and range fetches', () => {
   it('caps a body at maxBody and fails on HTTP errors', async () => {
     const url = serve('/big.bin', { body: bytes(5000), ranges: false });
     await expect(us.fetchRange(url, undefined, undefined, { maxBody: 4096 })).rejects.toThrow(/more than 4096 bytes/);
-    await expect(us.fetchRange(`${base}/missing?sig=secret`)).rejects.toMatchObject({ status: 404, message: expect.not.stringContaining('secret') });
+    await expect(us.fetchRange(`${base}/missing?sig=secret`)).rejects.toMatchObject({
+      status: 404,
+      message: expect.not.stringContaining('secret'),
+    });
   });
 
   it('times out a server that never answers', async () => {
     serve('/silent', { body: bytes(10), stall: 0 });
-    await expect(us.fetchRange(`${base}/silent`, undefined, undefined, { timeoutMs: 150 })).rejects.toThrow(/did not answer/);
+    await expect(us.fetchRange(`${base}/silent`, undefined, undefined, { timeoutMs: 150 })).rejects.toThrow(
+      /did not answer/,
+    );
   });
 
   it('aborts mid-body with an AbortError and leaves no listener on the signal', async () => {
@@ -207,13 +290,22 @@ describe('HTTP: open, redirects and range fetches', () => {
 
   it('sends a plain-http request through a proxy as an absolute URL with Proxy-Authorization', async () => {
     const seen: Array<{ url?: string; auth?: string; host?: string }> = [];
-    const proxy = http.createServer((req, res) => { seen.push({ url: req.url, auth: req.headers['proxy-authorization'], host: req.headers.host }); res.end('via proxy'); });
+    const proxy = http.createServer((req, res) => {
+      seen.push({ url: req.url, auth: req.headers['proxy-authorization'], host: req.headers.host });
+      res.end('via proxy');
+    });
     await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
     try {
       const at = `http://us%40r:p%3Ass@127.0.0.1:${(proxy.address() as AddressInfo).port}`;
       const r = await us.fetchRange('http://video.invalid/a.mp4', undefined, undefined, { proxyFor: () => at });
       expect(r.body.toString()).toBe('via proxy');
-      expect(seen).toEqual([{ url: 'http://video.invalid/a.mp4', auth: `Basic ${Buffer.from('us@r:p:ss').toString('base64')}`, host: 'video.invalid' }]);
+      expect(seen).toEqual([
+        {
+          url: 'http://video.invalid/a.mp4',
+          auth: `Basic ${Buffer.from('us@r:p:ss').toString('base64')}`,
+          host: 'video.invalid',
+        },
+      ]);
     } finally {
       await new Promise((resolve) => proxy.close(resolve));
     }
@@ -224,7 +316,10 @@ describe('onAbort', () => {
   it('runs every hook once, isolates throws and unhooks the shared listener when the last hook goes', () => {
     const ctl = new AbortController();
     const ran: string[] = [];
-    const offA = us.onAbort(ctl.signal, () => { ran.push('a'); throw new Error('boom'); });
+    const offA = us.onAbort(ctl.signal, () => {
+      ran.push('a');
+      throw new Error('boom');
+    });
     const offB = us.onAbort(ctl.signal, () => ran.push('b'));
     const offC = us.onAbort(ctl.signal, () => ran.push('c'));
     offC();
@@ -248,7 +343,12 @@ describe('inspect and HttpFile', () => {
   });
 
   it('reads an HLS playlist whole and refuses HTTP errors', async () => {
-    const info = await us.inspect(serve('/pl/index.m3u8', { body: text('#EXTM3U\n#EXTINF:1,\na.ts\n'), headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }));
+    const info = await us.inspect(
+      serve('/pl/index.m3u8', {
+        body: text('#EXTM3U\n#EXTINF:1,\na.ts\n'),
+        headers: { 'Content-Type': 'application/vnd.apple.mpegurl' },
+      }),
+    );
     expect(info).toMatchObject({ kind: 'hls', text: '#EXTM3U\n#EXTINF:1,\na.ts\n' });
     await expect(us.inspect(`${base}/nope.mp4`)).rejects.toMatchObject({ status: 404 });
   });
@@ -327,14 +427,30 @@ describe('HLS: plans, segments and AES-128', () => {
     serve('/hls/aes/s1.ts', { body: encrypt(segs[1] ?? Buffer.alloc(0), ivOf({ iv: null }, 21)), noHead: true });
     serve('/hls/aes/s2.ts', { body: encrypt(segs[2] ?? Buffer.alloc(0), ivOf({ iv: null }, 22)) });
     const list = [
-      '#EXTM3U', '#EXT-X-MEDIA-SEQUENCE:20', `#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x${iv.toString('hex')}`, '#EXTINF:4,', 's0.ts',
-      '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"', '#EXTINF:4,', 's1.ts', '#EXTINF:4,', 's2.ts', '#EXT-X-ENDLIST',
+      '#EXTM3U',
+      '#EXT-X-MEDIA-SEQUENCE:20',
+      `#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x${iv.toString('hex')}`,
+      '#EXTINF:4,',
+      's0.ts',
+      '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+      '#EXTINF:4,',
+      's1.ts',
+      '#EXTINF:4,',
+      's2.ts',
+      '#EXT-X-ENDLIST',
     ].join('\n');
     const info = await us.inspect(serve('/hls/aes/index.m3u8', { body: text(list) }));
     const h = await new us.HlsFile(info).open();
     expect(h.encrypted).toBe(true);
     expect(h.size).toBe(joined.length);
-    for (const [pos, len] of [[0, 3200], [5, 17], [990, 40], [1017, 1], [2499, 2], [3100, 500]] as const) {
+    for (const [pos, len] of [
+      [0, 3200],
+      [5, 17],
+      [990, 40],
+      [1017, 1],
+      [2499, 2],
+      [3100, 500],
+    ] as const) {
       expect((await h.read(pos, len)).equals(joined.subarray(pos, pos + len)), `${pos}+${len}`).toBe(true);
     }
     h.close();
@@ -342,8 +458,11 @@ describe('HLS: plans, segments and AES-128', () => {
 
   it('refuses a key that is not http(s) and a wrong key', async () => {
     serve('/hls/badkey/s0.ts', { body: encrypt(bytes(64), Buffer.alloc(16)) });
-    const list = (uri: string): string => `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="${uri}",IV=0x0\n#EXTINF:1,\ns0.ts\n#EXT-X-ENDLIST\n`;
-    const dataKey = await us.inspect(serve('/hls/badkey/data.m3u8', { body: text(list('data:application/octet-stream;base64,AAAA')) }));
+    const list = (uri: string): string =>
+      `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="${uri}",IV=0x0\n#EXTINF:1,\ns0.ts\n#EXT-X-ENDLIST\n`;
+    const dataKey = await us.inspect(
+      serve('/hls/badkey/data.m3u8', { body: text(list('data:application/octet-stream;base64,AAAA')) }),
+    );
     await expect(new us.HlsFile(dataKey).open()).rejects.toThrow(/not an http\(s\) URL/);
     serve('/hls/badkey/wrong.bin', { body: Buffer.alloc(16, 9) });
     const wrong = await us.inspect(serve('/hls/badkey/wrong.m3u8', { body: text(list('wrong.bin')) }));
@@ -351,7 +470,10 @@ describe('HLS: plans, segments and AES-128', () => {
   });
 
   it('refuses DRM and live playlists with their own error classes', async () => {
-    const drm = { url: `${base}/x/drm.m3u8`, text: '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k"\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n' };
+    const drm = {
+      url: `${base}/x/drm.m3u8`,
+      text: '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k"\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n',
+    };
     await expect(new us.HlsFile(drm).open()).rejects.toBeInstanceOf(us.Protected);
     const live = { url: `${base}/x/live.m3u8`, text: '#EXTM3U\n#EXTINF:1,\na.ts\n' };
     await expect(new us.HlsFile(live).open()).rejects.toBeInstanceOf(us.NeedsFfmpeg);
@@ -364,7 +486,8 @@ describe('HLS: plans, segments and AES-128', () => {
       serve(`/abr/${h}/s.ts`, { body: seg });
       serve(`/abr/${h}/index.m3u8`, { body: text('#EXTM3U\n#EXTINF:4,\ns.ts\n#EXT-X-ENDLIST\n') });
     }
-    const top = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180\n180/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720/index.m3u8\n';
+    const top =
+      '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180\n180/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720/index.m3u8\n';
     const info = { url: serve('/abr/master.m3u8', { body: text(top) }), text: top };
     const fast = new us.LinkRateMemory();
     fast.note(info.url, 10 * MEASURE_MIN, 100);
@@ -386,16 +509,19 @@ describe('HLS: plans, segments and AES-128', () => {
 
 describe('subtitles and timelines', () => {
   it('joinVtt shifts cues by X-TIMESTAMP-MAP against the stream start and drops duplicates and metadata', () => {
-    const seg = 'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\nNOTE skip me\n\n1\n00:00:01.000 --> 00:00:02.500 align:start\nHello\n';
+    const seg =
+      'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\nNOTE skip me\n\n1\n00:00:01.000 --> 00:00:02.500 align:start\nHello\n';
     const out = us.joinVtt([seg, seg, 'WEBVTT\n\n00:00.500 --> 00:00.400\nbackwards\n'], 9);
     expect(out).toBe('WEBVTT\n\n00:00:02.000 --> 00:00:03.500 align:start\nHello\n\n');
     expect(us.joinVtt([seg], null)).toContain('00:00:01.000 --> 00:00:02.500');
   });
 
   it('vttStamp and vttSeconds round-trip any millisecond time', () => {
-    prop(fc.property(fc.integer({ min: 0, max: 359_999_999 }), (ms) => {
-      expect(vttSeconds(vttStamp(ms / 1000))).toBeCloseTo(ms / 1000, 6);
-    }));
+    prop(
+      fc.property(fc.integer({ min: 0, max: 359_999_999 }), (ms) => {
+        expect(vttSeconds(vttStamp(ms / 1000))).toBeCloseTo(ms / 1000, 6);
+      }),
+    );
   });
 
   it('loads subtitle renditions of the chosen group and reports failed ones', async () => {
@@ -407,13 +533,19 @@ describe('subtitles and timelines', () => {
       '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/index.m3u8"',
       '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Deutsch",LANGUAGE="de",URI="de/missing.m3u8"',
       '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="other",NAME="Other",URI="en/index.m3u8"',
-      '#EXT-X-STREAM-INF:BANDWIDTH=1,SUBTITLES="s"', 'en/index.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=1,SUBTITLES="s"',
+      'en/index.m3u8',
     ].join('\n');
     const parsed = us.parseM3u8(top, `${base}/subs/master.m3u8`);
     if (!parsed.master) throw new Error('expected a master playlist');
     const subs = await us.hlsSubtitles({ master: parsed, variant: parsed.variants[0] ?? null });
     expect(subs).toHaveLength(2);
-    expect(subs[0]).toMatchObject({ id: 'hls:s:en:English', name: 'English', default: true, text: expect.stringContaining('00:00:01.000 --> 00:00:02.000\nTwo') });
+    expect(subs[0]).toMatchObject({
+      id: 'hls:s:en:English',
+      name: 'English',
+      default: true,
+      text: expect.stringContaining('00:00:01.000 --> 00:00:02.000\nTwo'),
+    });
     expect(subs[1]).toMatchObject({ id: 'hls:s:de:Deutsch', error: expect.stringMatching(/HTTP 404/) });
   });
 
@@ -427,9 +559,11 @@ describe('subtitles and timelines', () => {
       b.set([0x21 | (hi << 1), mid >> 7, ((mid & 0x7f) << 1) | 1, lo >> 7, ((lo & 0x7f) << 1) | 1], 13);
       return b;
     };
-    prop(fc.property(fc.integer({ min: 0, max: 2 ** 33 - 1 }), (pts) => {
-      expect(us.streamStart(packet(pts))).toBeCloseTo(pts / 90000, 9);
-    }));
+    prop(
+      fc.property(fc.integer({ min: 0, max: 2 ** 33 - 1 }), (pts) => {
+        expect(us.streamStart(packet(pts))).toBeCloseTo(pts / 90000, 9);
+      }),
+    );
     expect(us.streamStart(Buffer.alloc(100))).toBeNull();
   });
 
@@ -464,49 +598,62 @@ describe('LinkRateMemory', () => {
   });
 
   it('remembers any measured rate exactly once, for that host only', () => {
-    prop(fc.property(fc.integer({ min: MEASURE_MIN, max: 1e9 }), fc.integer({ min: 1, max: 1e6 }), (n, ms) => {
-      const m = new us.LinkRateMemory({ now: () => 0 });
-      const bps = m.note('https://h.test/s', n, ms);
-      expect(bps).toBeCloseTo((n * 8000) / ms, 6);
-      expect(m.rateFor('https://h.test/other')).toBe(bps);
-      expect(m.rateFor('https://elsewhere.test/')).toBe(0);
-    }));
+    prop(
+      fc.property(fc.integer({ min: MEASURE_MIN, max: 1e9 }), fc.integer({ min: 1, max: 1e6 }), (n, ms) => {
+        const m = new us.LinkRateMemory({ now: () => 0 });
+        const bps = m.note('https://h.test/s', n, ms);
+        expect(bps).toBeCloseTo((n * 8000) / ms, 6);
+        expect(m.rateFor('https://h.test/other')).toBe(bps);
+        expect(m.rateFor('https://elsewhere.test/')).toBe(0);
+      }),
+    );
   });
 });
 
 describe('helpers', () => {
   it('ivOf writes the sequence number big-endian, or the explicit IV', () => {
-    prop(fc.property(fc.nat(), (seq) => {
-      const iv = ivOf({ iv: null }, seq);
-      expect(iv.readBigUInt64BE(8)).toBe(BigInt(seq));
-      expect(iv.readBigUInt64BE(0)).toBe(0n);
-    }));
+    prop(
+      fc.property(fc.nat(), (seq) => {
+        const iv = ivOf({ iv: null }, seq);
+        expect(iv.readBigUInt64BE(8)).toBe(BigInt(seq));
+        expect(iv.readBigUInt64BE(0)).toBe(0n);
+      }),
+    );
     expect(ivOf({ iv: '0x1' }, 9).toString('hex')).toBe('00000000000000000000000000000001');
     expect(() => ivOf({ iv: '0xZZ' }, 0)).toThrow(/malformed IV/);
   });
 
   it('cbc undoes AES-128-CBC block by block without stripping padding', () => {
-    prop(fc.property(fc.uint8Array({ minLength: 1, maxLength: 200 }), fc.uint8Array({ minLength: 16, maxLength: 16 }), (plain, ivBytes) => {
-      const iv = Buffer.from(ivBytes);
-      const enc = encrypt(Buffer.from(plain), iv);
-      const out = cbc(KEY, iv, enc);
-      const pad = out[out.length - 1] ?? 0;
-      expect(out.subarray(0, out.length - pad).equals(Buffer.from(plain))).toBe(true);
-    }), 50);
+    prop(
+      fc.property(
+        fc.uint8Array({ minLength: 1, maxLength: 200 }),
+        fc.uint8Array({ minLength: 16, maxLength: 16 }),
+        (plain, ivBytes) => {
+          const iv = Buffer.from(ivBytes);
+          const enc = encrypt(Buffer.from(plain), iv);
+          const out = cbc(KEY, iv, enc);
+          const pad = out[out.length - 1] ?? 0;
+          expect(out.subarray(0, out.length - pad).equals(Buffer.from(plain))).toBe(true);
+        },
+      ),
+      50,
+    );
   });
 
   it('pool runs at most n at once and stops starting work after a failure', async () => {
     let live = 0;
     let peak = 0;
     const started: number[] = [];
-    await expect(pool([1, 2, 3, 4, 5, 6, 7, 8], 3, async (x) => {
-      started.push(x);
-      live++;
-      peak = Math.max(peak, live);
-      await new Promise((r) => setTimeout(r, 5));
-      live--;
-      if (x === 2) throw new Error('stop');
-    })).rejects.toThrow('stop');
+    await expect(
+      pool([1, 2, 3, 4, 5, 6, 7, 8], 3, async (x) => {
+        started.push(x);
+        live++;
+        peak = Math.max(peak, live);
+        await new Promise((r) => setTimeout(r, 5));
+        live--;
+        if (x === 2) throw new Error('stop');
+      }),
+    ).rejects.toThrow('stop');
     expect(peak).toBe(3);
     expect(started.length).toBeLessThan(8);
   });

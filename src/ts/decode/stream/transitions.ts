@@ -8,16 +8,25 @@ const OVERLAP_LEAD_S = 1;
 const STANDBY_MS = 20000;
 
 export function nextVideoTime(s: StreamView): number {
-  return s.vAll[s.vNext]?.t ?? (s.vBase + s.frameIndex / s.fps);
+  return s.vAll[s.vNext]?.t ?? s.vBase + s.frameIndex / s.fps;
 }
 
 /** A new encode while playing: started a second ahead and spliced in at its first keyframe, else a plain restart. */
 export function transitionVideo(s: StreamView, playing: boolean): void {
   s.cancelOverlap();
   const spliceT = (Math.round(s.nextVideoTime() * s.fps) + Math.ceil(OVERLAP_LEAD_S * s.fps)) / s.fps;
-  if (!playing || !s.allowOverlap || s.hidden || s.disposed || s.startTimer
-    || !s.proc || !stillRunning(s.proc) || !(spliceT < (s.pr.duration ?? NaN) - 0.5)
-    || s.pipelineMode === 'direct-stream' || s.useDirectStream()) {
+  if (
+    !playing ||
+    !s.allowOverlap ||
+    s.hidden ||
+    s.disposed ||
+    s.startTimer ||
+    !s.proc ||
+    !stillRunning(s.proc) ||
+    !(spliceT < (s.pr.duration ?? NaN) - 0.5) ||
+    s.pipelineMode === 'direct-stream' ||
+    s.useDirectStream()
+  ) {
     s.restartVideo();
     return;
   }
@@ -104,7 +113,13 @@ export function restartVideo(s: StreamView, next: number, admit: boolean): void 
   s.videoEnded = false;
   s.buf.setConfiguration('');
   s.mixedHistoryFrom = s.vBase;
-  if (admit && s.waitForGpu(() => { s.spawnVideo(); })) return;
+  if (
+    admit &&
+    s.waitForGpu(() => {
+      s.spawnVideo();
+    })
+  )
+    return;
   s.spawnVideo();
 }
 
@@ -114,7 +129,9 @@ export function prepareLoop(s: StreamView): void {
   const mode = s.pipelineMode;
   const tonemap = s.tonemapKind;
   let sb: StreamProc;
-  try { sb = s.launch(0); } catch (e) {
+  try {
+    sb = s.launch(0);
+  } catch (e) {
     s.pipelineMode = mode;
     s.tonemapKind = tonemap;
     s.log(`live transcode: loop standby unavailable (${(e as Error).message})`);
@@ -123,7 +140,12 @@ export function prepareLoop(s: StreamView): void {
   s.pipelineMode = mode;
   s.tonemapKind = tonemap;
   s.standby = sb;
-  sb.timer = s.hostClock.set(() => { if (s.standby === sb) { s.standby = null; sb.kill('SIGKILL'); } }, STANDBY_MS);
+  sb.timer = s.hostClock.set(() => {
+    if (s.standby === sb) {
+      s.standby = null;
+      sb.kill('SIGKILL');
+    }
+  }, STANDBY_MS);
 }
 
 /** The standby when it was started for `t` and still runs (adopted), else it is killed; NaN always kills. */
@@ -132,7 +154,10 @@ export function takeStandby(s: StreamView, t: number): StreamProc | null {
   s.standby = null;
   if (!sb) return null;
   s.hostClock.clear(sb.timer);
-  if (sb.t === t && sb.pid && stillRunning(sb)) { sb.adopted = true; return sb; }
+  if (sb.t === t && sb.pid && stillRunning(sb)) {
+    sb.adopted = true;
+    return sb;
+  }
   sb.kill('SIGKILL');
   return null;
 }

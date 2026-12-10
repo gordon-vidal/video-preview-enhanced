@@ -85,7 +85,10 @@ export interface HostQuickAction {
 export class PolledValue<T> {
   private readonly value: Signal<T>;
 
-  constructor(private readonly read: () => T, private readonly same: (a: T, b: T) => boolean) {
+  constructor(
+    private readonly read: () => T,
+    private readonly same: (a: T, b: T) => boolean,
+  ) {
     this.value = signal(read());
   }
 
@@ -105,7 +108,11 @@ const sameRecord = <T extends object>(a: T, b: T): boolean => {
 };
 
 const sameList = <T extends object>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean): boolean =>
-  a.length === b.length && a.every((x, i) => { const y = b[i]; return y !== undefined && eq(x, y); });
+  a.length === b.length &&
+  a.every((x, i) => {
+    const y = b[i];
+    return y !== undefined && eq(x, y);
+  });
 
 /** The page view's Live transcode prefs and its host messages (PlayerViewPorts LiveTranscode). */
 export interface TranscodeSource {
@@ -123,12 +130,28 @@ export class TranscodePort implements TranscodeControls {
     this.polled = new PolledValue(() => source.status(), sameRecord);
   }
 
-  get state(): ReadonlySignal<TranscodeStatus> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
-  setResolution(height: number): void { this.source.setResolution(height); this.refresh(); }
-  saveDefaultResolution(height: number): void { this.source.saveDefaultResolution(height); this.refresh(); }
-  setMaxBitrate(mbps: number): void { this.source.setMaxBitrate(mbps); this.refresh(); }
-  useOriginal(): void { this.source.useOriginal(); this.refresh(); }
+  get state(): ReadonlySignal<TranscodeStatus> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
+  setResolution(height: number): void {
+    this.source.setResolution(height);
+    this.refresh();
+  }
+  saveDefaultResolution(height: number): void {
+    this.source.saveDefaultResolution(height);
+    this.refresh();
+  }
+  setMaxBitrate(mbps: number): void {
+    this.source.setMaxBitrate(mbps);
+    this.refresh();
+  }
+  useOriginal(): void {
+    this.source.useOriginal();
+    this.refresh();
+  }
 }
 
 /** media/player-subs.js: the sound tile's audio tracks. */
@@ -161,8 +184,11 @@ export interface TrackPortDeps {
 
 const sameAudio = (a: AudioTrackItem, b: AudioTrackItem): boolean => sameRecord(a, b);
 const sameTracks = (a: TracksState, b: TracksState): boolean =>
-  a.activeAudioId === b.activeAudioId && a.activeSubtitleId === b.activeSubtitleId && a.subtitleDelaySec === b.subtitleDelaySec
-  && sameList(a.audio, b.audio, sameAudio) && sameList(a.subtitles, b.subtitles, sameRecord);
+  a.activeAudioId === b.activeAudioId &&
+  a.activeSubtitleId === b.activeSubtitleId &&
+  a.subtitleDelaySec === b.subtitleDelaySec &&
+  sameList(a.audio, b.audio, sameAudio) &&
+  sameList(a.subtitles, b.subtitles, sameRecord);
 
 /** Audio from player-subs, subtitles from the view's SubtitleSession, as one TrackControls. */
 export class TrackPort implements TrackControls {
@@ -177,12 +203,16 @@ export class TrackPort implements TrackControls {
     if (deps.audio) this.offs.push(deps.audio.onAudioChange(() => this.refresh()));
     if (deps.loadSubtitleFile) {
       const load = deps.loadSubtitleFile;
-      this.loadSubtitleFile = () => { if (!this.disposed) load(); };
+      this.loadSubtitleFile = () => {
+        if (!this.disposed) load();
+      };
     }
     this.bind();
   }
 
-  get state(): ReadonlySignal<TracksState> { return this.polled.state; }
+  get state(): ReadonlySignal<TracksState> {
+    return this.polled.state;
+  }
 
   refresh(): void {
     if (this.disposed) return;
@@ -219,7 +249,12 @@ export class TrackPort implements TrackControls {
     if (!subs || subs === this.bound) return;
     this.bound = subs;
     let primed = false;
-    this.offs.push(subs.state.subscribe(() => { if (primed) this.refresh(); primed = true; }));
+    this.offs.push(
+      subs.state.subscribe(() => {
+        if (primed) this.refresh();
+        primed = true;
+      }),
+    );
   }
 
   private read(): TracksState {
@@ -228,7 +263,12 @@ export class TrackPort implements TrackControls {
     return {
       audio: audio.list,
       activeAudioId: audio.activeId,
-      subtitles: (subs?.tracks ?? []).map((t) => ({ id: t.key, label: t.main, ...(t.short ? { short: t.short } : {}), ...(t.detail ? { detail: t.detail } : {}) })),
+      subtitles: (subs?.tracks ?? []).map((t) => ({
+        id: t.key,
+        label: t.main,
+        ...(t.short ? { short: t.short } : {}),
+        ...(t.detail ? { detail: t.detail } : {}),
+      })),
       activeSubtitleId: subs?.selectedKey ?? null,
       subtitleDelaySec: (subs?.delayMs ?? 0) / 1000,
     };
@@ -249,8 +289,12 @@ export class QuickActionListPort {
     this.polled = new PolledValue(read, (a, b) => sameList(a, b, sameQuick));
   }
 
-  get state(): ReadonlySignal<readonly HostQuickAction[]> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
+  get state(): ReadonlySignal<readonly HostQuickAction[]> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
 }
 
 /** The sidebar's Inspect rows; their `active` flags follow the view's inspection tools after each refresh. */
@@ -261,8 +305,12 @@ export class ToolListPort {
     this.polled = new PolledValue(read, (a, b) => sameList(a, b, sameTool));
   }
 
-  get state(): ReadonlySignal<readonly HostToolAction[]> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
+  get state(): ReadonlySignal<readonly HostToolAction[]> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
 }
 
 /** What the page view does for the Svelte player beyond the session: frame copy and save, the host's own settings. */
@@ -333,20 +381,53 @@ export class InspectionStatePort implements InspectionControls {
     this.polled = new PolledValue(() => source()?.view() ?? NO_INSPECTION, sameRecord);
   }
 
-  get state(): ReadonlySignal<InspectionView> { return this.polled.state; }
-  get statsText(): ReadonlySignal<string> { return this.text; }
-  refresh(): void { this.polled.refresh(); }
-  set(text: string): void { if (this.text.peek() !== text) this.text.value = text; }
-  hide(): void { this.text.value = ''; }
-  setScopes(mode: ScopeMode | null): void { this.source()?.setScopes(mode); this.refresh(); }
-  setInspector(mode: InspectorMode | null): void { this.source()?.setInspector(mode); this.refresh(); }
-  toggleStats(): void { this.source()?.toggleStats(); this.refresh(); }
-  toggleXray(): void { this.source()?.toggleXray(); this.refresh(); }
-  stepKey(dir: 1 | -1): void { this.source()?.stepKey(dir); }
-  pickAt(x: number, y: number): boolean { return this.source()?.pickAt(x, y) ?? false; }
+  get state(): ReadonlySignal<InspectionView> {
+    return this.polled.state;
+  }
+  get statsText(): ReadonlySignal<string> {
+    return this.text;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
+  set(text: string): void {
+    if (this.text.peek() !== text) this.text.value = text;
+  }
+  hide(): void {
+    this.text.value = '';
+  }
+  setScopes(mode: ScopeMode | null): void {
+    this.source()?.setScopes(mode);
+    this.refresh();
+  }
+  setInspector(mode: InspectorMode | null): void {
+    this.source()?.setInspector(mode);
+    this.refresh();
+  }
+  toggleStats(): void {
+    this.source()?.toggleStats();
+    this.refresh();
+  }
+  toggleXray(): void {
+    this.source()?.toggleXray();
+    this.refresh();
+  }
+  stepKey(dir: 1 | -1): void {
+    this.source()?.stepKey(dir);
+  }
+  pickAt(x: number, y: number): boolean {
+    return this.source()?.pickAt(x, y) ?? false;
+  }
 }
 
-const NO_INSPECTION: InspectionView = { scopes: null, inspector: null, stats: false, xray: false, xrayAvailable: false, multi: false };
+const NO_INSPECTION: InspectionView = {
+  scopes: null,
+  inspector: null,
+  stats: false,
+  xray: false,
+  xrayAvailable: false,
+  multi: false,
+};
 
 /** Structurally media/ui/playerText.ts Facts. */
 export interface MediaFacts {
@@ -384,9 +465,14 @@ export interface MediaInfoSource {
 const sameRows = (a: MediaFacts['rows'], b: MediaFacts['rows']): boolean =>
   sameList(a, b, (x, y) => x[0] === y[0] && x[1] === y[1]);
 const sameInfo = (a: MediaInfoState, b: MediaInfoState): boolean =>
-  a.sel === b.sel && a.transcoded === b.transcoded && a.facts.title === b.facts.title && a.facts.sub === b.facts.sub
-  && sameRows(a.facts.rows, b.facts.rows) && !a.tabs === !b.tabs && (a.tabs ?? []).length === (b.tabs ?? []).length
-  && (a.tabs ?? []).every((k, i) => k === b.tabs?.[i]);
+  a.sel === b.sel &&
+  a.transcoded === b.transcoded &&
+  a.facts.title === b.facts.title &&
+  a.facts.sub === b.facts.sub &&
+  sameRows(a.facts.rows, b.facts.rows) &&
+  !a.tabs === !b.tabs &&
+  (a.tabs ?? []).length === (b.tabs ?? []).length &&
+  (a.tabs ?? []).every((k, i) => k === b.tabs?.[i]);
 
 /** The sidebar's Media Info card: the facts of the selected video, its Compare tabs and its actions. */
 export class MediaInfoPort implements MediaInfoControls {
@@ -396,11 +482,23 @@ export class MediaInfoPort implements MediaInfoControls {
     this.polled = new PolledValue(() => source.read(), sameInfo);
   }
 
-  get state(): ReadonlySignal<MediaInfoState> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
-  select(index: number): void { this.source.select(index); this.refresh(); }
-  copy(): void { this.source.copy(this.polled.state.peek().facts); }
-  useOriginal(): void { this.source.useOriginal(); this.refresh(); }
+  get state(): ReadonlySignal<MediaInfoState> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
+  select(index: number): void {
+    this.source.select(index);
+    this.refresh();
+  }
+  copy(): void {
+    this.source.copy(this.polled.state.peek().facts);
+  }
+  useOriginal(): void {
+    this.source.useOriginal();
+    this.refresh();
+  }
 }
 
 /** Structurally media/ui/playerText.ts QualityVariant / QualityState: a remote stream's variants. */
@@ -429,7 +527,8 @@ export interface QualitySource {
 }
 
 const sameQuality = (a: StreamQualityView | null, b: StreamQualityView | null): boolean =>
-  a === b || (!!a && !!b && a.current === b.current && a.pick === b.pick && sameList(a.variants, b.variants, sameRecord));
+  a === b ||
+  (!!a && !!b && a.current === b.current && a.pick === b.pick && sameList(a.variants, b.variants, sameRecord));
 
 /** The remote stream's variants (HLS); null for a file or one quality. */
 export class QualityPort implements QualityControls {
@@ -439,9 +538,16 @@ export class QualityPort implements QualityControls {
     this.polled = new PolledValue(() => source.read(), sameQuality);
   }
 
-  get state(): ReadonlySignal<StreamQualityView | null> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
-  pick(pick: 'auto' | number): void { this.source.pick(pick); this.refresh(); }
+  get state(): ReadonlySignal<StreamQualityView | null> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
+  pick(pick: 'auto' | number): void {
+    this.source.pick(pick);
+    this.refresh();
+  }
 }
 
 export interface SourceActions {
@@ -460,8 +566,16 @@ export class SourcePort implements SourceActions {
     this.polled = new PolledValue(() => o.canExternal(), Object.is);
   }
 
-  get canExternal(): ReadonlySignal<boolean> { return this.polled.state; }
-  refresh(): void { this.polled.refresh(); }
-  openUrl(): void { this.o.openUrl(); }
-  openExternal(): void { this.o.openExternal(); }
+  get canExternal(): ReadonlySignal<boolean> {
+    return this.polled.state;
+  }
+  refresh(): void {
+    this.polled.refresh();
+  }
+  openUrl(): void {
+    this.o.openUrl();
+  }
+  openExternal(): void {
+    this.o.openExternal();
+  }
 }

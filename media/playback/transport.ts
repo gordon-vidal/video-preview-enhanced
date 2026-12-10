@@ -16,8 +16,13 @@ type Range = {
 };
 
 export function playbackPhase(s: {
-  scrubbing: boolean; playing: boolean; follower: boolean; video: boolean;
-  shown: boolean; seeking: boolean; waking: boolean;
+  scrubbing: boolean;
+  playing: boolean;
+  follower: boolean;
+  video: boolean;
+  shown: boolean;
+  seeking: boolean;
+  waking: boolean;
 }) {
   if (s.scrubbing) return 'scrubbing';
   if (!s.playing) return 'paused';
@@ -29,8 +34,16 @@ export function playbackPhase(s: {
 }
 
 export function decoderEnd(s: {
-  playing: boolean; queued: boolean; pending: boolean; eof: boolean;
-  now: number; decoded: number; declared: number; start: number; duration: number; fps: number;
+  playing: boolean;
+  queued: boolean;
+  pending: boolean;
+  eof: boolean;
+  now: number;
+  decoded: number;
+  declared: number;
+  start: number;
+  duration: number;
+  fps: number;
 }) {
   if (!s.playing || s.queued || s.pending) return null;
   const drained = s.eof && s.now >= s.decoded;
@@ -40,7 +53,13 @@ export function decoderEnd(s: {
 }
 
 /** The file's last picture, held while sound runs on (audio longer than the picture), is never late: nothing is left to decode. */
-export function pictureLate(s: { clock: number; picture: number; eof: boolean; queued: number; after: number }): boolean {
+export function pictureLate(s: {
+  clock: number;
+  picture: number;
+  eof: boolean;
+  queued: number;
+  after: number;
+}): boolean {
   return !(s.eof && s.queued === 0) && s.clock - s.picture > s.after;
 }
 
@@ -52,10 +71,21 @@ export function classifyEnd(at: number, start: number, duration: number, fps: nu
   return !terminal || (duration > 0 && at < start + duration - Math.max(2 / fps, 0.5)) ? 'stopped' : 'natural';
 }
 
-export function endReport(reason: EndReason, at: number, runFrom: number, terminal: boolean, hidden: boolean): EndReport {
+export function endReport(
+  reason: EndReason,
+  at: number,
+  runFrom: number,
+  terminal: boolean,
+  hidden: boolean,
+): EndReport {
   const ran = Number.isFinite(runFrom) ? at - runFrom : Infinity;
-  return { reason, ran, terminal, stopped: reason !== 'natural',
-    natural: reason === 'natural' && terminal && natural({ playing: true, ran, hidden }) };
+  return {
+    reason,
+    ran,
+    terminal,
+    stopped: reason !== 'natural',
+    natural: reason === 'natural' && terminal && natural({ playing: true, ran, hidden }),
+  };
 }
 
 export function reportedReason(info?: { reason?: EndReason; stopped?: boolean }): EndReason {
@@ -82,7 +112,12 @@ export function createErrorTracker() {
 }
 
 export function playFrom(s: {
-  atEnd: boolean; pending: boolean; start: number; stop?: number; reason?: EndReason; playing?: boolean;
+  atEnd: boolean;
+  pending: boolean;
+  start: number;
+  stop?: number;
+  reason?: EndReason;
+  playing?: boolean;
 }): number | null {
   if (s.playing) return null;
   if (s.reason === 'error') return s.stop ?? null;
@@ -96,7 +131,7 @@ export function decoderLoop(tiles: number, mode: string | boolean, rangeSet = fa
 }
 
 export function loopTime(now: number, start: number, end: number): number {
-  return end > start ? start + (now - end) % (end - start) : start;
+  return end > start ? start + ((now - end) % (end - start)) : start;
 }
 
 export function createLoopProgress() {
@@ -113,13 +148,19 @@ export function abWrap(range: Range, time: number, playing: boolean): number | n
 }
 
 export function decoderRange(s: {
-  range?: { start: number; end: number }; playing: boolean; follower: boolean; pending: boolean;
-  now: number; next?: number; lastPicture?: number; eof: boolean; fps: number;
+  range?: { start: number; end: number };
+  playing: boolean;
+  follower: boolean;
+  pending: boolean;
+  now: number;
+  next?: number;
+  lastPicture?: number;
+  eof: boolean;
+  fps: number;
 }) {
   if (!s.range || !s.playing || s.follower || s.pending) return { limit: Infinity, wrap: null };
   const limit = s.range.end + 1e-6;
-  const next = s.next ?? (s.eof && s.lastPicture !== undefined
-    ? Math.max(limit, s.lastPicture + 1 / s.fps) : Infinity);
+  const next = s.next ?? (s.eof && s.lastPicture !== undefined ? Math.max(limit, s.lastPicture + 1 / s.fps) : Infinity);
   return { limit, wrap: (s.next === undefined || s.next > limit) && s.now >= next ? s.range.start : null };
 }
 
@@ -147,7 +188,9 @@ export function createVisibilityPlayback(visible: boolean) {
     },
     visible: () => visible,
     willResume: () => autoPaused,
-    forgetResume() { autoPaused = false; },
+    forgetResume() {
+      autoPaused = false;
+    },
   };
 }
 
@@ -195,7 +238,13 @@ const HOLD_MAX_MS = 60000;
 
 export function createCatchUp() {
   const state: CatchUpState = {
-    behindUntil: 0, autoEvery: false, nonRef: false, nonRefAt: 0, nonRefOffAt: 0, nonRefHold: HOLD_MS, fast: false,
+    behindUntil: 0,
+    autoEvery: false,
+    nonRef: false,
+    nonRefAt: 0,
+    nonRefOffAt: 0,
+    nonRefHold: HOLD_MS,
+    fast: false,
     skips: [],
   };
   const every = (whenSlow: WhenSlow) => whenSlow === 'every' || state.autoEvery;
@@ -212,8 +261,12 @@ export function createCatchUp() {
     state,
     every,
     behind,
-    markBehind(now: number) { state.behindUntil = now + BEHIND_MS; },
-    clearBehind() { state.behindUntil = 0; },
+    markBehind(now: number) {
+      state.behindUntil = now + BEHIND_MS;
+    },
+    clearBehind() {
+      state.behindUntil = 0;
+    },
     everyFrame: (now: number, playing: boolean, whenSlow: WhenSlow) => playing && every(whenSlow) && behind(now),
     setNonRef,
     setFast(on: boolean): boolean {
@@ -225,8 +278,9 @@ export function createCatchUp() {
       state.behindUntil = f.now + BEHIND_MS;
       const recentSkips = state.skips.filter((x) => f.now - x < SKIP_WINDOW_MS).length;
       // Skipping only helps near real time. A remote stream's late frames are a link stall, not slow decoding.
-      const tooSlow = !f.remote && ((f.speed !== undefined && f.speed !== null && f.speed < TOO_SLOW)
-        || recentSkips >= SKIPS_TOO_MANY);
+      const tooSlow =
+        !f.remote &&
+        ((f.speed !== undefined && f.speed !== null && f.speed < TOO_SLOW) || recentSkips >= SKIPS_TOO_MANY);
       const out: LateDecision = { autoEvery: false, nonRef: null, fast: false, action: null };
       if (f.whenSlow === 'skip' && tooSlow && !state.autoEvery) {
         state.autoEvery = true;
@@ -244,8 +298,13 @@ export function createCatchUp() {
         out.fast = true;
       }
       if (every(f.whenSlow)) out.action = 'wait';
-      else if (!f.remote && f.lateBy > SKIP_LATE_S && !f.skipping
-        && !(state.nonRef && f.now - state.nonRefAt < NONREF_SETTLE_MS)) out.action = 'skip';
+      else if (
+        !f.remote &&
+        f.lateBy > SKIP_LATE_S &&
+        !f.skipping &&
+        !(state.nonRef && f.now - state.nonRefAt < NONREF_SETTLE_MS)
+      )
+        out.action = 'skip';
       return out;
     },
     settle(now: number) {
@@ -255,7 +314,9 @@ export function createCatchUp() {
     skipped(now: number) {
       state.skips = [...state.skips.filter((x) => now - x < SKIP_WINDOW_MS), now].slice(-SKIPS_TOO_MANY);
     },
-    nothingToSkip() { state.autoEvery = true; },
+    nothingToSkip() {
+      state.autoEvery = true;
+    },
     /** Keyframe skips do not call this. */
     reset() {
       state.autoEvery = false;
@@ -263,7 +324,9 @@ export function createCatchUp() {
       state.skips = [];
     },
     snapshot: (whenSlow: WhenSlow) => ({
-      mode: every(whenSlow) ? 'every' as const : 'skip' as const, nonRef: state.nonRef, fast: state.fast,
+      mode: every(whenSlow) ? ('every' as const) : ('skip' as const),
+      nonRef: state.nonRef,
+      fast: state.fast,
     }),
   };
 }

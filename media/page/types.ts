@@ -40,7 +40,11 @@ export interface ViewPrefs {
 
 export interface OverlayPart {
   hide(): void;
-  showError(error: { message: string; hint: string; action?: { readonly id: string; readonly label: string | null } | null }): void;
+  showError(error: {
+    message: string;
+    hint: string;
+    action?: { readonly id: string; readonly label: string | null } | null;
+  }): void;
 }
 
 export interface SubtitleParts {
@@ -76,8 +80,13 @@ export interface ProbeMenuItem {
 }
 
 export interface ProbeMenuSnapshot {
-  readonly label: string | null; readonly items: readonly ProbeMenuItem[]; readonly seps: number;
-  readonly left: number; readonly top: number; readonly width: number; readonly height: number;
+  readonly label: string | null;
+  readonly items: readonly ProbeMenuItem[];
+  readonly seps: number;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface ProbeContextMenu {
@@ -113,16 +122,24 @@ export interface PageViewApiHandle extends PageViewHandle {
 /** media/player-engine-adapter.js, as the root uses it. */
 export interface EngineAdapterApi {
   create(o: {
-    clips: ClipSpec[]; getPlayer(id: string): PageDecoder | null; compositor: unknown; pictureApi: unknown; factsApi: unknown;
-    doc: Document; streamInfo(id: string): unknown; clock: Clock; grabExact(id: string, p: PageDecoder): unknown;
+    clips: ClipSpec[];
+    getPlayer(id: string): PageDecoder | null;
+    compositor: unknown;
+    pictureApi: unknown;
+    factsApi: unknown;
+    doc: Document;
+    streamInfo(id: string): unknown;
+    clock: Clock;
+    grabExact(id: string, p: PageDecoder): unknown;
   }): PageAdapter;
   sharedFrameAt?(frame: number, fps: number, clockFps: number, offset: TileOffset): number;
 }
 
-export type PageAdapter = Partial<EngineAdapter> & Pick<EngineAdapter, 'getClip' | 'shownFrame' | 'snapshot'> & {
-  sound?(): { soundSource: string | null; volume: unknown; muted: unknown } | null;
-  readonly [member: string]: unknown;
-};
+export type PageAdapter = Partial<EngineAdapter> &
+  Pick<EngineAdapter, 'getClip' | 'shownFrame' | 'snapshot'> & {
+    sound?(): { soundSource: string | null; volume: unknown; muted: unknown } | null;
+    readonly [member: string]: unknown;
+  };
 
 /** What the view and the session read through `engine`: the adapter plus the page's own members. */
 export interface PageEngine extends PageAdapter {
@@ -138,8 +155,11 @@ export interface EngineHostLink {
 export interface DecoderInfoShape {
   readonly transcode?: { readonly hdrTonemap?: unknown } | null;
   readonly video?: {
-    readonly colorTrc?: unknown; readonly sourceWidth?: number; readonly width?: number;
-    readonly sourceHeight?: number; readonly height?: number;
+    readonly colorTrc?: unknown;
+    readonly sourceWidth?: number;
+    readonly width?: number;
+    readonly sourceHeight?: number;
+    readonly height?: number;
   } | null;
 }
 
@@ -208,8 +228,12 @@ export interface ExactRequester {
 /** media/exactframe.js. */
 export interface ExactModule {
   create(o: {
-    page: unknown; toast(text: unknown, ms?: unknown): void; log(s: string): void; post(m: { type: string }): void;
-    onFail(key: unknown, error: unknown): void; nextId(): number;
+    page: unknown;
+    toast(text: unknown, ms?: unknown): void;
+    log(s: string): void;
+    post(m: { type: string }): void;
+    onFail(key: unknown, error: unknown): void;
+    nextId(): number;
   }): ExactRequester;
   failureText(p: PageDecoder | undefined, error: unknown): string;
   shownTime(p: PageDecoder): unknown;
@@ -227,8 +251,18 @@ export interface ToolHost {
 /** media/player-tool-hosts.js create(): its members are also handed to the probe. */
 export interface ToolHosts {
   readonly exactHost: ToolHost & { tick(now: number): void; waiting(): boolean };
-  readonly pixelHost: ToolHost & { setMode(mode: string | null): void; refresh(): void; useExternal(o: { active(): boolean; changed(): void }): void };
-  readonly xrayHost: ToolHost & { show(): void; hide(): void; tick(): void; packetIndex(id: string): unknown; indexKeys(id: string, dir: number): Promise<boolean> };
+  readonly pixelHost: ToolHost & {
+    setMode(mode: string | null): void;
+    refresh(): void;
+    useExternal(o: { active(): boolean; changed(): void }): void;
+  };
+  readonly xrayHost: ToolHost & {
+    show(): void;
+    hide(): void;
+    tick(): void;
+    packetIndex(id: string): unknown;
+    indexKeys(id: string, dir: number): Promise<boolean>;
+  };
   readonly scopesHost: ToolHost & { setMode(mode: string | null): void; tick(now: number): void; active(): boolean };
   chaptersOf(id: string): unknown;
   pictureClientRect(): unknown;
@@ -317,23 +351,41 @@ export interface AbLoop {
   isSet(): boolean;
   wrapTarget(time: number, playing: boolean): number | null;
   exportRange(fps: number, n: number): { readonly [k: string]: number | boolean | null } | null;
-  presentationRange(): { readonly a: number; readonly b: number; readonly early: number; readonly native?: boolean } | null;
+  presentationRange(): {
+    readonly a: number;
+    readonly b: number;
+    readonly early: number;
+    readonly native?: boolean;
+  } | null;
   marks(duration: number): unknown;
 }
 
 export interface GotoBoxApi {
   createGotoBox(o: {
-    doc: Document; win: Window | null; inputEl: HTMLInputElement; boxEl: HTMLElement;
+    doc: Document;
+    win: Window | null;
+    inputEl: HTMLInputElement;
+    boxEl: HTMLElement;
     getClipMeta(): { fps: number; duration: number; frames: number; current: number };
-    onSeek(target: { frame: number } | { time: number }): void; onToast?(text: string): void; formatTime(sec: number): string;
+    onSeek(target: { frame: number } | { time: number }): void;
+    onToast?(text: string): void;
+    formatTime(sec: number): string;
   }): { open(): void; close(): void; isOpen(): boolean; dispose(): void };
 }
 
 export interface VisibilityApi extends Partial<GotoBoxApi> {
   createVisibilityController(o: {
-    doc: Document; playback: ReturnType<Playback['transport']['createVisibilityPlayback']>; isPlaying(): boolean;
-    onAutoPause(): void; onAutoResume(): void;
-  }): { setVisible(visible: boolean, active?: boolean): void; isVisible(): boolean; forgetResume(): void; dispose(): void };
+    doc: Document;
+    playback: ReturnType<Playback['transport']['createVisibilityPlayback']>;
+    isPlaying(): boolean;
+    onAutoPause(): void;
+    onAutoResume(): void;
+  }): {
+    setVisible(visible: boolean, active?: boolean): void;
+    isVisible(): boolean;
+    forgetResume(): void;
+    dispose(): void;
+  };
 }
 
 export interface KnownWidgets {

@@ -53,11 +53,17 @@ export interface SvelteMountOptions {
 }
 
 /** The page's rows (media/session/HostPorts.ts) must stay assignable to the shell's: this fails the check if they drift. */
-const hostRowsFit = (tool: HostToolAction, quick: HostQuickAction): [SidebarToolAction, QuickActionItem] => [tool, quick];
+const hostRowsFit = (tool: HostToolAction, quick: HostQuickAction): [SidebarToolAction, QuickActionItem] => [
+  tool,
+  quick,
+];
 void hostRowsFit;
 
 const isSignal = <T>(v: T | ReadonlySignal<T>): v is ReadonlySignal<T> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as { subscribe?: unknown }).subscribe === 'function';
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  typeof (v as { subscribe?: unknown }).subscribe === 'function';
 
 /** A PageViewMount for the Svelte player; the session, the platform and the surfaces stay the caller's. */
 export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMount {
@@ -65,7 +71,13 @@ export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMou
     const { extraTools, extraQuickActions, error, ...rest } = options;
     const state = ctx.platform?.state;
     const prefs = rest.prefs ?? (state && typeof state.merge === 'function' ? pageStatePrefs(state) : undefined);
-    const props = { session: ctx.session, surfaces: ctx.surfaces, platform: ctx.platform, ...rest, ...(prefs ? { prefs } : {}) };
+    const props = {
+      session: ctx.session,
+      surfaces: ctx.surfaces,
+      platform: ctx.platform,
+      ...rest,
+      ...(prefs ? { prefs } : {}),
+    };
     if (extraTools !== undefined) {
       const tools = isSignal(extraTools) ? fromSignal(extraTools) : { current: extraTools };
       // A getter, not a copy: the shell re-reads it, so a signal's change reaches the open sidebar.

@@ -49,8 +49,14 @@ describe('matchSidecars', () => {
 
   it('matches same-name and name.suffix files beside the video only', () => {
     const r = matchSidecars('Movie.mkv', [
-      { name: 'movie.srt' }, { name: 'Movie.en.srt' }, { name: 'Movie.part2.srt' }, { name: 'Other.srt' },
-      { name: 'Movie.txt' }, { name: 'Movie.forced.VTT' }, { name: 'MOVIE.ASS' }, { name: 'Moviesrt' },
+      { name: 'movie.srt' },
+      { name: 'Movie.en.srt' },
+      { name: 'Movie.part2.srt' },
+      { name: 'Other.srt' },
+      { name: 'Movie.txt' },
+      { name: 'Movie.forced.VTT' },
+      { name: 'MOVIE.ASS' },
+      { name: 'Moviesrt' },
     ]);
     expect(rels(r).slice(0, 2).sort()).toEqual(['MOVIE.ASS', 'movie.srt']);
     expect(r).toHaveLength(5);
@@ -63,10 +69,20 @@ describe('matchSidecars', () => {
 
   it('orders same folder, then Subs, then the per-video folder in numeric order', () => {
     const r = matchSidecars('Movie.mkv', [
-      { name: '2_English.srt', dir: 'Subs/Movie' }, { name: '10_French.srt', dir: 'Subs/Movie' }, { name: '3_German.srt', dir: 'Subs/Movie' },
-      { name: 'Movie.en.srt', dir: 'Subs' }, { name: 'Unrelated.srt', dir: 'Subs' }, { name: 'Movie.srt' },
+      { name: '2_English.srt', dir: 'Subs/Movie' },
+      { name: '10_French.srt', dir: 'Subs/Movie' },
+      { name: '3_German.srt', dir: 'Subs/Movie' },
+      { name: 'Movie.en.srt', dir: 'Subs' },
+      { name: 'Unrelated.srt', dir: 'Subs' },
+      { name: 'Movie.srt' },
     ]);
-    expect(rels(r)).toEqual(['Movie.srt', 'Subs/Movie.en.srt', 'Subs/Movie/2_English.srt', 'Subs/Movie/3_German.srt', 'Subs/Movie/10_French.srt']);
+    expect(rels(r)).toEqual([
+      'Movie.srt',
+      'Subs/Movie.en.srt',
+      'Subs/Movie/2_English.srt',
+      'Subs/Movie/3_German.srt',
+      'Subs/Movie/10_French.srt',
+    ]);
     expect(r.map((x) => x.exact)).toEqual([true, false, false, false, false]);
     expect(r.slice(2).map((x) => x.lang)).toEqual(['en', 'de', 'fr']);
   });
@@ -77,7 +93,10 @@ describe('matchSidecars', () => {
   });
 
   it('handles videos without an extension and dotted names', () => {
-    expect(rels(matchSidecars('clip', [{ name: 'clip.srt' }, { name: 'clip.de.srt' }]))).toEqual(['clip.srt', 'clip.de.srt']);
+    expect(rels(matchSidecars('clip', [{ name: 'clip.srt' }, { name: 'clip.de.srt' }]))).toEqual([
+      'clip.srt',
+      'clip.de.srt',
+    ]);
     expect(rels(matchSidecars('a.b.mp4', [{ name: 'a.b.srt' }, { name: 'a.srt' }]))).toEqual(['a.b.srt']);
   });
 
@@ -86,13 +105,21 @@ describe('matchSidecars', () => {
   });
 
   it('offers a per-video folder file automatically only when its name tells a language or flag', () => {
-    const r = matchSidecars('m.mp4', [{ name: 'forced.srt', dir: 'Subs/m' }, { name: 'whatever.srt', dir: 'Subs/m' }]);
+    const r = matchSidecars('m.mp4', [
+      { name: 'forced.srt', dir: 'Subs/m' },
+      { name: 'whatever.srt', dir: 'Subs/m' },
+    ]);
     expect(r.find((x) => x.name === 'forced.srt')?.auto).toBe(true);
     expect(r.find((x) => x.name === 'whatever.srt')?.auto).toBe(false);
   });
 
   it('sorts ties numerically and ignores case', () => {
-    const r = matchSidecars('m.mkv', [{ name: 'm.10.srt' }, { name: 'm.9.srt' }, { name: 'm.B.srt' }, { name: 'm.a.srt' }]);
+    const r = matchSidecars('m.mkv', [
+      { name: 'm.10.srt' },
+      { name: 'm.9.srt' },
+      { name: 'm.B.srt' },
+      { name: 'm.a.srt' },
+    ]);
     expect(rels(r)).toEqual(['m.9.srt', 'm.10.srt', 'm.a.srt', 'm.B.srt']);
   });
 
@@ -101,7 +128,9 @@ describe('matchSidecars', () => {
   });
 });
 
-interface Tree { [name: string]: Tree | string | number }
+interface Tree {
+  [name: string]: Tree | string | number;
+}
 type Found = Awaited<ReturnType<typeof findSidecars>>;
 
 /** An in-memory vscode: a number leaf is a file of that many zero bytes, a string leaf is its text, an object is a folder. */
@@ -120,7 +149,10 @@ const fakeVscode = (root: Tree, failRead: ReadonlySet<string> = new Set()): Side
     Uri: {
       joinPath: (base, ...parts) => {
         const segs = base.path.split('/');
-        for (const p of parts) { if (p === '..') segs.pop(); else segs.push(p); }
+        for (const p of parts) {
+          if (p === '..') segs.pop();
+          else segs.push(p);
+        }
         return uri(segs.join('/'));
       },
     },
@@ -129,7 +161,9 @@ const fakeVscode = (root: Tree, failRead: ReadonlySet<string> = new Set()): Side
         readDirectory: async (u) => {
           const node = lookup(u.path);
           if (typeof node !== 'object') throw new Error('ENOENT');
-          return Object.entries(node).map(([name, child]) => [name, typeof child === 'object' ? DIRECTORY : FILE] as const);
+          return Object.entries(node).map(
+            ([name, child]) => [name, typeof child === 'object' ? DIRECTORY : FILE] as const,
+          );
         },
         stat: async (u) => {
           const node = lookup(u.path);
@@ -150,7 +184,11 @@ const fakeVscode = (root: Tree, failRead: ReadonlySet<string> = new Set()): Side
 
 const find = async (root: Tree, failRead?: ReadonlySet<string>): Promise<{ files: Found; logs: string[] }> => {
   const logs: string[] = [];
-  const files = await findSidecars(fakeVscode(root, failRead), { path: '/v/Movie.mkv', toString: () => 'mem:///v/Movie.mkv' }, (m) => logs.push(m));
+  const files = await findSidecars(
+    fakeVscode(root, failRead),
+    { path: '/v/Movie.mkv', toString: () => 'mem:///v/Movie.mkv' },
+    (m) => logs.push(m),
+  );
   return { files, logs };
 };
 
@@ -161,12 +199,23 @@ describe('findSidecars', () => {
         'Movie.mkv': 1000,
         'Movie.srt': 'one',
         'Movie.de.srt': 'zwei',
-        Subs: { 'Movie.en.srt': 'three', 'Unrelated.srt': 'x', Movie: { '2_English.srt': 'four', 'readme.txt': 'no' }, Other: { '1_French.srt': 'no' } },
+        Subs: {
+          'Movie.en.srt': 'three',
+          'Unrelated.srt': 'x',
+          Movie: { '2_English.srt': 'four', 'readme.txt': 'no' },
+          Other: { '1_French.srt': 'no' },
+        },
         subtitles: { 'Movie.fr.vtt': 'five' },
         Extras: { 'Movie.srt': 'not searched' },
       },
     });
-    expect(files.map((f) => f.name)).toEqual(['Movie.srt', 'Movie.de.srt', 'Subs/Movie.en.srt', 'Subs/Movie/2_English.srt', 'subtitles/Movie.fr.vtt']);
+    expect(files.map((f) => f.name)).toEqual([
+      'Movie.srt',
+      'Movie.de.srt',
+      'Subs/Movie.en.srt',
+      'Subs/Movie/2_English.srt',
+      'subtitles/Movie.fr.vtt',
+    ]);
     expect(files[0]).toMatchObject({ id: 'mem:///v/Movie.srt', exact: true, auto: true, lang: '', flags: [] });
     expect(new TextDecoder().decode(files[0]?.data)).toBe('one');
     expect(files[1]).toMatchObject({ lang: 'de', exact: false });
@@ -195,7 +244,9 @@ describe('findSidecars', () => {
 
   it('skips what would pass the total cap but keeps smaller later files', async () => {
     const big = 15 * 1024 * 1024;
-    const { files, logs } = await find({ v: { 'Movie.srt': big, 'Movie.a.srt': big, 'Movie.b.srt': big, 'Movie.c.srt': 100 } });
+    const { files, logs } = await find({
+      v: { 'Movie.srt': big, 'Movie.a.srt': big, 'Movie.b.srt': big, 'Movie.c.srt': 100 },
+    });
     expect(files.map((f) => f.name)).toEqual(['Movie.srt', 'Movie.a.srt', 'Movie.c.srt']);
     expect(logs).toEqual([`subtitles: Movie.b.srt skipped (over ${MAX_TOTAL} bytes of subtitles)`]);
   });

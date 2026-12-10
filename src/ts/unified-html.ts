@@ -47,10 +47,12 @@ export interface UnifiedAssets {
 
 /** The page's stylesheets and scripts, `entry` last; the test probes only with `debug`. */
 export function unifiedAssets({ entry, debug }: UnifiedAssetOptions = {}): UnifiedAssets {
-  const base = debug ? UNIFIED_SCRIPTS.flatMap((f) => {
-    const probe = DEBUG_SCRIPTS[f];
-    return probe ? [f, probe] : [f];
-  }) : UNIFIED_SCRIPTS;
+  const base = debug
+    ? UNIFIED_SCRIPTS.flatMap((f) => {
+        const probe = DEBUG_SCRIPTS[f];
+        return probe ? [f, probe] : [f];
+      })
+    : UNIFIED_SCRIPTS;
   return { cssFiles: UNIFIED_CSS, scriptFiles: entry ? [...base, entry] : base };
 }
 
@@ -64,16 +66,27 @@ export function unifiedHtml(p: UnifiedHtmlInput): string {
     // The decoder worker is created from a blob and imports libav.js and its WebAssembly.
     `script-src 'nonce-${nonce}' ${cspSource} blob: 'wasm-unsafe-eval'`,
     'worker-src blob:',
-    ['connect-src', cspSource, 'blob:',
-      ...frameSourcesOf({ framePort: p.framePort, transport: p.transport || 'message', debug: !!p.debug })].join(' '),
+    [
+      'connect-src',
+      cspSource,
+      'blob:',
+      ...frameSourcesOf({ framePort: p.framePort, transport: p.transport || 'message', debug: !!p.debug }),
+    ].join(' '),
   ].join('; ');
   // Early decoder fetch: engine.js takes self.vpeEarly; image sequences have no decoder.
   const stem = `${base}/${p.loader}`.replace(/\.js$/, '');
-  const early = p.sequence ? [] : [uri('decoder-worker.js'), `${base}/${p.loader}`, `${stem}.wasm.js`, `${stem}.wasm.wasm`];
+  const early = p.sequence
+    ? []
+    : [uri('decoder-worker.js'), `${base}/${p.loader}`, `${stem}.wasm.js`, `${stem}.wasm.wasm`];
   const earlyJs = early.length ? `${earlyFetchScript(early, nonce)}\n` : '';
   const { cssFiles, scriptFiles } = unifiedAssets({ entry: p.entryScript, debug: !!p.debug });
   const { styles, scripts } = assetTags({
-    uri, nonce, cssFiles, scriptFiles, inlineCss: p.inlineCss, inlineScripts: p.inlineScripts,
+    uri,
+    nonce,
+    cssFiles,
+    scriptFiles,
+    inlineCss: p.inlineCss,
+    inlineScripts: p.inlineScripts,
   });
   const classes = [p.bodyClass ? String(p.bodyClass).replace(/[^\w -]/g, '') : '', 'vpe-svelte'].filter(Boolean);
   const bodyClass = ` class="${classes.join(' ')}"`;

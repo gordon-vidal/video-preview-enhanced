@@ -33,7 +33,11 @@ interface Call {
   readonly timeoutMs: number;
 }
 
-const OK_FFMPEG: ToolResult = { code: 0, stdout: 'ffmpeg version 8.1-full_build Copyright (c) 2000-2026\nbuilt with gcc\n', stderr: '' };
+const OK_FFMPEG: ToolResult = {
+  code: 0,
+  stdout: 'ffmpeg version 8.1-full_build Copyright (c) 2000-2026\nbuilt with gcc\n',
+  stderr: '',
+};
 const OK_FFPROBE: ToolResult = { code: 0, stdout: 'ffprobe version 8.1-full_build\r\n', stderr: '' };
 
 interface Answers {
@@ -51,7 +55,8 @@ const fakeRun = (answers: Answers = {}): { run: RunTool; calls: Call[] } => {
     calls.push({ cmd, args, timeoutMs });
     const listing = answers.listing ?? ['ffmpeg-8.1/bin/ffmpeg'];
     if (args[0] === '-tf') return { code: 0, stdout: listing.join('\n'), stderr: '' };
-    if (args[0] === '-tvf') return { code: 0, stdout: listing.map((n) => `-rwxr-xr-x  0 0 0 2 Jan  1  2026 ${n}`).join('\n'), stderr: '' };
+    if (args[0] === '-tvf')
+      return { code: 0, stdout: listing.map((n) => `-rwxr-xr-x  0 0 0 2 Jan  1  2026 ${n}`).join('\n'), stderr: '' };
     if (args[0] === '-xf') return answers.onTar ? answers.onTar(args) : { code: 0, stdout: '', stderr: '' };
     const base = path.basename(cmd).toLowerCase();
     if (base.startsWith('ffprobe')) return answers.ffprobe ?? OK_FFPROBE;
@@ -124,20 +129,32 @@ describe('unpack', () => {
     expect(path.basename(calls[0]?.cmd ?? '').toLowerCase()).toBe(process.platform === 'win32' ? 'tar.exe' : 'tar');
   });
 
-  it.each(['../../evil.exe', '/usr/local/bin/ffmpeg', 'C:/Windows/System32/evil.dll', 'ffmpeg\\..\\..\\evil'])('refuses an archive holding %s and leaves nothing behind', async (member) => {
-    const storage = tmp();
-    const { run, calls } = fakeRun({ listing: ['ffmpeg-8.1/bin/ffmpeg', member] });
-    await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow(`unsafe path in the archive: ${JSON.stringify(member)}`);
-    expect(calls.map((c) => c.args[0])).toEqual(['-tf']);
-    expect(fs.readdirSync(path.join(storage, 'ffmpeg-local'))).toEqual([]);
-  });
+  it.each(['../../evil.exe', '/usr/local/bin/ffmpeg', 'C:/Windows/System32/evil.dll', 'ffmpeg\\..\\..\\evil'])(
+    'refuses an archive holding %s and leaves nothing behind',
+    async (member) => {
+      const storage = tmp();
+      const { run, calls } = fakeRun({ listing: ['ffmpeg-8.1/bin/ffmpeg', member] });
+      await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow(
+        `unsafe path in the archive: ${JSON.stringify(member)}`,
+      );
+      expect(calls.map((c) => c.args[0])).toEqual(['-tf']);
+      expect(fs.readdirSync(path.join(storage, 'ffmpeg-local'))).toEqual([]);
+    },
+  );
 
   it('removes its folder when the archive unpacks a link out of it', async () => {
     const storage = tmp();
     const outside = tmp();
     fs.writeFileSync(path.join(outside, 'keep.txt'), 'mine');
-    const { run } = fakeRun({ onTar: (args) => { fs.symlinkSync(outside, path.join(String(args[3]), 'escape'), 'junction'); return { code: 0 }; } });
-    await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow('escape in the archive links outside the folder');
+    const { run } = fakeRun({
+      onTar: (args) => {
+        fs.symlinkSync(outside, path.join(String(args[3]), 'escape'), 'junction');
+        return { code: 0 };
+      },
+    });
+    await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow(
+      'escape in the archive links outside the folder',
+    );
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-local'))).toEqual([]);
     expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8')).toBe('mine');
   });
@@ -145,15 +162,18 @@ describe('unpack', () => {
   it('removes its folder and says why when tar fails', async () => {
     const storage = tmp();
     const { run } = fakeRun({ onTar: () => ({ code: 1, stderr: '  tar: bad archive \n' }) });
-    await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow('could not unpack ff.zip: tar: bad archive');
+    await expect(localff.unpack(path.join(storage, 'ff.zip'), storage, run)).rejects.toThrow(
+      'could not unpack ff.zip: tar: bad archive',
+    );
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-local'))).toEqual([]);
   });
 
   it('falls back to the exit code and hints at unpacking a 7z by hand', async () => {
     const storage = tmp();
     const { run } = fakeRun({ onTar: () => ({ code: 2 }) });
-    await expect(localff.unpack(path.join(storage, 'ff.7z'), storage, run))
-      .rejects.toThrow('could not unpack ff.7z: exit 2 (unpack it yourself and choose the folder)');
+    await expect(localff.unpack(path.join(storage, 'ff.7z'), storage, run)).rejects.toThrow(
+      'could not unpack ff.7z: exit 2 (unpack it yourself and choose the folder)',
+    );
   });
 });
 
@@ -176,8 +196,9 @@ describe('pruneUnpacked', () => {
     fs.writeFileSync(path.join(storage, 'ffmpeg-local', `aaaabbbb-${at(t - 9)}`), 'a file, not a folder');
     const removed = await localff.pruneUnpacked(storage, keep);
     expect(removed.sort()).toEqual([old1, old2].sort());
-    expect(fs.readdirSync(path.join(storage, 'ffmpeg-local')).sort())
-      .toEqual([path.basename(keep), path.basename(newer), path.basename(foreign), `aaaabbbb-${at(t - 9)}`].sort());
+    expect(fs.readdirSync(path.join(storage, 'ffmpeg-local')).sort()).toEqual(
+      [path.basename(keep), path.basename(newer), path.basename(foreign), `aaaabbbb-${at(t - 9)}`].sort(),
+    );
   });
 
   it('removes nothing when the kept folder is not one it unpacked', async () => {
@@ -214,8 +235,10 @@ describe('resolveLocal', () => {
     const { run, calls } = fakeRun();
     const got = await localff.resolveLocal(root, { run });
     expect(got).toEqual({
-      ffmpeg: path.join(bin, FFMPEG), ffprobe: path.join(bin, FFPROBE),
-      version: 'ffmpeg version 8.1-full_build Copyright (c) 2000-2026', unpackedTo: null,
+      ffmpeg: path.join(bin, FFMPEG),
+      ffprobe: path.join(bin, FFPROBE),
+      version: 'ffmpeg version 8.1-full_build Copyright (c) 2000-2026',
+      unpackedTo: null,
     });
     expect(calls.map((c) => [c.cmd, c.args, c.timeoutMs])).toEqual([
       [path.join(bin, FFMPEG), ['-hide_banner', '-version'], 15000],
@@ -225,24 +248,34 @@ describe('resolveLocal', () => {
 
   it('fails for a folder without the tools', async () => {
     const root = tmp();
-    await expect(localff.resolveLocal(root, { run: fakeRun().run }))
-      .rejects.toThrow(`no ${FFMPEG} with ${FFPROBE} next to it in ${root} (looked in bin/ and below)`);
+    await expect(localff.resolveLocal(root, { run: fakeRun().run })).rejects.toThrow(
+      `no ${FFMPEG} with ${FFPROBE} next to it in ${root} (looked in bin/ and below)`,
+    );
   });
 
   it('takes either binary and finds the other next to it', async () => {
     const dir = tools(tmp());
     const { run } = fakeRun();
-    expect(await localff.resolveLocal(path.join(dir, FFMPEG), { run })).toMatchObject({ ffmpeg: path.join(dir, FFMPEG), ffprobe: path.join(dir, FFPROBE) });
-    expect(await localff.resolveLocal(path.join(dir, FFPROBE), { run })).toMatchObject({ ffmpeg: path.join(dir, FFMPEG), ffprobe: path.join(dir, FFPROBE) });
+    expect(await localff.resolveLocal(path.join(dir, FFMPEG), { run })).toMatchObject({
+      ffmpeg: path.join(dir, FFMPEG),
+      ffprobe: path.join(dir, FFPROBE),
+    });
+    expect(await localff.resolveLocal(path.join(dir, FFPROBE), { run })).toMatchObject({
+      ffmpeg: path.join(dir, FFMPEG),
+      ffprobe: path.join(dir, FFPROBE),
+    });
   });
 
   it('treats any other file as ffmpeg and needs ffprobe beside it', async () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, 'my-ffmpeg-build'), '');
-    await expect(localff.resolveLocal(path.join(dir, 'my-ffmpeg-build'), { run: fakeRun().run }))
-      .rejects.toThrow(`${FFPROBE} is missing next to my-ffmpeg-build (both come in every ffmpeg build)`);
+    await expect(localff.resolveLocal(path.join(dir, 'my-ffmpeg-build'), { run: fakeRun().run })).rejects.toThrow(
+      `${FFPROBE} is missing next to my-ffmpeg-build (both come in every ffmpeg build)`,
+    );
     fs.writeFileSync(path.join(dir, FFPROBE), '');
-    expect((await localff.resolveLocal(path.join(dir, 'my-ffmpeg-build'), { run: fakeRun().run })).ffprobe).toBe(path.join(dir, FFPROBE));
+    expect((await localff.resolveLocal(path.join(dir, 'my-ffmpeg-build'), { run: fakeRun().run })).ffprobe).toBe(
+      path.join(dir, FFPROBE),
+    );
   });
 
   it('needs a storage folder to unpack an archive', async () => {
@@ -255,7 +288,12 @@ describe('resolveLocal', () => {
     const work = tmp();
     const archive = path.join(work, 'ffmpeg-8.1.tar.xz');
     fs.writeFileSync(archive, '');
-    const { run } = fakeRun({ onTar: (args) => { tools(path.join(String(args[3]), 'ffmpeg-8.1', 'bin')); return { code: 0 }; } });
+    const { run } = fakeRun({
+      onTar: (args) => {
+        tools(path.join(String(args[3]), 'ffmpeg-8.1', 'bin'));
+        return { code: 0 };
+      },
+    });
     const got = await localff.resolveLocal(archive, { run, storageDir: work });
     expect(got.unpackedTo).not.toBeNull();
     expect(path.dirname(got.unpackedTo ?? '')).toBe(path.join(work, 'ffmpeg-local'));
@@ -268,9 +306,16 @@ describe('resolveLocal', () => {
     fs.writeFileSync(archive, '');
     const earlier = path.join(work, 'ffmpeg-local', `0123abcd-${(Date.now() - 1000).toString(36)}`);
     tools(earlier);
-    const { run } = fakeRun({ onTar: (args) => { tools(String(args[3])); return { code: 0 }; } });
+    const { run } = fakeRun({
+      onTar: (args) => {
+        tools(String(args[3]));
+        return { code: 0 };
+      },
+    });
     const got = await localff.resolveLocal(archive, { run, storageDir: work });
-    expect(fs.readdirSync(path.join(work, 'ffmpeg-local')).sort()).toEqual([path.basename(earlier), path.basename(got.unpackedTo ?? '')].sort());
+    expect(fs.readdirSync(path.join(work, 'ffmpeg-local')).sort()).toEqual(
+      [path.basename(earlier), path.basename(got.unpackedTo ?? '')].sort(),
+    );
     await localff.pruneUnpacked(work, got.unpackedTo ?? '');
     expect(fs.readdirSync(path.join(work, 'ffmpeg-local'))).toEqual([path.basename(got.unpackedTo ?? '')]);
   });
@@ -281,7 +326,13 @@ describe('resolveLocal', () => {
     fs.writeFileSync(archive, '');
     const earlier = path.join(work, 'ffmpeg-local', `0123abcd-${(Date.now() - 1000).toString(36)}`);
     tools(earlier);
-    const { run } = fakeRun({ onTar: (args) => { tools(String(args[3])); return { code: 0 }; }, ffprobe: { code: 1 } });
+    const { run } = fakeRun({
+      onTar: (args) => {
+        tools(String(args[3]));
+        return { code: 0 };
+      },
+      ffprobe: { code: 1 },
+    });
     await expect(localff.resolveLocal(archive, { run, storageDir: work })).rejects.toThrow('does not run as ffprobe');
     expect(fs.readdirSync(path.join(work, 'ffmpeg-local'))).toEqual([path.basename(earlier)]);
   });
@@ -290,8 +341,9 @@ describe('resolveLocal', () => {
     const work = tmp();
     const archive = path.join(work, 'junk.zip');
     fs.writeFileSync(archive, '');
-    await expect(localff.resolveLocal(archive, { run: fakeRun().run, storageDir: work }))
-      .rejects.toThrow(`junk.zip holds no ${FFMPEG} with ${FFPROBE}`);
+    await expect(localff.resolveLocal(archive, { run: fakeRun().run, storageDir: work })).rejects.toThrow(
+      `junk.zip holds no ${FFMPEG} with ${FFPROBE}`,
+    );
     expect(fs.readdirSync(path.join(work, 'ffmpeg-local'))).toEqual([]);
   });
 
@@ -300,28 +352,37 @@ describe('resolveLocal', () => {
     const archive = path.join(work, 'ff.zip');
     fs.writeFileSync(archive, '');
     const { run } = fakeRun({
-      onTar: (args) => { tools(String(args[3])); return { code: 0 }; },
+      onTar: (args) => {
+        tools(String(args[3]));
+        return { code: 0 };
+      },
       ffmpeg: { code: 1, stdout: '', stderr: '\n  wrong architecture\nmore\n' },
     });
-    await expect(localff.resolveLocal(archive, { run, storageDir: work })).rejects.toThrow(/does not run as ffmpeg: wrong architecture$/);
+    await expect(localff.resolveLocal(archive, { run, storageDir: work })).rejects.toThrow(
+      /does not run as ffmpeg: wrong architecture$/,
+    );
     expect(fs.readdirSync(path.join(work, 'ffmpeg-local'))).toEqual([]);
   });
 
   it('explains a tool that is not ffmpeg by its output or exit code', async () => {
     const dir = tools(tmp());
     const ffmpeg = path.join(dir, FFMPEG);
-    await expect(localff.resolveLocal(dir, { run: fakeRun({ ffmpeg: { code: 0, stdout: 'avconv version 12', stderr: '' } }).run }))
-      .rejects.toThrow(`${ffmpeg} does not run as ffmpeg: avconv version 12`);
-    await expect(localff.resolveLocal(dir, { run: fakeRun({ ffmpeg: { code: null } }).run }))
-      .rejects.toThrow(`${ffmpeg} does not run as ffmpeg: exit null`);
+    await expect(
+      localff.resolveLocal(dir, { run: fakeRun({ ffmpeg: { code: 0, stdout: 'avconv version 12', stderr: '' } }).run }),
+    ).rejects.toThrow(`${ffmpeg} does not run as ffmpeg: avconv version 12`);
+    await expect(localff.resolveLocal(dir, { run: fakeRun({ ffmpeg: { code: null } }).run })).rejects.toThrow(
+      `${ffmpeg} does not run as ffmpeg: exit null`,
+    );
   });
 
   it('checks that ffprobe runs too', async () => {
     const dir = tools(tmp());
-    await expect(localff.resolveLocal(dir, { run: fakeRun({ ffprobe: { code: 0, stdout: 'ffmpeg version 8.1' } }).run }))
-      .rejects.toThrow(`${path.join(dir, FFPROBE)} does not run as ffprobe`);
-    await expect(localff.resolveLocal(dir, { run: fakeRun({ ffprobe: { code: 3, stdout: OK_FFPROBE.stdout } }).run }))
-      .rejects.toThrow('does not run as ffprobe');
+    await expect(
+      localff.resolveLocal(dir, { run: fakeRun({ ffprobe: { code: 0, stdout: 'ffmpeg version 8.1' } }).run }),
+    ).rejects.toThrow(`${path.join(dir, FFPROBE)} does not run as ffprobe`);
+    await expect(
+      localff.resolveLocal(dir, { run: fakeRun({ ffprobe: { code: 3, stdout: OK_FFPROBE.stdout } }).run }),
+    ).rejects.toThrow('does not run as ffprobe');
   });
 });
 

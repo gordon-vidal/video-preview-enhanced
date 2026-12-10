@@ -24,8 +24,5 @@
     "media/playback/**/*.ts"
   ],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": [
-    "svelte",
-    "@types/vscode"
-  ]
+  "ignoreDependencies": ["svelte", "@types/vscode"]
 }

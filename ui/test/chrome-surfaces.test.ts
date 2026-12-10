@@ -11,8 +11,14 @@ import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
 const NOTICE = {
-  id: 'ffmpeg', priority: 'warning' as const, text: 'This video needs ffmpeg to play.',
-  actions: [{ id: 'setup', label: 'Set up ffmpeg' }, { id: 'settings', label: 'Settings' }], dismissible: true,
+  id: 'ffmpeg',
+  priority: 'warning' as const,
+  text: 'This video needs ffmpeg to play.',
+  actions: [
+    { id: 'setup', label: 'Set up ffmpeg' },
+    { id: 'settings', label: 'Settings' },
+  ],
+  dismissible: true,
   revision: 3,
 };
 
@@ -24,7 +30,9 @@ async function mountChrome(options: FakeOptions, extra: Record<string, unknown> 
 
 describe('Button', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('is 24px on the picture and 28px in panels, with 4px corners and 12px text', async () => {
@@ -110,7 +118,9 @@ describe('NoticeBanner', () => {
   it('has no × when the notice is not dismissible, and no filled button without a main action', async () => {
     const { screen } = await mountChrome({ notices: [{ ...NOTICE, dismissible: false }] }, { mainAction: false });
     expect(screen.container.querySelector('[aria-label="Dismiss"]')).toBeNull();
-    await expect.element(screen.getByRole('button', { name: 'Set up ffmpeg' })).toHaveAttribute('data-variant', 'secondary');
+    await expect
+      .element(screen.getByRole('button', { name: 'Set up ffmpeg' }))
+      .toHaveAttribute('data-variant', 'secondary');
   });
 
   it('keeps clicks on the card from reaching the stage while its buttons still work', async () => {
@@ -146,8 +156,15 @@ describe('NoticeBanner page notices', () => {
       current,
       pressed,
       closes: () => closed,
-      press: (b: { label: string }) => { pressed.push(b.label); current.value = null; },
-      closeByUser: () => { closed += 1; current.value = null; return true; },
+      press: (b: { label: string }) => {
+        pressed.push(b.label);
+        current.value = null;
+      },
+      closeByUser: () => {
+        closed += 1;
+        current.value = null;
+        return true;
+      },
     };
   }
 
@@ -274,17 +291,23 @@ describe('LifecycleOverlay', () => {
     expect(ring()).toBeNull();
   });
 
-  it.each(['grid', 'spotlight'] as const)('leaves %s loading to the tiles and still shows the error card', async (layout) => {
-    const { screen, session } = await mountChrome({ tiles: 3, layout: 'grid' });
-    if (layout === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId: 'clip-1' });
-    session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-1'], previewed: [] });
-    session.flushTimers();
-    await tick();
-    expect(session.transport.peek().loading).toEqual(['clip-0', 'clip-1']);
-    expect(screen.container.querySelector('[data-lifecycle="loading"]'), 'no stage-wide ring over the tiles').toBeNull();
-    await screen.rerender({ error: { message: 'This video cannot play here.' } });
-    expect(screen.container.querySelector('[data-lifecycle="error"]')).not.toBeNull();
-  });
+  it.each(['grid', 'spotlight'] as const)(
+    'leaves %s loading to the tiles and still shows the error card',
+    async (layout) => {
+      const { screen, session } = await mountChrome({ tiles: 3, layout: 'grid' });
+      if (layout === 'spotlight') session.execute({ type: 'toggleEnlarge', clipId: 'clip-1' });
+      session.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0', 'clip-1'], previewed: [] });
+      session.flushTimers();
+      await tick();
+      expect(session.transport.peek().loading).toEqual(['clip-0', 'clip-1']);
+      expect(
+        screen.container.querySelector('[data-lifecycle="loading"]'),
+        'no stage-wide ring over the tiles',
+      ).toBeNull();
+      await screen.rerender({ error: { message: 'This video cannot play here.' } });
+      expect(screen.container.querySelector('[data-lifecycle="error"]')).not.toBeNull();
+    },
+  );
 
   it('keeps the error card over a waiting tile with or without a preview', async () => {
     const error = { message: 'This video cannot play here.' };
@@ -298,8 +321,10 @@ describe('LifecycleOverlay', () => {
   it('replaces loading with a centred error card and one main action', async () => {
     const onAction = vi.fn();
     const error = {
-      message: 'This video cannot play here.', detail: 'HEVC needs ffmpeg.',
-      action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' }, secondary: [{ id: 'reopen', label: 'Open with…' }],
+      message: 'This video cannot play here.',
+      detail: 'HEVC needs ffmpeg.',
+      action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' },
+      secondary: [{ id: 'reopen', label: 'Open with…' }],
     };
     const { screen } = await mountChrome({ loading: true }, { error, onAction });
     expect(screen.container.querySelector('[data-lifecycle="loading"]')).toBeNull();
@@ -315,7 +340,9 @@ describe('LifecycleOverlay', () => {
 
     const main = screen.getByRole('button', { name: 'Set up ffmpeg' });
     await expect.element(main).toHaveAttribute('data-variant', 'primary');
-    await expect.element(screen.getByRole('button', { name: 'Open with…' })).toHaveAttribute('data-variant', 'secondary');
+    await expect
+      .element(screen.getByRole('button', { name: 'Open with…' }))
+      .toHaveAttribute('data-variant', 'secondary');
     await main.click();
     await expect.element(main).toBeDisabled();
     await main.click({ force: true });
@@ -326,7 +353,9 @@ describe('LifecycleOverlay', () => {
 
 describe('review fixes', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   const E = { message: 'This video cannot play here.', action: { id: 'setupFfmpeg', label: 'Set up ffmpeg' } };

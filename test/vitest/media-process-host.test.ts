@@ -3,12 +3,8 @@ import * as os from 'node:os';
 import { PassThrough, type Readable } from 'node:stream';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  NodeMediaProcessHost, nodeMediaProcessHost,
-} from '../../src/ts/platform/process/media-process-host';
-import type {
-  MediaProcess, MediaProcessHost, MediaSpawnSpec,
-} from '../../src/ts/platform/process/media-process-host';
+import { NodeMediaProcessHost, nodeMediaProcessHost } from '../../src/ts/platform/process/media-process-host';
+import type { MediaProcess, MediaProcessHost, MediaSpawnSpec } from '../../src/ts/platform/process/media-process-host';
 import type { Spawn } from '../../src/ts/process-runner';
 
 const NODE = process.execPath;
@@ -37,7 +33,9 @@ function ended(proc: MediaProcess): Promise<Ended> {
   const events: string[] = [];
   return new Promise((resolve, reject) => {
     proc.once('error', reject);
-    proc.once('exit', () => { events.push('exit'); });
+    proc.once('exit', () => {
+      events.push('exit');
+    });
     proc.once('close', (code, signal) => {
       events.push('close');
       resolve({ events, code, signal });
@@ -48,8 +46,11 @@ function ended(proc: MediaProcess): Promise<Ended> {
 describe('nodeMediaProcessHost (real processes)', () => {
   it('spawns a child with its pipes, start time and exit-before-close order', async () => {
     const before = Date.now();
-    const proc = nodeMediaProcessHost.spawn(node("process.stdout.write('out'); process.stderr.write('err'); process.exitCode = 3;",
-      { stdio: ['ignore', 'pipe', 'pipe'] }));
+    const proc = nodeMediaProcessHost.spawn(
+      node("process.stdout.write('out'); process.stderr.write('err'); process.exitCode = 3;", {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    );
     expect(proc.pid).toBeTypeOf('number');
     expect(proc.startedAt).toBeGreaterThanOrEqual(before);
     expect(proc.startedAt).toBeLessThanOrEqual(Date.now());
@@ -63,8 +64,9 @@ describe('nodeMediaProcessHost (real processes)', () => {
   });
 
   it('carries an extra fd 3 pipe in stdio[3]', async () => {
-    const proc = nodeMediaProcessHost.spawn(node("require('fs').writeSync(3, 'pts:42');",
-      { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] }));
+    const proc = nodeMediaProcessHost.spawn(
+      node("require('fs').writeSync(3, 'pts:42');", { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] }),
+    );
     expect(proc.stdio).toHaveLength(4);
     proc.stdout?.resume();
     proc.stderr?.resume();
@@ -83,13 +85,19 @@ describe('nodeMediaProcessHost (real processes)', () => {
 
   it('passes env and cwd to the child', async () => {
     const cwd = process.cwd();
-    const proc = nodeMediaProcessHost.spawn(node("process.stdout.write(process.env.VPE_MEDIA_HOST + '|' + process.cwd());",
-      { env: { ...process.env, VPE_MEDIA_HOST: 'on' }, cwd }));
+    const proc = nodeMediaProcessHost.spawn(
+      node("process.stdout.write(process.env.VPE_MEDIA_HOST + '|' + process.cwd());", {
+        env: { ...process.env, VPE_MEDIA_HOST: 'on' },
+        cwd,
+      }),
+    );
     expect(await collect(proc.stdout)).toBe(`on|${cwd}`);
   });
 
   it('kills with Node semantics: killed flag, then exit and close', async () => {
-    const proc = nodeMediaProcessHost.spawn(node('setInterval(() => {}, 1000);', { stdio: ['ignore', 'pipe', 'pipe'] }));
+    const proc = nodeMediaProcessHost.spawn(
+      node('setInterval(() => {}, 1000);', { stdio: ['ignore', 'pipe', 'pipe'] }),
+    );
     const end = ended(proc);
     expect(proc.kill()).toBe(true);
     expect(proc.killed).toBe(true);
@@ -100,21 +108,35 @@ describe('nodeMediaProcessHost (real processes)', () => {
   });
 
   it('reports a missing command through the error event, with no pid', async () => {
-    const proc = nodeMediaProcessHost.spawn({ command: 'vpe-no-such-command-for-media-host', args: [], lowerPriority: true });
+    const proc = nodeMediaProcessHost.spawn({
+      command: 'vpe-no-such-command-for-media-host',
+      args: [],
+      lowerPriority: true,
+    });
     expect(proc.pid).toBeUndefined();
-    const error = await new Promise<Error>((resolve) => { proc.once('error', resolve); });
+    const error = await new Promise<Error>((resolve) => {
+      proc.once('error', resolve);
+    });
     expect((error as NodeJS.ErrnoException).code).toBe('ENOENT');
   });
 
   it('lowers priority of a live child without changing its behaviour', async () => {
-    const proc = nodeMediaProcessHost.spawn(node("process.stdin.on('end', () => process.stdout.write('low')).resume();", { lowerPriority: true }));
-    const closed = new Promise<void>((resolve) => { proc.once('close', () => resolve()); });
+    const proc = nodeMediaProcessHost.spawn(
+      node("process.stdin.on('end', () => process.stdout.write('low')).resume();", { lowerPriority: true }),
+    );
+    const closed = new Promise<void>((resolve) => {
+      proc.once('close', () => resolve());
+    });
     try {
       const pid = proc.pid;
       if (pid === undefined) throw new Error('no pid');
       expect(os.getPriority(pid)).toBe(os.constants.priority.PRIORITY_BELOW_NORMAL);
       // A below-normal Windows child starves for 15 s+ on a saturated CPU (parallel verify:fast); only the wait needs normal priority.
-      try { os.setPriority(pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* POSIX cannot raise it back; nice does not starve */ }
+      try {
+        os.setPriority(pid, os.constants.priority.PRIORITY_NORMAL);
+      } catch {
+        /* POSIX cannot raise it back; nice does not starve */
+      }
       const out = collect(proc.stdout);
       proc.stdin?.end();
       expect(await out).toBe('low');
@@ -145,8 +167,20 @@ describe('NodeMediaProcessHost (injected spawn)', () => {
   it('forwards stdio, env and cwd and lowers priority on request', () => {
     const { child, spawn, lower, host } = rig();
     const env = { PATH: '/bin' };
-    host.spawn({ command: 'ffmpeg', args: [], stdio: ['ignore', 'pipe', 'pipe', 'pipe'], env, cwd: '/tmp', lowerPriority: true });
-    expect(spawn).toHaveBeenCalledWith('ffmpeg', [], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe'], env, cwd: '/tmp' });
+    host.spawn({
+      command: 'ffmpeg',
+      args: [],
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      env,
+      cwd: '/tmp',
+      lowerPriority: true,
+    });
+    expect(spawn).toHaveBeenCalledWith('ffmpeg', [], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      env,
+      cwd: '/tmp',
+    });
     expect(lower).toHaveBeenCalledWith(child);
   });
 });
@@ -191,10 +225,20 @@ class FakeMediaProcessHost implements MediaProcessHost {
 }
 
 /** A minimal caller written against the port only. */
-async function decodeAll(host: MediaProcessHost, file: string): Promise<{ readonly bytes: string; readonly code: number | null }> {
-  const proc = host.spawn({ command: 'ffmpeg', args: ['-i', file, '-f', 'rawvideo', '-'], stdio: ['ignore', 'pipe', 'pipe'], lowerPriority: true });
+async function decodeAll(
+  host: MediaProcessHost,
+  file: string,
+): Promise<{ readonly bytes: string; readonly code: number | null }> {
+  const proc = host.spawn({
+    command: 'ffmpeg',
+    args: ['-i', file, '-f', 'rawvideo', '-'],
+    stdio: ['ignore', 'pipe', 'pipe'],
+    lowerPriority: true,
+  });
   const bytes = collect(proc.stdout);
-  const code = await new Promise<number | null>((resolve) => { proc.once('close', (c) => resolve(c)); });
+  const code = await new Promise<number | null>((resolve) => {
+    proc.once('close', (c) => resolve(c));
+  });
   return { bytes: await bytes, code };
 }
 

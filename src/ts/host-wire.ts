@@ -1,18 +1,29 @@
 import * as v from 'valibot';
 import { messageOf } from './activation/errors';
 import {
-  HIDE_NOTICE_TYPES, HOST_TO_PAGE, HOST_TO_PAGE_TYPES, isHostToPageType, readHostToPage,
-  type HideNoticeType, type HostToPage, type HostToPageRead, type HostToPageType,
+  HIDE_NOTICE_TYPES,
+  HOST_TO_PAGE,
+  HOST_TO_PAGE_TYPES,
+  isHostToPageType,
+  readHostToPage,
+  type HideNoticeType,
+  type HostToPage,
+  type HostToPageRead,
+  type HostToPageType,
 } from '../../media/wire/hostToPage';
 import {
-  PAGE_TO_HOST, PAGE_TO_HOST_TYPES, isPageToHostType, readPageToHost,
-  type PageToHost, type PageToHostRead, type PageToHostType,
+  PAGE_TO_HOST,
+  PAGE_TO_HOST_TYPES,
+  isPageToHostType,
+  readPageToHost,
+  type PageToHost,
+  type PageToHostRead,
+  type PageToHostType,
 } from '../../media/wire/pageToHost';
 import { isRec, typeOf } from '../../media/wire/schema';
 
 export { HIDE_NOTICE_TYPES, HOST_TO_PAGE_TYPES, PAGE_TO_HOST_TYPES, isHostToPageType, isPageToHostType };
 export type { HideNoticeType, HostToPage, HostToPageRead, HostToPageType, PageToHost, PageToHostRead, PageToHostType };
-
 
 export type WireDirection = 'pageToHost' | 'hostToPage';
 /**
@@ -49,7 +60,8 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const HOST_ENVELOPE: ReadonlySet<string> = new Set(['page']);
 const NO_ENVELOPE: ReadonlySet<string> = new Set();
 
-const kindOf = (x: unknown): string => (Array.isArray(x) ? 'an array' : typeof x === 'object' ? 'an object' : `a ${typeof x}`);
+const kindOf = (x: unknown): string =>
+  Array.isArray(x) ? 'an array' : typeof x === 'object' ? 'an object' : `a ${typeof x}`;
 const clip = (s: string): string => s.slice(0, MAX_ISSUE_CHARS);
 
 /** The schema's issues for an input it refused; read() swallows them, so they are found again only on failure. */
@@ -57,7 +69,9 @@ function refusals(schema: v.GenericSchema<unknown, unknown>, input: unknown): Wi
   try {
     const r = v.safeParse(schema, input, { abortEarly: false });
     if (r.success) return [];
-    return r.issues.slice(0, MAX_ISSUES).map((issue) => ({ path: v.getDotPath(issue) ?? '', message: clip(issue.message) }));
+    return r.issues
+      .slice(0, MAX_ISSUES)
+      .map((issue) => ({ path: v.getDotPath(issue) ?? '', message: clip(issue.message) }));
   } catch (err) {
     return [{ path: '', message: clip(`the schema threw: ${messageOf(err)}`) }];
   }
@@ -67,17 +81,31 @@ function refusals(schema: v.GenericSchema<unknown, unknown>, input: unknown): Wi
 function drops(input: unknown, output: unknown, envelope: ReadonlySet<string>): WireIssue[] {
   if (!isRec(input) || !isRec(output)) return [];
   return Object.keys(input)
-    .filter((k) => !UNSAFE_KEYS.has(k) && !envelope.has(k) && input[k] !== undefined && input[k] !== null && !Object.prototype.hasOwnProperty.call(output, k))
+    .filter(
+      (k) =>
+        !UNSAFE_KEYS.has(k) &&
+        !envelope.has(k) &&
+        input[k] !== undefined &&
+        input[k] !== null &&
+        !Object.prototype.hasOwnProperty.call(output, k),
+    )
     .slice(0, MAX_ISSUES)
     .map((k) => ({ path: k, message: `dropped (${kindOf(input[k])})` }));
 }
 
 function readWith<T>(
-  direction: WireDirection, envelope: ReadonlySet<string>, message: unknown, schemaOf: (type: string) => v.GenericSchema<unknown, unknown> | null,
+  direction: WireDirection,
+  envelope: ReadonlySet<string>,
+  message: unknown,
+  schemaOf: (type: string) => v.GenericSchema<unknown, unknown> | null,
   read: (type: string) => T | null,
 ): WireResult<T> {
-  const problem = (type: string | null, fault: WireFault, issues: readonly WireIssue[] = []): WireProblem =>
-    ({ direction, type, fault, issues });
+  const problem = (type: string | null, fault: WireFault, issues: readonly WireIssue[] = []): WireProblem => ({
+    direction,
+    type,
+    fault,
+    issues,
+  });
   const type = typeOf(message);
   if (type === null) return { ok: false, message: null, problem: problem(null, 'notAMessage') };
   const schema = schemaOf(type);
@@ -90,7 +118,13 @@ function readWith<T>(
 
 /** A raw page message as the host reads it (the shared schemas), or why it reads none. Never throws. */
 export function readPageMessage(message: unknown): WireResult<PageToHostRead> {
-  return readWith('pageToHost', NO_ENVELOPE, message, (t) => (isPageToHostType(t) ? PAGE_TO_HOST[t] : null), () => readPageToHost(message));
+  return readWith(
+    'pageToHost',
+    NO_ENVELOPE,
+    message,
+    (t) => (isPageToHostType(t) ? PAGE_TO_HOST[t] : null),
+    () => readPageToHost(message),
+  );
 }
 
 /**
@@ -98,10 +132,14 @@ export function readPageMessage(message: unknown): WireResult<PageToHostRead> {
  * posting does not validate (thumbnails and native-decoder frames are large).
  */
 export function checkHostMessage(message: unknown): WireResult<HostToPageRead> {
-  return readWith('hostToPage', HOST_ENVELOPE, message, (t) => (isHostToPageType(t) ? HOST_TO_PAGE[t] : null),
-    (t) => (isHostToPageType(t) ? readHostToPage(t, message) : null));
+  return readWith(
+    'hostToPage',
+    HOST_ENVELOPE,
+    message,
+    (t) => (isHostToPageType(t) ? HOST_TO_PAGE[t] : null),
+    (t) => (isHostToPageType(t) ? readHostToPage(t, message) : null),
+  );
 }
-
 
 /** One log line: `wire pageToHost 'tiles' droppedFields: current: dropped (a number)`. */
 export function describeWireProblem(p: WireProblem): string {

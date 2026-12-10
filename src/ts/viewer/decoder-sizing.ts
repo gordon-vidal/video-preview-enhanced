@@ -56,16 +56,26 @@ function nativeBudget(core: ViewerCore, st: SizingState): Map<string, number> | 
     }
   }
   if (!entries.length) return null;
-  const onMessages = (deps.nativeTransport ? deps.nativeTransport() : '') === 'message'
-    || [...st.entries()].some((e) => e.decoder.link === 'message');
+  const onMessages =
+    (deps.nativeTransport ? deps.nativeTransport() : '') === 'message' ||
+    [...st.entries()].some((e) => e.decoder.link === 'message');
   return applyNativeBudget(entries, {
-    rate: session.lastTileSize ? session.lastTileSize.rate : 1, onMessages, large: isLargeGrid(session.clips.length),
+    rate: session.lastTileSize ? session.lastTileSize.rate : 1,
+    onMessages,
+    large: isLargeGrid(session.clips.length),
   });
 }
 
 /** Native ffmpeg in a tile: returns whether the page must restart the tile at its new size. */
-function resizeNative(core: ViewerCore, st: SizingState, c: ViewerClip, dec: ViewerDecoder, size: TileSize, own: boolean,
-  budgeted: Map<string, number> | null): boolean {
+function resizeNative(
+  core: ViewerCore,
+  st: SizingState,
+  c: ViewerClip,
+  dec: ViewerDecoder,
+  size: TileSize,
+  own: boolean,
+  budgeted: Map<string, number> | null,
+): boolean {
   const resize = dec.resize;
   if (typeof resize !== 'function' || !c.decision) return false;
   const h = (budgeted && budgeted.has(c.id) ? budgeted.get(c.id) : nativeHeightFor(c, size, own)) || 0;
@@ -89,7 +99,8 @@ function resizeNative(core: ViewerCore, st: SizingState, c: ViewerClip, dec: Vie
     return false;
   }
   st.lazyShrink.delete(c.id);
-  if (had && now && had.height !== now.height) core.clipLog(c, `${view}: frames ${had.width}x${had.height} -> ${now.width}x${now.height}`);
+  if (had && now && had.height !== now.height)
+    core.clipLog(c, `${view}: frames ${had.width}x${had.height} -> ${now.width}x${now.height}`);
   return true;
 }
 

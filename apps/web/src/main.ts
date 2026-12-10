@@ -19,7 +19,9 @@ export interface WebHost {
 export class WebHostChannel implements PageHostChannel {
   readonly events = new EventTarget();
   readonly api = { postMessage: (message: unknown): void => this.host.onPageMessage(message, this.reply) };
-  private readonly reply = (message: unknown): void => { this.events.dispatchEvent(new MessageEvent('message', { data: message })); };
+  private readonly reply = (message: unknown): void => {
+    this.events.dispatchEvent(new MessageEvent('message', { data: message }));
+  };
 
   constructor(private readonly host: WebHost) {}
 }
@@ -28,9 +30,13 @@ export class WebHostChannel implements PageHostChannel {
 export class WebClipFiles {
   private readonly files = new Map<string, Blob>();
 
-  add(clipId: string, file: Blob): void { this.files.set(clipId, file); }
+  add(clipId: string, file: Blob): void {
+    this.files.set(clipId, file);
+  }
 
-  remove(clipId: string): void { this.files.delete(clipId); }
+  remove(clipId: string): void {
+    this.files.delete(clipId);
+  }
 
   fileOf(clipId: string): Blob {
     const file = this.files.get(clipId);
@@ -53,9 +59,15 @@ export function webBootEnv(options: WebBootOptions): BootEnv {
   const engineHostFactory: EngineHostFactory = (clip) => new VpePlatform.BlobEngineHost(options.files.fileOf(clip.id));
   return {
     channel: new WebHostChannel(options.host),
-    platformFactory: (ctx) => new VpeSession.WebPagePlatform({
-      timers: ctx.timers, win: ctx.win, doc: ctx.doc, storage: options.storage, goto: ctx.cfg.goto, onReady: options.onReady,
-    }),
+    platformFactory: (ctx) =>
+      new VpeSession.WebPagePlatform({
+        timers: ctx.timers,
+        win: ctx.win,
+        doc: ctx.doc,
+        storage: options.storage,
+        goto: ctx.cfg.goto,
+        onReady: options.onReady,
+      }),
     engineHostFactory,
   };
 }

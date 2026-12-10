@@ -31,12 +31,20 @@ const inFlight = new Map<string, Promise<unknown>>();
 export function serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
   const prev = inFlight.get(key) ?? Promise.resolve();
   const run = prev.then(task, task);
-  const tail: Promise<void> = run.then(() => undefined, () => undefined).then(() => { if (inFlight.get(key) === tail) inFlight.delete(key); });
+  const tail: Promise<void> = run
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      if (inFlight.get(key) === tail) inFlight.delete(key);
+    });
   inFlight.set(key, tail);
   return run;
 }
 
-const codeOf = (e: unknown): unknown => (typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined);
+const codeOf = (e: unknown): unknown =>
+  typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
 const isNotFound = (e: unknown): boolean => codeOf(e) === 'FileNotFound' || codeOf(e) === 'ENOENT';
 
 export async function writeNew(

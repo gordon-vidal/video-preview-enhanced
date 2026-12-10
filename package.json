@@ -900,6 +900,8 @@
     "typecheck:host": "tsc -p config/tsconfig.host.json",
     "typecheck:test-engine": "tsc -p config/tsconfig.test-engine.json",
     "verify:fast": "node tools/verify-fast.js",
+    "format": "biome format --write",
+    "format:check": "biome format",
     "check:no-new-js": "node tools/check-no-new-js.js",
     "check:comments": "node tools/check-comments.js",
     "mockup": "node tools/mockup/render-svelte.js",
@@ -913,6 +915,7 @@
   "qna": false,
   "pricing": "Free",
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@preact/signals-core": "^1.14.5",
     "@types/node": "^18.19.130",
     "@types/vscode": "1.82.0",

@@ -56,10 +56,13 @@ export class AbRangeManager {
 
   /** `maxFrame` < 0 (no clock) clears the marks. */
   retime(fps: number, maxFrame: number): void {
-    if (maxFrame < 0) { this.clear(); return; }
+    if (maxFrame < 0) {
+      this.clear();
+      return;
+    }
     const m = this.marks.peek();
     const fix = (x: AbMarkView | null): AbMarkView | null =>
-      (x ? mark(Math.max(0, Math.min(maxFrame, Math.round(x.time * fps))), fps) : null);
+      x ? mark(Math.max(0, Math.min(maxFrame, Math.round(x.time * fps))), fps) : null;
     if (m.a || m.b) this.marks.value = ordered({ a: fix(m.a), b: fix(m.b) });
   }
 }

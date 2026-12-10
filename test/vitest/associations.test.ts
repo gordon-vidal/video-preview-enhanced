@@ -7,7 +7,11 @@ const AUTO_KEY = 'videoPreviewEnhanced.autoDefault';
 const ICONS_KEY = 'videoPreviewEnhanced.fileIcons';
 const OURS = 'videoPreviewEnhanced.playerOptional';
 
-interface Write { readonly key: string; readonly value: unknown; readonly target: unknown }
+interface Write {
+  readonly key: string;
+  readonly value: unknown;
+  readonly target: unknown;
+}
 
 class FakeSettings {
   readonly user = new Map<string, unknown>();
@@ -24,7 +28,7 @@ class FakeSettings {
         const k = full(key);
         if (settings.workspace.has(k)) return settings.workspace.get(k) as T;
         if (settings.user.has(k)) return settings.user.get(k) as T;
-        return settings.defaults.has(k) ? settings.defaults.get(k) as T : defaultValue;
+        return settings.defaults.has(k) ? (settings.defaults.get(k) as T) : defaultValue;
       },
       inspect(key: string) {
         const k = full(key);
@@ -42,7 +46,9 @@ class FakeSettings {
 class FakeState implements AssociationsState {
   readonly records = new Map<string, unknown>();
   readonly updates: Array<{ key: string; value: unknown }> = [];
-  get<T>(key: string): T | undefined { return this.records.get(key) as T | undefined; }
+  get<T>(key: string): T | undefined {
+    return this.records.get(key) as T | undefined;
+  }
   async update(key: string, value: unknown): Promise<void> {
     this.updates.push({ key, value: structuredClone(value) });
     this.records.set(key, value);
@@ -56,10 +62,18 @@ function setup(options: { state?: FakeState | undefined; noState?: boolean } = {
   const messages: string[] = [];
   const vscode: AssociationsVscode = {
     workspace: { getConfiguration: (section = '') => settings.section(section) },
-    window: { showInformationMessage: (message) => { messages.push(message); } },
+    window: {
+      showInformationMessage: (message) => {
+        messages.push(message);
+      },
+    },
     ConfigurationTarget: { Global: GLOBAL },
   };
-  const associations = createAssociations({ vscode, getState: () => (options.noState ? undefined : state), log: (m) => logs.push(m) });
+  const associations = createAssociations({
+    vscode,
+    getState: () => (options.noState ? undefined : state),
+    log: (m) => logs.push(m),
+  });
   return { settings, state, logs, messages, associations };
 }
 
@@ -127,7 +141,13 @@ describe('makeDefault', () => {
     settings.user.set('workbench.editorAssociations', { '*.mp4': 'other.editor', '*.avi': 'keep' });
     const changed = await associations.makeDefault(true);
     expect(changed).toEqual(['*.webm', '*.MP4', '*.WEBM']);
-    expect(editorAssociations(settings)).toEqual({ '*.mp4': 'other.editor', '*.avi': 'keep', '*.webm': OURS, '*.MP4': OURS, '*.WEBM': OURS });
+    expect(editorAssociations(settings)).toEqual({
+      '*.mp4': 'other.editor',
+      '*.avi': 'keep',
+      '*.webm': OURS,
+      '*.MP4': OURS,
+      '*.WEBM': OURS,
+    });
   });
 
   it('writes nothing when every pattern is claimed already, yet still tells the user', async () => {
@@ -148,7 +168,10 @@ describe('makeDefault', () => {
   it('removes only the entries that name this extension when turned off', async () => {
     const { settings, associations, messages } = setup();
     settings.user.set('workbench.editorAssociations', {
-      '*.mp4': OURS, '*.webm': 'videoPreviewEnhanced.player', '*.MP4': 'other.editor', '*.avi': 'keep',
+      '*.mp4': OURS,
+      '*.webm': 'videoPreviewEnhanced.player',
+      '*.MP4': 'other.editor',
+      '*.avi': 'keep',
     });
     const changed = await associations.makeDefault(false);
     expect(changed).toEqual(['*.mp4', '*.webm']);
@@ -225,7 +248,10 @@ describe('autoDefault', () => {
     const { settings, associations } = setup({ state });
     await associations.autoDefault();
     expect(editorAssociations(settings)).toEqual({ '*.MP4': OURS, '*.WEBM': OURS });
-    expect(state.records.get(AUTO_KEY)).toEqual({ seen: ['*.mp4', '*.webm', '*.MP4', '*.WEBM'], added: ['*.mp4', '*.MP4', '*.WEBM'] });
+    expect(state.records.get(AUTO_KEY)).toEqual({
+      seen: ['*.mp4', '*.webm', '*.MP4', '*.WEBM'],
+      added: ['*.mp4', '*.MP4', '*.WEBM'],
+    });
   });
 
   it('logs a failure instead of throwing', async () => {
@@ -331,7 +357,11 @@ describe('fileIcons', () => {
   it('removes only the mappings it added when the setting is off and forgets them', async () => {
     const { settings, state, associations } = setup();
     await associations.fileIcons();
-    settings.user.set('files.associations', { ...(assoc(settings) as Record<string, unknown>), '*.wmv': 'user-choice', '*.mine': 'x' });
+    settings.user.set('files.associations', {
+      ...(assoc(settings) as Record<string, unknown>),
+      '*.wmv': 'user-choice',
+      '*.mine': 'x',
+    });
     settings.user.set('videoPreviewEnhanced.overrideFileIcons', false);
     await associations.fileIcons();
     const left = assoc(settings) as Record<string, unknown>;

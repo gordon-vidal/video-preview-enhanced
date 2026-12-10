@@ -5,8 +5,25 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunRequest, RunResult } from '../../src/ts/process-runner';
 import {
-  TOOLS_CACHE_VER, URL_PROTOCOLS, activateRunner, inputArgs, isPlaylistFile, isUrlInput, locateTools, looksLikePlaylist,
-  lowerPriority, parseGpuFilters, probe, probeCache, redactErrorUrls, resolveTool, run, toolsKey, unwrapShim, wantedVariant, whichFile,
+  TOOLS_CACHE_VER,
+  URL_PROTOCOLS,
+  activateRunner,
+  inputArgs,
+  isPlaylistFile,
+  isUrlInput,
+  locateTools,
+  looksLikePlaylist,
+  lowerPriority,
+  parseGpuFilters,
+  probe,
+  probeCache,
+  redactErrorUrls,
+  resolveTool,
+  run,
+  toolsKey,
+  unwrapShim,
+  wantedVariant,
+  whichFile,
 } from '../../src/ts/ffmpeg';
 import type { RunOutput, RunTool, ToolsCache, ToolsRecord } from '../../src/ts/ffmpeg';
 import { lowerPriority as hostLowerPriority } from '../../src/ts/platform/process/media-process-host';
@@ -34,7 +51,13 @@ vi.mock('../../src/ts/process-runner', () => ({
   },
 }));
 
-const exited = (stdout: string, code: number | null = 0, stderr = ''): RunResult => ({ kind: 'exited', code, signal: null, stdout, stderr });
+const exited = (stdout: string, code: number | null = 0, stderr = ''): RunResult => ({
+  kind: 'exited',
+  code,
+  signal: null,
+  stdout,
+  stderr,
+});
 
 const dir = mkdtempSync(join(tmpdir(), 'vpe-ffmpeg-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -61,8 +84,17 @@ describe('input', () => {
 
   it('opens http(s) URLs with network protocols, a read timeout, TLS checks and a proxy', () => {
     expect(inputArgs({ url: 'https://example.test/a.m3u8', proxy: 'http://proxy.test:3128' })).toEqual([
-      '-protocol_whitelist', URL_PROTOCOLS, '-rw_timeout', '20000000', '-tls_verify', '1', '-http_proxy', 'http://proxy.test:3128',
-      '-i', 'https://example.test/a.m3u8']);
+      '-protocol_whitelist',
+      URL_PROTOCOLS,
+      '-rw_timeout',
+      '20000000',
+      '-tls_verify',
+      '1',
+      '-http_proxy',
+      'http://proxy.test:3128',
+      '-i',
+      'https://example.test/a.m3u8',
+    ]);
     expect(inputArgs({ url: 'http://example.test/a.mp4' })).not.toContain('-tls_verify');
     expect(inputArgs({ url: 'https://example.test/a.mp4', strictSSL: false })).not.toContain('-tls_verify');
     expect(inputArgs({ url: 'https://example.test/a.mp4', proxy: 'socks5://p.test' })).not.toContain('-http_proxy');
@@ -88,7 +120,9 @@ describe('input', () => {
   it('recognises text manifests by content, never MP4 boxes', () => {
     const b = (s: string): Buffer => Buffer.from(s, 'latin1');
     expect(looksLikePlaylist(b('#EXTM3U\n#EXT-X-VERSION:3'))).toBe(true);
-    expect(looksLikePlaylist(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), b('  <?xml version="1.0"?><MPD>')]))).toBe(true);
+    expect(looksLikePlaylist(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), b('  <?xml version="1.0"?><MPD>')]))).toBe(
+      true,
+    );
     expect(looksLikePlaylist(b('\r\n\t<MPD>'))).toBe(true);
     expect(looksLikePlaylist(b('ffconcat version 1.0\nfile a.mp4'))).toBe(true);
     expect(looksLikePlaylist(b('   \n'))).toBe(true);
@@ -100,14 +134,25 @@ describe('input', () => {
 
   it('never calls a file with an MP4 box header a playlist (property)', () => {
     const boxes = fc.constantFrom('ftyp', 'mdat', 'moov', 'free', 'skip', 'wide', 'pnot', 'uuid');
-    fc.assert(fc.property(fc.uint8Array({ minLength: 4, maxLength: 4 }), boxes, fc.uint8Array({ maxLength: 64 }), (size, box, rest) =>
-      !looksLikePlaylist(Buffer.concat([Buffer.from(size), Buffer.from(box, 'latin1'), Buffer.from(rest)]))), { seed: 0x5eed, numRuns: 200 });
+    fc.assert(
+      fc.property(
+        fc.uint8Array({ minLength: 4, maxLength: 4 }),
+        boxes,
+        fc.uint8Array({ maxLength: 64 }),
+        (size, box, rest) =>
+          !looksLikePlaylist(Buffer.concat([Buffer.from(size), Buffer.from(box, 'latin1'), Buffer.from(rest)])),
+      ),
+      { seed: 0x5eed, numRuns: 200 },
+    );
   });
 
   it('reads only the head of a file and treats unreadable files as not playlists', async () => {
     const d = freshDir();
     writeFileSync(join(d, 'a.mp4'), '#EXTM3U\n');
-    writeFileSync(join(d, 'b.mp4'), Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(8000, 0x23)]));
+    writeFileSync(
+      join(d, 'b.mp4'),
+      Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(8000, 0x23)]),
+    );
     expect(await isPlaylistFile(join(d, 'a.mp4'))).toBe(true);
     expect(await isPlaylistFile(join(d, 'b.mp4'))).toBe(false);
     expect(await isPlaylistFile(join(d, 'missing.mp4'))).toBe(false);
@@ -122,25 +167,42 @@ describe('run', () => {
   });
 
   it('drops credentials, query and fragment from URLs in error text', () => {
-    expect(redactErrorUrls(`Could not open 'HTTPS://u:p'w@${'host.test'}:8443/c.mp4?token=s#f' (403)`))
-      .toBe(`Could not open 'HTTPS://host.test:8443/c.mp4' (403)`);
+    expect(redactErrorUrls(`Could not open 'HTTPS://u:p'w@${'host.test'}:8443/c.mp4?token=s#f' (403)`)).toBe(
+      `Could not open 'HTTPS://host.test:8443/c.mp4' (403)`,
+    );
     expect(redactErrorUrls('no urls here')).toBe('no urls here');
   });
 
   it('never leaks a URL secret (property)', () => {
     const secret = fc.stringMatching(/^[A-Za-z0-9]{6,12}$/).map((s) => `S3cr${s}`);
-    fc.assert(fc.property(secret, secret, (user, token) => {
-      const out = redactErrorUrls(`open "https://${user}:${user}@cdn.test/v/a.mp4?sig=${token}#t=${token}" failed`);
-      return !out.includes(user) && !out.includes(token) && out.includes('https://cdn.test/v/a.mp4');
-    }), { seed: 0x5eed, numRuns: 150 });
+    fc.assert(
+      fc.property(secret, secret, (user, token) => {
+        const out = redactErrorUrls(`open "https://${user}:${user}@cdn.test/v/a.mp4?sig=${token}#t=${token}" failed`);
+        return !out.includes(user) && !out.includes(token) && out.includes('https://cdn.test/v/a.mp4');
+      }),
+      { seed: 0x5eed, numRuns: 150 },
+    );
   });
 
   it('maps every ProcessRunner outcome to the legacy triple', () => {
-    expect(toRunOutput(exited('o', 3, 'see http://a.test/x?k=1'))).toEqual({ code: 3, stdout: 'o', stderr: 'see http://a.test/x' });
-    expect(toRunOutput({ kind: 'spawnFailed', error: new Error(`ENOENT https://u@${'a.test'}/`), stdout: '', stderr: '' }))
-      .toEqual({ code: -1, stdout: '', stderr: 'Error: ENOENT https://a.test/' });
-    expect(toRunOutput({ kind: 'aborted', stdout: 'part', stderr: 'x' })).toEqual({ code: -1, stdout: 'part', stderr: 'AbortError: The operation was aborted' });
-    expect(toRunOutput({ kind: 'timedOut', stdout: '', stderr: 'slow' })).toEqual({ code: null, stdout: '', stderr: 'slow' });
+    expect(toRunOutput(exited('o', 3, 'see http://a.test/x?k=1'))).toEqual({
+      code: 3,
+      stdout: 'o',
+      stderr: 'see http://a.test/x',
+    });
+    expect(
+      toRunOutput({ kind: 'spawnFailed', error: new Error(`ENOENT https://u@${'a.test'}/`), stdout: '', stderr: '' }),
+    ).toEqual({ code: -1, stdout: '', stderr: 'Error: ENOENT https://a.test/' });
+    expect(toRunOutput({ kind: 'aborted', stdout: 'part', stderr: 'x' })).toEqual({
+      code: -1,
+      stdout: 'part',
+      stderr: 'AbortError: The operation was aborted',
+    });
+    expect(toRunOutput({ kind: 'timedOut', stdout: '', stderr: 'slow' })).toEqual({
+      code: null,
+      stdout: '',
+      stderr: 'slow',
+    });
     expect(toRunOutput({ kind: 'outputLimit', stdout: '', stderr: '' }).code).toBeNull();
   });
 
@@ -198,7 +260,8 @@ describe('which', () => {
 });
 
 describe('locate', () => {
-  const FILTERS = ' T.. split   V->N  Split\n .S. scale_cuda  V->V  GPU\n ... libplacebo  N->V  placebo\n ... scale_npp_not V->V other\n';
+  const FILTERS =
+    ' T.. split   V->N  Split\n .S. scale_cuda  V->V  GPU\n ... libplacebo  N->V  placebo\n ... scale_npp_not V->V other\n';
 
   it('lists only the known GPU filters and spots builds older than 5.1', () => {
     expect([...parseGpuFilters(FILTERS)].sort()).toEqual(['libplacebo', 'scale_cuda']);
@@ -210,7 +273,13 @@ describe('locate', () => {
   });
 
   /** A tools folder with ffmpeg and ffprobe side by side, and a scripted runner. */
-  const pair = (): { ffmpeg: string; ffprobe: string; calls: string[][]; run: RunTool; answers: Map<string, RunOutput> } => {
+  const pair = (): {
+    ffmpeg: string;
+    ffprobe: string;
+    calls: string[][];
+    run: RunTool;
+    answers: Map<string, RunOutput>;
+  } => {
     const d = freshDir();
     const ffmpeg = join(d, `ffmpeg${EXE}`);
     const ffprobe = join(d, `ffprobe${EXE}`);
@@ -231,7 +300,15 @@ describe('locate', () => {
   };
 
   const memory = (): ToolsCache & { rec: Partial<ToolsRecord> | null; sets: number } => {
-    const c = { rec: null as Partial<ToolsRecord> | null, sets: 0, get: () => c.rec, set: (r: ToolsRecord) => { c.rec = r; c.sets++; } };
+    const c = {
+      rec: null as Partial<ToolsRecord> | null,
+      sets: 0,
+      get: () => c.rec,
+      set: (r: ToolsRecord) => {
+        c.rec = r;
+        c.sets++;
+      },
+    };
     return c;
   };
 
@@ -239,8 +316,13 @@ describe('locate', () => {
     const p = pair();
     const cache = memory();
     const tools = await locateTools(p.ffmpeg, '', cache, { run: p.run });
-    expect(tools).toMatchObject({ ffmpeg: p.ffmpeg, ffprobe: p.ffprobe, version: 'ffmpeg version 4.4 Copyright', legacy: true });
-    expect([...tools?.gpuFilters ?? []].sort()).toEqual(['libplacebo', 'scale_cuda']);
+    expect(tools).toMatchObject({
+      ffmpeg: p.ffmpeg,
+      ffprobe: p.ffprobe,
+      version: 'ffmpeg version 4.4 Copyright',
+      legacy: true,
+    });
+    expect([...(tools?.gpuFilters ?? [])].sort()).toEqual(['libplacebo', 'scale_cuda']);
     expect(tools?.stamp).toBe(await toolsKey(p.ffmpeg, p.ffprobe));
     expect(cache.rec).toMatchObject({ v: TOOLS_CACHE_VER, version: 'ffmpeg version 4.4 Copyright', legacy: true });
     expect(p.calls).toHaveLength(3);
@@ -269,25 +351,61 @@ describe('locate', () => {
   it('runs through run() when no runner is given', async () => {
     fake.reply = (req) => exited(req.args.includes('-filters') ? '' : `${req.command} version 7.1`);
     const tools = await locateTools('vpe-ffmpeg-x', 'vpe-ffprobe-x');
-    expect(tools).toMatchObject({ ffmpeg: 'vpe-ffmpeg-x', ffprobe: 'vpe-ffprobe-x', version: 'vpe-ffmpeg-x version 7.1', legacy: false, stamp: '' });
+    expect(tools).toMatchObject({
+      ffmpeg: 'vpe-ffmpeg-x',
+      ffprobe: 'vpe-ffprobe-x',
+      version: 'vpe-ffmpeg-x version 7.1',
+      legacy: false,
+      stamp: '',
+    });
     expect(fake.requests.map((r) => r.timeoutMs)).toEqual([10000, 10000, 10000]);
   });
 });
 
 const video = (over: Partial<RawStream> = {}): RawStream => ({
-  index: 0, codec_type: 'video', codec_name: 'h264', width: 1920, height: 1080, pix_fmt: 'yuv420p',
-  avg_frame_rate: '30000/1001', r_frame_rate: '30000/1001', ...over,
+  index: 0,
+  codec_type: 'video',
+  codec_name: 'h264',
+  width: 1920,
+  height: 1080,
+  pix_fmt: 'yuv420p',
+  avg_frame_rate: '30000/1001',
+  r_frame_rate: '30000/1001',
+  ...over,
 });
-const audio = (over: Partial<RawStream> = {}): RawStream => ({ index: 1, codec_type: 'audio', codec_name: 'aac', channels: 2, sample_rate: '48000', ...over });
+const audio = (over: Partial<RawStream> = {}): RawStream => ({
+  index: 1,
+  codec_type: 'audio',
+  codec_name: 'aac',
+  channels: 2,
+  sample_rate: '48000',
+  ...over,
+});
 
 describe('parseProbe', () => {
   it('reads a file: the first real video, its timing, colour and Dolby Vision fields', () => {
     const j: RawProbe = {
-      format: { duration: '10.5', start_time: '0.000000', bit_rate: '6000000', format_name: 'mov,mp4', format_long_name: 'QuickTime / MOV' },
+      format: {
+        duration: '10.5',
+        start_time: '0.000000',
+        bit_rate: '6000000',
+        format_name: 'mov,mp4',
+        format_long_name: 'QuickTime / MOV',
+      },
       streams: [
         video({ index: 0, disposition: { attached_pic: 1 }, codec_name: 'mjpeg' }),
-        video({ index: 1, start_time: '0.5', time_base: '1/30000', color_transfer: 'smpte2084', has_b_frames: 2, field_order: 'progressive',
-          side_data_list: [null, { side_data_type: 'DOVI configuration record', dv_profile: 8, dv_bl_signal_compatibility_id: 1 }] }),
+        video({
+          index: 1,
+          start_time: '0.5',
+          time_base: '1/30000',
+          color_transfer: 'smpte2084',
+          has_b_frames: 2,
+          field_order: 'progressive',
+          side_data_list: [
+            null,
+            { side_data_type: 'DOVI configuration record', dv_profile: 8, dv_bl_signal_compatibility_id: 1 },
+          ],
+        }),
         audio({ index: 2, bit_rate: '128000' }),
         { index: 3, codec_type: 'subtitle' },
       ],
@@ -295,9 +413,22 @@ describe('parseProbe', () => {
     const r = parseProbe(j, false);
     expect(r.duration).toBe(10.5);
     expect(r.video).toMatchObject({
-      index: 1, codec: 'h264', fps: 30000 / 1001, frames: Math.round(10.5 * 30000 / 1001), bitRate: 6000000 - 128000,
-      lead: 0.5, startTime: 0.5, fileStart: 0, cfr: true, bFrames: true, dv: { profile: 8, compat: 1 }, colorTransfer: 'smpte2084',
-      timeBase: '1/30000', fieldOrder: 'progressive', profile: '', colorSpace: '',
+      index: 1,
+      codec: 'h264',
+      fps: 30000 / 1001,
+      frames: Math.round((10.5 * 30000) / 1001),
+      bitRate: 6000000 - 128000,
+      lead: 0.5,
+      startTime: 0.5,
+      fileStart: 0,
+      cfr: true,
+      bFrames: true,
+      dv: { profile: 8, compat: 1 },
+      colorTransfer: 'smpte2084',
+      timeBase: '1/30000',
+      fieldOrder: 'progressive',
+      profile: '',
+      colorSpace: '',
     });
     expect(r.audio).toEqual({ index: 2, codec: 'aac', channels: 2, sampleRate: 48000, bitRate: 128000 });
     expect(r.counts).toEqual({ audio: 1, sub: 1 });
@@ -305,10 +436,23 @@ describe('parseProbe', () => {
   });
 
   it('falls back to r_frame_rate, then 30 fps, and leaves a lead over 2 s alone', () => {
-    const r = parseProbe({ format: { start_time: '0' }, streams: [video({ avg_frame_rate: '0/0', r_frame_rate: '25/1', start_time: '3', nb_frames: '99' })] }, false);
+    const r = parseProbe(
+      {
+        format: { start_time: '0' },
+        streams: [video({ avg_frame_rate: '0/0', r_frame_rate: '25/1', start_time: '3', nb_frames: '99' })],
+      },
+      false,
+    );
     expect(r.video).toMatchObject({ fps: 25, frames: 99, lead: 0, cfr: false });
     expect(parseProbe({ streams: [video({ avg_frame_rate: '2000/1', r_frame_rate: '' })] }, false).video?.fps).toBe(30);
-    expect(parseProbe({}, false)).toEqual({ duration: 0, video: null, audio: null, counts: { audio: 0, sub: 0 }, format: '', formatName: '' });
+    expect(parseProbe({}, false)).toEqual({
+      duration: 0,
+      video: null,
+      audio: null,
+      counts: { audio: 0, sub: 0 },
+      format: '',
+      formatName: '',
+    });
   });
 
   it('picks the picked variant of a URL: its largest video and its audio', () => {
@@ -351,17 +495,20 @@ describe('ProbeCache', () => {
 
   it('never grows past its bound and serves the last write (property)', () => {
     const op = fc.tuple(fc.boolean(), fc.integer({ min: 0, max: 9 }), fc.integer());
-    fc.assert(fc.property(fc.integer({ min: 1, max: 5 }), fc.array(op, { maxLength: 60 }), (max, ops) => {
-      const c = new ProbeCache<number>(max);
-      for (const [write, k, v] of ops) {
-        if (write) {
-          c.set(String(k), v);
-          if (c.get(String(k)) !== v) return false;
-        } else c.get(String(k));
-        if (c.size > max) return false;
-      }
-      return true;
-    }), { seed: 0x5eed, numRuns: 150 });
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 5 }), fc.array(op, { maxLength: 60 }), (max, ops) => {
+        const c = new ProbeCache<number>(max);
+        for (const [write, k, v] of ops) {
+          if (write) {
+            c.set(String(k), v);
+            if (c.get(String(k)) !== v) return false;
+          } else c.get(String(k));
+          if (c.size > max) return false;
+        }
+        return true;
+      }),
+      { seed: 0x5eed, numRuns: 150 },
+    );
   });
 });
 
@@ -376,10 +523,25 @@ describe('probe', () => {
     const tools = { ffprobe: 'ffprobe-x', version: 'v1', stamp: 'stamp-1' };
     const n = probeCache.size;
     const a = await probe(tools, file);
-    expect(fake.requests).toEqual([{
-      command: 'ffprobe-x', timeoutMs: 30000, signal: undefined,
-      args: ['-v', 'error', '-protocol_whitelist', 'file', '-print_format', 'json', '-show_format', '-show_streams', '-i', file],
-    }]);
+    expect(fake.requests).toEqual([
+      {
+        command: 'ffprobe-x',
+        timeoutMs: 30000,
+        signal: undefined,
+        args: [
+          '-v',
+          'error',
+          '-protocol_whitelist',
+          'file',
+          '-print_format',
+          'json',
+          '-show_format',
+          '-show_streams',
+          '-i',
+          file,
+        ],
+      },
+    ]);
     expect(a.formatName).toBe('matroska,webm');
     if (a.video) (a.video as { width?: number }).width = 1;
     const b = await probe(tools, file);
@@ -405,11 +567,15 @@ describe('probe', () => {
 
   it('reports ffprobe failures and honours the abort signal', async () => {
     fake.reply = () => exited('', 1, '  moov atom not found\n');
-    await expect(probe({ ffprobe: 'ffprobe-x' }, join(dir, 'missing.mp4'))).rejects.toThrow('ffprobe failed: moov atom not found');
+    await expect(probe({ ffprobe: 'ffprobe-x' }, join(dir, 'missing.mp4'))).rejects.toThrow(
+      'ffprobe failed: moov atom not found',
+    );
     fake.reply = () => exited('', 1, '');
     await expect(probe({ ffprobe: 'ffprobe-x' }, join(dir, 'missing.mp4'))).rejects.toThrow('ffprobe failed: 1');
     const ac = new AbortController();
     ac.abort();
-    await expect(probe({ ffprobe: 'ffprobe-x' }, join(dir, 'missing.mp4'), ac.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(probe({ ffprobe: 'ffprobe-x' }, join(dir, 'missing.mp4'), ac.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
   });
 });

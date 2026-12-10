@@ -1,9 +1,24 @@
 export type {
-  ChapterMark, InspectionView, InspectorMode, MediaFacts, MediaInfoControls, MediaInfoState, ScopeMode, SourceActions,
+  ChapterMark,
+  InspectionView,
+  InspectorMode,
+  MediaFacts,
+  MediaInfoControls,
+  MediaInfoState,
+  ScopeMode,
+  SourceActions,
 } from '../../../media/session/HostPorts';
 export type { InspectionPort, ScopesHandle, XrayHandle, XrayParts } from '../../../media/ui/inspectionPort';
 export {
-  GRID_AT, LOUPE_PX, LOUPE_SCALE, besidePointer, drawLoupe, gridLayout, pixelUnder, readout, yuvLine,
+  GRID_AT,
+  LOUPE_PX,
+  LOUPE_SCALE,
+  besidePointer,
+  drawLoupe,
+  gridLayout,
+  pixelUnder,
+  readout,
+  yuvLine,
 } from '../../../media/ui/PixelProbe';
 export type { GridLayout, PixelRead, PixelReadout, PixelTarget } from '../../../media/ui/PixelProbe';
 
@@ -17,7 +32,10 @@ export const SCOPE_OPTIONS: readonly { readonly value: ScopeMode; readonly label
 ];
 
 export const SCOPE_TITLES: Readonly<Record<ScopeMode, string>> = {
-  waveform: 'Luma waveform', parade: 'RGB parade', vector: 'Vectorscope', histogram: 'Histogram',
+  waveform: 'Luma waveform',
+  parade: 'RGB parade',
+  vector: 'Vectorscope',
+  histogram: 'Histogram',
 };
 
 export const INSPECTOR_OPTIONS: readonly { readonly value: InspectorMode; readonly label: string }[] = [

@@ -33,14 +33,21 @@ export function frameNumberRate(fps: number, sourceFps = 0): number {
   return sourceFps > 0 && Math.abs(sourceFps - rate) < rate * 0.005 ? sourceFps : rate;
 }
 
-export function frameAt(t: number, timing: Timing, { rounding = 'decoder' }: {
-  rounding?: 'decoder' | 'plain';
-} = {}): number {
+export function frameAt(
+  t: number,
+  timing: Timing,
+  {
+    rounding = 'decoder',
+  }: {
+    rounding?: 'decoder' | 'plain';
+  } = {},
+): number {
   // Both the start PTS and the picture PTS can be rounded to milliseconds.
   const slack = rounding === 'decoder' ? Math.min(timing.fps * 1e-3, 0.125) : 0;
   const frame = Math.max(0, Math.floor((t - (timing.startT || 0)) * timing.fps + slack + 1e-6));
   return timing.frames != null && (rounding === 'plain' || timing.frames > 0)
-    ? Math.max(0, Math.min(timing.frames - 1, frame)) : frame;
+    ? Math.max(0, Math.min(timing.frames - 1, frame))
+    : frame;
 }
 
 export function timeOfFrame(i: number, timing: Timing): number {
@@ -64,12 +71,17 @@ interface Picture {
   spilling?: boolean;
 }
 
-export function dueIndex(queue: readonly Picture[], mediaNow: number, pres: Presentation, opts: {
-  fps: number;
-  limit?: number;
-  exactStep?: boolean;
-  everyFrame?: boolean;
-}): number {
+export function dueIndex(
+  queue: readonly Picture[],
+  mediaNow: number,
+  pres: Presentation,
+  opts: {
+    fps: number;
+    limit?: number;
+    exactStep?: boolean;
+    everyFrame?: boolean;
+  },
+): number {
   const early = pres.lead / (opts.fps || FALLBACK_FPS);
   // Nominal lead can pass the next picture in a dense VFR run during a paused step.
   const due = mediaNow + (opts.exactStep ? Math.min(early, 1e-3) : early);
@@ -147,7 +159,13 @@ export function clockToTile(clockFrame: number, clock: Timing, tile: Timing, off
   return { frame, outOfRange: frame < 0 || (tile.frames != null && frame >= tile.frames) };
 }
 
-export function tileToClock(tileFrame: number, tile: Timing, clock: Timing, offset: Offset, pres: Presentation): number {
+export function tileToClock(
+  tileFrame: number,
+  tile: Timing,
+  clock: Timing,
+  offset: Offset,
+  pres: Presentation,
+): number {
   const target = Math.round(Number(tileFrame) || 0);
   const ratio = sameRate(clock.fps, tile.fps) ? 1 : tile.fps / clock.fps;
   const estimate = (target - offsetFrames(offset, tile.fps)) / ratio;
@@ -165,20 +183,33 @@ export function tileToClock(tileFrame: number, tile: Timing, clock: Timing, offs
   return clockToTile(lo, clock, tile, offset, pres).frame <= target ? lo : fallback;
 }
 
-export function landingRelation(target: number, t: number, timing: Timing, { playing, playbackFps = timing.fps }: {
-  playing: boolean;
-  playbackFps?: number;
-}): number {
+export function landingRelation(
+  target: number,
+  t: number,
+  timing: Timing,
+  {
+    playing,
+    playbackFps = timing.fps,
+  }: {
+    playing: boolean;
+    playbackFps?: number;
+  },
+): number {
   if (!playing) return frameAt(t, timing) - frameAt(target, timing);
   const period = 1 / (playbackFps || FALLBACK_FPS);
   return t < target - 0.75 * period ? -1 : t > target + 0.25 * period ? 1 : 0;
 }
 
-export function landing<T extends Picture>(target: number, pictures: readonly T[], timing: Timing, opts: {
-  playing: boolean;
-  forward?: boolean;
-  playbackFps?: number;
-}): T | null {
+export function landing<T extends Picture>(
+  target: number,
+  pictures: readonly T[],
+  timing: Timing,
+  opts: {
+    playing: boolean;
+    forward?: boolean;
+    playbackFps?: number;
+  },
+): T | null {
   let previous: T | null = null;
   for (const picture of pictures) {
     const relation = landingRelation(target, picture.t, timing, opts);

@@ -6,7 +6,9 @@ import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
 describe('Tabs', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('selects the first enabled tab, shows only its panel and switches on click', async () => {

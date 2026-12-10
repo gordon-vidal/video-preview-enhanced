@@ -1,7 +1,26 @@
 import * as v from 'valibot';
 import {
-  bool, bytes, drop, finite, index, list, looseRecord, need, opaque, openRecord, orDefault, read, record, safeInt, slots,
-  str, typeOf, u8, wireBytes, items, type Wire,
+  bool,
+  bytes,
+  drop,
+  finite,
+  index,
+  list,
+  looseRecord,
+  need,
+  opaque,
+  openRecord,
+  orDefault,
+  read,
+  record,
+  safeInt,
+  slots,
+  str,
+  typeOf,
+  u8,
+  wireBytes,
+  items,
+  type Wire,
 } from './schema';
 
 /** src/thumbhost.js SWEEP_MAX: a sweep never answers with more pictures. */
@@ -16,9 +35,21 @@ const tag = { clipId: drop(str), key: drop(str) };
 
 /** A clip as src/unified-session.js clipDescriptor describes it; never its path or URI. */
 const clip = looseRecord({
-  clipId: drop(str), id: drop(str), label: drop(str), name: drop(str),
-  size: drop(finite), duration: drop(finite), fps: drop(finite), frames: drop(finite), width: drop(finite),
-  height: drop(finite), rotation: drop(finite), hasAudio: drop(bool), native: drop(bool), codec: drop(str), kind: drop(str),
+  clipId: drop(str),
+  id: drop(str),
+  label: drop(str),
+  name: drop(str),
+  size: drop(finite),
+  duration: drop(finite),
+  fps: drop(finite),
+  frames: drop(finite),
+  width: drop(finite),
+  height: drop(finite),
+  rotation: drop(finite),
+  hasAudio: drop(bool),
+  native: drop(bool),
+  codec: drop(str),
+  kind: drop(str),
 });
 
 const picture = record({ rel: finite, data: wireBytes });
@@ -44,8 +75,17 @@ export interface SubtitleFileWire {
 }
 
 const variant = record({
-  id: index, width: finite, height: finite, bandwidth: finite,
-  codecs: orDefault(v.pipe(str, v.transform((s) => s.slice(0, MAX_CODECS_CHARS))), ''),
+  id: index,
+  width: finite,
+  height: finite,
+  bandwidth: finite,
+  codecs: orDefault(
+    v.pipe(
+      str,
+      v.transform((s) => s.slice(0, MAX_CODECS_CHARS)),
+    ),
+    '',
+  ),
 });
 
 const prefsMessage = <T extends string>(type: T) => looseRecord({ type: lit(type), prefs: need(openRecord()) });
@@ -55,8 +95,13 @@ const nullableNumber = drop(v.nullable(v.number()));
 
 const railEntry = record({ id: str, name: str, kind: str });
 const railPatch = record({
-  id: str, duration: nullableNumber, size: nullableNumber, mtime: nullableNumber, width: nullableNumber,
-  height: nullableNumber, codec: drop(v.nullable(str)),
+  id: str,
+  duration: nullableNumber,
+  size: nullableNumber,
+  mtime: nullableNumber,
+  width: nullableNumber,
+  height: nullableNumber,
+  codec: drop(v.nullable(str)),
 });
 
 /**
@@ -65,19 +110,49 @@ const railPatch = record({
  */
 export const HOST_TO_PAGE = {
   // The engine host's replies (media/platform/vscode-host-replies.ts).
-  block: record({ type: lit('block'), ...tag, page: need(finite), pos: need(finite), data: need(u8), error: drop(str) }),
+  block: record({
+    type: lit('block'),
+    ...tag,
+    page: need(finite),
+    pos: need(finite),
+    data: need(u8),
+    error: drop(str),
+  }),
   thumb: record({
-    type: lit('thumb'), ...tag, page: drop(finite), id: need(finite), rel: drop(finite), w: drop(finite), h: drop(finite),
-    cpu: drop(finite), fmt: drop(str), gpu: drop(str), data: drop(wireBytes), next: drop(picture),
-    more: drop(slots(picture, MAX_THUMB_PICTURES)), end: drop(v.literal(true)), kn: drop(v.null()),
+    type: lit('thumb'),
+    ...tag,
+    page: drop(finite),
+    id: need(finite),
+    rel: drop(finite),
+    w: drop(finite),
+    h: drop(finite),
+    cpu: drop(finite),
+    fmt: drop(str),
+    gpu: drop(str),
+    data: drop(wireBytes),
+    next: drop(picture),
+    more: drop(slots(picture, MAX_THUMB_PICTURES)),
+    end: drop(v.literal(true)),
+    kn: drop(v.null()),
   }),
   nd: looseRecord({ type: lit('nd'), ...tag, m: need(looseRecord({ type: str })) }),
   ndv: looseRecord({
-    type: lit('ndv'), gen: need(finite), t: need(finite), src: drop(finite), w: need(finite), h: need(finite),
-    ys: need(finite), data: need(u8),
+    type: lit('ndv'),
+    gen: need(finite),
+    t: need(finite),
+    src: drop(finite),
+    w: need(finite),
+    h: need(finite),
+    ys: need(finite),
+    data: need(u8),
   }),
   nda: looseRecord({
-    type: lit('nda'), gen: need(finite), t: need(finite), rate: drop(finite), n: need(finite), data: need(u8),
+    type: lit('nda'),
+    gen: need(finite),
+    t: need(finite),
+    rate: drop(finite),
+    n: need(finite),
+    data: need(u8),
   }),
   resize: looseRecord({ type: lit('resize'), ...tag, tiles: drop(v.array(v.union([str, v.number()]))) }),
 
@@ -90,14 +165,30 @@ export const HOST_TO_PAGE = {
   abQuery: record({ type: lit('abQuery'), then: drop(str) }),
   exportEnd: nothing('exportEnd'),
   railHandoff: record({
-    type: lit('railHandoff'), id: need(v.union([finite, str])), rail: drop(openRecord()), onEnd: drop(str),
+    type: lit('railHandoff'),
+    id: need(v.union([finite, str])),
+    rail: drop(openRecord()),
+    onEnd: drop(str),
     fromAutoNext: drop(bool),
   }),
   railHandoffCancel: record({ type: lit('railHandoffCancel'), id: need(v.union([finite, str])) }),
   rail: record({
-    type: lit('rail'), op: need(str), gen: drop(finite), crumb: drop(str), root: drop(bool), entries: drop(list(railEntry)),
-    current: drop(v.nullable(str)), error: drop(v.nullable(str)), from: drop(v.nullable(str)), members: drop(list(str)),
-    count: numeric, patches: drop(list(railPatch)), index: numeric, ids: drop(list(str)), layout: drop(str), open: drop(bool),
+    type: lit('rail'),
+    op: need(str),
+    gen: drop(finite),
+    crumb: drop(str),
+    root: drop(bool),
+    entries: drop(list(railEntry)),
+    current: drop(v.nullable(str)),
+    error: drop(v.nullable(str)),
+    from: drop(v.nullable(str)),
+    members: drop(list(str)),
+    count: numeric,
+    patches: drop(list(railPatch)),
+    index: numeric,
+    ids: drop(list(str)),
+    layout: drop(str),
+    open: drop(bool),
   }),
   fullscreenConfirm: record({ type: lit('fullscreenConfirm'), pending: need(bool) }),
   setVisible: record({ type: lit('setVisible'), visible: need(bool), active: drop(bool) }),
@@ -106,12 +197,18 @@ export const HOST_TO_PAGE = {
   hideSlowPlaybackNotice: nothing('hideSlowPlaybackNotice'),
   status: record({ type: lit('status'), text: need(str) }),
   error: record({
-    type: lit('error'), message: need(str), hint: drop(str),
+    type: lit('error'),
+    message: need(str),
+    hint: drop(str),
     action: drop(v.union([str, record({ id: drop(str), label: drop(str) })])),
   }),
   subs: record({
-    type: lit('subs'), ...tag, files: drop(items<SubtitleFileWire>()), tracks: drop(items<SubtitleFileWire>()),
-    select: drop(bool), restore: drop(bool),
+    type: lit('subs'),
+    ...tag,
+    files: drop(items<SubtitleFileWire>()),
+    tracks: drop(items<SubtitleFileWire>()),
+    select: drop(bool),
+    restore: drop(bool),
   }),
 
   // The session's own (media/session/VsCodeHostRoute.ts).
@@ -121,29 +218,48 @@ export const HOST_TO_PAGE = {
 
   // Compare tiles (media/session/VsCodeHostAdapter.ts tileMessageOf).
   openVideo: record({
-    type: lit('openVideo'), clipId: need(str), label: drop(str), clip: drop(clip), compare: drop(bool),
-    replace: drop(bool), forceNewTab: drop(bool),
+    type: lit('openVideo'),
+    clipId: need(str),
+    label: drop(str),
+    clip: drop(clip),
+    compare: drop(bool),
+    replace: drop(bool),
+    forceNewTab: drop(bool),
   }),
   replaceTile: record({
-    type: lit('replaceTile'), oldId: need(str), newId: need(str), label: drop(str), clip: drop(clip),
-    reload: drop(bool), autoPlay: drop(bool),
+    type: lit('replaceTile'),
+    oldId: need(str),
+    newId: need(str),
+    label: drop(str),
+    clip: drop(clip),
+    reload: drop(bool),
+    autoPlay: drop(bool),
   }),
   removeVideo: record({ type: lit('removeVideo'), clipId: need(str) }),
 
   // The page root's (media/session/VsCodePageWire.ts).
   sessionState: record({
-    type: lit('sessionState'), clips: need(list(clip, MAX_WIRE_CLIPS)), order: need(list(str, MAX_WIRE_CLIPS)),
-    capture: need(bool), maxVideos: need(finite), sourceKind: drop(str),
-    goto: drop(opaque<GotoTarget>()), savedPos: drop(opaque<{ readonly t: number; readonly d: number }>()),
-    railCarry: drop(opaque<unknown>()), fromAutoNext: drop(bool),
+    type: lit('sessionState'),
+    clips: need(list(clip, MAX_WIRE_CLIPS)),
+    order: need(list(str, MAX_WIRE_CLIPS)),
+    capture: need(bool),
+    maxVideos: need(finite),
+    sourceKind: drop(str),
+    goto: drop(opaque<GotoTarget>()),
+    savedPos: drop(opaque<{ readonly t: number; readonly d: number }>()),
+    railCarry: drop(opaque<unknown>()),
+    fromAutoNext: drop(bool),
   }),
   open: record({ type: lit('open'), clips: need(list(clip, MAX_WIRE_CLIPS)) }),
   libav: record({ type: lit('libav'), ...tag, index: drop(index), meta: need(openRecord()) }),
   frame: record({ type: lit('frame'), ...tag, index: need(index), data: need(bytes), req: drop(index) }),
   exactFrame: looseRecord({ type: lit('exactFrame'), ...tag, reqId: need(safeInt), t: drop(finite) }),
   stream: record({
-    type: lit('stream'), ...tag,
-    quality: drop(record({ pick: drop(v.union([v.literal('auto'), index])), current: drop(index), variants: list(variant) })),
+    type: lit('stream'),
+    ...tag,
+    quality: drop(
+      record({ pick: drop(v.union([v.literal('auto'), index])), current: drop(index), variants: list(variant) }),
+    ),
   }),
 
   // Read by no page part: ffmpegState by none, debug by media/debug-probe.js's own window listener.
@@ -161,8 +277,10 @@ export type WireClipRecord = v.InferOutput<typeof clip>;
 
 export const HOST_TO_PAGE_TYPES = Object.freeze(Object.keys(HOST_TO_PAGE) as HostToPageType[]);
 /** The notices src/ hides by posting their id as the type (src/ts/activation/viewer-deps.ts NOTICE_KEYS, src/ts/viewer/viewer-prefs.ts NOTICES). */
-export const HIDE_NOTICE_TYPES = Object.freeze(['hideReducedResNotice', 'hideSlowPlaybackNotice'] as const satisfies
-  readonly HostToPageType[]);
+export const HIDE_NOTICE_TYPES = Object.freeze([
+  'hideReducedResNotice',
+  'hideSlowPlaybackNotice',
+] as const satisfies readonly HostToPageType[]);
 
 export type HideNoticeType = (typeof HIDE_NOTICE_TYPES)[number];
 

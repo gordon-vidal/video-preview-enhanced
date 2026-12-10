@@ -34,11 +34,13 @@ class FakeVideoFrame {
   }
 
   readonly timestamp: number;
-  get format() { return this.closed ? null : 'I420'; }
+  get format() {
+    return this.closed ? null : 'I420';
+  }
 
   allocationSize() {
     this.checkOpen();
-    return this.codedWidth * this.codedHeight * 3 / 2;
+    return (this.codedWidth * this.codedHeight * 3) / 2;
   }
 
   async copyTo(destination: Uint8Array) {
@@ -49,11 +51,16 @@ class FakeVideoFrame {
     new DataView(destination.buffer, destination.byteOffset, 8).setFloat64(0, this.timestamp, true);
     const stride = this.codedWidth;
     const ySize = stride * this.codedHeight;
-    return [{ offset: 0, stride }, { offset: ySize, stride: stride / 2 },
-      { offset: ySize * 5 / 4, stride: stride / 2 }];
+    return [
+      { offset: 0, stride },
+      { offset: ySize, stride: stride / 2 },
+      { offset: (ySize * 5) / 4, stride: stride / 2 },
+    ];
   }
 
-  clone() { return new FakeVideoFrame(this, this.live, this.displayWidth, this.displayHeight, this.colorSpace); }
+  clone() {
+    return new FakeVideoFrame(this, this.live, this.displayWidth, this.displayHeight, this.colorSpace);
+  }
 
   close() {
     this.closed = true;
@@ -130,10 +137,18 @@ class FakeVideoDecoder {
     private readonly makeFrame: (timestamp: number) => FakeVideoFrame,
   ) {}
 
-  get state() { return this.currentState; }
-  get decodeQueueSize() { return this.queued; }
-  get pendingFlushes() { return this.flushes.size; }
-  get decoded() { return this.emitted; }
+  get state() {
+    return this.currentState;
+  }
+  get decodeQueueSize() {
+    return this.queued;
+  }
+  get pendingFlushes() {
+    return this.flushes.size;
+  }
+  get decoded() {
+    return this.emitted;
+  }
 
   configure(config: DecoderConfig) {
     this.checkNotClosed();
@@ -275,8 +290,13 @@ export function createFakeWebCodecs(options: DecoderOptions = {}) {
     EncodedVideoChunk: FakeEncodedVideoChunk,
     VideoFrame: class extends FakeVideoFrame {
       constructor(source: FakeVideoFrame, init: { displayWidth?: number; displayHeight?: number } = {}) {
-        super(source, liveFrames, init.displayWidth ?? source.displayWidth, init.displayHeight ?? source.displayHeight,
-          source.colorSpace);
+        super(
+          source,
+          liveFrames,
+          init.displayWidth ?? source.displayWidth,
+          init.displayHeight ?? source.displayHeight,
+          source.colorSpace,
+        );
       }
     },
     VideoDecoder: class extends FakeVideoDecoder {

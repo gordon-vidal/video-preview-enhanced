@@ -53,7 +53,10 @@ export interface DecoderChoiceDeps {
 export class DecoderChoice {
   private readonly sessionLink = new LinkSessionMemory();
 
-  constructor(private readonly core: Core, private readonly deps: DecoderChoiceDeps) {}
+  constructor(
+    private readonly core: Core,
+    private readonly deps: DecoderChoiceDeps,
+  ) {}
 
   /** Raw native frames are fine locally and in WSL, too much for SSH and containers. */
   nativeAllowedHere(): boolean {
@@ -70,12 +73,23 @@ export class DecoderChoice {
   private maybeShowDriverNotice(t: Tools, enc: EncoderChoice, nvidiaDriver: string | null | undefined): void {
     if (!enc.driverNotice) return;
     const { center, driverNotice } = this.deps.notices();
-    center.request(driverNotice.request(t, enc.driverNotice, nvidiaDriver, !!enc.hw))
+    center
+      .request(driverNotice.request(t, enc.driverNotice, nvidiaDriver, !!enc.hw))
       .catch((e: unknown) => this.core.log(`driver notice: ${e instanceof Error && e.stack ? e.stack : String(e)}`));
   }
 
-  async transcodeOptions(t: Tools, pr: Probed, c: SettingsConfig, remote: boolean, reprobe = true): Promise<TranscodeOptions | null> {
-    const { modules: { transcodeProbe, remotestream }, state, log } = this.core;
+  async transcodeOptions(
+    t: Tools,
+    pr: Probed,
+    c: SettingsConfig,
+    remote: boolean,
+    reprobe = true,
+  ): Promise<TranscodeOptions | null> {
+    const {
+      modules: { transcodeProbe, remotestream },
+      state,
+      log,
+    } = this.core;
     const hw = await this.deps.machine.machine().catch(() => null);
     const nvidiaDriver = hw && hw.nvidiaDriver;
     const machineTag = this.core.host().machineTag;
@@ -85,17 +99,43 @@ export class DecoderChoice {
     ]);
     if (enc.driverNotice) this.maybeShowDriverNotice(t, enc, nvidiaDriver);
     if (!enc.encoder) return null;
-    const decodeMethod = c.gpuDecoding === false ? 'none'
-      : decide.nativeMethod(remote ? null : this.deps.machine.probeRecordFor(t), pr.video as decide.VideoInfo | null, true, hw).method;
+    const decodeMethod =
+      c.gpuDecoding === false
+        ? 'none'
+        : decide.nativeMethod(
+            remote ? null : this.deps.machine.probeRecordFor(t),
+            pr.video as decide.VideoInfo | null,
+            true,
+            hw,
+          ).method;
     return {
-      encoder: enc.encoder, device: enc.device, cpuEncoder: enc.cpu, audioEncoder, decodeMethod, remote,
+      encoder: enc.encoder,
+      device: enc.device,
+      cpuEncoder: enc.cpu,
+      audioEncoder,
+      decodeMethod,
+      remote,
       // Compare can exhaust simultaneous GPU sessions even when the cached open probe is valid.
-      onEncoderFail: reprobe ? () => transcodeProbe.encoderFailed(t, enc, nvidiaDriver, this.core.host().machineTag) : undefined,
+      onEncoderFail: reprobe
+        ? () => transcodeProbe.encoderFailed(t, enc, nvidiaDriver, this.core.host().machineTag)
+        : undefined,
     };
   }
 
-  async nativeFor(file: string, transport: string, tile: unknown, o: { readonly compare?: boolean } = {}): Promise<ClipDecision | null> {
-    const { vscode, state, log, links, switches, modules: { transcodePolicy, transcodeArgs } } = this.core;
+  async nativeFor(
+    file: string,
+    transport: string,
+    tile: unknown,
+    o: { readonly compare?: boolean } = {},
+  ): Promise<ClipDecision | null> {
+    const {
+      vscode,
+      state,
+      log,
+      links,
+      switches,
+      modules: { transcodePolicy, transcodeArgs },
+    } = this.core;
     const c = this.core.config();
     const remote = this.core.remoteName();
     const rawAllowed = this.nativeAllowedHere();
@@ -111,30 +151,54 @@ export class DecoderChoice {
       const maxStreamHeight = c.nativeMaxAuto ? (remoteLink ? 1080 : decide.FRAME_SERVER_HEIGHT) : c.nativeMaxHeight;
       const viewHeight = (tile as { readonly h?: number } | null | undefined)?.h;
       const decision = transcodePolicy.shouldTranscodeOnOpen({
-        mode: c.transcode, remote, video: pr.video as TranscodeVideo, compare: !!o.compare,
-        maxBitrateMbps: c.transcodeMaxBitrate, viewHeight, toneMap: transcodeArgs.toneMapSupport(t.gpuFilters),
+        mode: c.transcode,
+        remote,
+        video: pr.video as TranscodeVideo,
+        compare: !!o.compare,
+        maxBitrateMbps: c.transcodeMaxBitrate,
+        viewHeight,
+        toneMap: transcodeArgs.toneMapSupport(t.gpuFilters),
       });
       if (decision.action !== 'stream') log(`${name}: live transcode skipped: ${decision.reason}`);
       else {
         const stream = await this.transcodeOptions(t, pr, c, remoteLink, false);
-        log(stream ? `[${name}] decoder: remote stream (${stream.encoder}): ${decision.reason}`
-          : `[${name}] live transcode chosen (${decision.reason}) but no encoder is available: falling back`);
-        if (stream) return { tools: t, probed: decodableProbe(pr), maxHeight: maxStreamHeight, stream } satisfies StreamDecision;
+        log(
+          stream
+            ? `[${name}] decoder: remote stream (${stream.encoder}): ${decision.reason}`
+            : `[${name}] live transcode chosen (${decision.reason}) but no encoder is available: falling back`,
+        );
+        if (stream)
+          return { tools: t, probed: decodableProbe(pr), maxHeight: maxStreamHeight, stream } satisfies StreamDecision;
       }
     }
     if (!rawAllowed) return null;
     const messageMaxHeight = links.nativeHeights(c).message;
-    const maxHeight = transport === 'message' ? messageMaxHeight : c.nativeMaxAuto ? decide.FRAME_SERVER_HEIGHT : c.nativeMaxHeight;
+    const maxHeight =
+      transport === 'message' ? messageMaxHeight : c.nativeMaxAuto ? decide.FRAME_SERVER_HEIGHT : c.nativeMaxHeight;
     const d = decide.decide({
-      setting: c.decoder, remote, trusted: true, tools: t, video: pr.video as decide.VideoInfo | null, probe: this.deps.machine.probeRecordFor(t),
-      hw: this.deps.machine.hw, failed, gpu: c.gpuDecoding, maxHeight,
+      setting: c.decoder,
+      remote,
+      trusted: true,
+      tools: t,
+      video: pr.video as decide.VideoInfo | null,
+      probe: this.deps.machine.probeRecordFor(t),
+      hw: this.deps.machine.hw,
+      failed,
+      gpu: c.gpuDecoding,
+      maxHeight,
       transport: transport === 'message' ? 'message' : 'stream',
     });
     const forced = switches.forcedNativeMethod();
     const method = forced && d.use === 'native' ? forced : d.method;
     log(`[${name}] decoder: ${d.use === 'native' ? `native ffmpeg (${method})` : 'built-in'}: ${d.reason}`);
     return {
-      tools: d.use === 'native' ? t : null, probed: decodableProbe(pr), method, methodGuessed: !!d.guessed, maxHeight, messageMaxHeight, reason: d.reason,
+      tools: d.use === 'native' ? t : null,
+      probed: decodableProbe(pr),
+      method,
+      methodGuessed: !!d.guessed,
+      maxHeight,
+      messageMaxHeight,
+      reason: d.reason,
     };
   }
 
@@ -150,8 +214,17 @@ export class DecoderChoice {
     if (rejectedMedia && c.fsPath) {
       try {
         const st = await fs.promises.stat(c.fsPath);
-        await state.update(decide.FAILED_KEY,
-          decide.addFailed(state.get<decide.FailedList>(decide.FAILED_KEY), c.fsPath, st, String(error || ''), Date.now(), this.build()));
+        await state.update(
+          decide.FAILED_KEY,
+          decide.addFailed(
+            state.get<decide.FailedList>(decide.FAILED_KEY),
+            c.fsPath,
+            st,
+            String(error || ''),
+            Date.now(),
+            this.build(),
+          ),
+        );
         return;
       } catch (e) {
         log(`[${c.label}] could not remember the failed file: ${messageOf(e)}`);
@@ -161,50 +234,97 @@ export class DecoderChoice {
   }
 
   createStream(c: ViewerClip, o: StreamStartOptions): ViewerDecoderOf<StreamRequest> {
-    const { modules: { remotestream, gpuSessions }, switches } = this.core;
+    const {
+      modules: { remotestream, gpuSessions },
+      switches,
+    } = this.core;
     const d = o.decision as StreamDecision;
     const config = this.core.config();
     // The GPU encoder session budget is host-wide: the setting applies to streams started from now on.
     gpuSessions.sessions.setLimit(config.gpuEncoderSessions);
     return new remotestream.EncodedStream({
-      ...d.stream, tools: d.tools, file: c.fsPath, probed: d.probed as EncodedStreamOptions['probed'], hidden: o.hidden, rotation: o.rotation || 0,
-      allowOverlap: false, maxHeight: o.maxHeight, maxKbps: o.maxKbps, fitView: !!o.fitView, allowLinkAdapt: !!d.stream.remote, warm: o.warm !== false,
-      resolution: o.resolution !== undefined ? o.resolution : config.transcodeResolution, stats: switches.debug,
+      ...d.stream,
+      tools: d.tools,
+      file: c.fsPath,
+      probed: d.probed as EncodedStreamOptions['probed'],
+      hidden: o.hidden,
+      rotation: o.rotation || 0,
+      allowOverlap: false,
+      maxHeight: o.maxHeight,
+      maxKbps: o.maxKbps,
+      fitView: !!o.fitView,
+      allowLinkAdapt: !!d.stream.remote,
+      warm: o.warm !== false,
+      resolution: o.resolution !== undefined ? o.resolution : config.transcodeResolution,
+      stats: switches.debug,
       initialLink: d.stream.remote ? this.sessionLink.read() : undefined,
       onLinkUpdate: (snapshot) => this.sessionLink.update(snapshot),
-      post: o.post, log: o.log, onFail: o.onFail,
+      post: o.post,
+      log: o.log,
+      onFail: o.onFail,
     });
   }
 
   /** What a URL source asks of the host: tools, ffprobe, the decoder choice and a native decoder. */
   urlDeps(c: ViewerClip, io: SourceIo): UrlDeps<Tools, UrlInput> {
-    const { vscode, modules: { urlsource, proxy }, links, switches } = this.core;
+    const {
+      vscode,
+      modules: { urlsource, proxy },
+      links,
+      switches,
+    } = this.core;
     const source = c.source as { readonly url?: string } | null | undefined;
     const url = source && source.url;
     const config = (): SettingsConfig => this.core.config();
     const machine = this.deps.machine;
     return {
-      urlsource: urlsource as unknown as UrlSource, netOpts: this.deps.netOpts,
+      urlsource: urlsource as unknown as UrlSource,
+      netOpts: this.deps.netOpts,
       tools: async () => {
         const cfg = config();
-        return cfg.decoder !== 'builtin' && vscode.workspace.isTrusted && this.nativeAllowedHere() ? this.deps.tools.tools() : null;
+        return cfg.decoder !== 'builtin' && vscode.workspace.isTrusted && this.nativeAllowedHere()
+          ? this.deps.tools.tools()
+          : null;
       },
-      probe: async (t, input, signal) => (await Promise.all([ff.probe(t, input, signal), machine.gpusForMethod(t, config())]))[0],
+      probe: async (t, input, signal) =>
+        (await Promise.all([ff.probe(t, input, signal), machine.gpusForMethod(t, config())]))[0],
       ffInput: (info, plan) => {
         const target = info && info.url ? info.url : url || '';
         const h = vscode.workspace.getConfiguration('http');
         const p = proxy.proxyFor(target, { proxy: h.get<string>('proxy') || '', env: process.env });
         const hls = plan as { readonly master?: unknown; readonly variant?: { readonly bandwidth?: number } } | null;
         const variant = hls && hls.master && hls.variant ? { bandwidth: hls.variant.bandwidth } : undefined;
-        return { url: target, proxy: p || undefined, strictSSL: h.get<boolean>('proxyStrictSSL', true) !== false, variant };
+        return {
+          url: target,
+          proxy: p || undefined,
+          strictSSL: h.get<boolean>('proxyStrictSSL', true) !== false,
+          variant,
+        };
       },
       decide: ({ t, pr, stream, forced }) => {
         const cfg = config();
         const video = pr.video as decide.VideoInfo | null | undefined;
-        if (forced) return decide.decide({ setting: 'ffmpeg', trusted: true, tools: t, video, probe: machine.probeRecordFor(t), hw: machine.hw, gpu: cfg.gpuDecoding });
+        if (forced)
+          return decide.decide({
+            setting: 'ffmpeg',
+            trusted: true,
+            tools: t,
+            video,
+            probe: machine.probeRecordFor(t),
+            hw: machine.hw,
+            gpu: cfg.gpuDecoding,
+          });
         return decide.decide({
-          setting: stream && cfg.decoder === 'auto' ? 'ffmpeg' : cfg.decoder, remote: this.core.remoteName(), trusted: true, tools: t, video,
-          probe: machine.probeRecordFor(t), hw: machine.hw, failed: false, gpu: cfg.gpuDecoding, maxHeight: links.nativeHeight(cfg, pr.video as never),
+          setting: stream && cfg.decoder === 'auto' ? 'ffmpeg' : cfg.decoder,
+          remote: this.core.remoteName(),
+          trusted: true,
+          tools: t,
+          video,
+          probe: machine.probeRecordFor(t),
+          hw: machine.hw,
+          failed: false,
+          gpu: cfg.gpuDecoding,
+          maxHeight: links.nativeHeight(cfg, pr.video as never),
           transport: io.transport && io.transport !== 'message' ? 'stream' : 'message',
         });
       },
@@ -212,18 +332,35 @@ export class DecoderChoice {
         const h = links.nativeHeights(config(), pr.video as never);
         const decision = d as decide.Decision;
         return new NativeDecoder({
-          tools: t as DecoderTools, file: null, input, maxHeight: h.stream, messageMaxHeight: h.message, method: decision.method ?? undefined,
-          methodGuessed: !!decision.guessed, probed: pr as ProbeResult, stats: switches.debug, maxQueued: this.deps.nativeQueue(),
-          transport: sink.transport || 'message', origin: sink.origin || null, post: sink.post, postRaw: (m) => sink.postRaw(m as HostToPage), log: sink.log, onFail,
+          tools: t as DecoderTools,
+          file: null,
+          input,
+          maxHeight: h.stream,
+          messageMaxHeight: h.message,
+          method: decision.method ?? undefined,
+          methodGuessed: !!decision.guessed,
+          probed: pr as ProbeResult,
+          stats: switches.debug,
+          maxQueued: this.deps.nativeQueue(),
+          transport: sink.transport || 'message',
+          origin: sink.origin || null,
+          post: sink.post,
+          postRaw: (m) => sink.postRaw(m as HostToPage),
+          log: sink.log,
+          onFail,
         }) as ViewerDecoderOf<DecoderRequest>;
       },
-      firstBytes: this.deps.firstBytes, planText: (plan) => hlsPlanText(plan as never), libavVariant: 'vpe',
+      firstBytes: this.deps.firstBytes,
+      planText: (plan) => hlsPlanText(plan as never),
+      libavVariant: 'vpe',
       builtinOnly: () => config().decoder === 'builtin',
       why: () => {
         const remote = this.core.remoteName();
         if (!vscode.workspace.isTrusted) return 'Native ffmpeg does not run in Restricted Mode (untrusted workspaces).';
-        if (remote && remote !== 'wsl') return `Native ffmpeg is not used in ${remote} windows (frames would cross the connection). Open the URL in a local window.`;
-        if (config().decoder === 'builtin') return 'The decoder setting is "builtin": set videoPreviewEnhanced.decoder to "auto" to use ffmpeg.';
+        if (remote && remote !== 'wsl')
+          return `Native ffmpeg is not used in ${remote} windows (frames would cross the connection). Open the URL in a local window.`;
+        if (config().decoder === 'builtin')
+          return 'The decoder setting is "builtin": set videoPreviewEnhanced.decoder to "auto" to use ffmpeg.';
         return '';
       },
     };

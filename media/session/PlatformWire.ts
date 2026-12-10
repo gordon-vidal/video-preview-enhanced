@@ -1,7 +1,13 @@
 import { decoderFor, type HostToPageRead } from '../wire/hostToPage';
 import { hasKey, isRec, typeOf } from '../wire/schema';
 import type {
-  FolderCarry, HandoffId, OnEndMode, OpenErrorAction, PageEvent, RangeRequestKind, StoredValue,
+  FolderCarry,
+  HandoffId,
+  OnEndMode,
+  OpenErrorAction,
+  PageEvent,
+  RangeRequestKind,
+  StoredValue,
 } from './contracts';
 import { folderRailEventOf, type FolderRailEvent } from './FolderRailWire';
 import { gotoLinkOf } from './OpenLink';
@@ -12,11 +18,18 @@ import { hostSubtitleFilesOf } from './subtitles/TrackCatalog';
 export type PlatformWire =
   | { readonly type: 'event'; readonly event: PageEvent }
   | { readonly type: 'rail'; readonly event: FolderRailEvent }
-  | { readonly type: 'handoff'; readonly id: HandoffId; readonly carry: FolderCarry | null; readonly fromAutoNext: boolean }
+  | {
+      readonly type: 'handoff';
+      readonly id: HandoffId;
+      readonly carry: FolderCarry | null;
+      readonly fromAutoNext: boolean;
+    }
   | { readonly type: 'handoffCancel'; readonly id: HandoffId };
 
 /** `wire` null: the platform's message, malformed or with nothing to do; it goes nowhere else. */
-export type PlatformWireResult = { readonly owned: false } | { readonly owned: true; readonly wire: PlatformWire | null };
+export type PlatformWireResult =
+  | { readonly owned: false }
+  | { readonly owned: true; readonly wire: PlatformWire | null };
 
 const ON_END: readonly OnEndMode[] = ['off', 'loop', 'next'];
 const event = (e: PageEvent): PlatformWire => ({ type: 'event', event: e });
@@ -57,7 +70,8 @@ const DECODERS = {
     return event({ type: 'exportGrab', id: m.id, frame: m.frame, clipId: m.clipId || null });
   }),
   abQuery: decoderFor('abQuery', (m) =>
-    event({ type: 'abQuery', then: (hasKey(RANGE_THEN, m.then) && RANGE_THEN[m.then]) || 'exportRange' })),
+    event({ type: 'abQuery', then: (hasKey(RANGE_THEN, m.then) && RANGE_THEN[m.then]) || 'exportRange' }),
+  ),
   exportEnd: decoderFor('exportEnd', () => null),
   railHandoff: decoderFor('railHandoff', (m) => {
     const id = handoffIdOf(m.id);
@@ -73,12 +87,18 @@ const DECODERS = {
     return e ? { type: 'rail', event: e } : null;
   },
   fullscreenConfirm: decoderFor('fullscreenConfirm', (m) =>
-    (m.pending === undefined ? null : event({ type: 'fullscreenConfirm', pending: m.pending }))),
+    m.pending === undefined ? null : event({ type: 'fullscreenConfirm', pending: m.pending }),
+  ),
   setVisible: decoderFor('setVisible', (m) =>
-    (m.visible === undefined ? null : event({ type: 'visibility', visible: m.visible, active: m.active !== false }))),
+    m.visible === undefined ? null : event({ type: 'visibility', visible: m.visible, active: m.active !== false }),
+  ),
   frameCache: decoderFor('frameCache', (m) => (m.mb === undefined ? null : event({ type: 'frameCache', mb: m.mb }))),
-  hideReducedResNotice: decoderFor('hideReducedResNotice', () => event({ type: 'noticeDismissed', kind: 'reducedRes' })),
-  hideSlowPlaybackNotice: decoderFor('hideSlowPlaybackNotice', () => event({ type: 'noticeDismissed', kind: 'slowPlayback' })),
+  hideReducedResNotice: decoderFor('hideReducedResNotice', () =>
+    event({ type: 'noticeDismissed', kind: 'reducedRes' }),
+  ),
+  hideSlowPlaybackNotice: decoderFor('hideSlowPlaybackNotice', () =>
+    event({ type: 'noticeDismissed', kind: 'slowPlayback' }),
+  ),
   status: decoderFor('status', (m) => (m.text === undefined ? null : event({ type: 'openStatus', text: m.text }))),
   error: decoderFor('error', (m) => {
     if (m.message === undefined) return null;

@@ -68,8 +68,14 @@ export interface EncoderStore {
 export function renderNodes(platform: string = process.platform): string[] {
   if (platform !== 'linux') return [];
   try {
-    return fs.readdirSync('/dev/dri').filter((f) => /^renderD\d+$/.test(f)).sort().map((f) => `/dev/dri/${f}`);
-  } catch { return []; }
+    return fs
+      .readdirSync('/dev/dri')
+      .filter((f) => /^renderD\d+$/.test(f))
+      .sort()
+      .map((f) => `/dev/dri/${f}`);
+  } catch {
+    return [];
+  }
 }
 
 export function platformEncoders(platform: string = process.platform): string[] {
@@ -91,9 +97,9 @@ export function parseNvencDriverError(stderr: string | null | undefined): NvencD
   const drv = /minimum required Nvidia driver[^0-9]*([\d.]+)/i.exec(s);
   if (!api && !drv && !/does not support the required nvenc API/i.test(s)) return null;
   return {
-    requiredApi: api ? api[1] ?? null : null,
-    foundApi: api ? api[2] ?? null : null,
-    minDriver: drv ? drv[1] ?? null : null,
+    requiredApi: api ? (api[1] ?? null) : null,
+    foundApi: api ? (api[2] ?? null) : null,
+    minDriver: drv ? (drv[1] ?? null) : null,
   };
 }
 
@@ -113,9 +119,23 @@ export async function probeEncoder(ffmpeg: string, run: RunTool, opts: ProbeOpti
     for (const device of enc === 'h264_vaapi' ? nodes : [undefined]) {
       const fr = encoderFrame(enc, device);
       const args = [
-        '-hide_banner', '-nostdin', '-v', 'error', ...fr.pre,
-        '-f', 'lavfi', '-i', 'color=s=256x256:r=30:d=0.2',
-        '-vf', fr.vf, ...encoderArgs(enc, 30), '-frames:v', '3', '-f', 'null', '-',
+        '-hide_banner',
+        '-nostdin',
+        '-v',
+        'error',
+        ...fr.pre,
+        '-f',
+        'lavfi',
+        '-i',
+        'color=s=256x256:r=30:d=0.2',
+        '-vf',
+        fr.vf,
+        ...encoderArgs(enc, 30),
+        '-frames:v',
+        '3',
+        '-f',
+        'null',
+        '-',
       ];
       const r = await run(ffmpeg, args, 8000);
       const ok = r.code === 0;
@@ -157,21 +177,34 @@ export const ENCODER_CACHE_VER = 2; // bump to ignore legacy unversioned noGpu r
 const ENCODER_RETRY_MS = 60000;
 
 /** `machine`: HostContext.machineTag, so WSL distros and remotes sharing a hostname keep their own encoder. */
-export function encoderCacheKey(tools: EncoderTools, nvidiaDriver?: string | null, machine: string = os.hostname()): string {
+export function encoderCacheKey(
+  tools: EncoderTools,
+  nvidiaDriver?: string | null,
+  machine: string = os.hostname(),
+): string {
   return `${machine}|${tools.ffmpeg}|${tools.version || ''}${nvidiaDriver ? `|nv:${nvidiaDriver}` : ''}`;
 }
 
 const isCpu = (encoder: string | null | undefined): boolean => !!encoder && CPU_ENCODERS.includes(encoder);
 
-export async function encoderFor(tools: EncoderTools, run: RunTool, store: EncoderStore | null | undefined,
-  log: (msg: string) => void = () => {}, opts: EncoderForOptions = {}): Promise<EncoderChoice> {
+export async function encoderFor(
+  tools: EncoderTools,
+  run: RunTool,
+  store: EncoderStore | null | undefined,
+  log: (msg: string) => void = () => {},
+  opts: EncoderForOptions = {},
+): Promise<EncoderChoice> {
   const forced = process.env['VPE_RS_ENCODER'];
   if (forced) return { encoder: forced, hw: !CPU_ENCODERS.includes(forced), cpu: 'libx264', driverNotice: null };
   const key = encoderCacheKey(tools, opts.nvidiaDriver, opts.machine);
   const cached = encoderMem.get(key);
   if (cached && cached.until > Date.now()) return cached.result;
   const saved = !cached && store ? (store.get(ENCODER_KEY) || {})[key] : undefined;
-  if (saved && saved.v === ENCODER_CACHE_VER && (saved.noGpu || (!!saved.encoder && GPU_ENCODERS.includes(saved.encoder)))) {
+  if (
+    saved &&
+    saved.v === ENCODER_CACHE_VER &&
+    (saved.noGpu || (!!saved.encoder && GPU_ENCODERS.includes(saved.encoder)))
+  ) {
     const rec: EncoderChoice = { ...saved, hw: !!saved.encoder && !isCpu(saved.encoder) };
     encoderMem.set(key, ProbeEntry.settled(rec));
     return rec;
@@ -179,16 +212,33 @@ export async function encoderFor(tools: EncoderTools, run: RunTool, store: Encod
   const entry = new ProbeEntry(async (self) => {
     const t0 = Date.now();
     let r: EncoderProbe;
-    try { r = await probeEncoder(tools.ffmpeg, run, opts); } catch (e) {
-      log(`live transcode encoder probe on ${os.hostname()} failed: ${(e as Error).message}; no encoder available for this stream`);
+    try {
+      r = await probeEncoder(tools.ffmpeg, run, opts);
+    } catch (e) {
+      log(
+        `live transcode encoder probe on ${os.hostname()} failed: ${(e as Error).message}; no encoder available for this stream`,
+      );
       self.until = 0;
       return { encoder: null, hw: false, cpu: null, driverNotice: null };
     }
-    log(`remote stream encoder on ${os.hostname()}: ${r.encoder || 'none'}${r.device ? ` (${r.device})` : ''}, tested in ${Date.now() - t0} ms${r.tried.length ? `: ${r.tried.map((x) => `${x.encoder}${x.device ? ` ${x.device}` : ''} ${x.ok ? 'ok' : `failed (${x.error})`}`).join('; ')}` : ''}`);
-    const rec: EncoderChoice = { v: ENCODER_CACHE_VER, encoder: r.encoder, hw: r.hw, device: r.device, cpu: r.cpu, driverNotice: r.driverNotice || null, at: Date.now() };
+    log(
+      `remote stream encoder on ${os.hostname()}: ${r.encoder || 'none'}${r.device ? ` (${r.device})` : ''}, tested in ${Date.now() - t0} ms${r.tried.length ? `: ${r.tried.map((x) => `${x.encoder}${x.device ? ` ${x.device}` : ''} ${x.ok ? 'ok' : `failed (${x.error})`}`).join('; ')}` : ''}`,
+    );
+    const rec: EncoderChoice = {
+      v: ENCODER_CACHE_VER,
+      encoder: r.encoder,
+      hw: r.hw,
+      device: r.device,
+      cpu: r.cpu,
+      driverNotice: r.driverNotice || null,
+      at: Date.now(),
+    };
     self.choice = rec;
     if (!r.encoder || isCpu(r.encoder)) {
-      if (r.tried.length) { self.until = Date.now() + ENCODER_RETRY_MS; return rec; }
+      if (r.tried.length) {
+        self.until = Date.now() + ENCODER_RETRY_MS;
+        return rec;
+      }
       rec.noGpu = true;
     }
     if (store) {
@@ -196,7 +246,11 @@ export async function encoderFor(tools: EncoderTools, run: RunTool, store: Encod
       all[key] = rec;
       const keys = Object.keys(all).sort((a, b) => (all[b]?.at || 0) - (all[a]?.at || 0));
       for (const k of keys.slice(20)) delete all[k];
-      try { await store.update(ENCODER_KEY, all); } catch { /* best effort: the next window probes again */ }
+      try {
+        await store.update(ENCODER_KEY, all);
+      } catch {
+        /* best effort: the next window probes again */
+      }
     }
     return rec;
   });
@@ -205,8 +259,12 @@ export async function encoderFor(tools: EncoderTools, run: RunTool, store: Encod
 }
 
 // A CPU fallback is kept only in memory, so both places are read.
-export function knownDriverNotice(tools: EncoderTools | null | undefined, store: EncoderStore | null | undefined,
-  nvidiaDriver?: string | null, machine?: string): NvencDriverError | null {
+export function knownDriverNotice(
+  tools: EncoderTools | null | undefined,
+  store: EncoderStore | null | undefined,
+  nvidiaDriver?: string | null,
+  machine?: string,
+): NvencDriverError | null {
   if (!tools) return null;
   const key = encoderCacheKey(tools, nvidiaDriver, machine);
   const mem = encoderMem.get(key);
@@ -215,7 +273,12 @@ export function knownDriverNotice(tools: EncoderTools | null | undefined, store:
 }
 
 /** A runtime failure can be input-specific. Reprobe on next open. */
-export function encoderFailed(tools: EncoderTools, choice: EncoderChoice | null | undefined, nvidiaDriver?: string | null, machine?: string): void {
+export function encoderFailed(
+  tools: EncoderTools,
+  choice: EncoderChoice | null | undefined,
+  nvidiaDriver?: string | null,
+  machine?: string,
+): void {
   const entry = encoderMem.get(encoderCacheKey(tools, nvidiaDriver, machine));
   if (entry && entry.choice === choice) entry.until = 0;
 }

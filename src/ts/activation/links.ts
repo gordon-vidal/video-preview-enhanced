@@ -18,7 +18,10 @@ export interface LinksDeps {
 export class Links {
   private readonly pendingGoto = new Map<string, { readonly g: GotoTarget; readonly until: number }>();
 
-  constructor(private readonly core: Core, private readonly deps: LinksDeps) {}
+  constructor(
+    private readonly core: Core,
+    private readonly deps: LinksDeps,
+  ) {}
 
   /** The frame a link asked for, when this file's viewer is the one the link opened. */
   takeGoto(key: string): GotoTarget | null {
@@ -30,7 +33,9 @@ export class Links {
   private resolveTarget(rawTarget: LinkUri): { readonly target: vs.Uri } | { readonly error: string } {
     const target = this.core.links.localTarget(rawTarget) as vs.Uri | null;
     if (!target) {
-      return { error: `Video Preview: this frame link is for ${rawTarget.authority || 'another machine'}. Open it in a window connected there.` };
+      return {
+        error: `Video Preview: this frame link is for ${rawTarget.authority || 'another machine'}. Open it in a window connected there.`,
+      };
     }
     // Links come from anywhere (a chat, a web page): only video files on a real file
     // system, never a share on another machine (opening \\host\share reaches out to it).
@@ -48,19 +53,33 @@ export class Links {
     if (link.path === '/compare') {
       const parsed = links.parseCompareLink(link.query);
       if (!parsed || parsed.targets.length < 2) {
-        fireAndLog(vscode.window.showWarningMessage('Video Preview: a compare link needs at least two video files.'), 'toast', log);
+        fireAndLog(
+          vscode.window.showWarningMessage('Video Preview: a compare link needs at least two video files.'),
+          'toast',
+          log,
+        );
         return;
       }
       const targets: vs.Uri[] = [];
       for (const raw of parsed.targets) {
         const r = this.resolveTarget(raw);
-        if ('error' in r) { fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log); return; }
+        if ('error' in r) {
+          fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log);
+          return;
+        }
         targets.push(r.target);
       }
-      const goto = parsed.goto || parsed.mode ? { ...(parsed.goto || {}), ...(parsed.mode ? { mode: parsed.mode } : {}) } : null;
+      const goto =
+        parsed.goto || parsed.mode ? { ...(parsed.goto || {}), ...(parsed.mode ? { mode: parsed.mode } : {}) } : null;
       const keys = targets.slice(0, this.deps.maxVideos()).map(fileKey);
-      const open = viewers.list().find((v) => !v.disposed && v.session.clips.length === keys.length
-        && v.session.clips.every((c, i) => c.uri && fileKey(c.uri) === keys[i]));
+      const open = viewers
+        .list()
+        .find(
+          (v) =>
+            !v.disposed &&
+            v.session.clips.length === keys.length &&
+            v.session.clips.every((c, i) => c.uri && fileKey(c.uri) === keys[i]),
+        );
       if (open) {
         open.panel.reveal?.();
         if (goto) open.goto(goto);
@@ -71,10 +90,16 @@ export class Links {
     }
     if (link.path !== '/open') return;
     const parsed = links.parseLink(link.query);
-    if (!parsed) { fireAndLog(vscode.window.showWarningMessage('Video Preview: the link names no file.'), 'toast', log); return; }
+    if (!parsed) {
+      fireAndLog(vscode.window.showWarningMessage('Video Preview: the link names no file.'), 'toast', log);
+      return;
+    }
     const { goto: g } = parsed;
     const r = this.resolveTarget(parsed.target);
-    if ('error' in r) { fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log); return; }
+    if ('error' in r) {
+      fireAndLog(vscode.window.showWarningMessage(r.error), 'toast', log);
+      return;
+    }
     const { target } = r;
     const key = target.with({ fragment: '' }).toString();
     const open = viewers.viewerOf(target);

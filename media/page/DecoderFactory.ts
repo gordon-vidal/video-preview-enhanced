@@ -2,7 +2,15 @@ import type { AudioContextLike, AudioLease, SharedAudioContext, WorkletGlobals }
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { isSequence } from './clipSpecs';
 import type {
-  ClipSpec, CreateEngine, CreatePlayer, EngineHostFactory, FramePlayerApi, PageConfig, PageDecoder, PlayerHooks, TileRenderers,
+  ClipSpec,
+  CreateEngine,
+  CreatePlayer,
+  EngineHostFactory,
+  FramePlayerApi,
+  PageConfig,
+  PageDecoder,
+  PlayerHooks,
+  TileRenderers,
 } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 import { isRec } from '../wire/schema';
@@ -31,7 +39,11 @@ export class DecoderFactory {
 
   /** null without engine.js and frame-player.js (Node). */
   static create(
-    widgets: WidgetLookup, doc: Document | null, vscode: VsCodeApi, cfg: PageConfig, engineHostOf?: EngineHostFactory,
+    widgets: WidgetLookup,
+    doc: Document | null,
+    vscode: VsCodeApi,
+    cfg: PageConfig,
+    engineHostOf?: EngineHostFactory,
   ): DecoderFactory | null {
     const createEngine = widgets.global('createEngine');
     const FP = widgets.get('VpeFramePlayer');
@@ -39,8 +51,17 @@ export class DecoderFactory {
     const d = doc || widgets.global('document');
     if ((typeof createEngine !== 'function' && !frames) || !d) return null;
     const P = widgets.global('VpePlatform');
-    const hostOf = engineHostOf ?? (P ? (_clip: ClipSpec, o: Parameters<EngineHostFactory>[1]) => new P.VsCodeEngineHost(o) : null);
-    return new DecoderFactory(d, vscode, cfg, typeof createEngine === 'function' ? createEngine : null, frames, hostOf, widgets);
+    const hostOf =
+      engineHostOf ?? (P ? (_clip: ClipSpec, o: Parameters<EngineHostFactory>[1]) => new P.VsCodeEngineHost(o) : null);
+    return new DecoderFactory(
+      d,
+      vscode,
+      cfg,
+      typeof createEngine === 'function' ? createEngine : null,
+      frames,
+      hostOf,
+      widgets,
+    );
   }
 
   sharedContexts(): number {
@@ -73,33 +94,45 @@ export class DecoderFactory {
     const envTag = {
       ...(cfg.page !== undefined ? { page: cfg.page } : {}),
       ...(cfg.boot !== undefined ? { boot: cfg.boot } : {}),
-      key: clip.id, clipId: clip.id,
+      key: clip.id,
+      clipId: clip.id,
     };
     // Decoder traffic bypasses the controller: straight to the host, tagged with the clip.
     const tagged: VsCodeApi = {
       postMessage: (m: unknown) => this.vscode.postMessage({ ...(isRec(m) ? m : {}), ...envTag }),
-      getState: () => ({}), setState() {},
+      getState: () => ({}),
+      setState() {},
     };
     if (this.frames && isSequence(clip, cfg)) return this.framePlayer(clip, cv, tagged, hooks);
     if (!this.createEngine || !this.engineHostOf) return null;
     const engineHost = this.engineHostOf(clip, { channel: tagged, page: cfg.page, log: hooks.log });
     const tiles = this.tiles;
     const eng = this.createEngine({
-      page: cfg.page, debug: !!cfg.debug, canvas: cv, clock: hooks.clock, host: engineHost,
+      page: cfg.page,
+      debug: !!cfg.debug,
+      canvas: cv,
+      clock: hooks.clock,
+      host: engineHost,
       log: hooks.log,
       showMessage: (msg: unknown, hint: unknown) => hooks.showMessage(msg, hint),
       toast: (text: unknown, ms: unknown) => hooks.toast(text, ms),
-      getState: () => ({}), setMuteUi: (blocked: boolean) => hooks.onAudioBlocked(blocked),
-      onReady: () => hooks.onReady(), onMeta: () => hooks.onMeta(), wake: () => hooks.wake(),
+      getState: () => ({}),
+      setMuteUi: (blocked: boolean) => hooks.onAudioBlocked(blocked),
+      onReady: () => hooks.onReady(),
+      onMeta: () => hooks.onMeta(),
+      wake: () => hooks.wake(),
       onEnded: (_p: unknown, info: Parameters<PlayerHooks['onEnded']>[0]) => hooks.onEnded(info),
-      onTracks: (pl: PageDecoder) => { if (typeof hooks.onTracks === 'function') hooks.onTracks(pl); },
+      onTracks: (pl: PageDecoder) => {
+        if (typeof hooks.onTracks === 'function') hooks.onTracks(pl);
+      },
       isClock: () => (typeof hooks.isClock === 'function' ? hooks.isClock() : true),
       isPriority: () => (typeof hooks.isPriority === 'function' ? hooks.isPriority() : true),
       tileCount: () => (typeof hooks.tileCount === 'function' ? hooks.tileCount() : 1),
       audio: () => this.audioLease(),
       ...(tiles ? { createRenderer: (R: unknown) => tiles.create(R, cv) } : {}),
     });
-    const meta = isRec(clip['meta']) ? clip['meta']
+    const meta = isRec(clip['meta'])
+      ? clip['meta']
       : { size: clip.size || 0, duration: clip.duration || 0, label: clip.name || '', native: !!clip['native'] };
     const p = new eng.LibavPlayer(meta, { ...(cfg.engine || {}), rotation: Number(clip['rotation']) || 0 });
     p.engineHost = engineHost;
@@ -108,18 +141,31 @@ export class DecoderFactory {
     return p;
   }
 
-  private framePlayer(clip: ClipSpec, cv: HTMLCanvasElement, tagged: VsCodeApi, hooks: PlayerHooks): PageDecoder | null {
+  private framePlayer(
+    clip: ClipSpec,
+    cv: HTMLCanvasElement,
+    tagged: VsCodeApi,
+    hooks: PlayerHooks,
+  ): PageDecoder | null {
     const fps = Number(clip.fps) || 0;
     const frames = Number(clip.frames) || 0;
-    const meta = clip['frameMeta'] || (fps > 0 && frames > 0
-      ? { frames, fps, ...(clip.width ? { width: clip.width, height: clip.height } : {}) } : null);
+    const meta =
+      clip['frameMeta'] ||
+      (fps > 0 && frames > 0
+        ? { frames, fps, ...(clip.width ? { width: clip.width, height: clip.height } : {}) }
+        : null);
     if (!meta || !this.frames) return null;
     const FramePlayer = this.frames.createFramePlayer({
-      canvas: cv, vscode: tagged, log: hooks.log, clock: hooks.clock,
+      canvas: cv,
+      vscode: tagged,
+      log: hooks.log,
+      clock: hooks.clock,
       showMessage: (text: unknown) => hooks.showMessage(text),
       onAudioBlocked: hooks.onAudioBlocked,
-      getRate: () => hooks.getRate(), getLoop: () => hooks.getLoop(),
-      getMuted: () => hooks.getMuted(), getVolume: () => hooks.getVolume(),
+      getRate: () => hooks.getRate(),
+      getLoop: () => hooks.getLoop(),
+      getMuted: () => hooks.getMuted(),
+      getVolume: () => hooks.getVolume(),
       onEnded: (_p: unknown, info: Parameters<PlayerHooks['onEnded']>[0]) => hooks.onEnded(info),
     });
     const fp = new FramePlayer(meta, clip['wav']);

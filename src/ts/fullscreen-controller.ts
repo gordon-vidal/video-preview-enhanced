@@ -45,12 +45,17 @@ export class FullscreenController {
   private disposed = false;
   private readonly events: Disposable[];
 
-  constructor(private readonly workbench: WorkbenchPort, private readonly report: (error: unknown) => void) {
+  constructor(
+    private readonly workbench: WorkbenchPort,
+    private readonly report: (error: unknown) => void,
+  ) {
     this.events = [
       workbench.onChange(() => this.enqueue(() => this.reconcile())),
-      workbench.onSavedChange(() => this.enqueue(async () => {
-        if (!workbench.getGlobal(SAVED)) this.setViewer(undefined);
-      })),
+      workbench.onSavedChange(() =>
+        this.enqueue(async () => {
+          if (!workbench.getGlobal(SAVED)) this.setViewer(undefined);
+        }),
+      ),
     ];
   }
 
@@ -111,9 +116,11 @@ export class FullscreenController {
   }
 
   private enqueue(action: () => Promise<void>): Promise<void> {
-    this.queue = this.queue.then(async () => {
-      if (!this.disposed) await action();
-    }).catch(this.report);
+    this.queue = this.queue
+      .then(async () => {
+        if (!this.disposed) await action();
+      })
+      .catch(this.report);
     return this.queue;
   }
 
@@ -150,7 +157,9 @@ export class FullscreenController {
         if (this.workbench.getGlobal(SAVED)) return;
       }
       if (!this.workbench.getGlobal(SAVED)) {
-        const snapshot: Snapshot = Object.fromEntries(SETTINGS.map((key) => [key, this.workbench.getGlobal(key) ?? null]));
+        const snapshot: Snapshot = Object.fromEntries(
+          SETTINGS.map((key) => [key, this.workbench.getGlobal(key) ?? null]),
+        );
         await this.workbench.updateGlobal(SAVED, snapshot);
       }
       for (const key of SETTINGS) {

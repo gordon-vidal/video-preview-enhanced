@@ -73,8 +73,12 @@ const LAYOUTS: readonly LayoutMode[] = ['grid', 'spotlight', 'split'];
 const layoutOf = (mode: string | undefined): LayoutMode | null => LAYOUTS.find((l) => l === mode) ?? null;
 
 function savedSecondsOf(v: unknown): number | null {
-  const n = typeof v === 'number' ? v
-    : typeof v === 'object' && v !== null && typeof (v as { t?: unknown }).t === 'number' ? (v as { t: number }).t : NaN;
+  const n =
+    typeof v === 'number'
+      ? v
+      : typeof v === 'object' && v !== null && typeof (v as { t?: unknown }).t === 'number'
+        ? (v as { t: number }).t
+        : NaN;
   return Number.isFinite(n) ? n : null;
 }
 
@@ -99,8 +103,12 @@ export class StartTarget implements IStartTarget {
     this.clock = deps.clock;
   }
 
-  get linked(): boolean { return this.link !== null; }
-  get landed(): boolean { return this.done; }
+  get linked(): boolean {
+    return this.link !== null;
+  }
+  get landed(): boolean {
+    return this.done;
+  }
 
   autoplayWait(shownMs: number): number {
     if (this.link) return Infinity;
@@ -151,7 +159,11 @@ export class StartTarget implements IStartTarget {
     const frame = seconds === null ? null : resumeFrame(seconds, clip);
     if (seconds === null || frame === null) return { kind: 'start' };
     this.session.execute({ type: 'seekFrame', frame });
-    this.session.execute({ type: 'showToast', text: `Resumed at ${formatClock(seconds)} (Home: start)`, ms: RESUME_TOAST_MS });
+    this.session.execute({
+      type: 'showToast',
+      text: `Resumed at ${formatClock(seconds)} (Home: start)`,
+      ms: RESUME_TOAST_MS,
+    });
     return { kind: 'resume', frame, seconds };
   }
 
@@ -160,7 +172,10 @@ export class StartTarget implements IStartTarget {
     if (frame === null) return { kind: 'start' };
     this.session.execute({ type: 'pause' });
     this.session.execute({ type: 'seekFrame', frame });
-    this.session.execute({ type: 'showToast', text: link.kind === 'time' ? formatClock(link.seconds) : `Frame ${frame + 1}` });
+    this.session.execute({
+      type: 'showToast',
+      text: link.kind === 'time' ? formatClock(link.seconds) : `Frame ${frame + 1}`,
+    });
     return { kind: 'link', frame };
   }
 
@@ -182,7 +197,7 @@ function resumeFrame(seconds: number, clip: StartClip): number | null {
 
 /** A time link lands on the picture showing at that time, not the nearest one. */
 function linkFrame(link: OpenLink, clip: StartClip): number | null {
-  const raw = link.kind === 'frame' ? link.frame
-    : link.kind === 'time' ? Math.floor(link.seconds * clip.fps + 1e-6) : NaN;
+  const raw =
+    link.kind === 'frame' ? link.frame : link.kind === 'time' ? Math.floor(link.seconds * clip.fps + 1e-6) : NaN;
   return Number.isFinite(raw) ? Math.max(0, Math.min(clip.frames - 1, Math.round(raw))) : null;
 }

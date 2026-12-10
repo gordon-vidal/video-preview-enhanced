@@ -45,7 +45,11 @@ export interface SeekPlanner {
 }
 
 /** Holds the newest target while a paused decoder still decodes: each restart drops the frames decoded so far. */
-export function createSeekPlanner(o: { clock: Clock; holdMaxMs?: number; onLanded?: (e: Landed) => void }): SeekPlanner {
+export function createSeekPlanner(o: {
+  clock: Clock;
+  holdMaxMs?: number;
+  onLanded?: (e: Landed) => void;
+}): SeekPlanner {
   const holdMax = o.holdMaxMs ?? HOLD_MAX_MS;
   let gen = 0;
   let landedGen = 0;
@@ -152,7 +156,9 @@ export function landingDecision(ctx: LandingContext, p: PictureInfo): LandingDec
   if (ctx.holding && relation > 0 && !((ctx.land || 0) > 0 && !ctx.playing)) return { kind: 'show', picture: 'held' };
   // Paused, show a picture past the target: tick never draws a frame more than a quarter frame ahead of the target.
   const f = 1 / ((ctx.playbackFps ?? ctx.timing.fps) || FALLBACK_FPS);
-  return !ctx.playing && p.t > ctx.target + 0.25 * f ? { kind: 'show', picture: 'this', clockTo: p.t } : { kind: 'show', picture: 'this' };
+  return !ctx.playing && p.t > ctx.target + 0.25 * f
+    ? { kind: 'show', picture: 'this', clockTo: p.t }
+    : { kind: 'show', picture: 'this' };
 }
 
 export function onPicture(ctx: LandingContext, p: PictureInfo): 'show' | 'wait' | 'drop' {
@@ -172,8 +178,14 @@ export interface PreviewState {
 /** A quick picture of the pending seek's own target is on stage and no full picture has replaced it. */
 export function previewReady(s: PreviewState): boolean {
   const q = s.quickStats?.last;
-  return !!q && q.gen === s.gen && q.shownCount === (s.shownCount || 0) && !s.playing && s.seekTarget !== null
-    && Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || FALLBACK_FPS);
+  return (
+    !!q &&
+    q.gen === s.gen &&
+    q.shownCount === (s.shownCount || 0) &&
+    !s.playing &&
+    s.seekTarget !== null &&
+    Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || FALLBACK_FPS)
+  );
 }
 
 export function seekStart(t: number, { picture }: { picture: boolean }) {

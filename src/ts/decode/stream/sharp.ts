@@ -16,26 +16,60 @@ export function sharp(s: StreamView, m: SharpRequest): void {
   const id = m.id;
   const fps = s.fps;
   const no = (error: string): void => s.post({ type: 'sharpFrame', id, done: true, error });
-  if (s.disposed || s.failed || s.hidden || !s.pr || !s.pr.video || !(fps > 0)) { no('unavailable'); return; }
-  if (s.playing) { no('playing'); return; }
-  if (s.pipelineMode === 'direct-stream' || s.useDirectStream()) { no('direct stream'); return; }
+  if (s.disposed || s.failed || s.hidden || !s.pr || !s.pr.video || !(fps > 0)) {
+    no('unavailable');
+    return;
+  }
+  if (s.playing) {
+    no('playing');
+    return;
+  }
+  if (s.pipelineMode === 'direct-stream' || s.useDirectStream()) {
+    no('direct stream');
+    return;
+  }
   const t = Math.max(0, Math.floor(Number(m.t) * fps + 1e-6)) / fps;
   const gpu = isGpuEncoder(s.encoder);
   let proc: FfmpegProc | null = null;
   let preempted = false;
-  const token = gpu ? s.gpu.acquireShort('sharp', { preempt: () => { preempted = true; s.stopProcess(proc); } }) : null;
+  const token = gpu
+    ? s.gpu.acquireShort('sharp', {
+        preempt: () => {
+          preempted = true;
+          s.stopProcess(proc);
+        },
+      })
+    : null;
   // Every session held (7-8 paused Compare tiles): one picture encodes on the CPU in well under a second.
   const onCpu = gpu && !token && !!s.cpuEncoder && s.allowSoftwareFallback;
-  if (gpu && !token && !onCpu) { no('busy'); return; }
+  if (gpu && !token && !onCpu) {
+    no('busy');
+    return;
+  }
   if (onCpu) s.log(`remote stream: sharp frame with ${s.cpuEncoder}: every GPU encoder session is in use`);
   // args() records the pipeline on this stream: the sharp frame must not change what the live stream reports.
-  const keep = { mode: s.pipelineMode, tonemap: s.tonemapKind, gpuDecode: s.gpuDecode, encoder: s.encoder, decodeMethod: s.decodeMethod, device: s.device };
+  const keep = {
+    mode: s.pipelineMode,
+    tonemap: s.tonemapKind,
+    gpuDecode: s.gpuDecode,
+    encoder: s.encoder,
+    decodeMethod: s.decodeMethod,
+    device: s.device,
+  };
   const size = s.inspectSize();
   let argv: string[];
   try {
-    if (onCpu) { s.encoder = String(s.cpuEncoder); s.decodeMethod = 'none'; s.device = undefined; }
+    if (onCpu) {
+      s.encoder = String(s.cpuEncoder);
+      s.decodeMethod = 'none';
+      s.device = undefined;
+    }
     argv = s.args(t, false, { sharp: true, size });
-  } catch (e) { s.gpu.release(token); no(messageOf(e)); return; } finally {
+  } catch (e) {
+    s.gpu.release(token);
+    no(messageOf(e));
+    return;
+  } finally {
     s.pipelineMode = keep.mode;
     s.tonemapKind = keep.tonemap;
     s.gpuDecode = keep.gpuDecode;
@@ -44,9 +78,25 @@ export function sharp(s: StreamView, m: SharpRequest): void {
     s.device = keep.device;
   }
   limitFrames(argv, 1);
-  const job: SharpJob = { id, t, proc: null, chunks: [], data: null, sent: 0, waiting: true, ended: false,
-    failed: '', t0: s.hostClock.now(), token, w: size.w, h: size.h, level: defaultCodecLevel(size.w, size.h, fps),
-    cpuSlot: null, cpuJob: null, releaseCpu: null };
+  const job: SharpJob = {
+    id,
+    t,
+    proc: null,
+    chunks: [],
+    data: null,
+    sent: 0,
+    waiting: true,
+    ended: false,
+    failed: '',
+    t0: s.hostClock.now(),
+    token,
+    w: size.w,
+    h: size.h,
+    level: defaultCodecLevel(size.w, size.h, fps),
+    cpuSlot: null,
+    cpuJob: null,
+    releaseCpu: null,
+  };
   s.sharping = job;
   const releaseCpu = (): void => {
     if (job.cpuSlot !== 'running') return;
@@ -55,9 +105,14 @@ export function sharp(s: StreamView, m: SharpRequest): void {
   };
   job.releaseCpu = releaseCpu;
   const startProc = (): void => {
-    if (s.sharping !== job || s.disposed) { releaseCpu(); return; }
+    if (s.sharping !== job || s.disposed) {
+      releaseCpu();
+      return;
+    }
     let child: FfmpegProc;
-    try { child = s.spawnJob(argv); } catch (e) {
+    try {
+      child = s.spawnJob(argv);
+    } catch (e) {
       s.gpu.release(token);
       releaseCpu();
       if (s.sharping === job) s.sharping = null;
@@ -67,9 +122,15 @@ export function sharp(s: StreamView, m: SharpRequest): void {
     proc = child;
     job.proc = child;
     let err = '';
-    child.on('error', (e) => { err += String(e); });
-    child.stderr?.on('data', (d) => { err = (err + String(d)).slice(-500); });
-    child.stdout.on('data', (d) => { job.chunks.push(d); });
+    child.on('error', (e) => {
+      err += String(e);
+    });
+    child.stderr?.on('data', (d) => {
+      err = (err + String(d)).slice(-500);
+    });
+    child.stdout.on('data', (d) => {
+      job.chunks.push(d);
+    });
     child.on('close', (code) => {
       s.gpu.release(token);
       releaseCpu();
@@ -77,15 +138,27 @@ export function sharp(s: StreamView, m: SharpRequest): void {
       const data = Buffer.concat(job.chunks);
       job.data = data;
       job.chunks = [];
-      if (code !== 0 || !data.length) job.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
+      if (code !== 0 || !data.length)
+        job.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
       if (s.sharping !== job) return;
-      if (!job.failed) s.log(`remote stream: sharp frame at ${t.toFixed(3)} s, ${(data.length / 1024).toFixed(0)} KiB in ${s.hostClock.now() - job.t0} ms`);
+      if (!job.failed)
+        s.log(
+          `remote stream: sharp frame at ${t.toFixed(3)} s, ${(data.length / 1024).toFixed(0)} KiB in ${s.hostClock.now() - job.t0} ms`,
+        );
       if (job.waiting) s.sharpMore({ id });
     });
   };
   if (onCpu) {
     job.cpuSlot = 'queued';
-    job.cpuJob = { priority: !!(s.priorityTile ?? s.clockTile), cancelled: false, run: () => { job.cpuSlot = 'running'; job.cpuJob = null; startProc(); } };
+    job.cpuJob = {
+      priority: !!(s.priorityTile ?? s.clockTile),
+      cancelled: false,
+      run: () => {
+        job.cpuSlot = 'running';
+        job.cpuJob = null;
+        startProc();
+      },
+    };
     s.host.queueCpuSharp(job.cpuJob);
   } else {
     startProc();
@@ -95,7 +168,10 @@ export function sharp(s: StreamView, m: SharpRequest): void {
 export function sharpMore(s: StreamView, m: { readonly id: unknown }): void {
   const job = s.sharping;
   if (!job || job.id !== m.id) return;
-  if (!job.ended) { job.waiting = true; return; }
+  if (!job.ended) {
+    job.waiting = true;
+    return;
+  }
   job.waiting = false;
   if (job.failed || !job.data) {
     s.sharping = null;
@@ -111,7 +187,18 @@ export function sharpMore(s: StreamView, m: { readonly id: unknown }): void {
   job.sent = end;
   const done = job.sent >= total;
   if (done) s.sharping = null;
-  s.post({ type: 'sharpFrame', id: job.id, t: job.t, w: job.w, h: job.h, level: job.level, data, offset: job.sent - data.length, total, done });
+  s.post({
+    type: 'sharpFrame',
+    id: job.id,
+    t: job.t,
+    w: job.w,
+    h: job.h,
+    level: job.level,
+    data,
+    offset: job.sent - data.length,
+    total,
+    done,
+  });
 }
 
 export function stopSharp(s: StreamView): void {

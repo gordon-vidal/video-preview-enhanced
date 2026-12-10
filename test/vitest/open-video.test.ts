@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MOVE_TO_NEW_WINDOW, VIDEO_EXT, isLocalFile, localVideoTarget, playerViewType, videoColumn, videoPickerOptions,
+  MOVE_TO_NEW_WINDOW,
+  VIDEO_EXT,
+  isLocalFile,
+  localVideoTarget,
+  playerViewType,
+  videoColumn,
+  videoPickerOptions,
 } from '../../src/ts/open-video';
 import type { FileUri, OpenTarget } from '../../src/ts/open-video';
 
@@ -9,8 +15,27 @@ const columns = { Active: -1, Beside: -2 };
 
 describe('VIDEO_EXT', () => {
   it.each([
-    'a.avi', 'a.mkv', 'a.mov', 'a.wmv', 'a.flv', 'a.mpg', 'a.mpeg', 'a.m2ts', 'a.mts', 'a.3gp', 'a.ogv', 'a.m4v',
-    'a.vob', 'a.divx', 'a.asf', 'a.mxf', 'a.y4m', 'a.mp4', 'a.webm', 'A.MKV', '/dir.x/clip.Mp4',
+    'a.avi',
+    'a.mkv',
+    'a.mov',
+    'a.wmv',
+    'a.flv',
+    'a.mpg',
+    'a.mpeg',
+    'a.m2ts',
+    'a.mts',
+    'a.3gp',
+    'a.ogv',
+    'a.m4v',
+    'a.vob',
+    'a.divx',
+    'a.asf',
+    'a.mxf',
+    'a.y4m',
+    'a.mp4',
+    'a.webm',
+    'A.MKV',
+    '/dir.x/clip.Mp4',
   ])('matches %s', (name) => {
     expect(VIDEO_EXT.test(name)).toBe(true);
   });
@@ -39,8 +64,25 @@ describe('videoPickerOptions', () => {
       openLabel: 'Open Video File',
       filters: {
         'Video Files': [
-          'avi', 'mkv', 'mov', 'wmv', 'flv', 'mpg', 'mpeg', 'm2ts', 'mts', '3gp', 'ogv', 'm4v', 'vob', 'divx',
-          'asf', 'mxf', 'y4m', 'mp4', 'webm',
+          'avi',
+          'mkv',
+          'mov',
+          'wmv',
+          'flv',
+          'mpg',
+          'mpeg',
+          'm2ts',
+          'mts',
+          '3gp',
+          'ogv',
+          'm4v',
+          'vob',
+          'divx',
+          'asf',
+          'mxf',
+          'y4m',
+          'mp4',
+          'webm',
         ],
         'All Files': ['*'],
       },
@@ -66,17 +108,27 @@ describe('isLocalFile', () => {
   });
 
   it.each([
-    ['undefined', undefined], ['null', null], ['a string', 'file:///a.mp4'], ['a number', 1],
-    ['another scheme', { scheme: 'vscode-remote', path: '/a.mp4' }], ['no scheme', { path: '/a.mp4' }],
-    ['no path', { scheme: 'file' }], ['an empty path', { scheme: 'file', path: '' }],
-    ['a non-string path', { scheme: 'file', path: 7 }], ['an upper-case scheme', { scheme: 'FILE', path: '/a' }],
+    ['undefined', undefined],
+    ['null', null],
+    ['a string', 'file:///a.mp4'],
+    ['a number', 1],
+    ['another scheme', { scheme: 'vscode-remote', path: '/a.mp4' }],
+    ['no scheme', { path: '/a.mp4' }],
+    ['no path', { scheme: 'file' }],
+    ['an empty path', { scheme: 'file', path: '' }],
+    ['a non-string path', { scheme: 'file', path: 7 }],
+    ['an upper-case scheme', { scheme: 'FILE', path: '/a' }],
   ])('refuses %s', (_label, value) => {
     expect(isLocalFile(value)).toBe(false);
   });
 });
 
 describe('videoColumn', () => {
-  it.each<[OpenTarget, number]>([['side', -2], ['active', -1], ['window', -1]])('%s opens in column %i', (where, column) => {
+  it.each<[OpenTarget, number]>([
+    ['side', -2],
+    ['active', -1],
+    ['window', -1],
+  ])('%s opens in column %i', (where, column) => {
     expect(videoColumn(where, columns)).toBe(column);
   });
 });

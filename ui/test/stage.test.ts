@@ -14,14 +14,20 @@ import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 const IDS = ['clip-0', 'clip-1', 'clip-2', 'clip-3'];
 
 async function mountStage(
-  options: FakeOptions, surfaces: FakeSurfaces = fakeSurfaces(IDS), platform?: Pick<IPagePlatform, 'reportTileSize'>,
+  options: FakeOptions,
+  surfaces: FakeSurfaces = fakeSurfaces(IDS),
+  platform?: Pick<IPagePlatform, 'reportTileSize'>,
   jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>,
   stepSize?: StepSizeControls,
   onTileInfo?: (index: number) => void,
 ) {
   const session = fakeSession(options);
   const screen = await render(StageHarness, {
-    session, surfaces, ...(platform ? { platform } : {}), ...(jump ? { jump } : {}), ...(stepSize ? { stepSize } : {}),
+    session,
+    surfaces,
+    ...(platform ? { platform } : {}),
+    ...(jump ? { jump } : {}),
+    ...(stepSize ? { stepSize } : {}),
     ...(onTileInfo ? { onTileInfo } : {}),
   });
   const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
@@ -105,7 +111,12 @@ describe('Stage canvases', () => {
     const { session, surfaces } = await mountStage({ tiles: 1 });
     const fit = () => getComputedStyle(surfaces.canvasOf('clip-0')!).objectFit;
     expect(fit()).toBe('contain');
-    const modes = [['fill', 'cover'], ['stretch', 'fill'], ['actual', 'none'], ['fit', 'contain']] as const;
+    const modes = [
+      ['fill', 'cover'],
+      ['stretch', 'fill'],
+      ['actual', 'none'],
+      ['fit', 'contain'],
+    ] as const;
     for (const [mode, css] of modes) {
       session.execute({ type: 'setPicture', mode });
       await tick();
@@ -190,7 +201,10 @@ describe('Stage pointer shortcuts', () => {
     const { session, stage } = await mountStage({ tiles: 1 });
     wheel(stage, 40);
     wheel(stage, -40);
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'step', frames: 1 }, { type: 'step', frames: -1 }]);
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'step', frames: 1 },
+      { type: 'step', frames: -1 },
+    ]);
   });
 
   it('adjusts volume on the wheel while playing instead of stepping', async () => {
@@ -207,16 +221,35 @@ describe('Stage pointer shortcuts', () => {
   });
 
   it('seeks by the jump.wheel and jump.wheelShift settings while paused', async () => {
-    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 2, wheelShift: 'frame' });
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, {
+      wheel: 2,
+      wheelShift: 'frame',
+    });
     wheel(stage, 40);
     wheel(stage, -40, { shiftKey: true });
-    expect(session.commands).toEqual<SessionCommand[]>([{ type: 'skip', seconds: 2 }, { type: 'step', frames: -1 }]);
+    expect(session.commands).toEqual<SessionCommand[]>([
+      { type: 'skip', seconds: 2 },
+      { type: 'step', frames: -1 },
+    ]);
   });
 
   it('seeks by the bar step size on the plain wheel, Shift+wheel stays on jump.wheelShift', async () => {
     const state = signal<StepSizeValue | null>('frame');
-    const stepSize: StepSizeControls = { state, mode: signal('frame'), ctrlJump: signal('frame'), set: (s) => { state.value = s; } };
-    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 10, wheelShift: 1 }, stepSize);
+    const stepSize: StepSizeControls = {
+      state,
+      mode: signal('frame'),
+      ctrlJump: signal('frame'),
+      set: (s) => {
+        state.value = s;
+      },
+    };
+    const { session, stage } = await mountStage(
+      { tiles: 1 },
+      fakeSurfaces(IDS),
+      undefined,
+      { wheel: 10, wheelShift: 1 },
+      stepSize,
+    );
     const sizes: StepSizeValue[] = ['frame', 'frames5', 1, 5];
     for (const size of sizes) {
       state.value = size;
@@ -227,16 +260,26 @@ describe('Stage pointer shortcuts', () => {
     wheel(stage, 40, { shiftKey: true });
     wheel(stage, 0, { shiftKey: true, deltaX: -100 });
     expect(session.commands).toEqual<SessionCommand[]>([
-      { type: 'step', frames: 1 }, { type: 'step', frames: -1 },
-      { type: 'step', frames: 5 }, { type: 'step', frames: -5 },
-      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
-      { type: 'skip', seconds: 5 }, { type: 'skip', seconds: -5 },
-      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+      { type: 'step', frames: 1 },
+      { type: 'step', frames: -1 },
+      { type: 'step', frames: 5 },
+      { type: 'step', frames: -5 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 5 },
+      { type: 'skip', seconds: -5 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: -1 },
     ]);
   });
 
   it('follows the Ctrl+arrow size when the bar has no choice and stepButtons is jump', async () => {
-    const stepSize: StepSizeControls = { state: signal(null), mode: signal('jump'), ctrlJump: signal(10), set: () => {} };
+    const stepSize: StepSizeControls = {
+      state: signal(null),
+      mode: signal('jump'),
+      ctrlJump: signal(10),
+      set: () => {},
+    };
     const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, undefined, stepSize);
     wheel(stage, 40);
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'skip', seconds: 10 }]);
@@ -249,12 +292,17 @@ describe('Stage pointer shortcuts', () => {
     wheel(stage, 0, { shiftKey: true, deltaX: -100 });
     wheel(stage, 0, { deltaX: 100 });
     expect(session.commands).toEqual<SessionCommand[]>([
-      { type: 'skip', seconds: 1 }, { type: 'skip', seconds: 1 }, { type: 'skip', seconds: -1 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: 1 },
+      { type: 'skip', seconds: -1 },
     ]);
   });
 
   it('seeks on Shift+wheel while playing instead of changing the volume', async () => {
-    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, { wheel: 'frame', wheelShift: 5 });
+    const { session, stage } = await mountStage({ tiles: 1 }, fakeSurfaces(IDS), undefined, {
+      wheel: 'frame',
+      wheelShift: 5,
+    });
     session.apply({ type: 'play' });
     await tick();
     wheel(stage, 0, { shiftKey: true, deltaX: 100 });
@@ -276,15 +324,25 @@ describe('Stage pointer shortcuts', () => {
 
 describe('Split Wipe divider', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   const pointer = (el: HTMLElement, stage: HTMLElement, type: string, fraction: number, pointerId = 1): void => {
     const box = stage.getBoundingClientRect();
-    el.dispatchEvent(new PointerEvent(type, {
-      clientX: box.left + box.width * fraction, clientY: box.top + box.height / 2,
-      button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, bubbles: true, cancelable: true,
-    }));
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: box.left + box.width * fraction,
+        clientY: box.top + box.height / 2,
+        button: 0,
+        pointerId,
+        pointerType: 'mouse',
+        isPrimary: pointerId === 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
 
   it('is a separator at the session split that tracks only the pointer that started the drag', async () => {
@@ -303,8 +361,10 @@ describe('Split Wipe divider', () => {
     const ratios = session.commands.map((c) => (c.type === 'setSplit' ? Math.round(c.ratio * 100) : c.type));
     expect(ratios).toEqual([25, 75]);
     await expect.element(divider).toHaveAttribute('aria-valuenow', '75');
-    expect(el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2)
-      .toBeCloseTo(stage.getBoundingClientRect().left + stage.getBoundingClientRect().width * 0.75, 0);
+    expect(el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2).toBeCloseTo(
+      stage.getBoundingClientRect().left + stage.getBoundingClientRect().width * 0.75,
+      0,
+    );
   });
 
   it('moves on the arrows and keeps them from the player while other hotkeys still work', async () => {
@@ -403,7 +463,9 @@ describe('TileOverlay', () => {
 
 describe('Spotlight hero divider', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   async function spotlight(dock: 'top' | 'bottom' | 'left' | 'right') {
@@ -419,10 +481,18 @@ describe('Spotlight hero divider', () => {
 
   const at = (el: HTMLElement, stage: HTMLElement, type: string, fx: number, fy: number, pointerId = 1): void => {
     const box = stage.getBoundingClientRect();
-    el.dispatchEvent(new PointerEvent(type, {
-      clientX: box.left + box.width * fx, clientY: box.top + box.height * fy,
-      button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, bubbles: true, cancelable: true,
-    }));
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: box.left + box.width * fx,
+        clientY: box.top + box.height * fy,
+        button: 0,
+        pointerId,
+        pointerType: 'mouse',
+        isPrimary: pointerId === 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
   const heroRatios = (commands: readonly SessionCommand[]): number[] =>
     commands.flatMap((c) => (c.type === 'setHeroRatio' ? [Math.round(c.ratio * 100)] : []));
@@ -485,18 +555,21 @@ describe('Spotlight hero divider', () => {
     ['left', '{ArrowRight}{ArrowLeft}{ArrowLeft}{Shift>}{ArrowRight}{/Shift}{End}{Home}', [71, 70, 69, 79, 90, 10]],
     ['bottom', '{ArrowUp}{ArrowDown}', [71, 70]],
     ['right', '{ArrowLeft}{ArrowRight}', [71, 70]],
-  ] as const)('moves on the %s dock from the keyboard and keeps the keys from the player', async (dock, typed, expected) => {
-    const { session, el } = await spotlight(dock);
-    el.focus();
-    await userEvent.keyboard(typed);
-    await userEvent.keyboard('{Space}{Enter}');
-    expect(heroRatios(session.commands)).toEqual(expected);
-    expect(session.commands.every((c) => c.type === 'setHeroRatio')).toBe(true);
-    expect(keys.dispatched).toEqual([]);
-    expect(keys.reachedDocument.filter((key) => key !== 'Shift')).toEqual([]);
-    await userEvent.keyboard('m');
-    expect(keys.dispatched).toEqual(['mute']);
-  });
+  ] as const)(
+    'moves on the %s dock from the keyboard and keeps the keys from the player',
+    async (dock, typed, expected) => {
+      const { session, el } = await spotlight(dock);
+      el.focus();
+      await userEvent.keyboard(typed);
+      await userEvent.keyboard('{Space}{Enter}');
+      expect(heroRatios(session.commands)).toEqual(expected);
+      expect(session.commands.every((c) => c.type === 'setHeroRatio')).toBe(true);
+      expect(keys.dispatched).toEqual([]);
+      expect(keys.reachedDocument.filter((key) => key !== 'Shift')).toEqual([]);
+      await userEvent.keyboard('m');
+      expect(keys.dispatched).toEqual(['mute']);
+    },
+  );
 
   it('steps from the session ratio and clamps to 10–90 %', async () => {
     const { session, el } = await spotlight('top');
@@ -512,7 +585,8 @@ describe('Spotlight hero divider', () => {
 
 describe('Compare tile double-click and remove confirmation', () => {
   const dbl = (el: Element) => userEvent.dblClick(el);
-  const slot = (stage: HTMLElement, id: string) => stage.querySelector<HTMLElement>(`[data-tile="${id}"] [data-canvas-slot]`)!;
+  const slot = (stage: HTMLElement, id: string) =>
+    stage.querySelector<HTMLElement>(`[data-tile="${id}"] [data-canvas-slot]`)!;
 
   it('double-clicking a Grid tile only spotlights it: the clicks never play or pause', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
@@ -556,7 +630,8 @@ describe('Compare tile double-click and remove confirmation', () => {
     await dbl(slot(stage, 'clip-2'));
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(session.commands).toEqual<SessionCommand[]>([
-      { type: 'closePanel' }, { type: 'toggleEnlarge', clipId: 'clip-2' },
+      { type: 'closePanel' },
+      { type: 'toggleEnlarge', clipId: 'clip-2' },
     ]);
   });
 
@@ -593,8 +668,10 @@ describe('Compare tile double-click and remove confirmation', () => {
     session.execute({ type: 'setRemoveConfirm', clipId: 'clip-1' });
     session.commands.length = 0;
     await tick();
-    const leave = (id: string) => stage.querySelector(`[data-tile="${id}"]`)!
-      .dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    const leave = (id: string) =>
+      stage
+        .querySelector(`[data-tile="${id}"]`)!
+        .dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
     leave('clip-2');
     expect(session.commands).toEqual([]);
     leave('clip-1');
@@ -630,7 +707,13 @@ describe('Stage tile size reports', () => {
         }, ms);
       },
     };
-    return { platform, reports, stop: () => { if (timer !== null) clearTimeout(timer); } };
+    return {
+      platform,
+      reports,
+      stop: () => {
+        if (timer !== null) clearTimeout(timer);
+      },
+    };
   }
 
   it('settles a resize while playback keeps ticking the clock', async () => {
@@ -661,7 +744,11 @@ describe('Stage tile size reports', () => {
     const canvas = surfaces.canvasOf('clip-0')!;
     canvas.width = 100;
     canvas.height = 100;
-    const { session } = await mountStage({ tiles: 1 }, surfaces, { reportTileSize: (read) => { calls.push(read); } });
+    const { session } = await mountStage({ tiles: 1 }, surfaces, {
+      reportTileSize: (read) => {
+        calls.push(read);
+      },
+    });
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
     const dpr = window.devicePixelRatio || 1;
     const fit = calls.at(-1)!()!;
@@ -708,8 +795,10 @@ describe('Compare tile pill controls', () => {
 
   it('keeps every tile action in the top-right bar, a compact 20 px with 12 px icons', async () => {
     const { stage } = await mountStage({ tiles: 3, layout: 'grid' });
-    const labels = (id: string) => [...stage.querySelectorAll(`[data-tile="${id}"] [data-tile-actions] button`)]
-      .map((b) => b.getAttribute('aria-label'));
+    const labels = (id: string) =>
+      [...stage.querySelectorAll(`[data-tile="${id}"] [data-tile-actions] button`)].map((b) =>
+        b.getAttribute('aria-label'),
+      );
     expect(labels('clip-0')).toEqual(['Mute A', 'Spotlight A', 'Remove A from compare']);
     expect(labels('clip-1')).toEqual(['Make B primary', 'Sound from B', 'Spotlight B', 'Remove B from compare']);
     for (const button of stage.querySelectorAll<HTMLElement>('[data-tile-actions] button')) {
@@ -717,17 +806,28 @@ describe('Compare tile pill controls', () => {
       expect(button.getBoundingClientRect().width).toBe(20);
       expect(button.querySelector('svg')?.getBoundingClientRect().width).toBe(12);
     }
-    const pillActions = [...stage.querySelectorAll('[data-tile-pill] button')].filter((b) => !b.closest('[data-tile-offset]'));
+    const pillActions = [...stage.querySelectorAll('[data-tile-pill] button')].filter(
+      (b) => !b.closest('[data-tile-offset]'),
+    );
     expect(pillActions).toHaveLength(0);
   });
 
-  it('puts only an info button on the left pill, which opens that tile\'s Media info', async () => {
+  it("puts only an info button on the left pill, which opens that tile's Media info", async () => {
     const opened: number[] = [];
     const { session, screen, stage } = await mountStage(
-      { tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, (i) => { opened.push(i); },
+      { tiles: 3, layout: 'grid' },
+      fakeSurfaces(IDS),
+      undefined,
+      undefined,
+      undefined,
+      (i) => {
+        opened.push(i);
+      },
     );
-    const pillButtons = (id: string) => [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
-      .filter((b) => !b.closest('[data-tile-offset]')).map((b) => b.getAttribute('aria-label'));
+    const pillButtons = (id: string) =>
+      [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
+        .filter((b) => !b.closest('[data-tile-offset]'))
+        .map((b) => b.getAttribute('aria-label'));
     expect(pillButtons('clip-0')).toEqual(['Media info for A']);
     expect(pillButtons('clip-2')).toEqual(['Media info for C']);
     const info = screen.getByRole('button', { name: 'Media info for C' });
@@ -757,21 +857,39 @@ describe('Compare tile pill controls', () => {
     const cases: [string, SessionCommand[], number[]][] = [
       ['Media info for B', [], [1]],
       ['Sound from B', [{ type: 'setSound', clipId: 'clip-1' }], []],
-      ['Make B primary', [{ type: 'moveTile', from: 1, to: 0 }, { type: 'setClock', clipId: 'clip-1' }], []],
+      [
+        'Make B primary',
+        [
+          { type: 'moveTile', from: 1, to: 0 },
+          { type: 'setClock', clipId: 'clip-1' },
+        ],
+        [],
+      ],
       ['Spotlight B', [{ type: 'toggleEnlarge', clipId: 'clip-1' }], []],
       ['Remove B from compare', [{ type: 'removeClip', clipId: 'clip-1' }], []],
     ];
     for (const [name, commands, infos] of cases) {
       const opened: number[] = [];
       const session = fakeSession({ tiles: 4, layout: 'grid' });
-      const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width: 360, onTileInfo: (i: number) => { opened.push(i); } });
+      const screen = await render(StageHarness, {
+        session,
+        surfaces: fakeSurfaces(IDS),
+        width: 360,
+        onTileInfo: (i: number) => {
+          opened.push(i);
+        },
+      });
       session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
       await tick();
       const before = session.commands.length;
-      expect(screen.container.querySelector<HTMLElement>('[data-tile="clip-1"]')!.getBoundingClientRect().width).toBeLessThan(130);
+      expect(
+        screen.container.querySelector<HTMLElement>('[data-tile="clip-1"]')!.getBoundingClientRect().width,
+      ).toBeLessThan(130);
       const button = screen.getByRole('button', { name, exact: true }).element();
       const box = button.getBoundingClientRect();
-      expect(button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), name).toBe(true);
+      expect(button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), name).toBe(
+        true,
+      );
       await screen.getByRole('button', { name, exact: true }).click();
       expect(session.commands.slice(before), name).toEqual(commands);
       expect(opened, name).toEqual(infos);
@@ -788,29 +906,48 @@ describe('Compare tile pill controls', () => {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
   it.each([
-    ['3-up grid', 440, 270, false], ['3-up grid', 450, 270, false], ['3-up grid', 460, 270, false],
-    ['Spotlight strip', 660, 400, true], ['Spotlight strip', 670, 400, true], ['Spotlight strip', 680, 400, true],
-  ] as const)('keeps the offset stepper, pill and bar apart on a %s in a %i px panel', async (_, width, height, spotlight) => {
-    const session = fakeSession({ tiles: spotlight ? 4 : 3, layout: 'grid' });
-    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width, height, onTileInfo: () => {} });
-    if (spotlight) session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
-    await tick();
-    for (const tile of screen.container.querySelectorAll<HTMLElement>('[data-tile]')) {
-      if (spotlight && tile.dataset['tile'] === 'clip-0') continue;
-      const { stepper, pill, bar } = boxesOf(tile);
-      const id = `${width} ${tile.dataset['tile']} (${tile.getBoundingClientRect().width.toFixed(0)} px)`;
-      expect(stepper, id).not.toBeNull();
-      expect(overlaps(stepper!, bar), `stepper/bar ${id}`).toBe(false);
-      expect(overlaps(pill, bar), `pill/bar ${id}`).toBe(false);
-      expect(overlaps(stepper!, pill), `stepper/pill ${id}`).toBe(false);
-    }
-    screen.unmount();
-  });
+    ['3-up grid', 440, 270, false],
+    ['3-up grid', 450, 270, false],
+    ['3-up grid', 460, 270, false],
+    ['Spotlight strip', 660, 400, true],
+    ['Spotlight strip', 670, 400, true],
+    ['Spotlight strip', 680, 400, true],
+  ] as const)(
+    'keeps the offset stepper, pill and bar apart on a %s in a %i px panel',
+    async (_, width, height, spotlight) => {
+      const session = fakeSession({ tiles: spotlight ? 4 : 3, layout: 'grid' });
+      const screen = await render(StageHarness, {
+        session,
+        surfaces: fakeSurfaces(IDS),
+        width,
+        height,
+        onTileInfo: () => {},
+      });
+      if (spotlight) session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+      await tick();
+      for (const tile of screen.container.querySelectorAll<HTMLElement>('[data-tile]')) {
+        if (spotlight && tile.dataset['tile'] === 'clip-0') continue;
+        const { stepper, pill, bar } = boxesOf(tile);
+        const id = `${width} ${tile.dataset['tile']} (${tile.getBoundingClientRect().width.toFixed(0)} px)`;
+        expect(stepper, id).not.toBeNull();
+        expect(overlaps(stepper!, bar), `stepper/bar ${id}`).toBe(false);
+        expect(overlaps(pill, bar), `pill/bar ${id}`).toBe(false);
+        expect(overlaps(stepper!, pill), `stepper/pill ${id}`).toBe(false);
+      }
+      screen.unmount();
+    },
+  );
 
   it('reaches every control on a 158 x 70 px Spotlight strip tile in sync mode (480 x 300 panel)', async () => {
     await page.viewport(1024, 768);
     const session = fakeSession({ tiles: 4, layout: 'grid' });
-    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), width: 480, height: 240, onTileInfo: () => {} });
+    const screen = await render(StageHarness, {
+      session,
+      surfaces: fakeSurfaces(IDS),
+      width: 480,
+      height: 240,
+      onTileInfo: () => {},
+    });
     session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
     await tick();
     for (const id of ['clip-1', 'clip-2', 'clip-3']) {
@@ -824,31 +961,69 @@ describe('Compare tile pill controls', () => {
         expect(button.contains(hit), `${id} ${button.getAttribute('aria-label')}`).toBe(true);
       }
     }
-    expect(screen.getByRole('group', { name: 'Offset of B' }).element().getAttribute('title')).toMatch(/^Offset of B: /);
+    expect(screen.getByRole('group', { name: 'Offset of B' }).element().getAttribute('title')).toMatch(
+      /^Offset of B: /,
+    );
     screen.unmount();
   });
 
   it('focuses the left pill before the right-hand bar, matching what the eye reads', async () => {
-    const { stage } = await mountStage({ tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
+    const { stage } = await mountStage(
+      { tiles: 3, layout: 'grid' },
+      fakeSurfaces(IDS),
+      undefined,
+      undefined,
+      undefined,
+      () => {},
+    );
     const order = [...stage.querySelectorAll('[data-tile="clip-1"] button')].map((b) => b.getAttribute('aria-label'));
     expect(order).toEqual([
-      'B earlier', 'B later', 'Reset offset of B', 'Media info for B',
-      'Make B primary', 'Sound from B', 'Spotlight B', 'Remove B from compare',
+      'B earlier',
+      'B later',
+      'Reset offset of B',
+      'Media info for B',
+      'Make B primary',
+      'Sound from B',
+      'Spotlight B',
+      'Remove B from compare',
     ]);
   });
 
   it('names the tile in the info tooltip instead of the I key, which opens the current tab', async () => {
-    const { screen } = await mountStage({ tiles: 3, layout: 'grid' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
-    expect(screen.getByRole('button', { name: 'Media info for B' }).element().getAttribute('title')).toBe('Media info for B');
+    const { screen } = await mountStage(
+      { tiles: 3, layout: 'grid' },
+      fakeSurfaces(IDS),
+      undefined,
+      undefined,
+      undefined,
+      () => {},
+    );
+    expect(screen.getByRole('button', { name: 'Media info for B' }).element().getAttribute('title')).toBe(
+      'Media info for B',
+    );
   });
 
   it('keeps Make primary, Sound and Remove in the mirrored Split Wipe pills, which have no action bar', async () => {
-    const { stage } = await mountStage({ tiles: 2, layout: 'split' }, fakeSurfaces(IDS), undefined, undefined, undefined, () => {});
-    const pillButtons = (id: string) => [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
-      .filter((b) => !b.closest('[data-tile-offset]')).map((b) => b.getAttribute('aria-label'));
+    const { stage } = await mountStage(
+      { tiles: 2, layout: 'split' },
+      fakeSurfaces(IDS),
+      undefined,
+      undefined,
+      undefined,
+      () => {},
+    );
+    const pillButtons = (id: string) =>
+      [...stage.querySelectorAll(`[data-tile-pill="${id}"] button`)]
+        .filter((b) => !b.closest('[data-tile-offset]'))
+        .map((b) => b.getAttribute('aria-label'));
     expect(stage.querySelectorAll('[data-tile-actions]')).toHaveLength(0);
     expect(pillButtons('clip-0')).toEqual(['Media info for A', 'Mute A', 'Remove A from compare']);
-    expect(pillButtons('clip-1')).toEqual(['Media info for B', 'Make B primary', 'Sound from B', 'Remove B from compare']);
+    expect(pillButtons('clip-1')).toEqual([
+      'Media info for B',
+      'Make B primary',
+      'Sound from B',
+      'Remove B from compare',
+    ]);
   });
 });
 
@@ -858,9 +1033,19 @@ describe('Compare tile drag', () => {
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   };
   const fire = (el: Element, type: string, x: number, y: number, pointerId = 1): void => {
-    el.dispatchEvent(new PointerEvent(type, {
-      clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
-    }));
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        pointerId,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
   const tile = (stage: HTMLElement, id: string) => stage.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
   const slot = (stage: HTMLElement, id: string) => tile(stage, id).querySelector<HTMLElement>('[data-canvas-slot]')!;
@@ -933,7 +1118,13 @@ describe('Compare spare cell', () => {
   it('hands Add video to onAddVideo instead of the OS file dialog when given', async () => {
     const session = fakeSession({ tiles: 3, layout: 'grid' });
     let added = 0;
-    const screen = await render(StageHarness, { session, surfaces: fakeSurfaces(IDS), onAddVideo: () => { added += 1; } });
+    const screen = await render(StageHarness, {
+      session,
+      surfaces: fakeSurfaces(IDS),
+      onAddVideo: () => {
+        added += 1;
+      },
+    });
     await screen.getByRole('button', { name: 'Add video to compare' }).click();
     expect(added).toBe(1);
     expect(session.commands).toEqual([]);
@@ -959,7 +1150,16 @@ describe('Lockstep zoom and pan', () => {
     const b = stage.querySelector<HTMLElement>('[data-tile="clip-1"] [data-canvas-slot]')!;
     const box = b.getBoundingClientRect();
     const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    b.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    b.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -300,
+        ctrlKey: true,
+        clientX: at.x,
+        clientY: at.y,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await tick();
     expect(session.commands.map((c) => c.type)).toEqual(['setViewport', 'zoomBy']);
     expect(session.commands.filter((c) => c.type === 'step')).toEqual([]);
@@ -969,24 +1169,49 @@ describe('Lockstep zoom and pan', () => {
     expect(slots[0]!.style.transform).toBe(slots[1]!.style.transform);
 
     session.commands.length = 0;
-    const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
-      clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
-    }));
+    const fire = (el: Element, type: string, x: number, y: number) =>
+      el.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     fire(b, 'pointerdown', at.x, at.y);
     fire(stage, 'pointermove', at.x + 10, at.y);
     fire(stage, 'pointermove', at.x + 20, at.y + 5);
     fire(stage, 'pointerup', at.x + 20, at.y + 5);
     stage.click();
     const pans = session.commands.filter((c) => c.type === 'panBy');
-    expect(pans).toEqual<SessionCommand[]>([{ type: 'panBy', dx: 10, dy: 0 }, { type: 'panBy', dx: 10, dy: 5 }]);
+    expect(pans).toEqual<SessionCommand[]>([
+      { type: 'panBy', dx: 10, dy: 0 },
+      { type: 'panBy', dx: 10, dy: 5 },
+    ]);
     expect(session.commands.filter((c) => c.type === 'togglePlay' || c.type === 'moveTile')).toEqual([]);
   });
 });
 
 describe('100 % drag to pan', () => {
-  const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
-    clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 3, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
-  }));
+  const fire = (el: Element, type: string, x: number, y: number) =>
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        pointerId: 3,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
 
   it('pans a 100 % picture larger than the tile at zoom 1 and moves the canvas with the drag', async () => {
     const surfaces = fakeSurfaces(IDS);
@@ -1010,7 +1235,8 @@ describe('100 % drag to pan', () => {
     stage.click();
     await tick();
     expect(session.commands.filter((c) => c.type === 'panBy')).toEqual<SessionCommand[]>([
-      { type: 'panBy', dx: -60, dy: -20 }, { type: 'panBy', dx: -40, dy: -10 },
+      { type: 'panBy', dx: -60, dy: -20 },
+      { type: 'panBy', dx: -40, dy: -10 },
     ]);
     expect(session.commands.filter((c) => c.type === 'togglePlay')).toEqual([]);
     expect(session.layout.peek().picture).toMatchObject({ mode: 'actual', zoom: 1, zoomed: false, pannable: true });
@@ -1036,9 +1262,20 @@ describe('100 % drag to pan', () => {
 });
 
 describe('Zoom cursor parity', () => {
-  const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
-    clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
-  }));
+  const fire = (el: Element, type: string, x: number, y: number) =>
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        pointerId: 7,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   const cursorOf = (stage: HTMLElement, clipId: string): string =>
     getComputedStyle(stage.querySelector<HTMLElement>(`[data-tile="${clipId}"]`)!).cursor;
 
@@ -1054,7 +1291,16 @@ describe('Zoom cursor parity', () => {
     const slot = slotOf(stage, 'clip-0');
     const box = slot.getBoundingClientRect();
     const at = { x: box.left + box.width / 4, y: box.top + box.height / 2 };
-    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    slot.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -300,
+        ctrlKey: true,
+        clientX: at.x,
+        clientY: at.y,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await tick();
     expect(session.layout.peek().picture.zoomed).toBe(true);
     expect(stage.dataset['zoomed']).toBe('');
@@ -1065,7 +1311,9 @@ describe('Zoom cursor parity', () => {
     fire(stage, 'pointermove', at.x + 12, at.y);
     await tick();
     expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
-    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual<SessionCommand[]>([{ type: 'panBy', dx: 12, dy: 0 }]);
+    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual<SessionCommand[]>([
+      { type: 'panBy', dx: 12, dy: 0 },
+    ]);
     fire(stage, 'pointerup', at.x + 12, at.y);
     await tick();
     expect(cursorOf(stage, 'clip-0')).toBe('grab');
@@ -1079,14 +1327,31 @@ describe('Zoom cursor parity', () => {
     const slot = slotOf(stage, 'clip-0');
     const box = slot.getBoundingClientRect();
     const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    slot.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -300,
+        ctrlKey: true,
+        clientX: at.x,
+        clientY: at.y,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await tick();
     fire(slot, 'pointerdown', at.x, at.y);
     await tick();
     expect(cursorOf(stage, 'clip-0')).toBe('grabbing');
-    stage.dispatchEvent(new PointerEvent('pointermove', {
-      clientX: at.x + 1, clientY: at.y, buttons: 0, pointerId: 7, pointerType: 'mouse', isPrimary: true, bubbles: true,
-    }));
+    stage.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: at.x + 1,
+        clientY: at.y,
+        buttons: 0,
+        pointerId: 7,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+      }),
+    );
     await tick();
     expect(cursorOf(stage, 'clip-0')).toBe('grab');
     expect(session.commands.filter((c) => c.type === 'panBy')).toEqual([]);
@@ -1097,7 +1362,16 @@ describe('Zoom cursor parity', () => {
     const slot = slotOf(stage, 'clip-0');
     const box = slot.getBoundingClientRect();
     const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    slot.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, metaKey: true, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    slot.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -300,
+        metaKey: true,
+        clientX: at.x,
+        clientY: at.y,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await tick();
     expect(session.layout.peek().picture.zoomed).toBe(true);
     fire(slot, 'pointerdown', at.x, at.y);
@@ -1117,7 +1391,9 @@ describe('Stage context menus', () => {
     await userEvent.click(b, { button: 'right' });
     const menu = screen.getByRole('menu', { name: 'Tile B menu' });
     await expect.element(menu).toBeInTheDocument();
-    await expect.element(menu.getByRole('menuitemcheckbox', { name: 'Make B primary' })).toHaveAttribute('aria-checked', 'false');
+    await expect
+      .element(menu.getByRole('menuitemcheckbox', { name: 'Make B primary' }))
+      .toHaveAttribute('aria-checked', 'false');
     await expect.element(menu.getByRole('menuitemcheckbox', { name: /Edit sync offsets/ })).toBeInTheDocument();
     for (const name of ['Spotlight B', 'Remove B', 'Exit compare']) {
       await expect.element(menu.getByRole('menuitem', { name })).toBeInTheDocument();
@@ -1132,7 +1408,9 @@ describe('Stage context menus', () => {
     await userEvent.click(stage, { button: 'right' });
     const menu = screen.getByRole('menu', { name: 'Player context menu' });
     await expect.element(menu).toBeInTheDocument();
-    const loop = [...menu.element().querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.includes('Loop'));
+    const loop = [...menu.element().querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent?.includes('Loop'),
+    );
     expect(loop?.querySelector('kbd')?.textContent).toBe('R');
   });
 
@@ -1166,7 +1444,8 @@ describe('Stage context menus', () => {
 });
 
 describe('Stage tile loading rings', () => {
-  const ringIn = (stage: HTMLElement, clipId: string) => stage.querySelector<HTMLElement>(`[data-tile="${clipId}"] [data-tile-loading]`);
+  const ringIn = (stage: HTMLElement, clipId: string) =>
+    stage.querySelector<HTMLElement>(`[data-tile="${clipId}"] [data-tile-loading]`);
 
   it('rings each waiting tile without a preview inside its own cell, and none on settled or previewed tiles', async () => {
     const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });

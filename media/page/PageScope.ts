@@ -11,7 +11,10 @@ export class PageScope {
   /** The host serves blocks only from 'open' on: no decoder starts before. */
   opened = false;
 
-  constructor(readonly clock: Clock, readonly log: (...a: unknown[]) => void) {}
+  constructor(
+    readonly clock: Clock,
+    readonly log: (...a: unknown[]) => void,
+  ) {}
 
   /** The mounted view; only where it is known to be mounted. */
   view$(): PageViewApi {

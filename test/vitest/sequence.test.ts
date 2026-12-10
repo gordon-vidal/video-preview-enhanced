@@ -19,9 +19,12 @@ afterEach(() => {
 });
 
 describe('IMAGE_EXT', () => {
-  it.each(['a.png', 'a.jpg', 'a.jpeg', 'a.webp', 'a.bmp', 'a.gif', 'a.avif', 'A.PNG', 'a.JpEg'])('matches %s', (name) => {
-    expect(IMAGE_EXT.test(name)).toBe(true);
-  });
+  it.each(['a.png', 'a.jpg', 'a.jpeg', 'a.webp', 'a.bmp', 'a.gif', 'a.avif', 'A.PNG', 'a.JpEg'])(
+    'matches %s',
+    (name) => {
+      expect(IMAGE_EXT.test(name)).toBe(true);
+    },
+  );
 
   it.each(['a.tif', 'a.exr', 'a.png.txt', 'a.mp4', 'png', 'a.jpgx'])('refuses %s', (name) => {
     expect(IMAGE_EXT.test(name)).toBe(false);

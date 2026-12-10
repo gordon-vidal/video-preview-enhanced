@@ -1,6 +1,13 @@
 import { factsOf } from './decoder-port';
 import {
-  playingOf, presented, seekPending, tabClockId, type Options, type PlayerState, type TabIntent, type TileSet,
+  playingOf,
+  presented,
+  seekPending,
+  tabClockId,
+  type Options,
+  type PlayerState,
+  type TabIntent,
+  type TileSet,
 } from './player-model';
 import type { TabTime } from './tab-time';
 
@@ -23,8 +30,18 @@ export function realisedState(src: StateSource): PlayerState {
   const outOfRange: PlayerState['outOfRange'] = Object.create(null);
   if (!tab) {
     return {
-      shown, phase: 'idle', landedGen, target, outOfRange, loading: [], previewed: [], behind: [], lagging: null,
-      settled: true, busy: false, owesFrame: false,
+      shown,
+      phase: 'idle',
+      landedGen,
+      target,
+      outOfRange,
+      loading: [],
+      previewed: [],
+      behind: [],
+      lagging: null,
+      settled: true,
+      busy: false,
+      owesFrame: false,
     };
   }
 
@@ -34,11 +51,17 @@ export function realisedState(src: StateSource): PlayerState {
   const clockId = tabClockId(tab);
   const leader = tiles.portOf(clockId);
   const endReason = tiles.failed(clockId) ? 'error' : tiles.get(clockId)?.end?.reason;
-  const phase = tiles.waiting(clockId) && !tiles.get(clockId)?.behind ? 'loading'
-    : endReason === 'natural' ? 'ended' : endReason
-    ?? (loading.includes(clockId) && !presented(leader) ? 'loading'
-      : leader && (seekPending(leader) || tiles.get(clockId)?.queue.hasPendingPos) ? 'seeking'
-      : (leader && factsOf(leader).phase) ?? (leader ? playingOf(leader) ? 'playing' : 'paused' : 'idle'));
+  const phase =
+    tiles.waiting(clockId) && !tiles.get(clockId)?.behind
+      ? 'loading'
+      : endReason === 'natural'
+        ? 'ended'
+        : (endReason ??
+          (loading.includes(clockId) && !presented(leader)
+            ? 'loading'
+            : leader && (seekPending(leader) || tiles.get(clockId)?.queue.hasPendingPos)
+              ? 'seeking'
+              : ((leader && factsOf(leader).phase) ?? (leader ? (playingOf(leader) ? 'playing' : 'paused') : 'idle'))));
   let working = tab.playing && !tiles.failed(clockId);
   let settled = true;
   for (const id of tab.tiles) {
@@ -53,28 +76,43 @@ export function realisedState(src: StateSource): PlayerState {
     landedGen[id] = tile?.queue.landedGen ?? null;
     const pending = (tile ? tile.loading || tile.queue.hasPendingPos : false) || (p ? f.busy : false);
     working ||= pending;
-    settled &&= !!p && !tile?.failed && (want === null || (!pending && (!Number.isFinite(f.frame) || f.frame === want)));
+    settled &&=
+      !!p && !tile?.failed && (want === null || (!pending && (!Number.isFinite(f.frame) || f.frame === want)));
   }
   // A shown ring must be looked at again: decoder facts can say 'seeking' while the decoder calls itself settled.
   return {
-    shown, phase, endReason, landedGen, target, loading, previewed, behind, outOfRange, lagging: src.lagging, settled,
-    busy: (working || loading.length > 0) && !src.hidden, owesFrame: loading.length > 0,
+    shown,
+    phase,
+    endReason,
+    landedGen,
+    target,
+    loading,
+    previewed,
+    behind,
+    outOfRange,
+    lagging: src.lagging,
+    settled,
+    busy: (working || loading.length > 0) && !src.hidden,
+    owesFrame: loading.length > 0,
   };
 }
 
 function waitingTiles(src: StateSource, t: TabIntent): string[] {
-  return src.tiles.visible(t).filter(([id, p]) => {
-    const tile = src.tiles.get(id);
-    if (tile?.loading) return true;
-    if (tile?.lifecycle.kind === 'waiting-range' || tile?.behind) return false;
-    if (src.options.targetOf(t, id) === null) return false;
-    if (tile?.queue.hasPendingPos) return true;
-    const f = factsOf(p);
-    if (f.phase !== null) {
-      if (f.phase === 'loading' || f.phase === 'seeking') return true;
-      if (f.phase === 'playing') return f.waitingPicture;
-      if (f.phase !== 'paused') return false;
-    } else if (f.playing) return false;
-    return f.owesFrame;
-  }).map((e) => e[0]);
+  return src.tiles
+    .visible(t)
+    .filter(([id, p]) => {
+      const tile = src.tiles.get(id);
+      if (tile?.loading) return true;
+      if (tile?.lifecycle.kind === 'waiting-range' || tile?.behind) return false;
+      if (src.options.targetOf(t, id) === null) return false;
+      if (tile?.queue.hasPendingPos) return true;
+      const f = factsOf(p);
+      if (f.phase !== null) {
+        if (f.phase === 'loading' || f.phase === 'seeking') return true;
+        if (f.phase === 'playing') return f.waitingPicture;
+        if (f.phase !== 'paused') return false;
+      } else if (f.playing) return false;
+      return f.owesFrame;
+    })
+    .map((e) => e[0]);
 }

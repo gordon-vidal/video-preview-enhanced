@@ -1,5 +1,11 @@
 import type {
-  HostThumb, HostThumbAsk, NativeAudioChunk, NativeCommand, NativeDecoderHost, NativeMessage, NativeReply,
+  HostThumb,
+  HostThumbAsk,
+  NativeAudioChunk,
+  NativeCommand,
+  NativeDecoderHost,
+  NativeMessage,
+  NativeReply,
   NativeVideoFrame,
 } from './engine-host';
 import { HostThumbnailClient, type HostThumbReply } from './host-thumbnails';
@@ -20,7 +26,8 @@ export function parseNativeReply(m: NativeWireReply): NativeReply | null {
   switch (m.type) {
     case 'nd': {
       const message: unknown = m['m'];
-      if (!message || typeof message !== 'object' || typeof (message as { type?: unknown }).type !== 'string') return null;
+      if (!message || typeof message !== 'object' || typeof (message as { type?: unknown }).type !== 'string')
+        return null;
       return { type: 'message', message: message as NativeMessage };
     }
     case 'ndv': {
@@ -35,8 +42,10 @@ export function parseNativeReply(m: NativeWireReply): NativeReply | null {
       const audio: NativeAudioChunk = { gen, t, ...(isNum(rate) ? { rate } : {}), n, data };
       return { type: 'audio', audio };
     }
-    case 'resize': return { type: 'resize' };
-    default: return null;
+    case 'resize':
+      return { type: 'resize' };
+    default:
+      return null;
   }
 }
 
@@ -55,12 +64,16 @@ export class VsCodeNativeDecoder implements NativeDecoderHost {
     this.thumbs = new HostThumbnailClient(channel, page, clock);
   }
 
-  post(command: NativeCommand): void { if (!this.disposed) this.channel.postMessage({ type: 'nd', m: command }); }
+  post(command: NativeCommand): void {
+    if (!this.disposed) this.channel.postMessage({ type: 'nd', m: command });
+  }
 
   onReply(listener: (reply: NativeReply) => void): () => void {
     if (this.disposed) return () => {};
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   thumbnail(ask: HostThumbAsk, signal: AbortSignal): Promise<HostThumb | null> {
@@ -69,11 +82,17 @@ export class VsCodeNativeDecoder implements NativeDecoderHost {
 
   receive(m: NativeWireReply | HostThumbReply): void {
     if (this.disposed) return;
-    if (m.type === 'thumb') { this.thumbs.receive(m); return; }
+    if (m.type === 'thumb') {
+      this.thumbs.receive(m);
+      return;
+    }
     const reply = parseNativeReply(m);
     if (!reply) {
       // Once per type: a changed sender in src/ would otherwise freeze the picture with nothing in the log.
-      if (!this.logged.has(m.type)) { this.logged.add(m.type); this.log(`native reply dropped: malformed '${m.type}'`); }
+      if (!this.logged.has(m.type)) {
+        this.logged.add(m.type);
+        this.log(`native reply dropped: malformed '${m.type}'`);
+      }
       return;
     }
     for (const listener of [...this.listeners]) listener(reply);

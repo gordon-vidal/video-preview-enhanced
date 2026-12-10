@@ -19,7 +19,8 @@ const sha = (s: string): string => crypto.createHash('sha1').update(s).digest('h
 // No part of the path: the page never learns where a file is.
 export const clipIdOf = (uri: ViewerUri, suffix = ''): string => `c${sha(fileKey(uri))}${suffix}`;
 
-const positive = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined);
+const positive = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
 
 export const isFileClip = (c: ViewerClip | null | undefined): c is FileClip =>
   !!c && sourceKindOf(c) === 'file' && !!c.fsPath && !!c.uri;
@@ -38,25 +39,33 @@ export interface PrepareDeps {
 export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<FileClip> {
   const file = uri.fsPath;
   const fs = deps.fs || nodeFs.promises;
-  const [st, rotation] = await Promise.all([
-    fs.stat(file),
-    deps.rotationOf ? deps.rotationOf(file).catch(() => 0) : 0,
-  ]);
+  const [st, rotation] = await Promise.all([fs.stat(file), deps.rotationOf ? deps.rotationOf(file).catch(() => 0) : 0]);
   let decision: ClipDecision | null | undefined = null;
   if (deps.nativeFor && !deps.skipNative) {
     try {
       const transport = deps.transport ? deps.transport() : 'message';
       decision = await deps.nativeFor(file, transport, null, { compare: !!deps.compare });
-    } catch (e) { if (deps.log) deps.log(`native check failed for ${path.basename(file)}: ${messageOf(e)}`); }
+    } catch (e) {
+      if (deps.log) deps.log(`native check failed for ${path.basename(file)}: ${messageOf(e)}`);
+    }
   }
   const native = !!(decision && decision.tools && !decision.stream);
   const transcode = !!(decision && decision.tools && decision.stream && deps.streams);
   const video = decision?.probed?.video;
   return {
-    id: clipIdOf(uri), uri, fsPath: file, label: path.basename(file), size: st.size, rotation: Number(rotation) || 0,
+    id: clipIdOf(uri),
+    uri,
+    fsPath: file,
+    label: path.basename(file),
+    size: st.size,
+    rotation: Number(rotation) || 0,
     ...(typeof st.mtimeMs === 'number' && Number.isFinite(st.mtimeMs) ? { mtime: st.mtimeMs } : {}),
-    native: native || transcode, transcode, decision: (native || transcode) && decision ? decision : null,
-    width: positive(video?.width), height: positive(video?.height), fps: positive(video?.fps),
+    native: native || transcode,
+    transcode,
+    decision: (native || transcode) && decision ? decision : null,
+    width: positive(video?.width),
+    height: positive(video?.height),
+    fps: positive(video?.fps),
     duration: positive(decision?.probed?.duration),
   };
 }
@@ -64,7 +73,16 @@ export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<Fi
 // key only makes the id; it is never sent to the page.
 export function sourceClip(kind: 'url' | 'sequence', key: string, more: Partial<ViewerClip> = {}): ViewerClip {
   return {
-    size: 0, rotation: 0, native: true, decision: null, label: kind === 'url' ? 'video' : 'sequence', ...more,
-    id: `${kind === 'url' ? 'u' : 's'}${sha(`${kind}:${key}`)}`, kind, sourceKind: kind, fsPath: '', uri: undefined,
+    size: 0,
+    rotation: 0,
+    native: true,
+    decision: null,
+    label: kind === 'url' ? 'video' : 'sequence',
+    ...more,
+    id: `${kind === 'url' ? 'u' : 's'}${sha(`${kind}:${key}`)}`,
+    kind,
+    sourceKind: kind,
+    fsPath: '',
+    uri: undefined,
   };
 }

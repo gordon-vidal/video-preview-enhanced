@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
-  WORKER_COMMAND_TYPES, describeUnknownWorkerMessage, isWorkerCommand,
-  type WorkerCommand, type WorkerCommandType,
+  WORKER_COMMAND_TYPES,
+  describeUnknownWorkerMessage,
+  isWorkerCommand,
+  type WorkerCommand,
+  type WorkerCommandType,
 } from '../../media/engine/index';
 
 const SOURCE = readFileSync(new URL('../../media/decoder-worker.js', import.meta.url), 'utf8');
@@ -39,13 +42,24 @@ function workerTypes(): Set<string> {
 async function bootWorker(): Promise<{ posts: unknown[]; send: (data: unknown) => Promise<void> }> {
   const posts: unknown[] = [];
   const self: { postMessage: (m: unknown) => void; onmessage?: (e: { data: unknown }) => void } = {
-    postMessage: (m) => { posts.push(m); },
+    postMessage: (m) => {
+      posts.push(m);
+    },
   };
-  const context = vm.createContext({ self, performance, MessageChannel, TextDecoder, WebAssembly: (globalThis as Record<string, unknown>)['WebAssembly'], importScripts: () => undefined });
+  const context = vm.createContext({
+    self,
+    performance,
+    MessageChannel,
+    TextDecoder,
+    WebAssembly: (globalThis as Record<string, unknown>)['WebAssembly'],
+    importScripts: () => undefined,
+  });
   vm.runInContext(SOURCE, context);
   const send = async (data: unknown): Promise<void> => {
     self.onmessage?.({ data });
-    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
   };
   return { posts, send };
 }

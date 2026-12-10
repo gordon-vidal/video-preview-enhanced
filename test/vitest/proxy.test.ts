@@ -15,8 +15,14 @@ afterEach(() => {
 
 const listen = async (server: net.Server): Promise<number> => {
   const sockets = new Set<net.Socket>();
-  server.on('connection', (s: net.Socket) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
-  closers.push(() => { for (const s of sockets) s.destroy(); server.close(); });
+  server.on('connection', (s: net.Socket) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
+  closers.push(() => {
+    for (const s of sockets) s.destroy();
+    server.close();
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return (server.address() as AddressInfo).port;
 };
@@ -30,15 +36,28 @@ interface ConnectSeen {
 /** A CONNECT proxy that answers `status`, or pipes to the target on 200. */
 const startProxy = async (status = 200): Promise<{ url: string; seen: ConnectSeen[] }> => {
   const seen: ConnectSeen[] = [];
-  const server = http.createServer((_req, res) => { res.writeHead(405); res.end(); });
+  const server = http.createServer((_req, res) => {
+    res.writeHead(405);
+    res.end();
+  });
   server.on('connect', (req: http.IncomingMessage, sock: Duplex) => {
     seen.push({ path: req.url, host: req.headers.host, auth: req.headers['proxy-authorization'] });
-    if (status !== 200) { sock.end(`HTTP/1.1 ${status} No\r\n\r\n`); return; }
+    if (status !== 200) {
+      sock.end(`HTTP/1.1 ${status} No\r\n\r\n`);
+      return;
+    }
     const [h = '', p = ''] = (req.url ?? '').split(':');
-    const up = net.connect(Number(p), h, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); up.pipe(sock); sock.pipe(up); });
+    const up = net.connect(Number(p), h, () => {
+      sock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      up.pipe(sock);
+      sock.pipe(up);
+    });
     up.on('error', () => sock.destroy());
     sock.on('error', () => up.destroy());
-    closers.push(() => { up.destroy(); sock.destroy(); });
+    closers.push(() => {
+      up.destroy();
+      sock.destroy();
+    });
   });
   const port = await listen(server);
   return { url: `http://127.0.0.1:${port}`, seen };
@@ -48,19 +67,31 @@ const startTarget = async (): Promise<number> => listen(http.createServer((req, 
 
 const open = (proxyUrl: string, host: string, port: number, options?: TunnelOptions): Promise<Duplex> =>
   new Promise((resolve, reject) => {
-    tunnel(proxyUrl, host, port, (err, socket) => {
-      if (err || !socket) { reject(err); return; }
-      closers.push(() => socket.destroy());
-      resolve(socket);
-    }, options);
+    tunnel(
+      proxyUrl,
+      host,
+      port,
+      (err, socket) => {
+        if (err || !socket) {
+          reject(err);
+          return;
+        }
+        closers.push(() => socket.destroy());
+        resolve(socket);
+      },
+      options,
+    );
   });
 
-const get = (socket: Duplex, host: string): Promise<string> => new Promise((resolve) => {
-  let body = '';
-  socket.on('data', (d: Buffer) => { body += d.toString(); });
-  socket.on('end', () => resolve(body));
-  socket.write(`GET /x HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
-});
+const get = (socket: Duplex, host: string): Promise<string> =>
+  new Promise((resolve) => {
+    let body = '';
+    socket.on('data', (d: Buffer) => {
+      body += d.toString();
+    });
+    socket.on('end', () => resolve(body));
+    socket.write(`GET /x HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+  });
 
 describe('proxyFor', () => {
   const env = { HTTPS_PROXY: 'http://corp:8080', NO_PROXY: 'localhost,.internal.example' };
@@ -75,16 +106,46 @@ describe('proxyFor', () => {
     ['NO_PROXY host in any case', 'https://LOCALHOST/x', { env }, null],
     ['NO_PROXY wildcard', 'https://github.com/x', { env: { https_proxy: 'http://low:1', NO_PROXY: '*' } }, null],
     ['NO_PROXY *. prefix', 'https://a.b.example/x', { proxy: 'http://p:1', env: { no_proxy: '*.b.example' } }, null],
-    ['NO_PROXY with a port', 'https://b.example:8443/x', { proxy: 'http://p:1', env: { NO_PROXY: 'b.example:8443' } }, null],
-    ['NO_PROXY spaces and commas', 'https://c.example/', { proxy: 'http://p:1', env: { NO_PROXY: ' a.example , c.example ' } }, null],
-    ['NO_PROXY not matching a longer name', 'https://notb.example/', { proxy: 'http://p:1', env: { NO_PROXY: 'b.example' } }, 'http://p:1'],
+    [
+      'NO_PROXY with a port',
+      'https://b.example:8443/x',
+      { proxy: 'http://p:1', env: { NO_PROXY: 'b.example:8443' } },
+      null,
+    ],
+    [
+      'NO_PROXY spaces and commas',
+      'https://c.example/',
+      { proxy: 'http://p:1', env: { NO_PROXY: ' a.example , c.example ' } },
+      null,
+    ],
+    [
+      'NO_PROXY not matching a longer name',
+      'https://notb.example/',
+      { proxy: 'http://p:1', env: { NO_PROXY: 'b.example' } },
+      'http://p:1',
+    ],
     ['NO_PROXY over http.proxy', 'https://localhost/', { proxy: 'http://p:1', env }, null],
-    ['upper-case NO_PROXY over lower-case', 'https://a.example/', { proxy: 'http://p:1', env: { NO_PROXY: 'b.example', no_proxy: 'a.example' } }, 'http://p:1'],
+    [
+      'upper-case NO_PROXY over lower-case',
+      'https://a.example/',
+      { proxy: 'http://p:1', env: { NO_PROXY: 'b.example', no_proxy: 'a.example' } },
+      'http://p:1',
+    ],
     ['https_proxy', 'https://x.example/', { env: { https_proxy: 'http://low:1' } }, 'http://low:1'],
-    ['HTTPS_PROXY over HTTP_PROXY', 'https://x.example/', { env: { HTTP_PROXY: 'http://h:1', HTTPS_PROXY: 'http://s:1' } }, 'http://s:1'],
+    [
+      'HTTPS_PROXY over HTTP_PROXY',
+      'https://x.example/',
+      { env: { HTTP_PROXY: 'http://h:1', HTTPS_PROXY: 'http://s:1' } },
+      'http://s:1',
+    ],
     ['HTTP_PROXY', 'https://x.example/', { env: { HTTP_PROXY: 'http://h:1' } }, 'http://h:1'],
     ['http_proxy', 'https://x.example/', { env: { http_proxy: 'h:2' } }, 'http://h:2'],
-    ['an empty http.proxy falls through', 'https://x.example/', { proxy: '', env: { http_proxy: 'http://h:3' } }, 'http://h:3'],
+    [
+      'an empty http.proxy falls through',
+      'https://x.example/',
+      { proxy: '', env: { http_proxy: 'http://h:3' } },
+      'http://h:3',
+    ],
     ['no proxy at all', 'https://github.com/x', { env: {} }, null],
   ])('%s', (_label, target, options, expected) => {
     expect(proxyFor(target, options)).toBe(expected);
@@ -93,7 +154,8 @@ describe('proxyFor', () => {
   it('reads process.env when no env is given', () => {
     const saved = { ...process.env };
     try {
-      for (const k of ['NO_PROXY', 'no_proxy', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) delete process.env[k];
+      for (const k of ['NO_PROXY', 'no_proxy', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'])
+        delete process.env[k];
       process.env['HTTPS_PROXY'] = 'envproxy:9';
       expect(proxyFor('https://x.example/')).toBe('http://envproxy:9');
     } finally {
@@ -110,7 +172,9 @@ describe('proxyFor', () => {
 describe('agentFactory', () => {
   it('returns no agent without a proxy, so the request goes direct', () => {
     expect(agentFactory({ env: {} })('https://github.com/')).toBeUndefined();
-    expect(agentFactory({ proxy: 'http://p:1', env: { NO_PROXY: 'github.com' } })('https://github.com/')).toBeUndefined();
+    expect(
+      agentFactory({ proxy: 'http://p:1', env: { NO_PROXY: 'github.com' } })('https://github.com/'),
+    ).toBeUndefined();
   });
 
   it('keeps one tunnel agent per proxy', () => {
@@ -151,7 +215,9 @@ describe('TunnelAgent', () => {
     const plain = await listen(net.createServer((s) => s.end('not tls\r\n')));
     const agent = new TunnelAgent(url);
     const err = await new Promise<Error | null>((resolve) => {
-      agent.createConnection({ hostname: '127.0.0.1', port: String(plain), servername: 'target.test' }, (e) => resolve(e));
+      agent.createConnection({ hostname: '127.0.0.1', port: String(plain), servername: 'target.test' }, (e) =>
+        resolve(e),
+      );
     });
     expect(err).toBeInstanceOf(Error);
     expect(seen[0]?.path).toBe(`127.0.0.1:${plain}`);
@@ -200,7 +266,9 @@ describe('tunnel', () => {
   it('names the proxy when it cannot be reached', async () => {
     const dead = await listen(net.createServer());
     closers.pop()?.();
-    await expect(open(`http://127.0.0.1:${dead}`, 'example.com', 443)).rejects.toThrow(/^proxy 127\.0\.0\.1:\d+: .*ECONNREFUSED/);
+    await expect(open(`http://127.0.0.1:${dead}`, 'example.com', 443)).rejects.toThrow(
+      /^proxy 127\.0\.0\.1:\d+: .*ECONNREFUSED/,
+    );
   });
 
   it('gives up on a proxy that does not answer', async () => {
@@ -214,7 +282,10 @@ describe('tunnel', () => {
     const { url } = await startProxy(407);
     let calls = 0;
     await new Promise<void>((resolve) => {
-      tunnel(url, 'example.com', 443, () => { calls++; setTimeout(resolve, 50); });
+      tunnel(url, 'example.com', 443, () => {
+        calls++;
+        setTimeout(resolve, 50);
+      });
     });
     expect(calls).toBe(1);
   });

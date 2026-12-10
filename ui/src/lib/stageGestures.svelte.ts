@@ -159,8 +159,13 @@ export class StageGestures {
       if (!host.zoomed && host.pictureMode === 'actual') geometry.measure(clipId);
       if (host.view.picture.pannable) {
         this.#pan = {
-          pointerId: event.pointerId, clipId, x: event.clientX, y: event.clientY,
-          lastX: event.clientX, lastY: event.clientY, moved: false,
+          pointerId: event.pointerId,
+          clipId,
+          x: event.clientX,
+          y: event.clientY,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          moved: false,
         };
         this.panning = true;
         return;
@@ -171,11 +176,23 @@ export class StageGestures {
       if (from < 0) return;
       const box = cell.getBoundingClientRect();
       this.tileDrag = {
-        pointerId: event.pointerId, clipId, from, hero: kind === 'spotlight' && clipId === host.heroId,
-        x: event.clientX, y: event.clientY,
-        originLeft: box.left, originTop: box.top, originW: box.width, originH: box.height,
-        slots: geometry.snapshotSlots(), dx: 0, dy: 0,
-        lifted: false, target: null, targetIndex: from, dock: null,
+        pointerId: event.pointerId,
+        clipId,
+        from,
+        hero: kind === 'spotlight' && clipId === host.heroId,
+        x: event.clientX,
+        y: event.clientY,
+        originLeft: box.left,
+        originTop: box.top,
+        originW: box.width,
+        originH: box.height,
+        slots: geometry.snapshotSlots(),
+        dx: 0,
+        dy: 0,
+        lifted: false,
+        target: null,
+        targetIndex: from,
+        dock: null,
       };
     };
     const move = (event: PointerEvent): void => {
@@ -188,7 +205,11 @@ export class StageGestures {
         if (!p.moved) {
           if (Math.hypot(event.clientX - p.x, event.clientY - p.y) < PAN_PX) return;
           p.moved = true;
-          try { node.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+          try {
+            node.setPointerCapture(event.pointerId);
+          } catch {
+            /* synthetic pointer */
+          }
           window.addEventListener('keydown', onKey, { capture: true, signal: lifetime.signal });
         }
         const dx = event.clientX - p.lastX;
@@ -205,7 +226,11 @@ export class StageGestures {
         if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < LIFT_PX) return;
         d.lifted = true;
         this.cancelClick();
-        try { node.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+        try {
+          node.setPointerCapture(event.pointerId);
+        } catch {
+          /* synthetic pointer */
+        }
         window.addEventListener('keydown', onKey, { capture: true, signal: lifetime.signal });
       }
       d.dx = event.clientX - d.x;

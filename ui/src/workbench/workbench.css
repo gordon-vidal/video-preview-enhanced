@@ -1,6 +1,6 @@
 /* The workbench's own utilities: theme.css leaves src/workbench out, so none of these reach dist/vpe-ui.css. */
-@import 'tailwindcss/theme.css' layer(theme) source(none);
-@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import "tailwindcss/theme.css" layer(theme) source(none);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./";
 
 @theme inline {

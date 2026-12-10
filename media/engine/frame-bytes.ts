@@ -12,8 +12,9 @@ export function frameBytes(fr: StoredFrame | null | undefined): number {
   let n: number | undefined = positive(data?.byteLength) ? data.byteLength : undefined;
   const vf = fr.vf;
   if (n === undefined && vf) {
-    const area = (positive(vf.displayWidth) && positive(vf.displayHeight) ? vf.displayWidth * vf.displayHeight : 0)
-      || (positive(vf.codedWidth) && positive(vf.codedHeight) ? vf.codedWidth * vf.codedHeight : 0);
+    const area =
+      (positive(vf.displayWidth) && positive(vf.displayHeight) ? vf.displayWidth * vf.displayHeight : 0) ||
+      (positive(vf.codedWidth) && positive(vf.codedHeight) ? vf.codedWidth * vf.codedHeight : 0);
     if (area) n = area * 1.5;
   }
   if (n === undefined && positive(fr.bytes)) n = fr.bytes;

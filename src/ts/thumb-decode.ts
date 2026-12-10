@@ -23,7 +23,9 @@ export interface ThumbProcess {
 }
 
 export type ThumbSpawn = (
-  command: string, args: string[], options: { windowsHide: boolean; stdio: ['ignore', 'pipe', 'pipe'] },
+  command: string,
+  args: string[],
+  options: { windowsHide: boolean; stdio: ['ignore', 'pipe', 'pipe'] },
 ) => ThumbProcess;
 
 export type ThumbFormat = 'rgba' | 'jpeg';
@@ -140,9 +142,16 @@ const RUN_KEYS = 8;
 const SWEEP_MAX = 240;
 // CPU of a GPU ffmpeg's device start that -benchmark does not count (measured: d3d12va 0.2-0.25 s, cuda 0.15-0.2 s).
 const GPU_START_CPU_MS = 200;
-const SURFACE: Readonly<Record<string, string>> = { d3d12va: 'd3d12', d3d11va: 'd3d11', cuda: 'cuda', vaapi: 'vaapi', videotoolbox: 'videotoolbox_vld' };
+const SURFACE: Readonly<Record<string, string>> = {
+  d3d12va: 'd3d12',
+  d3d11va: 'd3d11',
+  cuda: 'cuda',
+  vaapi: 'vaapi',
+  videotoolbox: 'videotoolbox_vld',
+};
 
-const isMode = (m: unknown): m is Exclude<ThumbMode, 'key'> => m === 'near' || m === 'exact' || m === 'run' || m === 'sweep';
+const isMode = (m: unknown): m is Exclude<ThumbMode, 'key'> =>
+  m === 'near' || m === 'exact' || m === 'run' || m === 'sweep';
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const sideOk = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= 320;
 
@@ -154,8 +163,15 @@ export function fitBox(w: number, h: number, bw: number, bh: number): { w: numbe
 }
 
 export function thumbArgs(
-  file: string, t: number, w: number, h: number, legacy?: boolean, stream: string | number = 'v:0', format: ThumbFormat = 'rgba',
-  mode: ThumbMode = 'key', opts: ThumbOptions = {},
+  file: string,
+  t: number,
+  w: number,
+  h: number,
+  legacy?: boolean,
+  stream: string | number = 'v:0',
+  format: ThumbFormat = 'rgba',
+  mode: ThumbMode = 'key',
+  opts: ThumbOptions = {},
 ): string[] {
   const sweep = mode === 'sweep';
   const exact = mode === 'exact' || sweep;
@@ -163,18 +179,54 @@ export function thumbArgs(
   // Key modes need -noaccurate_seek and passthrough timing, or the keyframe before T is dropped and nothing comes out.
   // -threads 2: ffmpeg's default (~40 threads on 8 cores) next to playback made the desktop stutter.
   // GPU: the skip flags do not apply; the kept frames are selected before the download, so only they are copied.
-  const decode = hw ? ['-hwaccel', hw.method, '-hwaccel_output_format', String(SURFACE[hw.method])]
-    : exact ? ['-skip_frame', 'noref', '-skip_loop_filter', 'all', '-flags2', 'fast']
+  const decode = hw
+    ? ['-hwaccel', hw.method, '-hwaccel_output_format', String(SURFACE[hw.method])]
+    : exact
+      ? ['-skip_frame', 'noref', '-skip_loop_filter', 'all', '-flags2', 'fast']
       : ['-skip_frame', 'nokey', '-noaccurate_seek'];
-  const shrink = hw && hw.scaleCuda ? [`scale_cuda=${w}:${h}:format=nv12`, 'hwdownload', 'format=nv12']
-    : [...(hw ? ['hwdownload', `format=${hw.depth > 8 ? 'p010le' : 'nv12'}`] : []), `scale=${w}:${h}:flags=${exact ? 'fast_bilinear' : 'bilinear'}`];
+  const shrink =
+    hw && hw.scaleCuda
+      ? [`scale_cuda=${w}:${h}:format=nv12`, 'hwdownload', 'format=nv12']
+      : [
+          ...(hw ? ['hwdownload', `format=${hw.depth > 8 ? 'p010le' : 'nv12'}`] : []),
+          `scale=${w}:${h}:flags=${exact ? 'fast_bilinear' : 'bilinear'}`,
+        ];
   const vf = [...(sweep ? [sweepSelect(opts.from || 0, opts.step || 1)] : []), ...shrink, 'showinfo'].join(',');
-  return ['-hide_banner', '-loglevel', 'info', '-nostats', ...(opts.pass ? ['-benchmark'] : []), '-copyts', '-nostdin', '-noautorotate', ...decode,
-    '-threads', opts.pass ? '1' : '2', '-ss', Math.max(0, sweep ? t - 0.01 : t).toFixed(3), '-protocol_whitelist', 'file', '-i', file, '-filter_threads', '1', '-map', `0:${stream}`, '-an', '-sn', '-dn',
-    ...(legacy ? ['-vsync', '0'] : ['-fps_mode', 'passthrough']), '-frames:v', String(frameCount(mode, opts)),
-    '-vf', vf,
-    ...(format === 'jpeg' ? ['-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '6', '-f', 'image2pipe']
-      : ['-f', 'rawvideo', '-pix_fmt', 'rgba']), '-'];
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'info',
+    '-nostats',
+    ...(opts.pass ? ['-benchmark'] : []),
+    '-copyts',
+    '-nostdin',
+    '-noautorotate',
+    ...decode,
+    '-threads',
+    opts.pass ? '1' : '2',
+    '-ss',
+    Math.max(0, sweep ? t - 0.01 : t).toFixed(3),
+    '-protocol_whitelist',
+    'file',
+    '-i',
+    file,
+    '-filter_threads',
+    '1',
+    '-map',
+    `0:${stream}`,
+    '-an',
+    '-sn',
+    '-dn',
+    ...(legacy ? ['-vsync', '0'] : ['-fps_mode', 'passthrough']),
+    '-frames:v',
+    String(frameCount(mode, opts)),
+    '-vf',
+    vf,
+    ...(format === 'jpeg'
+      ? ['-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '6', '-f', 'image2pipe']
+      : ['-f', 'rawvideo', '-pix_fmt', 'rgba']),
+    '-',
+  ];
 }
 
 function frameCount(mode: ThumbMode, opts: ThumbOptions = {}): number {
@@ -198,7 +250,11 @@ function splitPictures(buf: Buffer, jpeg: boolean, size: number): Buffer[] {
   while (at + 4 <= buf.length && buf[at] === 0xff && buf[at + 1] === 0xd8) {
     // Entropy-coded data stuffs every 0xff, so the first EOI marker ends the picture.
     let end = -1;
-    for (let i = at + 2; i + 1 < buf.length; i++) if (buf[i] === 0xff && buf[i + 1] === 0xd9) { end = i + 2; break; }
+    for (let i = at + 2; i + 1 < buf.length; i++)
+      if (buf[i] === 0xff && buf[i + 1] === 0xd9) {
+        end = i + 2;
+        break;
+      }
     if (end < 0 || end - at > MAX_JPEG) break;
     out.push(buf.subarray(at, end));
     at = end;
@@ -210,13 +266,26 @@ const isFailure = (r: DecodedThumb | DecodeFailure): r is DecodeFailure => 'fail
 
 export interface ThumbHost {
   decodeThumb(
-    tools: ThumbTools, file: string, src: ThumbSource, t: number, bw: number, bh: number, log?: (m: string) => void,
-    signal?: AbortSignal, format?: ThumbFormat, mode?: ThumbMode, opts?: ThumbOptions,
+    tools: ThumbTools,
+    file: string,
+    src: ThumbSource,
+    t: number,
+    bw: number,
+    bh: number,
+    log?: (m: string) => void,
+    signal?: AbortSignal,
+    format?: ThumbFormat,
+    mode?: ThumbMode,
+    opts?: ThumbOptions,
   ): Promise<DecodedThumb | DecodeFailure | null>;
   thumbArgs: typeof thumbArgs;
   fitBox: typeof fitBox;
   nativeThumb(
-    decoder: ThumbDecoder, request: ThumbRequest, log?: (m: string) => void, signal?: AbortSignal, hw?: HwInfo | null,
+    decoder: ThumbDecoder,
+    request: ThumbRequest,
+    log?: (m: string) => void,
+    signal?: AbortSignal,
+    hw?: HwInfo | null,
   ): Promise<NativeThumb | null> | null;
 }
 
@@ -225,8 +294,17 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
   const failedGpu = new WeakMap<object, Set<string>>();
 
   function decodeThumb(
-    tools: ThumbTools, file: string, src: ThumbSource, t: number, bw: number, bh: number, log?: (m: string) => void,
-    signal?: AbortSignal, format: ThumbFormat = 'rgba', mode: ThumbMode = 'key', opts: ThumbOptions = {},
+    tools: ThumbTools,
+    file: string,
+    src: ThumbSource,
+    t: number,
+    bw: number,
+    bh: number,
+    log?: (m: string) => void,
+    signal?: AbortSignal,
+    format: ThumbFormat = 'rgba',
+    mode: ThumbMode = 'key',
+    opts: ThumbOptions = {},
   ): Promise<DecodedThumb | DecodeFailure | null> {
     if (signal?.aborted) return Promise.resolve(null);
     const { w, h } = fitBox(src.w, src.h, bw, bh);
@@ -235,8 +313,12 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
     const args = mode === 'sweep' ? { ...opts, from: t + (src.start || 0) } : opts;
     const max = jpeg ? count * MAX_JPEG : count * w * h * 4;
     return new Promise((resolve) => {
-      const proc = lowerPriority(spawn(tools.ffmpeg, thumbArgs(file, t + (src.lead || 0), w, h, tools.legacy, src.index, format, mode, args),
-        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
+      const proc = lowerPriority(
+        spawn(tools.ffmpeg, thumbArgs(file, t + (src.lead || 0), w, h, tools.legacy, src.index, format, mode, args), {
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+      );
       const parts: Buffer[] = [];
       let got = 0;
       let err = '';
@@ -257,10 +339,13 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
         finish(null);
         bestEffort(() => proc.kill('SIGKILL'));
       };
-      delay(mode === 'sweep' ? 30e3 : mode === 'run' ? 20e3 : 8000, undefined, { signal: timer.signal }).then(() => {
-        if (opts.hw) finish({ failed: 'timed out' });
-        cancel();
-      }, () => {});
+      delay(mode === 'sweep' ? 30e3 : mode === 'run' ? 20e3 : 8000, undefined, { signal: timer.signal }).then(
+        () => {
+          if (opts.hw) finish({ failed: 'timed out' });
+          cancel();
+        },
+        () => {},
+      );
       signal?.addEventListener('abort', cancel, { once: true });
       proc.stdout.on('data', (d: Buffer) => {
         if (settled || got > max) return;
@@ -288,7 +373,10 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
         const pics = got > max ? [] : splitPictures(Buffer.concat(parts, got), jpeg, w * h * 4);
         const first = pics[0];
         if (!first) {
-          if (opts.hw) { finish({ failed: fallbackReason(err) || err.trim().split(/\r?\n/).pop() || 'no picture' }); return; }
+          if (opts.hw) {
+            finish({ failed: fallbackReason(err) || err.trim().split(/\r?\n/).pop() || 'no picture' });
+            return;
+          }
           if (log && err) log(`thumb at ${t.toFixed(2)} s: ${err.trim().slice(0, 300)}`);
           finish(null);
           return;
@@ -296,7 +384,9 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
         const t0 = times[0];
         const kt = finite(t0) ? t0 : null;
         const b = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(err);
-        const cpu = b ? { cpu: Math.round((Number(b[1]) + Number(b[2])) * 1000 + (opts.hw ? GPU_START_CPU_MS : 0)) } : {};
+        const cpu = b
+          ? { cpu: Math.round((Number(b[1]) + Number(b[2])) * 1000 + (opts.hw ? GPU_START_CPU_MS : 0)) }
+          : {};
         if (mode === 'run' || mode === 'sweep') {
           const more: Picture[] = [];
           for (let i = 1; i < pics.length; i++) {
@@ -317,7 +407,11 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
   }
 
   function nativeThumb(
-    decoder: ThumbDecoder, request: ThumbRequest, log?: (m: string) => void, signal?: AbortSignal, hw: HwInfo | null = null,
+    decoder: ThumbDecoder,
+    request: ThumbRequest,
+    log?: (m: string) => void,
+    signal?: AbortSignal,
+    hw: HwInfo | null = null,
   ): Promise<NativeThumb | null> | null {
     const v = decoder.pr?.video;
     const { t, w, h, step, to } = request;
@@ -326,32 +420,50 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
     const sweep = mode === 'sweep';
     if (sweep && !(finite(step) && step > 0 && finite(to) && to > t)) return null;
     const src: ThumbSource = {
-      w: v.sourceWidth || v.width || 0, h: v.sourceHeight || v.height || 0, index: v.index, lead: v.lead,
+      w: v.sourceWidth || v.width || 0,
+      h: v.sourceHeight || v.height || 0,
+      index: v.index,
+      lead: v.lead,
       start: finite(v.startTime) ? v.startTime : 0,
     };
     const rel = (kt: number | null): number | null => (finite(kt) && finite(v.startTime) ? kt - v.startTime : null);
     const opts: ThumbOptions = {
       pass: !!request.pass,
-      ...(sweep && finite(step) && finite(to) ? { step, count: Math.ceil((to - t) / step - 1e-9), gpu: request.gpu !== false } : {}),
+      ...(sweep && finite(step) && finite(to)
+        ? { step, count: Math.ceil((to - t) / step - 1e-9), gpu: request.gpu !== false }
+        : {}),
     };
     return decodeWith(decoder.tools, decoder.file, v, src, rel, { t, w, h }, mode, opts, log, signal, hw);
   }
 
   async function decodeWith(
-    tools: ThumbTools, file: string, v: ThumbVideo, src: ThumbSource, rel: (kt: number | null) => number | null,
-    { t, w, h }: { t: number; w: number; h: number }, mode: ThumbMode, opts: ThumbOptions, log: ((m: string) => void) | undefined,
-    signal: AbortSignal | undefined, hw: HwInfo | null,
+    tools: ThumbTools,
+    file: string,
+    v: ThumbVideo,
+    src: ThumbSource,
+    rel: (kt: number | null) => number | null,
+    { t, w, h }: { t: number; w: number; h: number },
+    mode: ThumbMode,
+    opts: ThumbOptions,
+    log: ((m: string) => void) | undefined,
+    signal: AbortSignal | undefined,
+    hw: HwInfo | null,
   ): Promise<NativeThumb | null> {
     const depth = depthOf(v.pixFmt, v.codec);
     const keyOf = (m: string) => `${m}|${v.codec || ''}|${depth}`;
     // The page marks short sweeps that start close to a keyframe gpu: false (start-up would cost more than the decode).
-    const method = mode === 'sweep' && opts.pass && opts.gpu !== false
-      ? previewMethods(hw).find((m) => !failedGpu.get(tools)?.has(keyOf(m))) : undefined;
+    const method =
+      mode === 'sweep' && opts.pass && opts.gpu !== false
+        ? previewMethods(hw).find((m) => !failedGpu.get(tools)?.has(keyOf(m)))
+        : undefined;
     const decode = (o: ThumbOptions) => decodeThumb(tools, file, src, t, w, h, log, signal, 'jpeg', mode, o);
     let r: DecodedThumb | DecodeFailure | null;
     let gpu: string | undefined;
     if (method) {
-      r = await decode({ ...opts, hw: { method, depth, scaleCuda: method === 'cuda' && !!tools.gpuFilters?.has('scale_cuda') } });
+      r = await decode({
+        ...opts,
+        hw: { method, depth, scaleCuda: method === 'cuda' && !!tools.gpuFilters?.has('scale_cuda') },
+      });
       if (r && isFailure(r)) {
         const why = r.failed;
         r = await decode(opts);
@@ -360,7 +472,10 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
           const failed = failedGpu.get(tools) || new Set<string>();
           failedGpu.set(tools, failed);
           failed.add(keyOf(method));
-          if (log) log(`seek-bar previews: GPU decoding with ${method} failed (${why}); software for ${v.codec || 'this codec'} from now on`);
+          if (log)
+            log(
+              `seek-bar previews: GPU decoding with ${method} failed (${why}); software for ${v.codec || 'this codec'} from now on`,
+            );
         }
       } else if (r) gpu = method;
     } else r = await decode(opts);
@@ -368,11 +483,30 @@ export function createThumbHost(spawn: ThumbSpawn): ThumbHost {
     const extra = { ...(finite(r.cpu) ? { cpu: r.cpu } : {}), ...(gpu ? { gpu } : {}) };
     if (mode === 'run' || mode === 'sweep') {
       const more = (r.more || []).map((x) => ({ kt: x.kt, rel: rel(x.kt), data: new Uint8Array(x.data) }));
-      return { w: r.w, h: r.h, data: new Uint8Array(r.data), fmt: 'jpeg', kt: r.kt, rel: rel(r.kt), more, end: r.end, ...extra };
+      return {
+        w: r.w,
+        h: r.h,
+        data: new Uint8Array(r.data),
+        fmt: 'jpeg',
+        kt: r.kt,
+        rel: rel(r.kt),
+        more,
+        end: r.end,
+        ...extra,
+      };
     }
     const next = r.next ? { kt: r.next.kt, rel: rel(r.next.kt), data: new Uint8Array(r.next.data) } : undefined;
     const last = mode === 'near' && !next ? { kn: null } : {};
-    return { w: r.w, h: r.h, data: new Uint8Array(r.data), fmt: 'jpeg', kt: r.kt, rel: rel(r.kt), ...(next ? { next } : last), ...extra };
+    return {
+      w: r.w,
+      h: r.h,
+      data: new Uint8Array(r.data),
+      fmt: 'jpeg',
+      kt: r.kt,
+      rel: rel(r.kt),
+      ...(next ? { next } : last),
+      ...extra,
+    };
   }
 
   return { decodeThumb, thumbArgs, fitBox, nativeThumb };

@@ -17,7 +17,10 @@ export interface ClockReportDeps {
 export class ClockReport {
   private lastPosAt = -Infinity;
 
-  constructor(private readonly scope: PageScope, private readonly deps: ClockReportDeps) {}
+  constructor(
+    private readonly scope: PageScope,
+    private readonly deps: ClockReportDeps,
+  ) {}
 
   /** The view's playback clock: its tab and the clock clip's numbers, set only when they changed. */
   feedClock(): void {
@@ -36,8 +39,13 @@ export class ClockReport {
     const last: unknown = Array.isArray(ranges) && ranges.length ? ranges[ranges.length - 1] : null;
     const bufferedEnd = Array.isArray(last) && Number.isFinite(Number(last[1])) ? Number(last[1]) : 0;
     const snapshot: PlaybackClockSnapshot = {
-      time: fps > 0 ? frame / fps : 0, frame, duration: (c && c.duration) || (fps > 0 ? frames / fps : 0),
-      frames, fps, playing: !!t.playing, bufferedEnd,
+      time: fps > 0 ? frame / fps : 0,
+      frame,
+      duration: (c && c.duration) || (fps > 0 ? frames / fps : 0),
+      frames,
+      fps,
+      playing: !!t.playing,
+      bufferedEnd,
     };
     this.deps.feed.update(snapshot);
   }

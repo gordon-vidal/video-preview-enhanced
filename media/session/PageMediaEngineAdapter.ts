@@ -1,6 +1,16 @@
 import type {
-  AudioRouting, ClipId, ClipInfo, IFrameInspector, IMediaEngine, ISubtitleProvider, IThumbnailProvider,
-  ITranscodeController, PlaybackPlan, RenderSurface, TileRenderSpec, TranscodeStatus,
+  AudioRouting,
+  ClipId,
+  ClipInfo,
+  IFrameInspector,
+  IMediaEngine,
+  ISubtitleProvider,
+  IThumbnailProvider,
+  ITranscodeController,
+  PlaybackPlan,
+  RenderSurface,
+  TileRenderSpec,
+  TranscodeStatus,
 } from './contracts';
 
 export type PageCommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
@@ -33,12 +43,16 @@ export interface PageEngineSink extends PageEngineCapabilities {
 
 const RANK: Readonly<Record<PageCommitKind, number>> = { presentation: 0, prefs: 1, change: 2, play: 3, restart: 4 };
 
-const stronger = (a: PageCommitKind | null, b: PageCommitKind): PageCommitKind => (a !== null && RANK[a] >= RANK[b] ? a : b);
+const stronger = (a: PageCommitKind | null, b: PageCommitKind): PageCommitKind =>
+  a !== null && RANK[a] >= RANK[b] ? a : b;
 
 const sameTiles = (a: PlaybackPlan['tiles'], b: PlaybackPlan['tiles']): boolean =>
-  a.length === b.length && a.every((x, i) => {
+  a.length === b.length &&
+  a.every((x, i) => {
     const y = b[i];
-    return y !== undefined && x.clipId === y.clipId && x.offset.unit === y.offset.unit && x.offset.value === y.offset.value;
+    return (
+      y !== undefined && x.clipId === y.clipId && x.offset.unit === y.offset.unit && x.offset.value === y.offset.value
+    );
   });
 
 function kindOf(prev: PlaybackPlan, next: PlaybackPlan): PageCommitKind | null {
@@ -72,13 +86,23 @@ export class PageMediaEngineAdapter implements IMediaEngine {
     this.subtitles = sink.subtitles ?? null;
   }
 
-  unlockAudio(): void { this.sink.unlockAudio(); }
+  unlockAudio(): void {
+    this.sink.unlockAudio();
+  }
 
-  clips(): readonly ClipInfo[] { return [...this.open.values()]; }
-  openClip(clip: ClipInfo): void { this.open.set(clip.id, clip); }
-  closeClip(clipId: ClipId): void { this.open.delete(clipId); }
+  clips(): readonly ClipInfo[] {
+    return [...this.open.values()];
+  }
+  openClip(clip: ClipInfo): void {
+    this.open.set(clip.id, clip);
+  }
+  closeClip(clipId: ClipId): void {
+    this.open.delete(clipId);
+  }
 
-  showFrame(_clipId: ClipId, frame: number): Promise<number | null> { return Promise.resolve(frame); }
+  showFrame(_clipId: ClipId, frame: number): Promise<number | null> {
+    return Promise.resolve(frame);
+  }
 
   setPlayback(plan: PlaybackPlan): void {
     const prev = this.last;

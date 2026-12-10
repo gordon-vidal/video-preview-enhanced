@@ -22,11 +22,13 @@ async function main() {
   assert.deepStrictEqual(verifyTasks(ROOT, { includeUiTest: false }).map((task) => task.name).sort(), [
     'build-engine --check', 'build-host --check', 'build-page --check', 'build-platform --check', 'build-playback --check',
     'build-session --check', 'build-svelte --check', 'build-ui --check', 'check-comments', 'check-doc-refs','check-host-js', 'check-host-wire', 'check-links', 'check-loc-ratchet', 'check-no-new-js', 'check-personal-data',
-    'check-policy', 'check-syntax', 'check-vsix-assets', 'dependency-cruiser', 'eslint', 'knip', 'test:vitest', 'twin:ledger', 'typecheck', 'typecheck:engine', 'typecheck:host', 'typecheck:page',
+    'check-policy', 'check-syntax', 'check-vsix-assets', 'dependency-cruiser', 'eslint', 'format:check', 'knip', 'test:vitest', 'twin:ledger', 'typecheck', 'typecheck:engine', 'typecheck:host', 'typecheck:page',
     'typecheck:platform', 'typecheck:playback', 'typecheck:session', 'typecheck:test-engine', 'typecheck:ui',
     'ui:check',
   ]);
   assert.ok(verifyTasks(ROOT, { includeUiTest: true }).some((task) => task.name === 'ui:test'));
+  const format = verifyTasks(ROOT, { includeUiTest: false }).find((task) => task.name === 'format:check');
+  assert.deepStrictEqual(format && format.args.slice(1), ['format'], 'format:check runs biome format without --write');
   for (const task of verifyTasks(ROOT, { includeUiTest: false }).filter((t) => /^build-(playback|session|platform|engine|page) /.test(t.name))) {
     assert.deepStrictEqual(task.args.slice(0, 1), [path.join('tools', 'build.js')], `${task.name} goes through tools/build.js`);
   }

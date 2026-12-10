@@ -10,7 +10,13 @@ import { messageOf } from '../activation/errors';
 
 const ADOPT_MS = 20000;
 
-interface RailAsk { readonly type?: unknown; readonly d?: unknown; readonly rail?: unknown; readonly auto?: unknown; readonly [field: string]: unknown }
+interface RailAsk {
+  readonly type?: unknown;
+  readonly d?: unknown;
+  readonly rail?: unknown;
+  readonly auto?: unknown;
+  readonly [field: string]: unknown;
+}
 
 export class RailHost {
   private rail: folderRail.FolderRail | null = null;
@@ -19,12 +25,18 @@ export class RailHost {
   private adoptWait: { id: number; done: (ok: boolean) => void } | null = null;
   private adoptSeq = 0;
 
-  constructor(private readonly core: ViewerCore, private readonly loader: ClipLoader, openTarget: ViewerOpenTarget | null | undefined) {
+  constructor(
+    private readonly core: ViewerCore,
+    private readonly loader: ClipLoader,
+    openTarget: ViewerOpenTarget | null | undefined,
+  ) {
     const browse = openTarget?.railBrowse;
     this.railBrowse = typeof browse === 'string' && browse ? browse : null;
   }
 
-  dir(): string | null { return this.rail ? this.rail.dir() : this.railBrowse; }
+  dir(): string | null {
+    return this.rail ? this.rail.dir() : this.railBrowse;
+  }
 
   private ctl(): folderRail.FolderRail | null {
     const { core } = this;
@@ -32,10 +44,18 @@ export class RailHost {
     const railDeps = core.deps.rail;
     if (this.rail || core.disposed || !railDeps || !f) return this.rail;
     const rail = folderRail.createFolderRail({
-      fs: nodeFs.promises, post: (m) => core.session.post(m), cache: railDeps.cache, probe: railDeps.probe,
-      authority: f.uri.authority || '', caseless: !!railDeps.caseless, log: core.log,
+      fs: nodeFs.promises,
+      post: (m) => core.session.post(m),
+      cache: railDeps.cache,
+      probe: railDeps.probe,
+      authority: f.uri.authority || '',
+      caseless: !!railDeps.caseless,
+      log: core.log,
       members: () => core.session.members(),
-      current: () => { const c = core.session.clips; return c.length === 1 ? c[0]?.fsPath || null : null; },
+      current: () => {
+        const c = core.session.clips;
+        return c.length === 1 ? c[0]?.fsPath || null : null;
+      },
     });
     this.rail = rail;
     core.session.setRail(rail);
@@ -65,8 +85,12 @@ export class RailHost {
       if (!file || (m.d !== 1 && m.d !== -1)) return undefined;
       const at = await folderRail.neighbourOf(nodeFs.promises, file, m.d);
       if (core.disposed) return undefined;
-      if (!at.target) { core.toast(m.d > 0 ? 'Last video in this folder' : 'First video in this folder'); return undefined; }
-      if (deps.openFolderFile) return deps.openFolderFile(core.viewer, at.target, { rail: m.rail, fromAutoNext: m.auto === true });
+      if (!at.target) {
+        core.toast(m.d > 0 ? 'Last video in this folder' : 'First video in this folder');
+        return undefined;
+      }
+      if (deps.openFolderFile)
+        return deps.openFolderFile(core.viewer, at.target, { rail: m.rail, fromAutoNext: m.auto === true });
       await loader.showFile(at.target, { autoPlay: m.auto === true });
       return this.sendPos();
     }
@@ -74,29 +98,39 @@ export class RailHost {
     const f = isFileClip(core.clip) ? core.clip : null;
     const railDeps = deps.rail;
     if (!ctl || !railDeps || !f) return undefined;
-    return folderRail.routeRailMessage({
-      ctl, prefs: railDeps.prefs,
-      startDir: () => this.railBrowse || ctl.dir() || path.dirname(f.fsPath),
-      setOpen: (open) => { this.railOpen = open; },
-      setBrowse: (dir) => { this.railBrowse = dir; },
-      onVideo: async (e) => {
-        if (core.session.clips.length === 1) {
-          if (deps.openFolderFile) return deps.openFolderFile(core.viewer, e.path, { rail: m.rail, fromAutoNext: false });
-          await loader.showFile(e.path);
-          return this.sendPos();
-        }
-        const uri = loader.uriOf(e.path);
-        const key = fileKey(uri);
-        const existing = core.clips().find((c) => c.uri && fileKey(c.uri) === key);
-        if (existing) {
-          core.log(`remove ${existing.label}`);
-          return core.session.removeClip(existing.id);
-        }
-        return loader.addUri(uri);
+    return folderRail.routeRailMessage(
+      {
+        ctl,
+        prefs: railDeps.prefs,
+        startDir: () => this.railBrowse || ctl.dir() || path.dirname(f.fsPath),
+        setOpen: (open) => {
+          this.railOpen = open;
+        },
+        setBrowse: (dir) => {
+          this.railBrowse = dir;
+        },
+        onVideo: async (e) => {
+          if (core.session.clips.length === 1) {
+            if (deps.openFolderFile)
+              return deps.openFolderFile(core.viewer, e.path, { rail: m.rail, fromAutoNext: false });
+            await loader.showFile(e.path);
+            return this.sendPos();
+          }
+          const uri = loader.uriOf(e.path);
+          const key = fileKey(uri);
+          const existing = core.clips().find((c) => c.uri && fileKey(c.uri) === key);
+          if (existing) {
+            core.log(`remove ${existing.label}`);
+            return core.session.removeClip(existing.id);
+          }
+          return loader.addUri(uri);
+        },
+        onCompareVideo: (e) => loader.addUri(loader.uriOf(e.path)),
+        onCompareFolder: (e) =>
+          deps.compareFolder ? deps.compareFolder(loader.uriOf(e.path), core.viewer) : undefined,
       },
-      onCompareVideo: (e) => loader.addUri(loader.uriOf(e.path)),
-      onCompareFolder: (e) => (deps.compareFolder ? deps.compareFolder(loader.uriOf(e.path), core.viewer) : undefined),
-    }, m);
+      m,
+    );
   }
 
   /** Hands the rail over to the panel that opens the next video; true once its page adopted it. */
@@ -107,7 +141,8 @@ export class RailHost {
     if (core.disposed || !rail) return Promise.resolve(false);
     if (intent.browse) {
       this.railBrowse = intent.browse;
-      if (this.rail && this.railOpen) this.rail.browse(intent.browse).catch((e: unknown) => this.core.log(`folder: ${messageOf(e)}`));
+      if (this.rail && this.railOpen)
+        this.rail.browse(intent.browse).catch((e: unknown) => this.core.log(`folder: ${messageOf(e)}`));
     }
     const id = ++this.adoptSeq;
     return new Promise((resolve) => {
@@ -116,9 +151,18 @@ export class RailHost {
         if (this.adoptWait && this.adoptWait.id === id) this.adoptWait = null;
         resolve(ok);
       };
-      const timer = core.clock.set(() => { core.postAny({ type: 'railHandoffCancel', id }); done(false); }, core.deps.adoptMs || ADOPT_MS);
+      const timer = core.clock.set(() => {
+        core.postAny({ type: 'railHandoffCancel', id });
+        done(false);
+      }, core.deps.adoptMs || ADOPT_MS);
       this.adoptWait = { id, done };
-      core.postAny({ type: 'railHandoff', id, rail, onEnd: rail.onEnd as string | undefined, fromAutoNext: !!intent.fromAutoNext });
+      core.postAny({
+        type: 'railHandoff',
+        id,
+        rail,
+        onEnd: rail.onEnd as string | undefined,
+        fromAutoNext: !!intent.fromAutoNext,
+      });
     });
   }
 
@@ -134,10 +178,15 @@ export class RailHost {
   }
 
   /** A pending handoff ends unadopted (the viewer closes). */
-  cancelHandoff(): void { if (this.adoptWait) this.adoptWait.done(false); }
+  cancelHandoff(): void {
+    if (this.adoptWait) this.adoptWait.done(false);
+  }
 
   dispose(): void {
     this.cancelHandoff();
-    if (this.rail) { this.rail.dispose(); this.rail = null; }
+    if (this.rail) {
+      this.rail.dispose();
+      this.rail = null;
+    }
   }
 }

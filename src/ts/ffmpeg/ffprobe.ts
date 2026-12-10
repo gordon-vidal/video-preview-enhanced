@@ -55,7 +55,7 @@ async function probeKey(tools: ProbeTools | null | undefined, input: FfmpegInput
   let stamp = tools.stamp || toolStamps.get(tools);
   if (stamp === undefined) {
     const f = await resolveTool(tools.ffprobe);
-    stamp = (f && await fileStamp(f)) || '';
+    stamp = (f && (await fileStamp(f))) || '';
     toolStamps.set(tools, stamp);
   }
   if (!stamp) return null;
@@ -82,12 +82,23 @@ export async function probe(tools: ProbeTools, input: FfmpegInput, signal?: Abor
 async function probeRun(tools: ProbeTools, input: FfmpegInput, signal?: AbortSignal): Promise<ProbeResult> {
   const url = isUrlInput(input);
   // Local files only, never manifests: a playlist-like file must not make ffprobe fetch URLs or open other files.
-  if (!url && await isPlaylistFile(input)) {
-    throw new Error('the file is a text playlist or manifest (DASH, HLS, ffconcat), not a video: native ffmpeg is not used for it');
+  if (!url && (await isPlaylistFile(input))) {
+    throw new Error(
+      'the file is a text playlist or manifest (DASH, HLS, ffconcat), not a video: native ffmpeg is not used for it',
+    );
   }
   signal?.throwIfAborted();
   const io = inputArgs(input);
-  const args = ['-v', 'error', ...io.slice(0, -2), '-print_format', 'json', '-show_format', '-show_streams', ...io.slice(-2)];
+  const args = [
+    '-v',
+    'error',
+    ...io.slice(0, -2),
+    '-print_format',
+    'json',
+    '-show_format',
+    '-show_streams',
+    ...io.slice(-2),
+  ];
   const r = await run(tools.ffprobe, args, url ? 60000 : 30000, signal);
   signal?.throwIfAborted();
   if (r.code !== 0) throw new Error(`ffprobe failed: ${r.stderr.trim() || r.code}`);

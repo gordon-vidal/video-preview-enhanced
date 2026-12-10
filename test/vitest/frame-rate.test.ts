@@ -28,7 +28,9 @@ describe('locateTools cache failure logging', () => {
       process.execPath,
       {
         get: () => undefined,
-        set: async () => { throw new Error('memento full'); },
+        set: async () => {
+          throw new Error('memento full');
+        },
       },
       {
         run: async () => ({ code: 0, stdout: 'ffmpeg version 7.0\n', stderr: '' }),

@@ -7,7 +7,11 @@ export type MediaSpawn = (command: string, args: readonly string[], options: Spa
 /** Below-normal OS priority for a started child; best-effort (ignores permission/exit errors). */
 export function lowerPriority<P extends { readonly pid?: number | undefined } | null | undefined>(proc: P): P {
   if (proc && typeof proc.pid === 'number') {
-    try { os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* exited or denied */ }
+    try {
+      os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {
+      /* exited or denied */
+    }
   }
   return proc;
 }
@@ -71,7 +75,9 @@ export type PriorityLowerer = (child: ChildProcess) => void;
 export class NodeMediaProcessHost implements MediaProcessHost {
   constructor(
     private readonly spawnChild: MediaSpawn = nodeSpawn,
-    private readonly lower: PriorityLowerer = (child) => { lowerPriority(child); },
+    private readonly lower: PriorityLowerer = (child) => {
+      lowerPriority(child);
+    },
   ) {}
 
   spawn(spec: MediaSpawnSpec): MediaProcess {

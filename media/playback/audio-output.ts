@@ -124,7 +124,10 @@ export class AudioOutput implements TimeSource {
   private stretchCursor = 0;
   private readonly antiAlias = new AntiAlias(CONTIGUOUS_S);
 
-  constructor(private readonly clock: Clock, private readonly host: AudioHost) {}
+  constructor(
+    private readonly clock: Clock,
+    private readonly host: AudioHost,
+  ) {}
 
   /**
    * Plays on `lease`. Without a `sink` it starts on a buffer-source sink and moves to the worklet sink once that has
@@ -138,31 +141,50 @@ export class AudioOutput implements TimeSource {
     this.offState = lease.onStateChange(() => this.stateChanged());
     this.applyGain();
     if (!this.host.playing()) this.restLater(REST_MS);
-    if (!sink) void lease.workletSink().then((w) => this.upgrade(w), () => {});
+    if (!sink)
+      void lease.workletSink().then(
+        (w) => this.upgrade(w),
+        () => {},
+      );
   }
 
   /** A better sink (the worklet): taken now if nothing plays, else at the next stop. */
   upgrade(sink: AudioSink | null): void {
     if (!sink) return;
-    if (this.disposed || !this.lease) { sink.release(); return; }
+    if (this.disposed || !this.lease) {
+      sink.release();
+      return;
+    }
     this.nextSink?.release();
     this.nextSink = sink;
     this.swapSink();
   }
 
-  get sinkKind(): SinkKind | null { return this.sink?.kind ?? null; }
+  get sinkKind(): SinkKind | null {
+    return this.sink?.kind ?? null;
+  }
 
-  get waking(): boolean { return this.wakeHold !== null; }
+  get waking(): boolean {
+    return this.wakeHold !== null;
+  }
 
-  private get context() { return this.lease?.context ?? null; }
+  private get context() {
+    return this.lease?.context ?? null;
+  }
 
   canStretch(rate: number): boolean {
     return rate === 1 || (rate >= 0.25 && rate <= 4 && !!this.host.stretch());
   }
 
   master(rate: number): boolean {
-    return this.context?.state === 'running' && !this.waking && this.host.enabled() && !this.silenced
-      && this.liveAt !== null && this.canStretch(rate);
+    return (
+      this.context?.state === 'running' &&
+      !this.waking &&
+      this.host.enabled() &&
+      !this.silenced &&
+      this.liveAt !== null &&
+      this.canStretch(rate)
+    );
   }
 
   running(): boolean {
@@ -199,8 +221,13 @@ export class AudioOutput implements TimeSource {
   }
 
   private mayHold(): boolean {
-    return !!this.anchor?.ownsClock && !this.inputEnded && this.context?.state === 'running' && this.host.playing()
-      && this.host.holdOnUnderrun?.() === true;
+    return (
+      !!this.anchor?.ownsClock &&
+      !this.inputEnded &&
+      this.context?.state === 'running' &&
+      this.host.playing() &&
+      this.host.holdOnUnderrun?.() === true
+    );
   }
 
   private endHold(): void {
@@ -255,7 +282,9 @@ export class AudioOutput implements TimeSource {
     }
   }
 
-  get isSilenced(): boolean { return this.silenced; }
+  get isSilenced(): boolean {
+    return this.silenced;
+  }
 
   /** A jump the viewer asked for: sound from before what was heard may play again. */
   forgetHeard(): void {
@@ -264,10 +293,14 @@ export class AudioOutput implements TimeSource {
   }
 
   /** No sound before this media time plays again until forgetHeard(). */
-  get heardUntil(): number { return this.heard; }
+  get heardUntil(): number {
+    return this.heard;
+  }
 
   /** Fades out every voice; what was heard up to the end of the fade bounds the next start. */
-  stop(): void { this.stopSources(this.context?.state === 'running' && !this.disposed); }
+  stop(): void {
+    this.stopSources(this.context?.state === 'running' && !this.disposed);
+  }
 
   private stopSources(fade: boolean): void {
     const ctx = this.context;
@@ -307,10 +340,15 @@ export class AudioOutput implements TimeSource {
     this.nextWhen = null;
     this.tail = null;
     if (!old) return;
-    if (this.fading.size === 0) { old.release(); return; }
+    if (this.fading.size === 0) {
+      old.release();
+      return;
+    }
     this.releaseRetired();
     const retiring = { sink: old, voices: new Set(this.fading), timer: null as TimerId };
-    retiring.timer = this.clock.setTimer(() => { if (this.retiring === retiring) this.releaseRetired(); }, RETIRE_MS);
+    retiring.timer = this.clock.setTimer(() => {
+      if (this.retiring === retiring) this.releaseRetired();
+    }, RETIRE_MS);
     this.retiring = retiring;
     this.fading.clear();
   }
@@ -337,12 +375,18 @@ export class AudioOutput implements TimeSource {
     this.inputEnded = endOfInput;
     const last = chunks[chunks.length - 1];
     const queuedEnd = last ? last.t + last.dur : null;
-    if (queuedEnd !== this.queuedEnd) { this.queuedEnd = queuedEnd; this.progressAt = this.clock.now(); }
+    if (queuedEnd !== this.queuedEnd) {
+      this.queuedEnd = queuedEnd;
+      this.progressAt = this.clock.now();
+    }
     let from = Math.max(now, this.heard);
     if (this.heldAt !== null) {
       const need = this.need(this.heldForStart, this.heldAt);
-      const step = bufferStep({ queuedS: contiguousEnd(chunks, this.heldAt) - this.heldAt, need,
-        sinceProgressMs: this.clock.now() - this.progressAt });
+      const step = bufferStep({
+        queuedS: contiguousEnd(chunks, this.heldAt) - this.heldAt,
+        need,
+        sinceProgressMs: this.clock.now() - this.progressAt,
+      });
       if (step === 'hold') return;
       // Resume where the clock held: no sound skipped, the picture waited with it.
       anchor.mediaT = this.heldAt;
@@ -356,14 +400,28 @@ export class AudioOutput implements TimeSource {
       if (chunk.src || chunk.t + chunk.dur <= from + 1e-9) continue;
       if (chunk.t > from + 1) break;
       const skip = Math.max(0, from - chunk.t);
-      chunk.src = this.start(chunk.buf, anchor.audioT + (chunk.t - anchor.mediaT), chunk.dur, skip, true, chunk.t + chunk.dur);
+      chunk.src = this.start(
+        chunk.buf,
+        anchor.audioT + (chunk.t - anchor.mediaT),
+        chunk.dur,
+        skip,
+        true,
+        chunk.t + chunk.dur,
+      );
       this.fed = Math.max(this.fed, chunk.t + chunk.dur);
       onScheduled?.(Math.max(chunk.t, from));
     }
   }
 
   /** `mediaEnd`: the media time this voice plays up to; once it drains by itself that much was heard. */
-  private start(buf: PcmBuffer, when: number, duration: number, skip = 0, armTail = false, mediaEnd = -Infinity): SinkVoice {
+  private start(
+    buf: PcmBuffer,
+    when: number,
+    duration: number,
+    skip = 0,
+    armTail = false,
+    mediaEnd = -Infinity,
+  ): SinkVoice {
     const ctx = this.context as NonNullable<AudioOutput['context']>;
     const sink = this.sink as AudioSink;
     const now = ctx.currentTime;
@@ -379,15 +437,27 @@ export class AudioOutput implements TimeSource {
     }
     const running = ctx.state === 'running';
     // A piece shorter than the fade-in hands the rest of the ramp to the next one: it must not end on a step.
-    const ramp = cut ? (running ? { from: at, to: at + FADE_S } : null) : this.ramp && this.ramp.to > at ? this.ramp : null;
+    const ramp = cut
+      ? running
+        ? { from: at, to: at + FADE_S }
+        : null
+      : this.ramp && this.ramp.to > at
+        ? this.ramp
+        : null;
     this.ramp = ramp;
     const played = this.antiAlias.apply(buf, at - offset, ctx.sampleRate);
-    const voice = sink.start(played, at, offset, () => {
-      if (this.sources.delete(voice)) this.heard = Math.max(this.heard, Math.min(this.fed, mediaEnd));
-      this.fading.delete(voice);
-      const retiring = this.retiring;
-      if (retiring?.voices.delete(voice) && retiring.voices.size === 0) this.releaseRetired();
-    }, ramp);
+    const voice = sink.start(
+      played,
+      at,
+      offset,
+      () => {
+        if (this.sources.delete(voice)) this.heard = Math.max(this.heard, Math.min(this.fed, mediaEnd));
+        this.fading.delete(voice);
+        const retiring = this.retiring;
+        if (retiring?.voices.delete(voice) && retiring.voices.size === 0) this.releaseRetired();
+      },
+      ramp,
+    );
     this.sources.add(voice);
     const end = at + duration - offset;
     this.nextWhen = end;
@@ -402,7 +472,10 @@ export class AudioOutput implements TimeSource {
   }
 
   private scheduleStretched(
-    anchor: ScheduledAnchor, chunks: PcmChunk[], stretch: (channels: number, sampleRate: number) => Stretcher, endOfInput: boolean,
+    anchor: ScheduledAnchor,
+    chunks: PcmChunk[],
+    stretch: (channels: number, sampleRate: number) => Stretcher,
+    endOfInput: boolean,
   ): void {
     const ctx = this.context as NonNullable<AudioOutput['context']>;
     for (;;) {
@@ -415,14 +488,16 @@ export class AudioOutput implements TimeSource {
       const horizon = ctx.currentTime + 0.5;
       if (segment?.when != null && segment.when > horizon) return;
       const { sampleRate, numberOfChannels: channels } = chunk.buf;
-      if (segment && (segment.sampleRate !== sampleRate || segment.channels !== channels
-        || chunk.t > this.stretchCursor + 0.005)) {
+      if (
+        segment &&
+        (segment.sampleRate !== sampleRate || segment.channels !== channels || chunk.t > this.stretchCursor + 0.005)
+      ) {
         this.finishSegment(anchor, segment);
       }
       const skip = Math.max(0, Math.round((this.stretchCursor - chunk.t) * sampleRate));
       const inputT = chunk.t + skip / sampleRate;
       if (!this.segment && anchor.audioT + (inputT - anchor.mediaT) / anchor.rate > horizon) return;
-      const active = this.segment ??= { sampleRate, channels, stream: stretch(channels, sampleRate), when: null };
+      const active = (this.segment ??= { sampleRate, channels, stream: stretch(channels, sampleRate), when: null });
       active.stream.setRate(anchor.rate);
       const planes = Array.from({ length: channels }, (_, c) => chunk.buf.getChannelData(c).subarray(skip));
       const out = active.stream.push(planes, inputT);
@@ -553,8 +628,13 @@ export class AudioOutput implements TimeSource {
     const key = fromGesture ? 'gestureResume' : 'autoplayResume';
     const pending = lease.resume();
     this[key] = pending;
-    const clear = () => { this[key] = null; };
-    void pending.then(() => { clear(); this.stateChanged(); }, clear);
+    const clear = () => {
+      this[key] = null;
+    };
+    void pending.then(() => {
+      clear();
+      this.stateChanged();
+    }, clear);
     this.stateChanged();
   }
 

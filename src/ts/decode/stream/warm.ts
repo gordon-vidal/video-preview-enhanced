@@ -27,7 +27,10 @@ export function warmHasSession(s: StreamView): boolean {
 
 export function warmSegment(s: StreamView, t: number): StreamProc | null {
   const why = s.warmRefusal();
-  if (why) { s.disposeWarm(); return null; }
+  if (why) {
+    s.disposeWarm();
+    return null;
+  }
   if (s.playing) return null;
   // args() records the pipeline it builds: the warm process is this stream's video encoder from here on.
   const argv = s.args(0, false, { warm: true });
@@ -37,7 +40,10 @@ export function warmSegment(s: StreamView, t: number): StreamProc | null {
   for (let tries = 0; tries < 2; tries++) {
     if (!s.warm && !s.startWarm(argv, key)) return null;
     const seg = s.warm?.segment(t) ?? null;
-    if (seg) { s.releaseGpu(); return seg; }
+    if (seg) {
+      s.releaseGpu();
+      return seg;
+    }
     s.disposeWarm('its clock is used up');
   }
   return null;
@@ -49,28 +55,45 @@ export function startWarm(s: StreamView, argv: string[], key: string): boolean {
   // Its session goes back when the decoder has ended and every process it started has exited.
   let alive = 0;
   let ended = false;
-  const token = gpu ? s.gpu.acquire('warm', {
-    preempt: () => {
-      if (s.warm === w) s.disposeWarm('its GPU encoder session goes to a higher-priority stream');
-      else if (w) w.dispose('preempted');
-    },
-    canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && stillRunning(s.proc)),
-  }) : null;
-  const done = (): void => { if (ended && !alive) s.gpu.release(token); };
+  const token = gpu
+    ? s.gpu.acquire('warm', {
+        preempt: () => {
+          if (s.warm === w) s.disposeWarm('its GPU encoder session goes to a higher-priority stream');
+          else if (w) w.dispose('preempted');
+        },
+        canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && stillRunning(s.proc)),
+      })
+    : null;
+  const done = (): void => {
+    if (ended && !alive) s.gpu.release(token);
+  };
   if (gpu && !token) {
-    s.log(`live transcode: no GPU encoder session free for a kept-running decoder (${JSON.stringify(s.gpu.counts())}); ffmpeg starts per seek`);
+    s.log(
+      `live transcode: no GPU encoder session free for a kept-running decoder (${JSON.stringify(s.gpu.counts())}); ffmpeg starts per seek`,
+    );
     return false;
   }
   const v = s.pr.video;
   try {
     if (!v) throw new Error('no video stream');
     w = new WarmDecoder({
-      ffmpeg: s.tools.ffmpeg, argv, key, file: s.file, streamIndex: v.index, fps: s.fps, fileStart: v.fileStart as number,
-      duration: s.pr.duration as number, codec: v.codec, stallMs: s.warmStallMs,
+      ffmpeg: s.tools.ffmpeg,
+      argv,
+      key,
+      file: s.file,
+      streamIndex: v.index,
+      fps: s.fps,
+      fileStart: v.fileStart as number,
+      duration: s.pr.duration as number,
+      codec: v.codec,
+      stallMs: s.warmStallMs,
       spawn: (cmd, a) => {
         const p = s.spawnWarm(cmd, a);
         alive++;
-        p.once('close', () => { alive--; done(); });
+        p.once('close', () => {
+          alive--;
+          done();
+        });
         return p;
       },
       release: () => {
@@ -91,7 +114,9 @@ export function startWarm(s: StreamView, argv: string[], key: string): boolean {
   }
   if (w.dead) return false;
   s.warm = w;
-  s.log(`live transcode: kept-running decoder started (${s.videoEncoder}, ${s.pipelineMode}${s.gpuDecode ? ', GPU decode' : ''}); it ends after 60 s unused`);
+  s.log(
+    `live transcode: kept-running decoder started (${s.videoEncoder}, ${s.pipelineMode}${s.gpuDecode ? ', GPU decode' : ''}); it ends after 60 s unused`,
+  );
   return true;
 }
 
@@ -119,7 +144,9 @@ export function warmStalled(s: StreamView, why: string): void {
   s.warmStalls++;
   const ms = Math.min(WARM_RETRY_MAX_MS, WARM_RETRY_MS * 2 ** (s.warmStalls - 1));
   s.warmRetryAt = s.hostClock.now() + ms;
-  s.log(`live transcode: kept-running decoder stalled (${why}); ffmpeg starts per seek, the kept-running decoder again in ${Math.round(ms / 1000)} s`);
+  s.log(
+    `live transcode: kept-running decoder stalled (${why}); ffmpeg starts per seek, the kept-running decoder again in ${Math.round(ms / 1000)} s`,
+  );
   s.disposeWarm('stalled');
   s.restartVideo(s.nextVideoTime(), true);
 }

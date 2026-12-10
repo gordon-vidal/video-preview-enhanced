@@ -1,7 +1,23 @@
 import type {
-  ClipId, ClipInfo, ClipInput, HostCommand, HostEvent, IMediaEngine, IPlatformHost, IScheduler, ISessionController,
-  IStateStorage, ITranscodeController, LayoutMode, NoticeView, OnEndMode, PictureMode, SessionCommand, StoredValue,
-  TimerHandle, TransportView,
+  ClipId,
+  ClipInfo,
+  ClipInput,
+  HostCommand,
+  HostEvent,
+  IMediaEngine,
+  IPlatformHost,
+  IScheduler,
+  ISessionController,
+  IStateStorage,
+  ITranscodeController,
+  LayoutMode,
+  NoticeView,
+  OnEndMode,
+  PictureMode,
+  SessionCommand,
+  StoredValue,
+  TimerHandle,
+  TransportView,
 } from '../../../media/session/contracts';
 import { SessionController } from '../../../media/session/SessionController';
 import type { PlaybackClockSnapshot } from '../../src/lib/clock';
@@ -54,7 +70,9 @@ function memoryStorage(): IStateStorage {
   const data = new Map<string, StoredValue>();
   return {
     read: (key) => data.get(key),
-    write: (key, value) => { data.set(key, value); },
+    write: (key, value) => {
+      data.set(key, value);
+    },
   };
 }
 
@@ -88,14 +106,16 @@ function testScheduler() {
 
 function fakeEngine(liveTranscode: boolean): IMediaEngine {
   const open = new Map<ClipId, ClipInfo>();
-  const transcode: ITranscodeController | null = liveTranscode
-    ? { status: () => null, setResolution: () => {} }
-    : null;
+  const transcode: ITranscodeController | null = liveTranscode ? { status: () => null, setResolution: () => {} } : null;
   return {
     unlockAudio: () => {},
     clips: () => [...open.values()],
-    openClip: (c) => { open.set(c.id, c); },
-    closeClip: (id) => { open.delete(id); },
+    openClip: (c) => {
+      open.set(c.id, c);
+    },
+    closeClip: (id) => {
+      open.delete(id);
+    },
     showFrame: (_id, frame) => Promise.resolve(frame),
     setPlayback: () => {},
     setAudioRouting: () => {},
@@ -111,22 +131,42 @@ function fakeEngine(liveTranscode: boolean): IMediaEngine {
  * Sociable test fixture: runs the real headless `SessionController` over minimal fake I/O ports
  * (storage, host send log, no-op media engine) so UI tests exercise real session invariants with zero mock drift.
  */
-export function fakeSession(
-  {
-    tiles = 1, capture = false, maxVideos = 4, audioBlocked = false, muted = false, ab = NO_AB, liveTranscode = false,
-    nextInFolder = false, panel = null, notices = [], toast = null, onEnd = 'off', picture = 'fit', loading = false,
-    layout = 'split', folderRail = false, overlay = null, railColumns = 1,
-  }: FakeOptions = {},
-): FakeSession {
+export function fakeSession({
+  tiles = 1,
+  capture = false,
+  maxVideos = 4,
+  audioBlocked = false,
+  muted = false,
+  ab = NO_AB,
+  liveTranscode = false,
+  nextInFolder = false,
+  panel = null,
+  notices = [],
+  toast = null,
+  onEnd = 'off',
+  picture = 'fit',
+  loading = false,
+  layout = 'split',
+  folderRail = false,
+  overlay = null,
+  railColumns = 1,
+}: FakeOptions = {}): FakeSession {
   const commands: SessionCommand[] = [];
   const hostCommands: HostCommand[] = [];
   const hasFolder = folderRail || nextInFolder;
   const host: IPlatformHost = {
     capabilities: {
-      folderRail: hasFolder, nativeFfmpeg: false, liveTranscode, fullscreen: true, clipboard: true, maxVideos,
+      folderRail: hasFolder,
+      nativeFfmpeg: false,
+      liveTranscode,
+      fullscreen: true,
+      clipboard: true,
+      maxVideos,
     },
     storage: memoryStorage(),
-    send: (cmd) => { hostCommands.push(cmd); },
+    send: (cmd) => {
+      hostCommands.push(cmd);
+    },
     subscribe: () => () => {},
     dispose: () => {},
   };
@@ -163,7 +203,8 @@ export function fakeSession(
     picture: { mode: picture, zoom: 1, cx: 0.5, cy: 0.5 },
   });
 
-  if (audioBlocked && tiles > 0) controller.handlePlaybackEvent({ type: 'audioBlocked', clipId: 'clip-0', blocked: true });
+  if (audioBlocked && tiles > 0)
+    controller.handlePlaybackEvent({ type: 'audioBlocked', clipId: 'clip-0', blocked: true });
   if (loading && tiles > 0) {
     controller.handlePlaybackEvent({ type: 'waiting', clipIds: ['clip-0'] });
     timers.flush();
@@ -185,10 +226,18 @@ export function fakeSession(
   return {
     commands,
     hostCommands,
-    get capabilities() { return controller.capabilities; },
-    get transport() { return controller.transport; },
-    get layout() { return controller.layout; },
-    get chrome() { return controller.chrome; },
+    get capabilities() {
+      return controller.capabilities;
+    },
+    get transport() {
+      return controller.transport;
+    },
+    get layout() {
+      return controller.layout;
+    },
+    get chrome() {
+      return controller.chrome;
+    },
     apply(command) {
       controller.execute(command);
     },
@@ -243,5 +292,14 @@ export function fakeSession(
 
 export function clockAt(time: number, extra: Partial<PlaybackClockSnapshot> = {}): PlaybackClockSnapshot {
   const fps = extra.fps ?? 24;
-  return { time, frame: Math.floor(time * fps + 1e-6), duration: 10, frames: 240, fps, playing: false, bufferedEnd: 6, ...extra };
+  return {
+    time,
+    frame: Math.floor(time * fps + 1e-6),
+    duration: 10,
+    frames: 240,
+    fps,
+    playing: false,
+    bufferedEnd: 6,
+    ...extra,
+  };
 }

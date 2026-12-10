@@ -48,7 +48,8 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   const doc = env.doc || (win && win.document);
   if (!doc) throw new Error('VpeUnified.boot: a document is required');
   const channel = env.channel || null;
-  const vscode = channel ? channel.api
+  const vscode = channel
+    ? channel.api
     : env.vscode || (typeof G.acquireVsCodeApi === 'function' ? G.acquireVsCodeApi() : null);
   if (!vscode) throw new Error('VpeUnified.boot: the webview API (vscode) is required');
   const cfg = env.cfg || readCfg(doc);
@@ -61,18 +62,41 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   const canFrame = !!env.clock || !!(win && typeof win.requestAnimationFrame === 'function');
 
   // A channel's own events only: the window's messages (HMR, extensions, frames) never reach a web page's session.
-  const host = new Session.VsCodeWebviewPort({ vscode, win: channel ? channel.events : win, page: tagOf(cfg.page), boot: tagOf(cfg.boot) });
+  const host = new Session.VsCodeWebviewPort({
+    vscode,
+    win: channel ? channel.events : win,
+    page: tagOf(cfg.page),
+    boot: tagOf(cfg.boot),
+  });
   undo.add(() => host.dispose());
   const timers = Session.pageSchedulerOf(win || globalThis);
   const location = win && win.location ? win.location : null;
-  const platform = env.platformFactory ? env.platformFactory({ port: host, timers, win, doc, cfg })
+  const platform = env.platformFactory
+    ? env.platformFactory({ port: host, timers, win, doc, cfg })
     : new Session.VsCodePagePlatform({
-      port: host, timers, win, doc, origin: location ? location.origin : undefined,
-      goto: cfg.goto, fragment: location ? location.hash : null, folderCarry: cfg.railCarry,
-    });
+        port: host,
+        timers,
+        win,
+        doc,
+        origin: location ? location.origin : undefined,
+        goto: cfg.goto,
+        fragment: location ? location.hash : null,
+        folderCarry: cfg.railCarry,
+      });
   undo.add(() => platform.dispose());
   return {
-    env, win, doc, vscode, cfg, EngineApi, widgets, Session,
-    playbackApi, clock, canFrame, host, platform,
+    env,
+    win,
+    doc,
+    vscode,
+    cfg,
+    EngineApi,
+    widgets,
+    Session,
+    playbackApi,
+    clock,
+    canFrame,
+    host,
+    platform,
   };
 }

@@ -25,7 +25,13 @@ export function decideEnd(facts: EndFacts, settings: EndSettings): EndDecision {
   if (facts.reason !== 'natural') return { action: 'stopped' };
   if (settings.rangeTarget !== null) return { action: 'range', frame: settings.rangeTarget };
   if (settings.onEnd === 'loop') return { action: 'loop' };
-  const next = settings.onEnd === 'next' && settings.canGoNext && settings.tiles === 1 && facts.natural && !facts.hidden
-    && facts.inFolder && settings.rate > 0;
+  const next =
+    settings.onEnd === 'next' &&
+    settings.canGoNext &&
+    settings.tiles === 1 &&
+    facts.natural &&
+    !facts.hidden &&
+    facts.inFolder &&
+    settings.rate > 0;
   return next ? { action: 'next' } : { action: 'stop' };
 }

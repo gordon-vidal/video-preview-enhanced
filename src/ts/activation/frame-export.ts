@@ -20,16 +20,28 @@ const PAUSE_POLL_MS = 500;
 export class FrameExport {
   private readonly running = new WeakMap<UnifiedViewer, AbortController>();
 
-  constructor(private readonly core: Core, private readonly naming: ClipNaming) {}
+  constructor(
+    private readonly core: Core,
+    private readonly naming: ClipNaming,
+  ) {}
 
   private async askStride(viewer: UnifiedViewer, range: ExportRange): Promise<number | null> {
-    const { vscode, switches, modules: { rangecmd } } = this.core;
+    const {
+      vscode,
+      switches,
+      modules: { rangecmd },
+    } = this.core;
     if (range.stride !== undefined) return rangecmd.parseStride(range.stride) ?? 1;
     if (switches.exportDir() && switches.exportStride() === undefined) return 1;
-    const raw = switches.exportDir() ? switches.exportStride() : await vscode.window.showInputBox(rangecmd.strideInputOptions(range));
+    const raw = switches.exportDir()
+      ? switches.exportStride()
+      : await vscode.window.showInputBox(rangecmd.strideInputOptions(range));
     if (viewer.disposed || raw === undefined) return null;
     const strideErr = rangecmd.strideProblem(raw);
-    if (strideErr) { fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${strideErr}`), 'toast', this.core.log); return null; }
+    if (strideErr) {
+      fireAndLog(vscode.window.showWarningMessage(`Video Preview: ${strideErr}`), 'toast', this.core.log);
+      return null;
+    }
     return rangecmd.parseStride(raw) ?? 1;
   }
 
@@ -41,40 +53,79 @@ export class FrameExport {
     const fullResolution = 'Switch to Full Resolution (This Tab)';
     const ok = await vscode.window.showWarningMessage(
       `This video plays at ${String(n.w)}×${String(n.h)} (${n.deep ? 10 : 8}-bit) for smooth playback. Exported PNGs will use this reduced picture.`,
-      { modal: true }, fullResolution, 'Export Anyway');
+      { modal: true },
+      fullResolution,
+      'Export Anyway',
+    );
     if (viewer.disposed) return false;
     if (ok === fullResolution) {
       viewer.useFullRes();
-      fireAndLog(vscode.window.showInformationMessage('Video Preview: now on the built-in decoder at full resolution. Run the export again once the video shows.'), 'toast', this.core.log);
+      fireAndLog(
+        vscode.window.showInformationMessage(
+          'Video Preview: now on the built-in decoder at full resolution. Run the export again once the video shows.',
+        ),
+        'toast',
+        this.core.log,
+      );
       return false;
     }
     return ok === 'Export Anyway';
   }
 
   async exportRange(viewer: UnifiedViewer, c: ViewerClip, range: ExportRange): Promise<void> {
-    const { vscode, switches, log, modules: { rangecmd } } = this.core;
+    const {
+      vscode,
+      switches,
+      log,
+      modules: { rangecmd },
+    } = this.core;
     const debug = switches.debug;
-    if (this.running.has(viewer)) { fireAndLog(vscode.window.showInformationMessage('Video Preview: an export is already running.'), 'toast', this.core.log); return; }
+    if (this.running.has(viewer)) {
+      fireAndLog(
+        vscode.window.showInformationMessage('Video Preview: an export is already running.'),
+        'toast',
+        this.core.log,
+      );
+      return;
+    }
     const problem = rangecmd.rangeProblem(range);
-    if (problem) { fireAndLog(vscode.window.showInformationMessage(`Video Preview: ${problem}`), 'toast', this.core.log); return; }
+    if (problem) {
+      fireAndLog(vscode.window.showInformationMessage(`Video Preview: ${problem}`), 'toast', this.core.log);
+      return;
+    }
     const stride = await this.askStride(viewer, range);
     if (stride === null) return;
     const count = rangecmd.rangeFrameCount(range, stride);
     if (count > rangecmd.MAX_FRAMES) {
-      fireAndLog(vscode.window.showWarningMessage(`Video Preview: A-B holds ${count} frames${stride > 1 ? ` at stride ${stride}` : ''}; export takes at most ${rangecmd.MAX_FRAMES}. Shorten the loop, or use "Copy ffmpeg Command for A–B".`), 'toast', this.core.log);
+      fireAndLog(
+        vscode.window.showWarningMessage(
+          `Video Preview: A-B holds ${count} frames${stride > 1 ? ` at stride ${stride}` : ''}; export takes at most ${rangecmd.MAX_FRAMES}. Shorten the loop, or use "Copy ffmpeg Command for A–B".`,
+        ),
+        'toast',
+        this.core.log,
+      );
       return;
     }
     if (count > rangecmd.CONFIRM_FRAMES) {
-      const ok = await vscode.window.showWarningMessage(`Export ${count} frames as PNG? This can take a while and use a lot of disk space.`, { modal: true }, 'Export');
+      const ok = await vscode.window.showWarningMessage(
+        `Export ${count} frames as PNG? This can take a while and use a lot of disk space.`,
+        { modal: true },
+        'Export',
+      );
       if (viewer.disposed || ok !== 'Export') return;
     }
     if (!(await this.acceptLossy(viewer, c))) return;
     const base = this.naming.baseNameOf(c);
     const exportDir = switches.exportDir();
-    const pick = exportDir ? [vscode.Uri.file(exportDir)] : await vscode.window.showOpenDialog({
-      canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
-      openLabel: `Export ${count} frames here`, defaultUri: this.naming.folderOf(c),
-    });
+    const pick = exportDir
+      ? [vscode.Uri.file(exportDir)]
+      : await vscode.window.showOpenDialog({
+          canSelectFolders: true,
+          canSelectFiles: false,
+          canSelectMany: false,
+          openLabel: `Export ${count} frames here`,
+          defaultUri: this.naming.folderOf(c),
+        });
     const folder = pick && pick[0];
     if (viewer.disposed || !folder) return;
     const where = folder.scheme === 'file' ? folder.fsPath : folder.toString();
@@ -103,7 +154,11 @@ export class FrameExport {
     } catch (e) {
       if (viewer.disposed) return;
       if (!stat) {
-        fireAndLog(vscode.window.showErrorMessage(`Video Preview: could not read ${where}: ${messageOf(e)}`), 'toast', this.core.log);
+        fireAndLog(
+          vscode.window.showErrorMessage(`Video Preview: could not read ${where}: ${messageOf(e)}`),
+          'toast',
+          this.core.log,
+        );
         return;
       }
       // Directory listing failed; each destination is checked with stat before writing.
@@ -112,8 +167,11 @@ export class FrameExport {
     const approvedOverwrites = new Set<string>();
     if (plannedCollisions.length) {
       const existing = plannedCollisions.length;
-      const ok = await vscode.window.showWarningMessage(`Overwrite ${existing} existing file${existing === 1 ? '' : 's'}?`,
-        { modal: true, detail: `${where} already holds ${existing === 1 ? 'a frame' : 'frames'} of this range.` }, 'Overwrite');
+      const ok = await vscode.window.showWarningMessage(
+        `Overwrite ${existing} existing file${existing === 1 ? '' : 's'}?`,
+        { modal: true, detail: `${where} already holds ${existing === 1 ? 'a frame' : 'frames'} of this range.` },
+        'Overwrite',
+      );
       if (ok !== 'Overwrite') return;
       for (const x of plannedCollisions) approvedOverwrites.add(nameKey(x));
     }
@@ -129,67 +187,95 @@ export class FrameExport {
     let done = 0;
     let failed: string | null = null;
     const overwrite = async (name: string): Promise<boolean> => {
-      const ok = await vscode.window.showWarningMessage(`Overwrite existing file ${name}?`, { modal: true, detail: `${where} already holds ${name}.` }, 'Overwrite');
+      const ok = await vscode.window.showWarningMessage(
+        `Overwrite existing file ${name}?`,
+        { modal: true, detail: `${where} already holds ${name}.` },
+        'Overwrite',
+      );
       return ok === 'Overwrite';
     };
     try {
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Exporting frames ${range.fa + 1}–${range.fb + 1}`, cancellable: true }, async (progress, token) => {
-        const stop = (): void => job.abort();
-        const work = job.signal;
-        const sub = token.onCancellationRequested(stop);
-        const watching = new AbortController();
-        viewer.closed.addEventListener('abort', stop, { once: true, signal: watching.signal });
-        if (viewer.closed.aborted) stop();
-        try {
-          const end = range.fa + count * stride;
-          let last = -1;
-          for (let k = range.fa; k <= range.fb && !work.aborted;) {
-            if (!viewer.panel.visible) {
-              // The page draws nothing while hidden: wait until it is shown again.
-              if (debug) {
-                viewer.debugExportPaused = true;
-                viewer.debugExportWaits++;
-              }
-              progress.report({ message: `${done} / ${count}, paused while the player is hidden` });
-              await delay(PAUSE_POLL_MS, undefined, { signal: work }).catch(() => undefined);
-              continue;
-            }
-            if (debug) viewer.debugExportPaused = false;
-            const r = await viewer.grabFrame(k, work, c.id);
-            if (work.aborted) break;
-            if (r?.hidden) continue;
-            if (!r || r.error || !r.data) { failed = r.error ? r.error : 'no picture'; break; }
-            // VFR or gapped video: the seek can settle on a neighbour. Name the file from the frame shown; skip repeats.
-            const shown = Number.isInteger(r.frame) ? r.frame as number : k;
-            if (shown > last && shown >= range.fa && shown <= range.fb) {
-              const name = rangecmd.frameFileName(base, shown + 1);
-              const dest = vscode.Uri.joinPath(folder, name);
-              const key = nameKey(name);
-              if (!approvedOverwrites.has(key)) {
-                const collides = (existingNames && existingNames.has(key)) || await fileExists(dest);
-                if (work.aborted) break;
-                if (collides) {
-                  if (!(await overwrite(name)) || work.aborted) { job.abort(); break; }
-                  approvedOverwrites.add(key);
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Exporting frames ${range.fa + 1}–${range.fb + 1}`,
+          cancellable: true,
+        },
+        async (progress, token) => {
+          const stop = (): void => job.abort();
+          const work = job.signal;
+          const sub = token.onCancellationRequested(stop);
+          const watching = new AbortController();
+          viewer.closed.addEventListener('abort', stop, { once: true, signal: watching.signal });
+          if (viewer.closed.aborted) stop();
+          try {
+            const end = range.fa + count * stride;
+            let last = -1;
+            for (let k = range.fa; k <= range.fb && !work.aborted; ) {
+              if (!viewer.panel.visible) {
+                // The page draws nothing while hidden: wait until it is shown again.
+                if (debug) {
+                  viewer.debugExportPaused = true;
+                  viewer.debugExportWaits++;
                 }
+                progress.report({ message: `${done} / ${count}, paused while the player is hidden` });
+                await delay(PAUSE_POLL_MS, undefined, { signal: work }).catch(() => undefined);
+                continue;
               }
-              const ask = async (): Promise<boolean> => (await overwrite(name)) && !work.aborted;
-              const wrote = await this.write(dest, new Uint8Array(r.data as Uint8Array), approvedOverwrites.has(key), ask);
-              if (wrote === 'declined') { job.abort(); break; }
-              if (wrote === 'replaced') approvedOverwrites.add(key);
-              done++;
-              if (debug) viewer.debugExported = { done, total: count };
-              last = shown;
+              if (debug) viewer.debugExportPaused = false;
+              const r = await viewer.grabFrame(k, work, c.id);
+              if (work.aborted) break;
+              if (r?.hidden) continue;
+              if (!r || r.error || !r.data) {
+                failed = r.error ? r.error : 'no picture';
+                break;
+              }
+              // VFR or gapped video: the seek can settle on a neighbour. Name the file from the frame shown; skip repeats.
+              const shown = Number.isInteger(r.frame) ? (r.frame as number) : k;
+              if (shown > last && shown >= range.fa && shown <= range.fb) {
+                const name = rangecmd.frameFileName(base, shown + 1);
+                const dest = vscode.Uri.joinPath(folder, name);
+                const key = nameKey(name);
+                if (!approvedOverwrites.has(key)) {
+                  const collides = (existingNames && existingNames.has(key)) || (await fileExists(dest));
+                  if (work.aborted) break;
+                  if (collides) {
+                    if (!(await overwrite(name)) || work.aborted) {
+                      job.abort();
+                      break;
+                    }
+                    approvedOverwrites.add(key);
+                  }
+                }
+                const ask = async (): Promise<boolean> => (await overwrite(name)) && !work.aborted;
+                const wrote = await this.write(
+                  dest,
+                  new Uint8Array(r.data as Uint8Array),
+                  approvedOverwrites.has(key),
+                  ask,
+                );
+                if (wrote === 'declined') {
+                  job.abort();
+                  break;
+                }
+                if (wrote === 'replaced') approvedOverwrites.add(key);
+                done++;
+                if (debug) viewer.debugExported = { done, total: count };
+                last = shown;
+              }
+              const next = rangecmd.nextRangeFrame(k, shown, stride);
+              progress.report({
+                increment: (100 * ((Math.min(next, end) - k) / stride)) / count,
+                message: `${done} / ${count}`,
+              });
+              k = next;
             }
-            const next = rangecmd.nextRangeFrame(k, shown, stride);
-            progress.report({ increment: (100 * ((Math.min(next, end) - k) / stride)) / count, message: `${done} / ${count}` });
-            k = next;
+          } finally {
+            watching.abort();
+            sub.dispose();
           }
-        } finally {
-          watching.abort();
-          sub.dispose();
-        }
-      });
+        },
+      );
     } catch (e) {
       failed = messageOf(e);
     } finally {
@@ -199,14 +285,34 @@ export class FrameExport {
     }
     if (viewer.disposed) return;
     if (debug) viewer.debugExported = { done, total: count };
-    log(`[${c.label}] exported ${done}/${count} frames to ${folder.toString()}${failed ? ` (stopped: ${failed})` : ''}`);
-    if (failed) fireAndLog(vscode.window.showErrorMessage(`Video Preview: exported ${done} of ${count} frames, then stopped: ${failed}`), 'toast', this.core.log);
-    else fireAndLog(vscode.window.showInformationMessage(`Video Preview: exported ${done} of ${count} frames to ${where}`), 'toast', this.core.log);
+    log(
+      `[${c.label}] exported ${done}/${count} frames to ${folder.toString()}${failed ? ` (stopped: ${failed})` : ''}`,
+    );
+    if (failed)
+      fireAndLog(
+        vscode.window.showErrorMessage(`Video Preview: exported ${done} of ${count} frames, then stopped: ${failed}`),
+        'toast',
+        this.core.log,
+      );
+    else
+      fireAndLog(
+        vscode.window.showInformationMessage(`Video Preview: exported ${done} of ${count} frames to ${where}`),
+        'toast',
+        this.core.log,
+      );
   }
 
   /** A file that appeared after the checks (another export or program) is never replaced unasked. */
-  private async write(dest: vs.Uri, bytes: Uint8Array, approved: boolean, ask: () => Promise<boolean>): Promise<'written' | 'replaced' | 'declined'> {
-    const { vscode, modules: { exclusiveWrite } } = this.core;
+  private async write(
+    dest: vs.Uri,
+    bytes: Uint8Array,
+    approved: boolean,
+    ask: () => Promise<boolean>,
+  ): Promise<'written' | 'replaced' | 'declined'> {
+    const {
+      vscode,
+      modules: { exclusiveWrite },
+    } = this.core;
     const res = await exclusiveWrite.writeNew(vscode.workspace.fs, dest, bytes, { overwrite: approved });
     if (res !== 'exists') return 'written';
     if (!(await ask())) return 'declined';

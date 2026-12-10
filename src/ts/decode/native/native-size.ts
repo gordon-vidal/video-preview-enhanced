@@ -20,15 +20,20 @@ export interface SizeCaps {
 
 const sized = (v: Probe.ProbedVideo): v is Probe.ProbedVideo & ProbedVideo =>
   v.index !== undefined && v.codec !== undefined && v.width !== undefined && v.height !== undefined;
-const indexed = (a: Probe.ProbedAudio): a is Probe.ProbedAudio & ProbedAudio => a.index !== undefined && a.codec !== undefined;
+const indexed = (a: Probe.ProbedAudio): a is Probe.ProbedAudio & ProbedAudio =>
+  a.index !== undefined && a.codec !== undefined;
 
 /** ffmpeg's probe as a decoder takes it: a stream without index, codec or picture size is not decodable. */
 export function decodableProbe(pr: Probe.ProbeResult): ProbeResult {
-  return { ...pr, video: pr.video && sized(pr.video) ? pr.video : null, audio: pr.audio && indexed(pr.audio) ? pr.audio : null };
+  return {
+    ...pr,
+    video: pr.video && sized(pr.video) ? pr.video : null,
+    audio: pr.audio && indexed(pr.audio) ? pr.audio : null,
+  };
 }
 
 export function viewOf(m: unknown): ViewSize | null {
-  const o = m && typeof m === 'object' ? m as { readonly w?: unknown; readonly h?: unknown } : null;
+  const o = m && typeof m === 'object' ? (m as { readonly w?: unknown; readonly h?: unknown }) : null;
   const w = Math.round(Number(o?.w));
   const h = Math.round(Number(o?.h));
   return w >= 16 && h >= 16 && w <= 32768 && h <= 32768 ? { w, h } : null;
@@ -49,7 +54,7 @@ export function videoSize(video: ProbedVideo, link: FrameLink, caps: SizeCaps): 
   const cap = Math.min(caps.deep ? Math.floor(cap8 / Math.SQRT2) : cap8, caps.viewCap);
   const h = Math.min(video.height, cap);
   const height = h - (h % 2);
-  const w = Math.round(video.width * height / video.height);
+  const w = Math.round((video.width * height) / video.height);
   return { width: w - (w % 2), height };
 }
 
@@ -71,7 +76,15 @@ export function isLossy(video: ProbedVideo | null | undefined, width: number, he
 export function colourTags(v: ProbedVideo): { colorSpace: number; colorTrc: number; colorPrimaries: number } {
   const space = v.colorSpace ?? '';
   return {
-    colorSpace: /^bt2020/.test(space) ? 9 : space === 'bt709' ? 1 : space === 'bt470bg' ? 5 : space === 'smpte170m' ? 6 : 0,
+    colorSpace: /^bt2020/.test(space)
+      ? 9
+      : space === 'bt709'
+        ? 1
+        : space === 'bt470bg'
+          ? 5
+          : space === 'smpte170m'
+            ? 6
+            : 0,
     colorTrc: v.colorTransfer === 'smpte2084' ? 16 : v.colorTransfer === 'arib-std-b67' ? 18 : 0,
     colorPrimaries: v.colorPrimaries === 'bt2020' ? 9 : v.colorPrimaries === 'bt709' ? 1 : 0,
   };
@@ -98,13 +111,32 @@ export function streamsInfo(pr: ProbeResult, s: StreamsShape): Record<string, un
   return {
     duration: pr.duration,
     native: true,
-    video: v ? {
-      codec: v.codec, width: s.width, height: s.height, format: 0, sourceWidth: v.width, sourceHeight: v.height, pixFmt: v.pixFmt,
-      fps: s.fps, bitRate: v.bitRate || 0, ...colourTags(v), ...(s.deep ? { depth: 10 } : {}), ...(v.dv ? { dv: v.dv } : {}),
-    } : null,
-    audio: a ? {
-      codec: a.codec, sampleRate: s.rate, channels: 2, sourceRate: a.sampleRate || 0, sourceChannels: a.channels || 0, bitRate: a.bitRate || 0,
-    } : null,
+    video: v
+      ? {
+          codec: v.codec,
+          width: s.width,
+          height: s.height,
+          format: 0,
+          sourceWidth: v.width,
+          sourceHeight: v.height,
+          pixFmt: v.pixFmt,
+          fps: s.fps,
+          bitRate: v.bitRate || 0,
+          ...colourTags(v),
+          ...(s.deep ? { depth: 10 } : {}),
+          ...(v.dv ? { dv: v.dv } : {}),
+        }
+      : null,
+    audio: a
+      ? {
+          codec: a.codec,
+          sampleRate: s.rate,
+          channels: 2,
+          sourceRate: a.sampleRate || 0,
+          sourceChannels: a.channels || 0,
+          bitRate: a.bitRate || 0,
+        }
+      : null,
     method: s.method,
     trackCounts: pr.counts || null,
   };

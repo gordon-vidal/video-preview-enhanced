@@ -1,5 +1,11 @@
 import type {
-  ClipId, ClipRangeEntry, IImageClipboard, IPageFiles, PageEvent, RangeRequestKind, RangeSpec,
+  ClipId,
+  ClipRangeEntry,
+  IImageClipboard,
+  IPageFiles,
+  PageEvent,
+  RangeRequestKind,
+  RangeSpec,
 } from '../session/contracts';
 import { fireAndLog } from '../session/release';
 import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
@@ -34,7 +40,9 @@ export type Picture = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayB
 /** The decoder's still and exact-frame hooks: null when this page's decoders have none. */
 export interface CaptureEngine {
   readonly snapshot: ((clipId: ClipId) => Picture | null | Promise<Picture | null>) | null;
-  readonly showFrame: ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => number | null | Promise<number | null>) | null;
+  readonly showFrame:
+    | ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => number | null | Promise<number | null>)
+    | null;
 }
 
 export interface FrameCaptureOptions {
@@ -84,16 +92,29 @@ export class FrameCapture {
 
   constructor(private readonly o: FrameCaptureOptions) {
     this.clips = new ClipGenerations(o.tiles);
-    if (o.signal.aborted) { this.exportAbort.abort(); return; }
+    if (o.signal.aborted) {
+      this.exportAbort.abort();
+      return;
+    }
     const off = o.events.subscribe((e) => {
-      if (e.type === 'exportGrab') fireAndLog(this.exportGrab(e.id, e.frame, e.clipId), 'export grab', (line) => this.o.log?.(line));
+      if (e.type === 'exportGrab')
+        fireAndLog(this.exportGrab(e.id, e.frame, e.clipId), 'export grab', (line) => this.o.log?.(line));
       else if (e.type === 'abQuery') this.exportAb(e.then, true);
     });
-    o.signal.addEventListener('abort', () => { off(); this.exportAbort.abort(); }, { once: true });
+    o.signal.addEventListener(
+      'abort',
+      () => {
+        off();
+        this.exportAbort.abort();
+      },
+      { once: true },
+    );
   }
 
   /** The tab's tiles now: a replaced or closed clip's waiting answers become stale. */
-  syncClips(): void { this.clips.sync(); }
+  syncClips(): void {
+    this.clips.sync();
+  }
 
   async saveFrame(clipId?: ClipId): Promise<boolean> {
     this.o.beforeSnapshot?.('save');
@@ -151,7 +172,7 @@ export class FrameCapture {
   /** `promptInHost`: the host asked, so it hears back even without a range. */
   exportAb(kind: RangeRequestKind, promptInHost = false): boolean {
     if (this.o.signal.aborted) return false;
-    const ranges = kind === 'clipRange' ? this.o.clipRanges?.() ?? null : null;
+    const ranges = kind === 'clipRange' ? (this.o.clipRanges?.() ?? null) : null;
     if (ranges && ranges.length) {
       const ctx = this.o.context();
       const own = ranges.find((r) => ctx && r.clipId === ctx.clipId) ?? ranges[0];
@@ -159,8 +180,14 @@ export class FrameCapture {
       return true;
     }
     const range = this.o.range(kind);
-    if (!range && !promptInHost) { this.o.toast('Set an A–B range first (A, B)'); return false; }
-    if (kind === 'clipRange' && range && range['native']) { this.o.refuse?.(range); return false; }
+    if (!range && !promptInHost) {
+      this.o.toast('Set an A–B range first (A, B)');
+      return false;
+    }
+    if (kind === 'clipRange' && range && range['native']) {
+      this.o.refuse?.(range);
+      return false;
+    }
     this.o.files.requestRange(kind, range);
     return true;
   }
@@ -180,7 +207,9 @@ export class FrameCapture {
     if (!this.o.signal.aborted) this.exportAbort = new AbortController();
   }
 
-  idle(): Promise<void> { return this.chain; }
+  idle(): Promise<void> {
+    return this.chain;
+  }
 
   /** Quiet after the end; a toast when the clip changed. */
   private proceed(ticket: CaptureTicket, what: string): boolean {
@@ -194,14 +223,19 @@ export class FrameCapture {
     const ctx = this.o.context(clipId);
     if (!ctx || this.o.signal.aborted) return null;
     const snapshot = this.o.engine.snapshot;
-    if (!snapshot) { this.o.toast('Frames cannot be saved from this video'); return null; }
+    if (!snapshot) {
+      this.o.toast('Frames cannot be saved from this video');
+      return null;
+    }
     const ticket = this.clips.ticket(ctx.clipId, [this.o.signal]);
     if (!ticket) return null;
     const { frame } = ctx;
-    const pic = await Promise.resolve().then(() => snapshot(ctx.clipId)).catch((e: unknown) => {
-      this.o.log?.(`snapshot failed: ${errText(e)}`);
-      return null;
-    });
+    const pic = await Promise.resolve()
+      .then(() => snapshot(ctx.clipId))
+      .catch((e: unknown) => {
+        this.o.log?.(`snapshot failed: ${errText(e)}`);
+        return null;
+      });
     if (!this.proceed(ticket, what) || !pic) return null;
     const now = this.o.context(clipId);
     if (!now || now.clipId !== ctx.clipId || now.frame !== frame) {
@@ -214,7 +248,11 @@ export class FrameCapture {
   }
 
   private async grabForExport(
-    id: number, k: number, ticket: CaptureTicket | null, named: boolean, signal: AbortSignal,
+    id: number,
+    k: number,
+    ticket: CaptureTicket | null,
+    named: boolean,
+    signal: AbortSignal,
   ): Promise<void> {
     const go = (t: CaptureTicket): boolean => {
       const state = t.state();
@@ -259,8 +297,12 @@ export class FrameCapture {
       const cancel = (): void => finish(null);
       const timer = timers.setTimeout(() => finish(null), EXPORT_FRAME_TIMEOUT_MS);
       signal.addEventListener('abort', cancel, { once: true });
-      Promise.resolve().then(() => show(clipId, k, { signal })).then(
-        (f) => finish(typeof f === 'number' ? f : null), () => finish(null));
+      Promise.resolve()
+        .then(() => show(clipId, k, { signal }))
+        .then(
+          (f) => finish(typeof f === 'number' ? f : null),
+          () => finish(null),
+        );
     });
   }
 }

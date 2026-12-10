@@ -7,7 +7,10 @@ import type * as Probe from '../ffmpeg/probe-parse';
 
 /** A probed video stream a decoder can size: ffmpeg's probe (src/ts/ffmpeg/probe-parse.ts) with index, codec and size known. */
 export type ProbedVideo = Partial<Probe.ProbedVideo> & {
-  readonly index: number; readonly codec: string; readonly width: number; readonly height: number;
+  readonly index: number;
+  readonly codec: string;
+  readonly width: number;
+  readonly height: number;
 };
 
 export type ProbedAudio = Partial<Probe.ProbedAudio> & { readonly index: number; readonly codec: string };
@@ -44,7 +47,13 @@ export type DecoderRequest =
   | { readonly type: 'open'; readonly hdr?: boolean | undefined; readonly view?: unknown }
   | { readonly type: 'config' }
   | { readonly type: 'more'; readonly gen: number }
-  | { readonly type: 'seek'; readonly gen: number; readonly t: number; readonly back?: unknown; readonly recoverTransport?: boolean | undefined }
+  | {
+      readonly type: 'seek';
+      readonly gen: number;
+      readonly t: number;
+      readonly back?: unknown;
+      readonly recoverTransport?: boolean | undefined;
+    }
   | { readonly type: 'transport'; readonly failed?: unknown }
   | { readonly type: 'view'; readonly w?: unknown; readonly h?: unknown }
   | { readonly type: 'hidden'; readonly on?: unknown }
@@ -80,13 +89,23 @@ export interface StreamLinkReport extends LinkSample {
 
 /** The page's requests to an encoded stream (media/engine.js remote transcode). */
 export type StreamRequest =
-  | { readonly type: 'open'; readonly hidden?: boolean | undefined; readonly wantsAudio?: boolean | undefined; readonly view?: { readonly w?: unknown; readonly h?: unknown } | null | undefined }
+  | {
+      readonly type: 'open';
+      readonly hidden?: boolean | undefined;
+      readonly wantsAudio?: boolean | undefined;
+      readonly view?: { readonly w?: unknown; readonly h?: unknown } | null | undefined;
+    }
   | { readonly type: 'view'; readonly w?: unknown; readonly h?: unknown; readonly playing?: boolean | undefined }
   | { readonly type: 'playback'; readonly playing?: boolean | undefined }
   | { readonly type: 'wantsAudio'; readonly on?: boolean | undefined; readonly t?: unknown }
   | { readonly type: 'remoteAudioFailed'; readonly message?: string | undefined }
   | { readonly type: 'config'; readonly video?: string | undefined; readonly audio?: string | undefined }
-  | { readonly type: 'more'; readonly gen: number; readonly limit?: number | undefined; readonly videoUntil?: number | undefined }
+  | {
+      readonly type: 'more';
+      readonly gen: number;
+      readonly limit?: number | undefined;
+      readonly videoUntil?: number | undefined;
+    }
   | StreamSeek
   | StreamLinkReport
   | { readonly type: 'hidden'; readonly on?: unknown }

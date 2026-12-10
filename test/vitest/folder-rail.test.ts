@@ -1,11 +1,37 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  COLUMNS, LAYOUTS, ON_END, RAIL_PREFS_KEY, WIDTH, createFolderRail, createHandoffs, createMetaCache, isPlayable, naturalCompare,
-  neighbourOf, planCompareRow, planFolderCompare, playableIn, resolveOnEnd, routeRailMessage, sanitizeRailCarry, sanitizeRailPrefs,
+  COLUMNS,
+  LAYOUTS,
+  ON_END,
+  RAIL_PREFS_KEY,
+  WIDTH,
+  createFolderRail,
+  createHandoffs,
+  createMetaCache,
+  isPlayable,
+  naturalCompare,
+  neighbourOf,
+  planCompareRow,
+  planFolderCompare,
+  playableIn,
+  resolveOnEnd,
+  routeRailMessage,
+  sanitizeRailCarry,
+  sanitizeRailPrefs,
 } from '../../src/ts/folder-rail';
 import type {
-  Dirent, Entry, FolderRail, FolderRailDeps, FsLike, HandoffIntent, ProbedMeta, RailMessage, RailPrefs, RailRouteHost, Stat,
+  Dirent,
+  Entry,
+  FolderRail,
+  FolderRailDeps,
+  FsLike,
+  HandoffIntent,
+  ProbedMeta,
+  RailMessage,
+  RailPrefs,
+  RailRouteHost,
+  Stat,
 } from '../../src/ts/folder-rail';
 
 const P = path.posix;
@@ -34,15 +60,17 @@ class FakeFs implements FsLike {
     this.reads.push(dir);
     if (this.gate) await this.gate;
     if (!this.tree[dir]?.dir) throw Object.assign(new Error(`ENOENT: ${dir}`), { code: 'ENOENT' });
-    return Object.keys(this.tree).filter((p) => p !== dir && P.dirname(p) === dir).map((p) => {
-      const n = this.tree[p] ?? {};
-      return {
-        name: P.basename(p),
-        isDirectory: () => !!n.dir && n.link === undefined,
-        isFile: () => !n.dir && n.link === undefined,
-        isSymbolicLink: () => n.link !== undefined,
-      };
-    });
+    return Object.keys(this.tree)
+      .filter((p) => p !== dir && P.dirname(p) === dir)
+      .map((p) => {
+        const n = this.tree[p] ?? {};
+        return {
+          name: P.basename(p),
+          isDirectory: () => !!n.dir && n.link === undefined,
+          isFile: () => !n.dir && n.link === undefined,
+          isSymbolicLink: () => n.link !== undefined,
+        };
+      });
   }
 
   async stat(p: string): Promise<Stat> {
@@ -69,7 +97,9 @@ const tree = (): Record<string, Node> => ({
   '/v/sub/a.mov': { size: 4 },
 });
 
-const tick = async (n = 10): Promise<void> => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+const tick = async (n = 10): Promise<void> => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+};
 
 interface RailRig {
   readonly rail: FolderRail;
@@ -92,11 +122,29 @@ const railRig = (over: Partial<FolderRailDeps> = {}, files = tree()): RailRig =>
     return { duration: 12.5, width: 1920, height: 1080, codec: 'h264' };
   };
   const rail = createFolderRail({
-    fs, path: P, post: (m) => posted.push(m), probe, log: (m) => logs.push(m),
-    setTimer: (fn) => { timers.push(fn); return timers.length; }, clearTimer: () => {},
+    fs,
+    path: P,
+    post: (m) => posted.push(m),
+    probe,
+    log: (m) => logs.push(m),
+    setTimer: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimer: () => {},
     ...over,
   });
-  return { rail, fs, posted, probes, logs, timers, flush: () => { for (const fn of timers.splice(0)) fn(); } };
+  return {
+    rail,
+    fs,
+    posted,
+    probes,
+    logs,
+    timers,
+    flush: () => {
+      for (const fn of timers.splice(0)) fn();
+    },
+  };
 };
 
 const listOf = (m: RailMessage | null | undefined): RailMessage => {
@@ -122,7 +170,11 @@ describe('folder rail constants', () => {
 
 describe('naturalCompare and isPlayable', () => {
   it('orders numbers by value and ties by code unit, never by readdir order', () => {
-    expect(['clip10.mp4', 'clip2.mp4', 'Clip1.mp4'].sort(naturalCompare)).toEqual(['Clip1.mp4', 'clip2.mp4', 'clip10.mp4']);
+    expect(['clip10.mp4', 'clip2.mp4', 'Clip1.mp4'].sort(naturalCompare)).toEqual([
+      'Clip1.mp4',
+      'clip2.mp4',
+      'clip10.mp4',
+    ]);
     expect(['a.mp4', 'A.mp4'].sort(naturalCompare)).toEqual(['A.mp4', 'a.mp4']);
     expect(['A.mp4', 'a.mp4'].sort(naturalCompare)).toEqual(['A.mp4', 'a.mp4']);
     expect(naturalCompare('x', 'x')).toBe(0);
@@ -138,7 +190,9 @@ describe('naturalCompare and isPlayable', () => {
 describe('resolveOnEnd', () => {
   it('takes the most specific scope that sets onEnd', () => {
     expect(resolveOnEnd({ globalValue: 'loop', workspaceValue: 'next' }, undefined)).toBe('next');
-    expect(resolveOnEnd({ globalValue: 'loop', workspaceValue: 'next', workspaceFolderValue: 'off' }, undefined)).toBe('off');
+    expect(resolveOnEnd({ globalValue: 'loop', workspaceValue: 'next', workspaceFolderValue: 'off' }, undefined)).toBe(
+      'off',
+    );
     expect(resolveOnEnd({ globalValue: 'loop' }, { workspaceValue: false })).toBe('loop');
   });
 
@@ -154,8 +208,16 @@ describe('resolveOnEnd', () => {
 describe('sanitizeRailPrefs and sanitizeRailCarry', () => {
   it('clamps and rounds the width and defaults what is missing or wrong', () => {
     expect(sanitizeRailPrefs(undefined)).toEqual({ width: 218, column: 'duration', playable: true });
-    expect(sanitizeRailPrefs({ width: 10, column: 'size', playable: false })).toEqual({ width: 176, column: 'size', playable: false });
-    expect(sanitizeRailPrefs({ width: '999', column: 'bogus', playable: 0 })).toEqual({ width: 360, column: 'duration', playable: true });
+    expect(sanitizeRailPrefs({ width: 10, column: 'size', playable: false })).toEqual({
+      width: 176,
+      column: 'size',
+      playable: false,
+    });
+    expect(sanitizeRailPrefs({ width: '999', column: 'bogus', playable: 0 })).toEqual({
+      width: 360,
+      column: 'duration',
+      playable: true,
+    });
     expect(sanitizeRailPrefs({ width: 200.6 })).toMatchObject({ width: 201 });
     expect(sanitizeRailPrefs({ width: -5 })).toMatchObject({ width: 218 });
     expect(sanitizeRailPrefs('x')).toEqual({ width: 218, column: 'duration', playable: true });
@@ -163,43 +225,102 @@ describe('sanitizeRailPrefs and sanitizeRailCarry', () => {
 
   it('carries only a true open, a short filter, a known onEnd and a clamped width', () => {
     expect(sanitizeRailCarry(null)).toEqual({ open: false, width: undefined, filter: '', onEnd: undefined });
-    expect(sanitizeRailCarry({ open: 'yes', width: 9999, filter: 'f'.repeat(300), onEnd: 'next' }))
-      .toEqual({ open: false, width: 360, filter: 'f'.repeat(200), onEnd: 'next' });
-    expect(sanitizeRailCarry({ open: true, width: 0, filter: 5, onEnd: 'bogus' }))
-      .toEqual({ open: true, width: undefined, filter: '', onEnd: undefined });
+    expect(sanitizeRailCarry({ open: 'yes', width: 9999, filter: 'f'.repeat(300), onEnd: 'next' })).toEqual({
+      open: false,
+      width: 360,
+      filter: 'f'.repeat(200),
+      onEnd: 'next',
+    });
+    expect(sanitizeRailCarry({ open: true, width: 0, filter: 5, onEnd: 'bogus' })).toEqual({
+      open: true,
+      width: undefined,
+      filter: '',
+      onEnd: undefined,
+    });
   });
 });
 
 describe('planCompareRow', () => {
   it('opens a pair from the player, or nothing for the same video', () => {
-    expect(planCompareRow({ compareKeys: null, playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({ action: 'open', keys: ['a', 'b'] });
-    expect(planCompareRow({ compareKeys: null, playerKey: 'a', targetKey: 'a', max: 4 })).toEqual({ action: 'none', keys: [], skipped: 0 });
+    expect(planCompareRow({ compareKeys: null, playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({
+      action: 'open',
+      keys: ['a', 'b'],
+    });
+    expect(planCompareRow({ compareKeys: null, playerKey: 'a', targetKey: 'a', max: 4 })).toEqual({
+      action: 'none',
+      keys: [],
+      skipped: 0,
+    });
   });
 
   it('adds what Compare lacks while there is room', () => {
-    expect(planCompareRow({ compareKeys: ['x'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({ action: 'add', keys: ['a', 'b'], skipped: 0 });
-    expect(planCompareRow({ compareKeys: ['x', 'y', 'z'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({ action: 'add', keys: ['a'], skipped: 1 });
-    expect(planCompareRow({ compareKeys: ['a', 'b'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({ action: 'none', keys: [], skipped: 0 });
-    expect(planCompareRow({ compareKeys: ['x', 'y'], playerKey: 'a', targetKey: 'a', max: 2 })).toEqual({ action: 'full', keys: [], skipped: 1 });
+    expect(planCompareRow({ compareKeys: ['x'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({
+      action: 'add',
+      keys: ['a', 'b'],
+      skipped: 0,
+    });
+    expect(planCompareRow({ compareKeys: ['x', 'y', 'z'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({
+      action: 'add',
+      keys: ['a'],
+      skipped: 1,
+    });
+    expect(planCompareRow({ compareKeys: ['a', 'b'], playerKey: 'a', targetKey: 'b', max: 4 })).toEqual({
+      action: 'none',
+      keys: [],
+      skipped: 0,
+    });
+    expect(planCompareRow({ compareKeys: ['x', 'y'], playerKey: 'a', targetKey: 'a', max: 2 })).toEqual({
+      action: 'full',
+      keys: [],
+      skipped: 1,
+    });
   });
 });
 
 describe('planFolderCompare', () => {
   it('needs two different videos to open Compare, capped at max', () => {
-    expect(planFolderCompare({ videoKeys: ['a', 'a'], compareKeys: null, max: 4 })).toEqual({ action: 'few', keys: [], skipped: 0 });
-    expect(planFolderCompare({ videoKeys: ['a', 'b', 'c'], compareKeys: null, max: 2 })).toEqual({ action: 'open', keys: ['a', 'b'], skipped: 1 });
+    expect(planFolderCompare({ videoKeys: ['a', 'a'], compareKeys: null, max: 4 })).toEqual({
+      action: 'few',
+      keys: [],
+      skipped: 0,
+    });
+    expect(planFolderCompare({ videoKeys: ['a', 'b', 'c'], compareKeys: null, max: 2 })).toEqual({
+      action: 'open',
+      keys: ['a', 'b'],
+      skipped: 1,
+    });
   });
 
   it('adds the folder to an open Compare', () => {
-    expect(planFolderCompare({ videoKeys: [], compareKeys: ['x'], max: 4 })).toEqual({ action: 'few', keys: [], skipped: 0 });
-    expect(planFolderCompare({ videoKeys: ['x', 'a', 'b'], compareKeys: ['x'], max: 2 })).toEqual({ action: 'add', keys: ['a'], skipped: 1 });
-    expect(planFolderCompare({ videoKeys: ['x'], compareKeys: ['x'], max: 2 })).toEqual({ action: 'none', keys: [], skipped: 0 });
-    expect(planFolderCompare({ videoKeys: ['a'], compareKeys: ['x', 'y'], max: 2 })).toEqual({ action: 'full', keys: [], skipped: 1 });
+    expect(planFolderCompare({ videoKeys: [], compareKeys: ['x'], max: 4 })).toEqual({
+      action: 'few',
+      keys: [],
+      skipped: 0,
+    });
+    expect(planFolderCompare({ videoKeys: ['x', 'a', 'b'], compareKeys: ['x'], max: 2 })).toEqual({
+      action: 'add',
+      keys: ['a'],
+      skipped: 1,
+    });
+    expect(planFolderCompare({ videoKeys: ['x'], compareKeys: ['x'], max: 2 })).toEqual({
+      action: 'none',
+      keys: [],
+      skipped: 0,
+    });
+    expect(planFolderCompare({ videoKeys: ['a'], compareKeys: ['x', 'y'], max: 2 })).toEqual({
+      action: 'full',
+      keys: [],
+      skipped: 1,
+    });
   });
 });
 
 describe('createHandoffs', () => {
-  const intent = (browse: string | null): HandoffIntent => ({ rail: { open: true, filter: '' }, fromAutoNext: false, browse });
+  const intent = (browse: string | null): HandoffIntent => ({
+    rail: { open: true, filter: '' },
+    fromAutoNext: false,
+    browse,
+  });
 
   it('hands an intent to its column, or to any column when registered without one, once', () => {
     const h = createHandoffs();
@@ -279,11 +400,20 @@ describe('playableIn and neighbourOf', () => {
     const flat: FsLike = {
       readdir: async (d) => {
         read.push(d);
-        return ['b.mp4', 'a.mp4'].map((name) => ({ name, isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }));
+        return ['b.mp4', 'a.mp4'].map((name) => ({
+          name,
+          isDirectory: () => false,
+          isFile: () => true,
+          isSymbolicLink: () => false,
+        }));
       },
       stat: () => Promise.reject(new Error('not needed')),
     };
-    expect(await neighbourOf(flat, path.join(dir, 'a.mp4'), 1)).toEqual({ index: 0, count: 2, target: path.join(dir, 'b.mp4') });
+    expect(await neighbourOf(flat, path.join(dir, 'a.mp4'), 1)).toEqual({
+      index: 0,
+      count: 2,
+      target: path.join(dir, 'b.mp4'),
+    });
     expect(read).toEqual([dir]);
   });
 });
@@ -295,8 +425,15 @@ describe('createFolderRail', () => {
     expect(r.posted[0]).toBe(m);
     expect(m).toMatchObject({ type: 'rail', op: 'list', gen: 1, crumb: 'v', root: false, count: 2 });
     expect((m.entries ?? []).map((e) => [e.name, e.kind])).toEqual([
-      ['..', 'up'], ['Alpha', 'dir'], ['dirlink', 'dir'], ['sub', 'dir'],
-      ['clip2.mp4', 'video'], ['Clip3.MKV', 'video'], ['clip10.mp4', 'video'], ['link.mp4', 'video'], ['notes.txt', 'file'],
+      ['..', 'up'],
+      ['Alpha', 'dir'],
+      ['dirlink', 'dir'],
+      ['sub', 'dir'],
+      ['clip2.mp4', 'video'],
+      ['Clip3.MKV', 'video'],
+      ['clip10.mp4', 'video'],
+      ['link.mp4', 'video'],
+      ['notes.txt', 'file'],
     ]);
     expect((m.entries ?? []).every((e) => /^1\.\d+$/.test(e.id))).toBe(true);
     expect(m.current).toBe(idOf(m, 'clip2.mp4'));
@@ -329,7 +466,14 @@ describe('createFolderRail', () => {
   it('answers an unreadable folder with an error list and a log line', async () => {
     const r = railRig();
     const m = listOf(await r.rail.browse('/missing'));
-    expect(m).toEqual({ type: 'rail', op: 'list', gen: 1, crumb: 'missing', entries: [], error: 'This folder cannot be read' });
+    expect(m).toEqual({
+      type: 'rail',
+      op: 'list',
+      gen: 1,
+      crumb: 'missing',
+      entries: [],
+      error: 'This folder cannot be read',
+    });
     expect(r.logs).toEqual(['folder rail: cannot read /missing: ENOENT']);
   });
 
@@ -357,9 +501,18 @@ describe('createFolderRail', () => {
     await tick();
     expect(r.probes).toEqual(['/v/clip10.mp4']);
     r.flush();
-    expect(metaPatches(r.posted).find((p) => p.id === idOf(m, 'clip10.mp4') && p.duration))
-      .toMatchObject({ duration: 12.5, width: 1920, height: 1080, codec: 'h264' });
-    expect(cache.get(cache.key('wsl', '/v/clip10.mp4', 10, 5000.6))).toEqual({ duration: 12.5, width: 1920, height: 1080, codec: 'h264' });
+    expect(metaPatches(r.posted).find((p) => p.id === idOf(m, 'clip10.mp4') && p.duration)).toMatchObject({
+      duration: 12.5,
+      width: 1920,
+      height: 1080,
+      codec: 'h264',
+    });
+    expect(cache.get(cache.key('wsl', '/v/clip10.mp4', 10, 5000.6))).toEqual({
+      duration: 12.5,
+      width: 1920,
+      height: 1080,
+      codec: 'h264',
+    });
 
     const again = railRig({ cache, authority: 'wsl' });
     const m2 = listOf(await again.rail.browse('/v'));
@@ -372,7 +525,12 @@ describe('createFolderRail', () => {
 
   it('remembers a file that cannot be probed as unknown, so hovering does not probe it again', async () => {
     const probes: string[] = [];
-    const r = railRig({ probe: async (f) => { probes.push(f); throw new Error('bad'); } });
+    const r = railRig({
+      probe: async (f) => {
+        probes.push(f);
+        throw new Error('bad');
+      },
+    });
     const m = listOf(await r.rail.browse('/v'));
     await tick();
     const id = idOf(m, 'clip2.mp4');
@@ -392,14 +550,21 @@ describe('createFolderRail', () => {
     await tick();
     r.flush();
     const got = metaPatches(r.posted).filter((p) => p.id === idOf(m, 'clip2.mp4'));
-    expect(Object.assign({}, ...got)).toEqual({ id: idOf(m, 'clip2.mp4'), size: 2, mtime: 1000, codec: 'x'.repeat(40) });
+    expect(Object.assign({}, ...got)).toEqual({
+      id: idOf(m, 'clip2.mp4'),
+      size: 2,
+      mtime: 1000,
+      codec: 'x'.repeat(40),
+    });
   });
 
   it('drops answers for a folder it has left', async () => {
     const r = railRig();
     const fs = r.fs;
     let open!: () => void;
-    fs.gate = new Promise((resolve) => { open = resolve; });
+    fs.gate = new Promise((resolve) => {
+      open = resolve;
+    });
     const first = r.rail.browse('/v');
     fs.gate = null;
     const second = r.rail.browse('/v/sub');
@@ -412,7 +577,9 @@ describe('createFolderRail', () => {
   it('suspends on cancel and lists again on resume when the listing was cut short', async () => {
     const r = railRig();
     let open!: () => void;
-    r.fs.gate = new Promise((resolve) => { open = resolve; });
+    r.fs.gate = new Promise((resolve) => {
+      open = resolve;
+    });
     const cut = r.rail.browse('/v');
     r.rail.cancel();
     r.fs.gate = null;
@@ -433,7 +600,10 @@ describe('createFolderRail', () => {
     expect(r.rail.resume()).toBeNull();
     expect(r.posted).toHaveLength(1);
     expect(r.posted[0]).toMatchObject({ op: 'meta', gen: 1 });
-    expect((r.posted[0]?.patches ?? []).find((p) => p.id === idOf(m, 'clip10.mp4'))).toMatchObject({ size: 10, mtime: 5001 });
+    expect((r.posted[0]?.patches ?? []).find((p) => p.id === idOf(m, 'clip10.mp4'))).toMatchObject({
+      size: 10,
+      mtime: 5001,
+    });
     await tick();
     expect(r.fs.stats).toHaveLength(before);
   });
@@ -459,7 +629,10 @@ describe('createFolderRail', () => {
     r.rail.seed('/v/clip2.mp4', { duration: 3, width: 640, height: 360, codec: 'vp9' });
     r.rail.seed('/v/clip2.mp4', { bogus: 1 });
     r.flush();
-    expect(metaPatches(r.posted).find((p) => p.id === idOf(m, 'clip2.mp4'))).toMatchObject({ duration: 3, codec: 'vp9' });
+    expect(metaPatches(r.posted).find((p) => p.id === idOf(m, 'clip2.mp4'))).toMatchObject({
+      duration: 3,
+      codec: 'vp9',
+    });
     const n = listOf(await r.rail.browse('/v'));
     await tick();
     r.rail.setVisible(2, [idOf(n, 'clip2.mp4')]);
@@ -475,7 +648,13 @@ describe('createFolderRail', () => {
     const m = listOf(await r.rail.browse('/v'));
     members = ['/v/clip2.mp4', '/v/link.mp4'];
     r.rail.refreshMembers();
-    expect(r.posted.at(-1)).toEqual({ type: 'rail', op: 'members', gen: 1, ids: [idOf(m, 'clip2.mp4'), idOf(m, 'link.mp4')], count: 2 });
+    expect(r.posted.at(-1)).toEqual({
+      type: 'rail',
+      op: 'members',
+      gen: 1,
+      ids: [idOf(m, 'clip2.mp4'), idOf(m, 'link.mp4')],
+      count: 2,
+    });
   });
 
   it('does nothing after dispose', async () => {
@@ -509,7 +688,13 @@ describe('createFolderRail', () => {
 });
 
 describe('routeRailMessage', () => {
-  interface Seen { open: boolean[]; browse: string[]; prefs: RailPrefs[]; seeds: unknown[]; calls: string[] }
+  interface Seen {
+    open: boolean[];
+    browse: string[];
+    prefs: RailPrefs[];
+    seeds: unknown[];
+    calls: string[];
+  }
 
   const route = async (raw: unknown, stored: unknown = { width: 300, column: 'size', playable: false }) => {
     const r = railRig();
@@ -517,15 +702,36 @@ describe('routeRailMessage', () => {
     const host: RailRouteHost = {
       ctl: r.rail,
       startDir: () => '/v',
-      setOpen: (o) => { seen.open.push(o); },
-      setBrowse: (d) => { seen.browse.push(d); },
-      prefs: { get: () => stored, set: (v) => { seen.prefs.push(v); return 'saved'; } },
-      seed: (m) => { seen.seeds.push(m); },
-      onVideo: (e: Entry) => { seen.calls.push(`video ${e.path}`); return 'played'; },
-      onCompareVideo: (e: Entry) => { seen.calls.push(`compare ${e.path}`); return 'compared'; },
-      onCompareFolder: (e: Entry) => { seen.calls.push(`folder ${e.path}`); return 'folder'; },
+      setOpen: (o) => {
+        seen.open.push(o);
+      },
+      setBrowse: (d) => {
+        seen.browse.push(d);
+      },
+      prefs: {
+        get: () => stored,
+        set: (v) => {
+          seen.prefs.push(v);
+          return 'saved';
+        },
+      },
+      seed: (m) => {
+        seen.seeds.push(m);
+      },
+      onVideo: (e: Entry) => {
+        seen.calls.push(`video ${e.path}`);
+        return 'played';
+      },
+      onCompareVideo: (e: Entry) => {
+        seen.calls.push(`compare ${e.path}`);
+        return 'compared';
+      },
+      onCompareFolder: (e: Entry) => {
+        seen.calls.push(`folder ${e.path}`);
+        return 'folder';
+      },
     };
-    const list = listOf(await routeRailMessage(host, { op: 'open' }) as RailMessage | null);
+    const list = listOf((await routeRailMessage(host, { op: 'open' })) as RailMessage | null);
     const msg = typeof raw === 'function' ? (raw as (l: RailMessage) => unknown)(list) : raw;
     return { result: await routeRailMessage(host, msg), seen, list, r };
   };
@@ -585,14 +791,28 @@ describe('routeRailMessage', () => {
   it('forwards visible rows and hover to the controller', async () => {
     const { r, list } = await route({ op: 'noop' });
     await tick();
-    await routeRailMessage({
-      ctl: r.rail, startDir: () => '/v', setOpen: () => {}, setBrowse: () => {}, prefs: { get: () => null, set: () => undefined },
-    }, { op: 'hover', gen: list.gen, id: idOf(list, 'clip10.mp4') });
+    await routeRailMessage(
+      {
+        ctl: r.rail,
+        startDir: () => '/v',
+        setOpen: () => {},
+        setBrowse: () => {},
+        prefs: { get: () => null, set: () => undefined },
+      },
+      { op: 'hover', gen: list.gen, id: idOf(list, 'clip10.mp4') },
+    );
     await tick();
     expect(r.probes).toEqual(['/v/clip10.mp4']);
-    await routeRailMessage({
-      ctl: r.rail, startDir: () => '/v', setOpen: () => {}, setBrowse: () => {}, prefs: { get: () => null, set: () => undefined },
-    }, { op: 'visible', gen: list.gen, ids: [idOf(list, 'link.mp4')] });
+    await routeRailMessage(
+      {
+        ctl: r.rail,
+        startDir: () => '/v',
+        setOpen: () => {},
+        setBrowse: () => {},
+        prefs: { get: () => null, set: () => undefined },
+      },
+      { op: 'visible', gen: list.gen, ids: [idOf(list, 'link.mp4')] },
+    );
     await tick();
     expect(r.probes).toEqual(['/v/clip10.mp4', '/v/link.mp4']);
   });

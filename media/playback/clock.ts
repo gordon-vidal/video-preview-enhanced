@@ -40,9 +40,13 @@ export function createSystemClock(host?: ClockHost | null): Clock {
   return {
     now,
     setTimer: (fn, ms) => call('setTimeout', fn, ms) ?? null,
-    clearTimer: (id) => { if (live(id)) call('clearTimeout', id); },
-    requestFrame: (fn) => (has('requestAnimationFrame')
-      ? call('requestAnimationFrame', fn) : call('setTimeout', () => fn(now()), 1000 / 60)) ?? null,
+    clearTimer: (id) => {
+      if (live(id)) call('clearTimeout', id);
+    },
+    requestFrame: (fn) =>
+      (has('requestAnimationFrame')
+        ? call('requestAnimationFrame', fn)
+        : call('setTimeout', () => fn(now()), 1000 / 60)) ?? null,
     cancelFrame: (id) => {
       if (live(id)) call(has('cancelAnimationFrame') ? 'cancelAnimationFrame' : 'clearTimeout', id);
     },

@@ -80,40 +80,65 @@ export function gpuFilter(method: string, filters?: FilterSet | null, v?: Filter
   const codec = v?.codec ?? '';
   const pixFmt = v?.pixFmt ?? '';
   // 8-bit NV12 is only split and scaled (4K VP9 8-bit: 58 % -> 30 % of a core); full-range (yuvj) keeps the CPU path.
-  if (method === 'cuda' && filters?.has('scale_cuda') && v &&
-      ((/^(hevc|av1|vp9)$/.test(codec) && /^(yuv420p10le|p010le)$/.test(pixFmt)) ||
-       (/^(hevc|av1|vp9|h264)$/.test(codec) && pixFmt === 'yuv420p'))) return 'scale_cuda';
+  if (
+    method === 'cuda' &&
+    filters?.has('scale_cuda') &&
+    v &&
+    ((/^(hevc|av1|vp9)$/.test(codec) && /^(yuv420p10le|p010le)$/.test(pixFmt)) ||
+      (/^(hevc|av1|vp9|h264)$/.test(codec) && pixFmt === 'yuv420p'))
+  )
+    return 'scale_cuda';
   return '';
 }
 
-export function videoFilter(method: string, w: number, h: number, filter = gpuFilter(method), depth = 8, out = 'yuv420p'): string {
+export function videoFilter(
+  method: string,
+  w: number,
+  h: number,
+  filter = gpuFilter(method),
+  depth = 8,
+  out = 'yuv420p',
+): string {
   const download = method === 'qsv' ? `hwdownload,format=${depth > 8 ? 'p010le' : 'nv12'},` : '';
   if (out !== 'yuv420p') return `${download}scale=${w}:${h}:flags=bilinear,format=${out}`;
-  if (filter === 'scale_cuda') return `scale_cuda=w=${w}:h=${h}:format=yuv420p:interp_algo=bilinear,hwdownload,format=yuv420p`;
+  if (filter === 'scale_cuda')
+    return `scale_cuda=w=${w}:h=${h}:format=yuv420p:interp_algo=bilinear,hwdownload,format=yuv420p`;
   if (filter === 'vpp_qsv') return `vpp_qsv=w=${w}:h=${h}:format=nv12,hwdownload,format=nv12,format=yuv420p`;
   return `${download}scale=${w}:${h}:flags=bilinear,format=yuv420p`;
 }
 
 // ffmpeg logs this when a hwaccel can't be used: it falls back to software, or device creation fails.
-const FALLBACK_RE = /Failed setup for format|hwaccel initiali[sz]ation returned error|Your platform doesn't support hardware accelerated|hardware accelerated \S+ decoding is not supported|Failed to get hw|No device available for decoder|Device creation failed|Could not dynamically load|Cannot load \S+\.(dll|so)|unsupported (profile|pixel format|codec)|not supported by the (hardware|decoder)|Error initializing the hwaccel/i;
+const FALLBACK_RE =
+  /Failed setup for format|hwaccel initiali[sz]ation returned error|Your platform doesn't support hardware accelerated|hardware accelerated \S+ decoding is not supported|Failed to get hw|No device available for decoder|Device creation failed|Could not dynamically load|Cannot load \S+\.(dll|so)|unsupported (profile|pixel format|codec)|not supported by the (hardware|decoder)|Error initializing the hwaccel/i;
 // Software decoders output planar YUV; hwaccel downloads arrive as nv12/p010/p016 (or stay on the GPU: d3d11, qsv, cuda…).
 const SOFT_FMT_RE = /^(yuv|yuvj|gbr|gray)/;
 
 // The "[graph ... input from stream i:0]" prefix can be missing when another thread logged half a line just before.
 export function inputPixFmt(stderr: string | null | undefined, rate?: number): string {
-  const re = rate === undefined ? /graph [^\n]*input from stream[^\n]*?pixfmt:(\w+)/ : new RegExp(`pixfmt:(\\w+) [^\\n]*?fr:${Number(rate)}/1\\b`);
+  const re =
+    rate === undefined
+      ? /graph [^\n]*input from stream[^\n]*?pixfmt:(\w+)/
+      : new RegExp(`pixfmt:(\\w+) [^\\n]*?fr:${Number(rate)}/1\\b`);
   const m = re.exec(stderr || '');
   return m?.[1] ?? '';
 }
 
-const reasonOf = (l: string): string => l.replace(/^\[[^\]]*\]\s*/g, '').trim().slice(0, 200);
+const reasonOf = (l: string): string =>
+  l
+    .replace(/^\[[^\]]*\]\s*/g, '')
+    .trim()
+    .slice(0, 200);
 
 // CUDA downloads 4:4:4 as yuv444p, which looks like software output: trust it when nothing failed.
 const looksSoftware = (method: string, pixFmt: string): boolean =>
   SOFT_FMT_RE.test(pixFmt) && !(method === 'cuda' && /^yuv444/.test(pixFmt));
 
 // ffmpeg falls back to software quietly (exit code 0) when the GPU can't decode a profile.
-export function checkFallback(method: string | null | undefined, stderr: string | null | undefined, multi?: MultiStream | null): FallbackCheck {
+export function checkFallback(
+  method: string | null | undefined,
+  stderr: string | null | undefined,
+  multi?: MultiStream | null,
+): FallbackCheck {
   const pixFmt = inputPixFmt(stderr, multi ? multi.rate : undefined);
   if (!method || method === 'none') return { hw: false, pixFmt, reason: 'software' };
   const lines = String(stderr || '').split(/\r?\n/);
@@ -121,7 +146,9 @@ export function checkFallback(method: string | null | undefined, stderr: string 
   if (why) return { hw: false, pixFmt, reason: why };
   if (multi && pixFmt && SOFT_FMT_RE.test(pixFmt)) {
     // Log lines of a decoder start with its name: "[av1 @ 0000...] Failed setup for format dxva2_vld".
-    const line = lines.find((l) => FALLBACK_RE.test(l) && l.startsWith(`[${multi.codec} @`)) || lines.find((l) => FALLBACK_RE.test(l));
+    const line =
+      lines.find((l) => FALLBACK_RE.test(l) && l.startsWith(`[${multi.codec} @`)) ||
+      lines.find((l) => FALLBACK_RE.test(l));
     if (line && looksSoftware(method, pixFmt)) return { hw: false, pixFmt, reason: reasonOf(line) };
   }
   if (pixFmt && looksSoftware(method, pixFmt)) {
@@ -134,14 +161,20 @@ export function checkFallback(method: string | null | undefined, stderr: string 
 export function fallbackReason(stderr: string | null | undefined): string {
   const err = FALLBACK_RE.exec(stderr || '');
   if (!err) return '';
-  const line = String(stderr).split(/\r?\n/).find((l) => l.includes(err[0])) || err[0];
+  const line =
+    String(stderr)
+      .split(/\r?\n/)
+      .find((l) => l.includes(err[0])) || err[0];
   return reasonOf(line);
 }
 
 export function psnr(a: ArrayLike<number> | null | undefined, b: ArrayLike<number> | null | undefined): number {
   if (!a || !b || a.length !== b.length || !a.length) return 0;
   let se = 0;
-  for (let i = 0; i < a.length; i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); se += d * d; }
+  for (let i = 0; i < a.length; i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    se += d * d;
+  }
   if (se === 0) return Infinity;
   return 10 * Math.log10((255 * 255) / (se / a.length));
 }

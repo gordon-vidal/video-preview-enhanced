@@ -356,12 +356,20 @@ export type NoticeHostCommand = Extract<HostCommand, { readonly type: 'noticeAct
 
 export type HostEvent =
   | {
-    readonly type: 'sessionState'; readonly clips: readonly ClipInput[]; readonly order: readonly ClipId[];
-    readonly capture: boolean; readonly maxVideos: number;
-  }
+      readonly type: 'sessionState';
+      readonly clips: readonly ClipInput[];
+      readonly order: readonly ClipId[];
+      readonly capture: boolean;
+      readonly maxVideos: number;
+    }
   | { readonly type: 'openVideo'; readonly clip: ClipInput; readonly compare: boolean }
-  | { readonly type: 'replaceTile'; readonly oldId: ClipId; readonly clip: ClipInput;
-      readonly autoPlay: boolean; readonly reload: boolean }
+  | {
+      readonly type: 'replaceTile';
+      readonly oldId: ClipId;
+      readonly clip: ClipInput;
+      readonly autoPlay: boolean;
+      readonly reload: boolean;
+    }
   | { readonly type: 'removeVideo'; readonly clipId: ClipId }
   | { readonly type: 'capture'; readonly on: boolean }
   | { readonly type: 'toast'; readonly text: string; readonly ms?: number }
@@ -379,9 +387,12 @@ type TileEvent<T extends string> = Extract<HostEvent, { readonly type: T }>;
  */
 export type TileMessage =
   | {
-    readonly type: 'openVideo'; readonly event: TileEvent<'openVideo'>; readonly label: string | null;
-    readonly replace: boolean; readonly forceNewTab: boolean;
-  }
+      readonly type: 'openVideo';
+      readonly event: TileEvent<'openVideo'>;
+      readonly label: string | null;
+      readonly replace: boolean;
+      readonly forceNewTab: boolean;
+    }
   | { readonly type: 'replaceTile'; readonly event: TileEvent<'replaceTile'>; readonly label: string | null }
   | { readonly type: 'removeVideo'; readonly event: TileEvent<'removeVideo'> };
 
@@ -389,21 +400,26 @@ export type PlaybackEvent =
   | { readonly type: 'audioBlocked'; readonly clipId: ClipId; readonly blocked: boolean }
   | { readonly type: 'frame'; readonly clipId: ClipId; readonly frame: number }
   | {
-    readonly type: 'ended'; readonly clipId: ClipId;
-    /** Playback ran into the end long enough and while shown: not a seek onto it. */
-    readonly natural: boolean;
-    /** Default 'natural'. */
-    readonly reason?: EndReason;
-    /** Where the decoder stopped; default: the session's frame. */
-    readonly frame?: number;
-    readonly hidden?: boolean;
-    /** The clip has folder neighbours (a file, not a URL stream). Default true. */
-    readonly inFolder?: boolean;
-  }
+      readonly type: 'ended';
+      readonly clipId: ClipId;
+      /** Playback ran into the end long enough and while shown: not a seek onto it. */
+      readonly natural: boolean;
+      /** Default 'natural'. */
+      readonly reason?: EndReason;
+      /** Where the decoder stopped; default: the session's frame. */
+      readonly frame?: number;
+      readonly hidden?: boolean;
+      /** The clip has folder neighbours (a file, not a URL stream). Default true. */
+      readonly inFolder?: boolean;
+    }
   /** `at`: the scheduler time the decoders were seen waiting (a frame's timestamp); default now. `previewed`: those of
    * them already showing a quick preview of their target. */
-  | { readonly type: 'waiting'; readonly clipIds: readonly ClipId[]; readonly at?: number;
-    readonly previewed?: readonly ClipId[] }
+  | {
+      readonly type: 'waiting';
+      readonly clipIds: readonly ClipId[];
+      readonly at?: number;
+      readonly previewed?: readonly ClipId[];
+    }
   /** What the decoder learnt: known fields fill in or correct the clip; unknown ones (absent, 0) keep what was known. */
   | { readonly type: 'clipInfo'; readonly clip: ClipInput }
   | { readonly type: 'error'; readonly clipId: ClipId; readonly message: string };
@@ -530,7 +546,13 @@ export interface IMediaEngine {
   readonly transcode: ITranscodeController | null;
 }
 
-export type StoredValue = string | number | boolean | null | readonly StoredValue[] | { readonly [key: string]: StoredValue };
+export type StoredValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly StoredValue[]
+  | { readonly [key: string]: StoredValue };
 
 export interface IStateStorage {
   read(key: string): StoredValue | undefined;
@@ -637,7 +659,12 @@ export type PageEvent =
   /** While a video opens: what the host is doing. */
   | { readonly type: 'openStatus'; readonly text: string }
   /** The video cannot play here. */
-  | { readonly type: 'openError'; readonly message: string; readonly hint: string; readonly action: OpenErrorAction | null }
+  | {
+      readonly type: 'openError';
+      readonly message: string;
+      readonly hint: string;
+      readonly action: OpenErrorAction | null;
+    }
   /** Subtitle files the host found next to the clip, restored or the user picked. */
   | ({ readonly type: 'subtitleFiles' } & HostSubtitleFiles)
   /** videoPreviewEnhanced.frameCacheMB changed: the frame memory the page's tiles share, in MB. */

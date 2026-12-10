@@ -64,8 +64,11 @@ export class AntiAlias {
     if (!(rate > outRate)) return buf;
     let s = this.stream;
     if (!s || s.rate !== rate || s.channels !== channels || Math.abs(start - s.end) > this.tolerance) {
-      const sections = Array.from({ length: ORDER / 2 }, (_, k) =>
-        new Biquad(CUTOFF * outRate, rate, 1 / (2 * Math.sin(((2 * k + 1) * Math.PI) / (2 * ORDER))), channels));
+      const sections = Array.from(
+        { length: ORDER / 2 },
+        (_, k) =>
+          new Biquad(CUTOFF * outRate, rate, 1 / (2 * Math.sin(((2 * k + 1) * Math.PI) / (2 * ORDER))), channels),
+      );
       s = { rate, channels, sections, end: start };
       this.stream = s;
     }

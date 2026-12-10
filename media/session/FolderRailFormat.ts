@@ -20,7 +20,10 @@ export interface FolderMeta {
 
 export const FOLDER_COLUMNS: readonly FolderColumn[] = ['duration', 'size', 'modified', 'none'];
 export const COLUMN_LABEL: { readonly [K in FolderColumn]: string } = {
-  duration: 'Duration', size: 'Size', modified: 'Modified', none: 'None',
+  duration: 'Duration',
+  size: 'Size',
+  modified: 'Modified',
+  none: 'None',
 };
 const RAIL_WIDTH = { min: 176, max: 360, dflt: 218 } as const;
 
@@ -38,7 +41,10 @@ export function fmtSize(b: unknown): string {
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = n / 1024;
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
@@ -62,7 +68,8 @@ export function colText(e: { readonly kind: string }, meta: FolderMeta | undefin
 }
 
 export function filterEntries<E extends { readonly name: string; readonly kind: string }>(
-  entries: readonly E[], { q = '', playable = true }: { readonly q?: string; readonly playable?: boolean } = {},
+  entries: readonly E[],
+  { q = '', playable = true }: { readonly q?: string; readonly playable?: boolean } = {},
 ): E[] {
   const needle = q.trim().toLowerCase();
   return entries.filter((e) => {
@@ -73,7 +80,8 @@ export function filterEntries<E extends { readonly name: string; readonly kind: 
 }
 
 /** `index` is 0-based. */
-export const posText = (index: number, count: number): string => (index >= 0 && count > 0 ? `${index + 1}/${count}` : '');
+export const posText = (index: number, count: number): string =>
+  index >= 0 && count > 0 ? `${index + 1}/${count}` : '';
 export const capsuleShown = (index: number, count: number): boolean => index >= 0 && count > 1;
 
 export function clampWidth(w: unknown): number {
@@ -82,7 +90,11 @@ export function clampWidth(w: unknown): number {
 }
 
 export function hoverLines(kind: FolderEntryKind, m: FolderMeta): readonly [string, string] {
-  const l1 = [kind === 'video' ? fmtDuration(m.duration) : null, fmtSize(m.size), fmtModified(m.mtime)].filter((x) => x !== null).join(' · ');
-  const l2 = [m.width && m.height ? `${m.width}×${m.height}` : '', m.codec ? String(m.codec).toUpperCase() : ''].filter(Boolean).join(' · ');
+  const l1 = [kind === 'video' ? fmtDuration(m.duration) : null, fmtSize(m.size), fmtModified(m.mtime)]
+    .filter((x) => x !== null)
+    .join(' · ');
+  const l2 = [m.width && m.height ? `${m.width}×${m.height}` : '', m.codec ? String(m.codec).toUpperCase() : '']
+    .filter(Boolean)
+    .join(' · ');
   return [l1, l2];
 }

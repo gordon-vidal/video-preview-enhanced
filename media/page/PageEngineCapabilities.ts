@@ -1,6 +1,14 @@
 import type {
-  AbortSignalLike, ClipId, IFrameInspector, ISubtitleProvider, IThumbnailProvider, PixelSample, Point, SubtitleTrack,
-  ThumbnailImage, TranscodeStatus,
+  AbortSignalLike,
+  ClipId,
+  IFrameInspector,
+  ISubtitleProvider,
+  IThumbnailProvider,
+  PixelSample,
+  Point,
+  SubtitleTrack,
+  ThumbnailImage,
+  TranscodeStatus,
 } from '../session/contracts';
 import type { PageEngineCapabilities as Capabilities, PageTranscodeSource } from '../session/PageMediaEngineAdapter';
 import type { PageDecoder, PageEngine } from './types';
@@ -44,7 +52,10 @@ export class PageEngineCapabilities implements Capabilities {
 
   private transcodeStatus(clipId: ClipId): TranscodeStatus | null {
     const read = this.d.engine['transcodeInfo'];
-    const info = typeof read === 'function' ? read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null : null;
+    const info =
+      typeof read === 'function'
+        ? (read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null)
+        : null;
     if (!info) return null;
     return { active: true, lossy: !!info.lossy, height: Number(info.transcode?.h) || null };
   }
@@ -52,7 +63,12 @@ export class PageEngineCapabilities implements Capabilities {
   /** The decoder's own hover thumbnail of the clip at `seconds`; null when it has none (or the ask was dropped). */
   private thumbnail(clipId: ClipId, seconds: number, signal?: AbortSignalLike): Promise<ThumbnailImage | null> {
     const { engine } = this.d;
-    if (typeof engine.thumbnail !== 'function' || !this.d.players.has(clipId) || !Number.isFinite(seconds) || signal?.aborted) {
+    if (
+      typeof engine.thumbnail !== 'function' ||
+      !this.d.players.has(clipId) ||
+      !Number.isFinite(seconds) ||
+      signal?.aborted
+    ) {
       return Promise.resolve(null);
     }
     return new Promise((resolve) => {
@@ -67,12 +83,19 @@ export class PageEngineCapabilities implements Capabilities {
       signal?.addEventListener('abort', abort);
       const give = (shot: unknown): void => {
         const picture = isRec(shot) ? shot['picture'] : null;
-        if (!isRec(picture) || signal?.aborted) { finish(null); return; }
+        if (!isRec(picture) || signal?.aborted) {
+          finish(null);
+          return;
+        }
         const width = pos(picture['displayWidth']) || pos(picture['width']) || pos(isRec(shot) ? shot['width'] : 0);
         const height = pos(picture['displayHeight']) || pos(picture['height']) || pos(isRec(shot) ? shot['height'] : 0);
         finish(width && height ? { width, height, image: picture as never } : null);
       };
-      try { engine.thumbnail?.(clipId, Math.max(0, seconds), give as never, false); } catch { finish(null); }
+      try {
+        engine.thumbnail?.(clipId, Math.max(0, seconds), give as never, false);
+      } catch {
+        finish(null);
+      }
     });
   }
 
@@ -80,7 +103,11 @@ export class PageEngineCapabilities implements Capabilities {
     const read = this.d.engine['pixelAt'];
     if (typeof read !== 'function') return null;
     let v: unknown = null;
-    try { v = read(clipId, at.x, at.y); } catch { return null; }
+    try {
+      v = read(clipId, at.x, at.y);
+    } catch {
+      return null;
+    }
     if (!isRec(v)) return null;
     const [r, g, b] = [v['r'], v['g'], v['b']].map(Number) as [number, number, number];
     if (![r, g, b].every(Number.isFinite)) return null;
@@ -92,8 +119,10 @@ export class PageEngineCapabilities implements Capabilities {
     if (typeof read !== 'function') return [];
     try {
       const f: unknown = read(clipId);
-      const rows = isRec(f) && Array.isArray(f['rows']) ? f['rows'] as unknown[] : [];
-      return rows.filter((r): r is [unknown, unknown] => Array.isArray(r) && r.length === 2).map(([k, v]) => [String(k), String(v)] as const);
+      const rows = isRec(f) && Array.isArray(f['rows']) ? (f['rows'] as unknown[]) : [];
+      return rows
+        .filter((r): r is [unknown, unknown] => Array.isArray(r) && r.length === 2)
+        .map(([k, v]) => [String(k), String(v)] as const);
     } catch {
       return [];
     }
@@ -102,7 +131,11 @@ export class PageEngineCapabilities implements Capabilities {
   private subtitleTracks(clipId: ClipId): readonly SubtitleTrack[] {
     const p = this.d.players.get(clipId);
     let list: unknown = null;
-    try { list = p && typeof p.tracks === 'function' ? p.tracks()?.sub : null; } catch { list = null; }
+    try {
+      list = p && typeof p.tracks === 'function' ? p.tracks()?.sub : null;
+    } catch {
+      list = null;
+    }
     if (!Array.isArray(list)) return [];
     return list.filter(isRec).map((t, i) => {
       const lang = typeof t['lang'] === 'string' && t['lang'] ? t['lang'] : null;

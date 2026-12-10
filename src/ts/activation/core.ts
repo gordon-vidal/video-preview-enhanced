@@ -58,19 +58,45 @@ export function createCore({ vscode, context, modules, switches, pages, nativeTr
   let hostContext: HostContext | null = null;
   const host = (): HostContext => {
     const facts = {
-      remoteName: vscode.env.remoteName, policyRemoteName: effectiveRemoteName(vscode),
-      platform: process.platform, arch: process.arch, hostname: os.hostname(), machineId: thisMachineId(),
+      remoteName: vscode.env.remoteName,
+      policyRemoteName: effectiveRemoteName(vscode),
+      platform: process.platform,
+      arch: process.arch,
+      hostname: os.hostname(),
+      machineId: thisMachineId(),
     };
     if (!hostContext || !hostContext.describes(facts)) hostContext = new HostContext(facts);
     return hostContext;
   };
-  const settings = createSettings({ vscode, getState: () => state, log, transcodePolicy: modules.transcodePolicy, pages });
+  const settings = createSettings({
+    vscode,
+    getState: () => state,
+    log,
+    transcodePolicy: modules.transcodePolicy,
+    pages,
+  });
   const config = (): SettingsConfig => settings.config();
   const links = createFrameLink({
-    vscode: linkApi(vscode), config, decide, nativeTransport, probe: modules.probe, urlsource: modules.urlsource, parseFragment,
+    vscode: linkApi(vscode),
+    config,
+    decide,
+    nativeTransport,
+    probe: modules.probe,
+    urlsource: modules.urlsource,
+    parseFragment,
   });
   return {
-    vscode, context, modules, switches, state, out, log, settings, links, config, host,
+    vscode,
+    context,
+    modules,
+    switches,
+    state,
+    out,
+    log,
+    settings,
+    links,
+    config,
+    host,
     storageDir: context.globalStorageUri.fsPath,
     extensionDir: context.extensionUri.fsPath,
     associations: createAssociations({ vscode, getState: () => state, log }),

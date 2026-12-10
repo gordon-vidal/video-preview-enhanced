@@ -45,9 +45,14 @@ export class HostContext {
   /** The same host: the instance can be kept (one per extension host in VS Code; tests switch remoteName). */
   describes(facts: HostFacts): boolean {
     const policy = 'policyRemoteName' in facts ? facts.policyRemoteName || undefined : facts.remoteName || undefined;
-    return (facts.remoteName || undefined) === this.remoteName && policy === this.policyRemoteName
-      && facts.platform === this.platform && facts.arch === this.arch && facts.hostname === this.hostname
-      && (this.remoteName ? facts.machineId || undefined : undefined) === this.machineId;
+    return (
+      (facts.remoteName || undefined) === this.remoteName &&
+      policy === this.policyRemoteName &&
+      facts.platform === this.platform &&
+      facts.arch === this.arch &&
+      facts.hostname === this.hostname &&
+      (this.remoteName ? facts.machineId || undefined : undefined) === this.machineId
+    );
   }
 
   get label(): string {
@@ -101,7 +106,10 @@ export type MachineRecord = 'managed' | 'found' | 'gpus';
  * there; legacy keys are never written, so an older version (another window, or after a downgrade) reads what it wrote.
  */
 export class MachineStore {
-  constructor(private readonly store: StateStore, private readonly host: () => HostContext) {}
+  constructor(
+    private readonly store: StateStore,
+    private readonly host: () => HostContext,
+  ) {}
 
   get(record: MachineRecord): unknown {
     const { key, legacy } = this.keyOf(record);

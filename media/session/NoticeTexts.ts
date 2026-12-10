@@ -24,7 +24,9 @@ export interface SlowNoticeContent extends NoticeContent {
 
 export function slowNotice(variant: SlowVariant, offerSetup = false, downloadMB = 80): SlowNoticeContent {
   const setup: NoticeButton = {
-    label: 'Set up ffmpeg', id: 'setupFfmpeg', close: true,
+    label: 'Set up ffmpeg',
+    id: 'setupFfmpeg',
+    close: true,
     title: `Download optional ffmpeg for use with all videos (about ${downloadMB || 80} MB)`,
   };
   const controls = {
@@ -34,27 +36,32 @@ export function slowNotice(variant: SlowVariant, offerSetup = false, downloadMB 
   switch (variant) {
     case 'every':
       return {
-        ...controls, whenSlow: 'skip',
+        ...controls,
+        whenSlow: 'skip',
         text: 'Playing slower than normal so every frame is shown. You can skip frames to keep real-time speed instead.',
         action: {
-          label: 'Skip frames (all videos)', close: true,
+          label: 'Skip frames (all videos)',
+          close: true,
           title: 'Skip frames to keep real-time speed; saved as your default in Settings',
         },
       };
     case 'skip':
       return {
-        ...controls, whenSlow: 'every',
+        ...controls,
+        whenSlow: 'every',
         text: 'Skipping frames to keep real-time speed with audio. You can show every frame instead, at slower playback.',
         action: {
-          label: 'Show every frame (all videos)', close: true,
+          label: 'Show every frame (all videos)',
+          close: true,
           title: 'Slow playback to show every frame; saved as your default in Settings',
         },
       };
     case 'autoEvery':
       return {
         ...controls,
-        text: "Skipping frames couldn't keep up, so playback is slower to show every frame."
-          + (offerSetup ? ' Optional ffmpeg can use your GPU for smoother playback.' : ''),
+        text:
+          "Skipping frames couldn't keep up, so playback is slower to show every frame." +
+          (offerSetup ? ' Optional ffmpeg can use your GPU for smoother playback.' : ''),
         action: offerSetup ? setup : null,
       };
     case 'fast':
@@ -80,7 +87,11 @@ const size = (width: number | undefined, height: number | undefined): string =>
   width && height && width > 0 && height > 0 ? `${width}×${height}` : '';
 
 /** `stream`: the Live transcode's facts, whose picture is `display`; otherwise the decoder's own reduced `video`. */
-export function reducedResNotice(video: PictureFacts | null, stream: PictureFacts | null, display: PictureFacts | null): NoticeContent {
+export function reducedResNotice(
+  video: PictureFacts | null,
+  stream: PictureFacts | null,
+  display: PictureFacts | null,
+): NoticeContent {
   const picture = (stream ? display : video) || {};
   const source = stream || video || {};
   const playbackSize = size(picture.width, picture.height);
@@ -92,8 +103,10 @@ export function reducedResNotice(video: PictureFacts | null, stream: PictureFact
     text = `Playing a Live transcode${playback} for smooth playback. 100% zoom shows the transcoded picture instead of the original${original} file.`;
   } else {
     const format = video?.pixFmt || '';
-    const sourceDepth = Number(/(?:p|gray|gbrp|xyz)(9|10|12|14|16)(?:le|be)$/.exec(format)?.[1]
-      || /^(?:p[024]|y2|[xy]4)(10|12|16)(?:le|be)?$/.exec(format)?.[1]);
+    const sourceDepth = Number(
+      /(?:p|gray|gbrp|xyz)(9|10|12|14|16)(?:le|be)$/.exec(format)?.[1] ||
+        /^(?:p[024]|y2|[xy]4)(10|12|16)(?:le|be)?$/.exec(format)?.[1],
+    );
     const depth = ` (${video?.depth || 8}-bit)`;
     const playback = playbackSize ? `at ${playbackSize}${depth}` : `a reduced picture${depth}`;
     const original = originalSize ? ` ${originalSize}` : '';
@@ -103,7 +116,8 @@ export function reducedResNotice(video: PictureFacts | null, stream: PictureFact
   return {
     text,
     action: {
-      label: 'Use full resolution (this tab)', id: 'fullRes',
+      label: 'Use full resolution (this tab)',
+      id: 'fullRes',
       title: 'Reload this tab at full resolution (playback may be slower)',
     },
     settings: { label: 'Settings', id: stream ? 'transcodeSettings' : 'nativeResolutionSettings' },
@@ -115,10 +129,10 @@ export function reducedResNotice(video: PictureFacts | null, stream: PictureFact
 export function clipRefusalNotice(transcoded: boolean): NoticeContent {
   return {
     text: transcoded
-      ? 'Live transcode re-times the picture, so A and B cannot be used for an exact clip. '
-        + 'Switch to the original video and set A and B again.'
-      : "This ffmpeg cannot report the picture's own times, so A and B cannot be used for an exact clip. "
-        + 'Switch to the built-in decoder and set A and B again.',
+      ? 'Live transcode re-times the picture, so A and B cannot be used for an exact clip. ' +
+        'Switch to the original video and set A and B again.'
+      : "This ffmpeg cannot report the picture's own times, so A and B cannot be used for an exact clip. " +
+        'Switch to the built-in decoder and set A and B again.',
     action: { label: transcoded ? 'Use original video' : 'Switch to built-in decoder', id: 'fullRes', close: true },
   };
 }

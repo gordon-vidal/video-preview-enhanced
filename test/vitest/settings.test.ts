@@ -3,7 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PREFS, createSettings, frameCacheMBOf, sanitizePlaybackPrefs } from '../../src/ts/settings';
 import type {
-  ConfigurationInspect, Memento, PageTarget, PlaybackPrefs, Settings, SettingsConfig, SettingsVscode, WorkspaceConfiguration,
+  ConfigurationInspect,
+  Memento,
+  PageTarget,
+  PlaybackPrefs,
+  Settings,
+  SettingsConfig,
+  SettingsVscode,
+  WorkspaceConfiguration,
 } from '../../src/ts/settings';
 import { resolutionOf, resolveSetting } from '../../src/ts/transcode_policy';
 
@@ -11,13 +18,24 @@ const FB = 'videoPreviewEnhanced.settingFallback';
 const PB = 'videoPreviewEnhanced.playbackPrefs';
 const GLOBAL = 1;
 const WORKSPACE = 2;
-const DEFAULTS: PlaybackPrefs = { volume: 1, rate: 1, timeMode: 0, stepSize: null, muted: false, subSize: 100, subBg: 'outline' };
+const DEFAULTS: PlaybackPrefs = {
+  volume: 1,
+  rate: 1,
+  timeMode: 0,
+  stepSize: null,
+  muted: false,
+  subSize: 100,
+  subBg: 'outline',
+};
 
 class FakeConfig implements WorkspaceConfiguration {
   readonly written: Array<[string, unknown, unknown]> = [];
   failWrites: Error | null = null;
 
-  constructor(readonly values: Record<string, unknown> = {}, readonly inspected: Record<string, ConfigurationInspect> = {}) {}
+  constructor(
+    readonly values: Record<string, unknown> = {},
+    readonly inspected: Record<string, ConfigurationInspect> = {},
+  ) {}
 
   get<T>(section: string): T | undefined;
   get<T>(section: string, defaultValue: T): T;
@@ -47,14 +65,17 @@ class FakeMemento implements Memento {
   }
 
   update(key: string, value: unknown): Promise<void> {
-    if (value === undefined) this.store.delete(key); else this.store.set(key, value);
+    if (value === undefined) this.store.delete(key);
+    else this.store.set(key, value);
     return Promise.resolve();
   }
 }
 
 class FakePage implements PageTarget {
   readonly posts: unknown[] = [];
-  post(msg: unknown): void { this.posts.push(msg); }
+  post(msg: unknown): void {
+    this.posts.push(msg);
+  }
 }
 
 interface Rig {
@@ -65,17 +86,30 @@ interface Rig {
   readonly pages: Set<FakePage>;
 }
 
-function rig(values: Record<string, unknown> = {}, inspected: Record<string, ConfigurationInspect> = {}, { noState = false } = {}): Rig {
+function rig(
+  values: Record<string, unknown> = {},
+  inspected: Record<string, ConfigurationInspect> = {},
+  { noState = false } = {},
+): Rig {
   const cfg = new FakeConfig(values, inspected);
   const state = new FakeMemento();
   const logs: string[] = [];
   const pages = new Set<FakePage>();
   const vscode: SettingsVscode = {
     ConfigurationTarget: { Global: GLOBAL, Workspace: WORKSPACE },
-    workspace: { getConfiguration: (section) => { expect(section).toBe('videoPreviewEnhanced'); return cfg; } },
+    workspace: {
+      getConfiguration: (section) => {
+        expect(section).toBe('videoPreviewEnhanced');
+        return cfg;
+      },
+    },
   };
   const s = createSettings({
-    vscode, getState: () => (noState ? undefined : state), log: (m) => logs.push(m), transcodePolicy: { resolveSetting, resolutionOf }, pages,
+    vscode,
+    getState: () => (noState ? undefined : state),
+    log: (m) => logs.push(m),
+    transcodePolicy: { resolveSetting, resolutionOf },
+    pages,
   });
   return { s, cfg, state, logs, pages };
 }
@@ -94,9 +128,21 @@ describe('sanitizePlaybackPrefs', () => {
   });
 
   it('keeps the base for out-of-range or unreadable values', () => {
-    const base: PlaybackPrefs = { volume: 0.5, rate: 1.5, timeMode: 1, stepSize: 10, muted: true, subSize: 120, subBg: 'box' };
-    expect(sanitizePlaybackPrefs({ volume: 2, rate: 9, timeMode: 7, stepSize: 'x', muted: 'yes', subSize: 300, subBg: 'none' }, base))
-      .toEqual(base);
+    const base: PlaybackPrefs = {
+      volume: 0.5,
+      rate: 1.5,
+      timeMode: 1,
+      stepSize: 10,
+      muted: true,
+      subSize: 120,
+      subBg: 'box',
+    };
+    expect(
+      sanitizePlaybackPrefs(
+        { volume: 2, rate: 9, timeMode: 7, stepSize: 'x', muted: 'yes', subSize: 300, subBg: 'none' },
+        base,
+      ),
+    ).toEqual(base);
     expect(sanitizePlaybackPrefs({ volume: -0.1, rate: 0.2, timeMode: NaN, subSize: 40 }, base)).toEqual(base);
     expect(sanitizePlaybackPrefs({ volume: NaN, rate: Infinity }, base)).toMatchObject({ volume: 0.5, rate: 1.5 });
   });
@@ -104,7 +150,8 @@ describe('sanitizePlaybackPrefs', () => {
   it('takes time modes 0-2 and the known step sizes, null meaning the stepButtons setting', () => {
     for (const timeMode of [0, 1, 2]) expect(sanitizePlaybackPrefs({ timeMode }).timeMode).toBe(timeMode);
     expect(sanitizePlaybackPrefs({ timeMode: '2' }).timeMode).toBe(2);
-    for (const stepSize of ['frame', 'frames5', 1, 5, 10, null]) expect(sanitizePlaybackPrefs({ stepSize }).stepSize).toBe(stepSize);
+    for (const stepSize of ['frame', 'frames5', 1, 5, 10, null])
+      expect(sanitizePlaybackPrefs({ stepSize }).stepSize).toBe(stepSize);
     expect(sanitizePlaybackPrefs({ stepSize: '5' }).stepSize).toBeNull();
     expect(sanitizePlaybackPrefs({ stepSize: null }, { ...DEFAULTS, stepSize: 5 }).stepSize).toBeNull();
     expect(sanitizePlaybackPrefs({}, { ...DEFAULTS, stepSize: 5 }).stepSize).toBe(5);
@@ -130,10 +177,28 @@ describe('sanitizePlaybackPrefs', () => {
 describe('frameCacheMBOf', () => {
   const GB = 1e9;
   it.each([
-    ['auto', 32 * GB, 'auto'], [512, 32 * GB, 512], ['768', 32 * GB, 768], [' 900 ', 32 * GB, 900], [10, 32 * GB, 64],
-    [99999, 64 * GB, 4096], [8000, 16 * GB, 4000], [3000, 4 * GB, 1000], [100, 0.1 * GB, 25], [10, 0.2 * GB, 50], [300.6, undefined, 301],
-    [300.6, 0, 301], [0, 32 * GB, 'auto'], [-5, 32 * GB, 'auto'], ['', 32 * GB, 'auto'], ['  ', 32 * GB, 'auto'], ['x', 32 * GB, 'auto'],
-    [NaN, 32 * GB, 'auto'], [Infinity, 32 * GB, 'auto'], [null, 32 * GB, 'auto'], [{}, 32 * GB, 'auto'], [true, 32 * GB, 'auto'],
+    ['auto', 32 * GB, 'auto'],
+    [512, 32 * GB, 512],
+    ['768', 32 * GB, 768],
+    [' 900 ', 32 * GB, 900],
+    [10, 32 * GB, 64],
+    [99999, 64 * GB, 4096],
+    [8000, 16 * GB, 4000],
+    [3000, 4 * GB, 1000],
+    [100, 0.1 * GB, 25],
+    [10, 0.2 * GB, 50],
+    [300.6, undefined, 301],
+    [300.6, 0, 301],
+    [0, 32 * GB, 'auto'],
+    [-5, 32 * GB, 'auto'],
+    ['', 32 * GB, 'auto'],
+    ['  ', 32 * GB, 'auto'],
+    ['x', 32 * GB, 'auto'],
+    [NaN, 32 * GB, 'auto'],
+    [Infinity, 32 * GB, 'auto'],
+    [null, 32 * GB, 'auto'],
+    [{}, 32 * GB, 'auto'],
+    [true, 32 * GB, 'auto'],
   ] as Array<[unknown, number | undefined, number | 'auto']>)('%j on %d bytes is %j', (v, mem, want) => {
     expect(frameCacheMBOf(v, mem)).toBe(want);
   });
@@ -145,7 +210,15 @@ describe('frameCacheMBOf', () => {
 
 describe('PREFS', () => {
   it('lists the playback preferences with their package.json values and defaults', () => {
-    expect(Object.keys(PREFS)).toEqual(['autoplay', 'jump.arrow', 'jump.shift', 'jump.ctrl', 'jump.wheel', 'jump.wheelShift', 'stepButtons']);
+    expect(Object.keys(PREFS)).toEqual([
+      'autoplay',
+      'jump.arrow',
+      'jump.shift',
+      'jump.ctrl',
+      'jump.wheel',
+      'jump.wheelShift',
+      'stepButtons',
+    ]);
     expect(PREFS['jump.arrow']).toEqual({ values: ['frame', 1, 5, 10, 30], dflt: 5 });
     expect(PREFS.stepButtons).toEqual({ values: ['frame', 'jump'], dflt: 'frame' });
     expect(PREFS.autoplay.dflt).toBe(true);
@@ -193,24 +266,65 @@ describe('config', () => {
   it('has the documented defaults', () => {
     const c = rig().s.config();
     expect(c).toMatchObject({
-      autoplay: true, onEnd: 'off', railLayout: 'dock', sequenceFps: 30, decoder: 'auto', whenSlow: 'every', fastWhenBehind: false,
-      ffmpegPath: '', nativeMaxHeight: 1080, nativeMaxAuto: true, sizeFramesToView: true, gpuDecoding: true, remoteStream: 'auto',
-      transcode: 'auto', transcodeMaxBitrate: 0, transcodeSplitBitrate: true, liveTranscodeCacheMB: 64, frameCacheMB: 'auto',
-      gpuEncoderSessions: 8, transcodeResolution: 0, hdrOutput: 'auto', pictureSize: 'fit',
+      autoplay: true,
+      onEnd: 'off',
+      railLayout: 'dock',
+      sequenceFps: 30,
+      decoder: 'auto',
+      whenSlow: 'every',
+      fastWhenBehind: false,
+      ffmpegPath: '',
+      nativeMaxHeight: 1080,
+      nativeMaxAuto: true,
+      sizeFramesToView: true,
+      gpuDecoding: true,
+      remoteStream: 'auto',
+      transcode: 'auto',
+      transcodeMaxBitrate: 0,
+      transcodeSplitBitrate: true,
+      liveTranscodeCacheMB: 64,
+      frameCacheMB: 'auto',
+      gpuEncoderSessions: 8,
+      transcodeResolution: 0,
+      hdrOutput: 'auto',
+      pictureSize: 'fit',
     });
     expect(c.jumps).toEqual({
-      autoplay: true, 'jump.arrow': 5, 'jump.shift': 1, 'jump.ctrl': 'frame', 'jump.wheel': 'frame', 'jump.wheelShift': 1, stepButtons: 'frame',
+      autoplay: true,
+      'jump.arrow': 5,
+      'jump.shift': 1,
+      'jump.ctrl': 'frame',
+      'jump.wheel': 'frame',
+      'jump.wheelShift': 1,
+      stepButtons: 'frame',
     });
   });
 
   it('reads and clamps what the user set', () => {
     const c = rig({
-      nativeMaxHeight: 720, pictureSize: 'fill', hdrOutput: 'off', transcodeMaxBitrate: '7.5', 'jump.ctrl': 30, 'folderRail.layout': 'overlay',
-      sizeFramesToView: false, gpuEncoderSessions: 200, transcodeResolution: 1440, frameCacheMB: 128, liveTranscodeCacheMB: 99999,
+      nativeMaxHeight: 720,
+      pictureSize: 'fill',
+      hdrOutput: 'off',
+      transcodeMaxBitrate: '7.5',
+      'jump.ctrl': 30,
+      'folderRail.layout': 'overlay',
+      sizeFramesToView: false,
+      gpuEncoderSessions: 200,
+      transcodeResolution: 1440,
+      frameCacheMB: 128,
+      liveTranscodeCacheMB: 99999,
     }).s.config();
     expect(c).toMatchObject({
-      nativeMaxHeight: 720, nativeMaxAuto: false, pictureSize: 'fill', hdrOutput: 'off', transcodeMaxBitrate: 7.5, railLayout: 'overlay',
-      sizeFramesToView: false, gpuEncoderSessions: 64, transcodeResolution: 1440, liveTranscodeCacheMB: 2048,
+      nativeMaxHeight: 720,
+      nativeMaxAuto: false,
+      pictureSize: 'fill',
+      hdrOutput: 'off',
+      transcodeMaxBitrate: 7.5,
+      railLayout: 'overlay',
+      sizeFramesToView: false,
+      gpuEncoderSessions: 64,
+      transcodeResolution: 1440,
+      liveTranscodeCacheMB: 2048,
     });
     expect(c.jumps['jump.ctrl']).toBe(30);
     expect(c.frameCacheMB === 128 || c.frameCacheMB === 64).toBe(true);
@@ -218,14 +332,33 @@ describe('config', () => {
 
   it('falls back on unknown or broken values', () => {
     const c = rig({
-      nativeMaxHeight: -1, pictureSize: 'bogus', hdrOutput: 'on', transcodeMaxBitrate: -3, 'folderRail.layout': 'float',
-      sizeFramesToView: 0, gpuEncoderSessions: 0, transcodeResolution: 999, liveTranscodeCacheMB: 'x',
+      nativeMaxHeight: -1,
+      pictureSize: 'bogus',
+      hdrOutput: 'on',
+      transcodeMaxBitrate: -3,
+      'folderRail.layout': 'float',
+      sizeFramesToView: 0,
+      gpuEncoderSessions: 0,
+      transcodeResolution: 999,
+      liveTranscodeCacheMB: 'x',
     }).s.config();
     expect(c).toMatchObject({
-      nativeMaxHeight: 1080, nativeMaxAuto: true, pictureSize: 'fit', hdrOutput: 'auto', transcodeMaxBitrate: 0, railLayout: 'dock',
-      sizeFramesToView: true, gpuEncoderSessions: 8, transcodeResolution: 0, liveTranscodeCacheMB: 64,
+      nativeMaxHeight: 1080,
+      nativeMaxAuto: true,
+      pictureSize: 'fit',
+      hdrOutput: 'auto',
+      transcodeMaxBitrate: 0,
+      railLayout: 'dock',
+      sizeFramesToView: true,
+      gpuEncoderSessions: 8,
+      transcodeResolution: 0,
+      liveTranscodeCacheMB: 64,
     });
-    for (const [v, want] of [[0, 0], [256.4, 256], [-5, 0]] as const) {
+    for (const [v, want] of [
+      [0, 0],
+      [256.4, 256],
+      [-5, 0],
+    ] as const) {
       expect(rig({ liveTranscodeCacheMB: v }).s.config().liveTranscodeCacheMB).toBe(want);
     }
   });
@@ -254,8 +387,19 @@ describe('config', () => {
 
   it('applies globalState fallbacks to the settings that have one', () => {
     const t = rig();
-    t.state.store.set(FB, { autoplay: false, whenSlow: 'skip', 'jump.arrow': 30, transcodeMaxBitrate: 5, gpuEncoderSessions: 2 });
-    expect(t.s.config()).toMatchObject({ autoplay: false, whenSlow: 'skip', transcodeMaxBitrate: 5, gpuEncoderSessions: 2 });
+    t.state.store.set(FB, {
+      autoplay: false,
+      whenSlow: 'skip',
+      'jump.arrow': 30,
+      transcodeMaxBitrate: 5,
+      gpuEncoderSessions: 2,
+    });
+    expect(t.s.config()).toMatchObject({
+      autoplay: false,
+      whenSlow: 'skip',
+      transcodeMaxBitrate: 5,
+      gpuEncoderSessions: 2,
+    });
     expect(t.s.config().jumps['jump.arrow']).toBe(30);
   });
 });
@@ -267,8 +411,19 @@ describe('prefsOf', () => {
     const prefs = t.s.prefsOf(t.s.config());
     expect(prefs.jump).toEqual({ arrow: 5, shift: 10, ctrl: 'frame', wheel: 'frame', wheelShift: 1 });
     expect(prefs).toMatchObject({
-      stepButtons: 'jump', autoplay: false, onEnd: 'off', pictureSize: 'fit', transcode: 'auto', transcodeResolution: 0,
-      volume: 0.3, rate: 2, timeMode: 1, stepSize: 5, subSize: 100, subBg: 'outline', muted: true,
+      stepButtons: 'jump',
+      autoplay: false,
+      onEnd: 'off',
+      pictureSize: 'fit',
+      transcode: 'auto',
+      transcodeResolution: 0,
+      volume: 0.3,
+      rate: 2,
+      timeMode: 1,
+      stepSize: 5,
+      subSize: 100,
+      subBg: 'outline',
+      muted: true,
     });
   });
 
@@ -294,7 +449,12 @@ describe('rememberPlaybackPrefs', () => {
     await t.s.rememberPlaybackPrefs({ volume: 0.4 }, from);
     expect(t.state.store.get(PB)).toEqual({ ...DEFAULTS, volume: 0.4 });
     expect(from.posts).toEqual([]);
-    expect(postsOf(other)).toEqual([{ type: 'playbackPrefs', prefs: { volume: 0.4, rate: 1, timeMode: 0, stepSize: null, subSize: 100, subBg: 'outline' } }]);
+    expect(postsOf(other)).toEqual([
+      {
+        type: 'playbackPrefs',
+        prefs: { volume: 0.4, rate: 1, timeMode: 0, stepSize: null, subSize: 100, subBg: 'outline' },
+      },
+    ]);
   });
 
   it('stores muted without telling anyone, and skips what did not change', async () => {
@@ -373,23 +533,37 @@ describe('setSetting', () => {
   });
 });
 
-interface ManifestSection { readonly properties: Readonly<Record<string, { readonly default?: unknown }>> }
+interface ManifestSection {
+  readonly properties: Readonly<Record<string, { readonly default?: unknown }>>;
+}
 
 describe('settings defaults contract', () => {
   const SECTION = 'videoPreviewEnhanced.';
   const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as {
     contributes: { configuration: ManifestSection | readonly ManifestSection[] };
   };
-  const sections = ([] as ManifestSection[]).concat(manifest.contributes.configuration as ManifestSection | ManifestSection[]);
-  const defaults = new Map(sections.flatMap(({ properties }) => Object.entries(properties).map(([key, spec]) => [key, spec.default] as const)));
-  const vscodeOver = (config: WorkspaceConfiguration): SettingsVscode =>
-    ({ ConfigurationTarget: { Global: GLOBAL, Workspace: WORKSPACE }, workspace: { getConfiguration: () => config } });
-  const configOf = (config: WorkspaceConfiguration): SettingsConfig => createSettings({
-    vscode: vscodeOver(config), getState: () => undefined, log: () => undefined, pages: [], transcodePolicy: { resolveSetting, resolutionOf },
-  }).config();
+  const sections = ([] as ManifestSection[]).concat(
+    manifest.contributes.configuration as ManifestSection | ManifestSection[],
+  );
+  const defaults = new Map(
+    sections.flatMap(({ properties }) => Object.entries(properties).map(([key, spec]) => [key, spec.default] as const)),
+  );
+  const vscodeOver = (config: WorkspaceConfiguration): SettingsVscode => ({
+    ConfigurationTarget: { Global: GLOBAL, Workspace: WORKSPACE },
+    workspace: { getConfiguration: () => config },
+  });
+  const configOf = (config: WorkspaceConfiguration): SettingsConfig =>
+    createSettings({
+      vscode: vscodeOver(config),
+      getState: () => undefined,
+      log: () => undefined,
+      pages: [],
+      transcodePolicy: { resolveSetting, resolutionOf },
+    }).config();
 
   const withManifestDefaults: WorkspaceConfiguration = {
-    get: ((key: string, dflt?: unknown) => (defaults.has(SECTION + key) ? defaults.get(SECTION + key) : dflt)) as WorkspaceConfiguration['get'],
+    get: ((key: string, dflt?: unknown) =>
+      defaults.has(SECTION + key) ? defaults.get(SECTION + key) : dflt) as WorkspaceConfiguration['get'],
     inspect: (key) => (defaults.has(SECTION + key) ? { globalValue: undefined } : undefined),
     update: () => Promise.resolve(),
   };
@@ -419,10 +593,18 @@ describe('settings defaults contract', () => {
 
   it('declares exactly the settings the host resolves, with the defaults it falls back on', () => {
     const otherDefaults: Record<string, unknown> = {
-      advancedMode: false, 'compare.openTogether': true, 'compare.maxVideos': 8, 'fullscreen.saved': undefined, overrideFileIcons: true,
+      advancedMode: false,
+      'compare.openTogether': true,
+      'compare.maxVideos': 8,
+      'fullscreen.saved': undefined,
+      overrideFileIcons: true,
     };
     const expected = { ...settingValues(configOf(withoutAnything)), ...otherDefaults };
-    expect([...defaults.keys()].sort()).toEqual(Object.keys(expected).map((k) => SECTION + k).sort());
+    expect([...defaults.keys()].sort()).toEqual(
+      Object.keys(expected)
+        .map((k) => SECTION + k)
+        .sort(),
+    );
     for (const [key, value] of Object.entries(expected)) expect(defaults.get(SECTION + key), key).toEqual(value);
   });
 });

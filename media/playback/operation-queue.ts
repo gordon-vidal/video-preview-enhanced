@@ -167,8 +167,9 @@ export class OperationQueue {
     }
 
     if (this.queued) {
-      const posPending = (!!this.inFlight?.want.pos && this.acknowledgedPos?.gen !== this.inFlight.want.pos.gen)
-        || have.facts.pendingSeek;
+      const posPending =
+        (!!this.inFlight?.want.pos && this.acknowledgedPos?.gen !== this.inFlight.want.pos.gen) ||
+        have.facts.pendingSeek;
       const expired = now - this.queued.since > this.holdMaxMs;
       if (!posPending || this.queued.req.playing || expired) {
         const next = this.queued.req;
@@ -181,9 +182,10 @@ export class OperationQueue {
       if (this.inFlight.retries < 1) {
         const prev = this.inFlight;
         const retryReq: OpRequest = {
-          pos: prev.want.pos && this.acknowledgedPos?.gen !== prev.want.pos.gen
-            ? { frame: prev.want.pos.frame, land: prev.want.pos.land, now: true }
-            : null,
+          pos:
+            prev.want.pos && this.acknowledgedPos?.gen !== prev.want.pos.gen
+              ? { frame: prev.want.pos.frame, land: prev.want.pos.land, now: true }
+              : null,
           playing: prev.want.playing,
           rate: prev.want.rate,
           loop: prev.want.loop,
@@ -216,9 +218,7 @@ export class OperationQueue {
 
   private dispatch(req: OpRequest, now: number, retries: number): Want {
     const gen = this.nextGen();
-    const pos = req.pos
-      ? { frame: req.pos.frame, gen, ...(req.pos.land ? { land: req.pos.land } : {}) }
-      : null;
+    const pos = req.pos ? { frame: req.pos.frame, gen, ...(req.pos.land ? { land: req.pos.land } : {}) } : null;
     const want: Want = {
       gen,
       pos,
@@ -242,7 +242,12 @@ export class OperationQueue {
   }
 
   private sameControls(a: Omit<OpRequest, 'pos'>, b: OpRequest): boolean {
-    return a.playing === b.playing && a.rate === b.rate && a.loop === b.loop
-      && a.follow === b.follow && a.hidden === b.hidden;
+    return (
+      a.playing === b.playing &&
+      a.rate === b.rate &&
+      a.loop === b.loop &&
+      a.follow === b.follow &&
+      a.hidden === b.hidden
+    );
   }
 }

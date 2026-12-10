@@ -1,11 +1,21 @@
 import type { PlaybackClockSnapshot } from '../../../media/ui/view-mount';
 
 export type {
-  ClipSurfacePort, PageViewContext, PageViewHandle, PageViewMount, PlaybackClockSnapshot,
+  ClipSurfacePort,
+  PageViewContext,
+  PageViewHandle,
+  PageViewMount,
+  PlaybackClockSnapshot,
 } from '../../../media/ui/view-mount';
 
 export const EMPTY_CLOCK: PlaybackClockSnapshot = {
-  time: 0, frame: 0, duration: 0, frames: 0, fps: 0, playing: false, bufferedEnd: 0,
+  time: 0,
+  frame: 0,
+  duration: 0,
+  frames: 0,
+  fps: 0,
+  playing: false,
+  bufferedEnd: 0,
 };
 
 /** Duration in seconds, falling back to `frames / fps` when `duration` is missing or non-finite. */

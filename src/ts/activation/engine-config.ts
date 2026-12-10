@@ -23,7 +23,10 @@ export class EngineConfig {
   /** Codecs WebCodecs refused on some page: later pages skip straight to the libav decoder. */
   readonly wcFailed = new Set<string>();
 
-  constructor(private readonly core: Core, private readonly deps: EngineConfigDeps) {}
+  constructor(
+    private readonly core: Core,
+    private readonly deps: EngineConfigDeps,
+  ) {}
 
   libavBuild(): LibavBuild {
     const dir = this.core.vscode.Uri.joinPath(this.core.context.extensionUri, 'media', 'libav-vpe');
@@ -40,7 +43,9 @@ export class EngineConfig {
     return memoryBudgets(emulated ? memoryBasisGB(emulated) : memoryBasisGB(os.totalmem(), free));
   }
 
-  nativeQueue(): number { return (this.memBudgets(true) || memoryBudgets(null)).nativeQueue; }
+  nativeQueue(): number {
+    return (this.memBudgets(true) || memoryBudgets(null)).nativeQueue;
+  }
 
   async framePortForPage(): Promise<number | undefined> {
     if (this.core.remoteName() || this.deps.nativeTransport() === 'message') return undefined;
@@ -58,12 +63,19 @@ export class EngineConfig {
     const c = this.core.config();
     const build = this.libavBuild();
     const base = w.asWebviewUri(build.dir).toString();
-    const media = (f: string): string => w.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', f)).toString();
+    const media = (f: string): string =>
+      w.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', f)).toString();
     const debug = switches.debug;
     return {
-      workerUrl: media('decoder-worker.js'), xrayWorkerUrl: media('xray-worker.js'),
-      libavBase: base, loader: `${base}/${build.loader}`, variant: build.variant,
-      remote: !!this.core.remoteName(), whenSlow: c.whenSlow, fastWhenBehind: c.fastWhenBehind, debug,
+      workerUrl: media('decoder-worker.js'),
+      xrayWorkerUrl: media('xray-worker.js'),
+      libavBase: base,
+      loader: `${base}/${build.loader}`,
+      variant: build.variant,
+      remote: !!this.core.remoteName(),
+      whenSlow: c.whenSlow,
+      fastWhenBehind: c.fastWhenBehind,
+      debug,
       wcFailed: [...this.wcFailed],
       pool: switches.load.debugPool,
       mem: this.memBudgets(),

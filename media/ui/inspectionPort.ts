@@ -36,4 +36,3 @@ export interface InspectionPort extends InspectionControls {
   /** The pixel grid is drawn for one picture only. */
   gridAllowed(): boolean;
 }
-

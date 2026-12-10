@@ -59,11 +59,16 @@ class TextCueRenderer {
     }
   }
 
-  clear(): void { this.render([]); }
+  clear(): void {
+    this.render([]);
+  }
 
   private id(c: Cue): number {
     let v = this.ids.get(c);
-    if (v === undefined) { v = this.nextId++; this.ids.set(c, v); }
+    if (v === undefined) {
+      v = this.nextId++;
+      this.ids.set(c, v);
+    }
     return v;
   }
 
@@ -105,7 +110,10 @@ class TextCueRenderer {
 class BitmapCueRenderer {
   private cur: BitmapCue | null = null;
 
-  constructor(private readonly box: HTMLElement, private readonly pixels: BitmapPixels) {}
+  constructor(
+    private readonly box: HTMLElement,
+    private readonly pixels: BitmapPixels,
+  ) {}
 
   render(cues: readonly BitmapCue[]): void {
     const c = cues[0] ?? null;
@@ -127,7 +135,9 @@ class BitmapCueRenderer {
     }
   }
 
-  clear(): void { this.render([]); }
+  clear(): void {
+    this.render([]);
+  }
 }
 
 const px = (n: number): string => `${Math.round(n * 10) / 10}px`;
@@ -141,7 +151,10 @@ export class SubtitleOverlay {
   private picPlaced = '';
   private disposed = false;
 
-  constructor(private readonly layer: HTMLElement, pixels: BitmapPixels) {
+  constructor(
+    private readonly layer: HTMLElement,
+    pixels: BitmapPixels,
+  ) {
     const doc = layer.ownerDocument;
     this.text = new TextCueRenderer(layer);
     this.pic = doc.createElement('div');
@@ -188,7 +201,7 @@ export class SubtitleOverlay {
     const bottom = v ? Math.min(r.top + r.height, v.top + v.height) : r.top + r.height;
     if (right - left < 20 || bottom - top < 20) return false;
     const lift = Math.max(0, liftPx);
-    const font = Math.max(12, Math.min(bottom - top, right - left) * 0.05) * o.sizePct / 100;
+    const font = (Math.max(12, Math.min(bottom - top, right - left) * 0.05) * o.sizePct) / 100;
     const key = [left, top, right, bottom, lift, font].map((n) => n.toFixed(1)).join(',');
     if (key !== this.placed) {
       this.placed = key;
@@ -213,9 +226,17 @@ export class SubtitleOverlay {
     const key = [left, top, right, bottom, r.left, r.top, r.width, r.height].map((n) => n.toFixed(1)).join(',');
     if (key !== this.picPlaced) {
       this.picPlaced = key;
-      Object.assign(this.pic.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+      Object.assign(this.pic.style, {
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${right - left}px`,
+        height: `${bottom - top}px`,
+      });
       Object.assign(this.picFrame.style, {
-        left: `${r.left - left}px`, top: `${r.top - top}px`, width: `${r.width}px`, height: `${r.height}px`,
+        left: `${r.left - left}px`,
+        top: `${r.top - top}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
       });
     }
     return true;
@@ -223,13 +244,20 @@ export class SubtitleOverlay {
 
   private hideText(): void {
     this.text.clear();
-    if (!this.layer.hidden) { this.layer.hidden = true; this.placed = ''; }
+    if (!this.layer.hidden) {
+      this.layer.hidden = true;
+      this.placed = '';
+    }
   }
 
   private hidePictures(): void {
     this.bitmaps.clear();
-    if (!this.pic.hidden) { this.pic.hidden = true; this.picPlaced = ''; }
+    if (!this.pic.hidden) {
+      this.pic.hidden = true;
+      this.picPlaced = '';
+    }
   }
 }
 
-export const createSubtitleOverlay = (layer: HTMLElement, pixels: BitmapPixels): SubtitleOverlay => new SubtitleOverlay(layer, pixels);
+export const createSubtitleOverlay = (layer: HTMLElement, pixels: BitmapPixels): SubtitleOverlay =>
+  new SubtitleOverlay(layer, pixels);

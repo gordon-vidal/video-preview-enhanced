@@ -17,6 +17,9 @@ export function ringsPerTile(kind: StageKind): boolean {
 }
 
 /** Clips still owing their exact frame with no quick preview of the target on screen. */
-export function unpreviewed(t: { readonly loading: readonly string[]; readonly previewed: readonly string[] }): readonly string[] {
+export function unpreviewed(t: {
+  readonly loading: readonly string[];
+  readonly previewed: readonly string[];
+}): readonly string[] {
   return t.loading.filter((id) => !t.previewed.includes(id));
 }

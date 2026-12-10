@@ -1,8 +1,17 @@
 import { decoderFor, type HostToPageRead, type WireClipRecord } from '../wire/hostToPage';
 import { hasKey, isRec, typeOf, type Rec } from '../wire/schema';
 import type {
-  ClipInput, Direction, HostCommand, HostEvent, IMessageHost, IStateStorage, PlatformCapabilities, SessionPrefs,
-  StoredValue, TileMessage, TranscodeMode,
+  ClipInput,
+  Direction,
+  HostCommand,
+  HostEvent,
+  IMessageHost,
+  IStateStorage,
+  PlatformCapabilities,
+  SessionPrefs,
+  StoredValue,
+  TileMessage,
+  TranscodeMode,
 } from './contracts';
 import { checkedHostEvent } from './HostEventCheck';
 
@@ -26,7 +35,12 @@ export interface VsCodeHostOptions {
 }
 
 export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
-  folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8,
+  folderRail: true,
+  nativeFfmpeg: true,
+  liveTranscode: true,
+  fullscreen: true,
+  clipboard: true,
+  maxVideos: 8,
 });
 
 type TileEvent<T extends HostEvent['type']> = Extract<HostEvent, { readonly type: T }>;
@@ -37,7 +51,10 @@ const toStored = (v: unknown): StoredValue | undefined => {
   if (Array.isArray(v)) return v.map((x) => toStored(x) ?? null);
   if (isRec(v)) {
     const out: { [key: string]: StoredValue } = {};
-    for (const [k, x] of Object.entries(v)) { const s = toStored(x); if (s !== undefined) out[k] = s; }
+    for (const [k, x] of Object.entries(v)) {
+      const s = toStored(x);
+      if (s !== undefined) out[k] = s;
+    }
     return out;
   }
   return undefined;
@@ -45,7 +62,10 @@ const toStored = (v: unknown): StoredValue | undefined => {
 
 /** Never throws: a closing panel has no state. */
 export class WebviewStateStorage implements IStateStorage {
-  constructor(private readonly state: WebviewState | null | undefined, private readonly field = 'session') {}
+  constructor(
+    private readonly state: WebviewState | null | undefined,
+    private readonly field = 'session',
+  ) {}
 
   read(key: string): StoredValue | undefined {
     const own = this.own();
@@ -57,11 +77,18 @@ export class WebviewStateStorage implements IStateStorage {
     try {
       const all = this.all();
       this.state.setState({ ...all, [this.field]: { ...this.own(all), [key]: value } });
-    } catch { /* the panel is closing */ }
+    } catch {
+      /* the panel is closing */
+    }
   }
 
   private all(): Rec {
-    try { const s = this.state ? this.state.getState() : undefined; return isRec(s) ? s : {}; } catch { return {}; }
+    try {
+      const s = this.state ? this.state.getState() : undefined;
+      return isRec(s) ? s : {};
+    } catch {
+      return {};
+    }
   }
 
   private own(all: Rec = this.all()): { readonly [key: string]: StoredValue } {
@@ -77,7 +104,8 @@ function clipOf(id: string | undefined, label: string | undefined, d: WireClipRe
   const clipId = text(id) ?? text(d.clipId) ?? text(d.id);
   if (clipId === null) return null;
   const out: { -readonly [K in keyof ClipInput]: ClipInput[K] } = {
-    id: clipId, name: text(label) ?? text(d.label) ?? text(d.name) ?? clipId,
+    id: clipId,
+    name: text(label) ?? text(d.label) ?? text(d.name) ?? clipId,
   };
   for (const k of ['fps', 'frames', 'duration', 'width', 'height'] as const) {
     const n = count(d[k]);
@@ -90,9 +118,19 @@ function clipOf(id: string | undefined, label: string | undefined, d: WireClipRe
 }
 
 const PREF_NAMES: readonly (readonly [wire: string, pref: keyof SessionPrefs])[] = [
-  ['rate', 'rate'], ['volume', 'volume'], ['muted', 'muted'], ['onEnd', 'onEnd'], ['picture', 'picture'],
-  ['picMode', 'picture'], ['transcode', 'transcode'], ['transcodeMode', 'transcode'], ['railWidth', 'railWidth'],
-  ['railColumns', 'railColumns'], ['railLayout', 'railLayout'], ['subSize', 'subSize'], ['subBg', 'subBg'],
+  ['rate', 'rate'],
+  ['volume', 'volume'],
+  ['muted', 'muted'],
+  ['onEnd', 'onEnd'],
+  ['picture', 'picture'],
+  ['picMode', 'picture'],
+  ['transcode', 'transcode'],
+  ['transcodeMode', 'transcode'],
+  ['railWidth', 'railWidth'],
+  ['railColumns', 'railColumns'],
+  ['railLayout', 'railLayout'],
+  ['subSize', 'subSize'],
+  ['subBg', 'subBg'],
 ];
 
 function prefsOf(m: HostToPageRead<'prefs' | 'playbackPrefs'>): HostEvent | null {
@@ -132,7 +170,10 @@ const HOST_EVENTS = {
     const clips = (m.clips ?? []).map((c) => clipOf(c.clipId, c.label, c)).filter((c): c is ClipInput => c !== null);
     const max = count(m.maxVideos);
     return {
-      type: 'sessionState', clips, order: m.order ?? [], capture: m.capture === true,
+      type: 'sessionState',
+      clips,
+      order: m.order ?? [],
+      capture: m.capture === true,
       maxVideos: max !== undefined && Number.isInteger(max) ? max : VSCODE_DESKTOP.maxVideos,
     };
   }),
@@ -167,9 +208,15 @@ export function hostEventOf(message: unknown): HostEvent | null {
 const TILE_MESSAGES = {
   openVideo: decoderFor('openVideo', (m): TileMessage | null => {
     const event = openVideo(m);
-    return event && {
-      type: 'openVideo', event, label: text(m.label), replace: m.replace === true, forceNewTab: m.forceNewTab === true,
-    };
+    return (
+      event && {
+        type: 'openVideo',
+        event,
+        label: text(m.label),
+        replace: m.replace === true,
+        forceNewTab: m.forceNewTab === true,
+      }
+    );
   }),
   replaceTile: decoderFor('replaceTile', (m): TileMessage | null => {
     const event = replaceTile(m);
@@ -190,26 +237,44 @@ export function tileMessageOf(message: unknown): TileMessage | null {
 
 export function wireMessageOf(command: HostCommand): WireMessage {
   switch (command.type) {
-    case 'ready': return { type: 'ready' };
-    case 'tiles': return { type: 'tiles', tiles: [...command.tiles], current: command.current };
-    case 'pickVideo': return { type: 'pickVideo', exclude: [...command.exclude] };
-    case 'tileOrder': return { type: 'tileOrder', order: [...command.order], current: command.current };
-    case 'replaceVideo': return { type: 'replaceVideo', oldId: command.oldId, exclude: [...command.exclude] };
-    case 'capture': return { type: 'capture', on: command.on };
-    case 'leaveCompare': return { type: 'leaveCompare', keepId: command.keepId, t: command.t };
+    case 'ready':
+      return { type: 'ready' };
+    case 'tiles':
+      return { type: 'tiles', tiles: [...command.tiles], current: command.current };
+    case 'pickVideo':
+      return { type: 'pickVideo', exclude: [...command.exclude] };
+    case 'tileOrder':
+      return { type: 'tileOrder', order: [...command.order], current: command.current };
+    case 'replaceVideo':
+      return { type: 'replaceVideo', oldId: command.oldId, exclude: [...command.exclude] };
+    case 'capture':
+      return { type: 'capture', on: command.on };
+    case 'leaveCompare':
+      return { type: 'leaveCompare', keepId: command.keepId, t: command.t };
     // src/unified-viewer.js onRailMessage reads `d` and `auto`.
-    case 'neighbour': return { type: 'neighbour', d: command.direction satisfies Direction, auto: command.auto };
-    case 'fullscreen': return { type: 'fullscreen' };
-    case 'transcodePref': return { type: 'transcodePref', mode: command.mode satisfies TranscodeMode };
-    case 'setupFfmpeg': return { type: 'action', id: 'setupFfmpeg' };
-    case 'copyText': return { type: 'copyText', text: command.text };
-    case 'noticeAction': return {
-      type: 'action', id: command.actionId,
-      ...(command.noticeId !== undefined ? { noticeId: command.noticeId } : {}),
-      ...(command.value !== undefined ? { value: command.value } : {}),
-    };
-    case 'position': return { type: 'pos', clipId: command.clipId, t: command.seconds, d: command.duration };
-    default: { const never: never = command; throw new Error(`Unhandled ${JSON.stringify(never)}`); }
+    case 'neighbour':
+      return { type: 'neighbour', d: command.direction satisfies Direction, auto: command.auto };
+    case 'fullscreen':
+      return { type: 'fullscreen' };
+    case 'transcodePref':
+      return { type: 'transcodePref', mode: command.mode satisfies TranscodeMode };
+    case 'setupFfmpeg':
+      return { type: 'action', id: 'setupFfmpeg' };
+    case 'copyText':
+      return { type: 'copyText', text: command.text };
+    case 'noticeAction':
+      return {
+        type: 'action',
+        id: command.actionId,
+        ...(command.noticeId !== undefined ? { noticeId: command.noticeId } : {}),
+        ...(command.value !== undefined ? { value: command.value } : {}),
+      };
+    case 'position':
+      return { type: 'pos', clipId: command.clipId, t: command.seconds, d: command.duration };
+    default: {
+      const never: never = command;
+      throw new Error(`Unhandled ${JSON.stringify(never)}`);
+    }
   }
 }
 
@@ -230,13 +295,19 @@ export class VsCodeHostAdapter implements IMessageHost {
 
   send(command: HostCommand): void {
     if (this.disposed || (command.type === 'ready' && this.readyFromPage)) return;
-    try { this.port.post(wireMessageOf(command)); } catch { /* the panel is closing */ }
+    try {
+      this.port.post(wireMessageOf(command));
+    } catch {
+      /* the panel is closing */
+    }
   }
 
   subscribe(listener: (event: HostEvent) => void): () => void {
     if (this.disposed) return () => undefined;
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   receive(message: unknown): HostEvent | null {

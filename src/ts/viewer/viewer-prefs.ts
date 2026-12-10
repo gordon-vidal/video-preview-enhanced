@@ -17,10 +17,18 @@ const SETTING_ACTIONS = new Map<string, string>([
 const NOTICES: readonly HideNoticeType[] = HIDE_NOTICE_TYPES;
 const isNotice = (id: unknown): id is HideNoticeType => NOTICES.some((type) => type === id);
 
-export interface TranscodePref { readonly mode?: unknown; readonly maxBitrateMbps?: unknown; readonly [field: string]: unknown }
+export interface TranscodePref {
+  readonly mode?: unknown;
+  readonly maxBitrateMbps?: unknown;
+  readonly [field: string]: unknown;
+}
 
 export class ViewerPrefs {
-  constructor(private readonly core: ViewerCore, private readonly decoders: ClipDecoders, private readonly loader: ClipLoader) {}
+  constructor(
+    private readonly core: ViewerCore,
+    private readonly decoders: ClipDecoders,
+    private readonly loader: ClipLoader,
+  ) {}
 
   /** Every tile back to the built-in decoder at full resolution. */
   useFullRes(): void {
@@ -32,10 +40,15 @@ export class ViewerPrefs {
   async action(id: string, m: { readonly value?: unknown; readonly [field: string]: unknown }): Promise<unknown> {
     const { core } = this;
     const { deps } = core;
-    if (id === 'fullRes') { this.useFullRes(); return undefined; }
+    if (id === 'fullRes') {
+      this.useFullRes();
+      return undefined;
+    }
     if (id === 'setupFfmpeg') return deps.setupFfmpeg ? deps.setupFfmpeg() : undefined;
     if (id === 'whenSlow') {
-      return (m.value === 'every' || m.value === 'skip') && deps.setSetting ? deps.setSetting('whenSlow', m.value) : undefined;
+      return (m.value === 'every' || m.value === 'skip') && deps.setSetting
+        ? deps.setSetting('whenSlow', m.value)
+        : undefined;
     }
     const setting = SETTING_ACTIONS.get(id);
     if (setting) return core.vscode.commands.executeCommand('workbench.action.openSettings', setting);
@@ -64,7 +77,11 @@ export class ViewerPrefs {
       for (const c of core.clips()) {
         if (decoders.kindOf(c.id) === 'stream' || !isFileClip(c)) continue;
         decoders.builtIn.delete(fileKey(c.uri));
-        await this.loader.reprepare(c.id, 'live transcode enabled', (fresh, old) => !!fresh.transcode && !old.transcode);
+        await this.loader.reprepare(
+          c.id,
+          'live transcode enabled',
+          (fresh, old) => !!fresh.transcode && !old.transcode,
+        );
       }
     }
     if (m.maxBitrateMbps !== undefined) {

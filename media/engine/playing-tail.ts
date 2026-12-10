@@ -12,7 +12,9 @@ export class PlayingTail<F extends StoredFrame = StoredFrame> {
   /** capacity: GPU surfaces the tail may hold (the decoder stalls when its surfaces are all held). */
   constructor(readonly capacity: number) {}
 
-  get size(): number { return this.frames.length; }
+  get size(): number {
+    return this.frames.length;
+  }
 
   /** Takes ownership. Returns the oldest picture pushed out, which the caller now owns; null when none was. */
   push(fr: F): F | null {
@@ -23,13 +25,17 @@ export class PlayingTail<F extends StoredFrame = StoredFrame> {
     const last = this.frames[this.frames.length - 1];
     if (last && !(fr.t > last.t)) this.clear();
     this.frames.push(fr);
-    return this.frames.length > this.capacity ? this.frames.shift() ?? null : null;
+    return this.frames.length > this.capacity ? (this.frames.shift() ?? null) : null;
   }
 
   /** Hands every picture over, oldest first. */
-  drain(): F[] { return this.frames.splice(0); }
+  drain(): F[] {
+    return this.frames.splice(0);
+  }
 
-  clear(): void { for (const fr of this.frames.splice(0)) closeQuietly(fr); }
+  clear(): void {
+    for (const fr of this.frames.splice(0)) closeQuietly(fr);
+  }
 
   dispose(): void {
     this.disposed = true;
@@ -38,5 +44,9 @@ export class PlayingTail<F extends StoredFrame = StoredFrame> {
 }
 
 function closeQuietly(fr: StoredFrame): void {
-  try { fr.vf?.close(); } catch { /* already closed */ }
+  try {
+    fr.vf?.close();
+  } catch {
+    /* already closed */
+  }
 }

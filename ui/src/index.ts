@@ -49,5 +49,9 @@ export { ICON_SIZE } from './lib/icons';
 export type { OverlayHost } from './lib/overlay';
 export { EMPTY_CLOCK, formatClock, formatTimecode } from './lib/clock';
 export type {
-  ClipSurfacePort, PageViewContext, PageViewHandle, PageViewMount, PlaybackClockSnapshot,
+  ClipSurfacePort,
+  PageViewContext,
+  PageViewHandle,
+  PageViewMount,
+  PlaybackClockSnapshot,
 } from './lib/clock';

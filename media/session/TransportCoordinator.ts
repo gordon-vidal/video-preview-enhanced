@@ -28,10 +28,18 @@ export class TransportCoordinator {
     private readonly scheduler: IScheduler,
   ) {}
 
-  get playing(): ReadonlySignal<boolean> { return this.playingState; }
-  get frame(): ReadonlySignal<number> { return this.frameState; }
-  get loading(): ReadonlySignal<readonly ClipId[]> { return this.loadingState; }
-  get previewed(): ReadonlySignal<readonly ClipId[]> { return this.previewedState; }
+  get playing(): ReadonlySignal<boolean> {
+    return this.playingState;
+  }
+  get frame(): ReadonlySignal<number> {
+    return this.frameState;
+  }
+  get loading(): ReadonlySignal<readonly ClipId[]> {
+    return this.loadingState;
+  }
+  get previewed(): ReadonlySignal<readonly ClipId[]> {
+    return this.previewedState;
+  }
 
   maxFrame(): number {
     const c = this.clock.peek();
@@ -45,8 +53,11 @@ export class TransportCoordinator {
   snapshot(): ClockSnapshot {
     const c = this.clock.peek();
     return {
-      clockId: c ? c.id : null, playing: this.playingState.peek(), frame: this.frameState.peek(),
-      maxFrame: this.maxFrame(), fps: this.fps(),
+      clockId: c ? c.id : null,
+      playing: this.playingState.peek(),
+      frame: this.frameState.peek(),
+      maxFrame: this.maxFrame(),
+      fps: this.fps(),
     };
   }
 
@@ -126,7 +137,6 @@ export class TransportCoordinator {
     if (Number.isFinite(frame)) this.frameState.value = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
   }
 
-
   resetForClock(autoPlay: boolean): void {
     this.frameState.value = 0;
     this.playingState.value = autoPlay && this.clock.peek() !== null;
@@ -153,13 +163,17 @@ export class TransportCoordinator {
 
   private setPreviewed(ids: readonly ClipId[]): void {
     const prev = this.previewedState.peek();
-    if (prev.length !== ids.length || ids.some((id, i) => prev[i] !== id)) this.previewedState.value = Object.freeze(ids.slice());
+    if (prev.length !== ids.length || ids.some((id, i) => prev[i] !== id))
+      this.previewedState.value = Object.freeze(ids.slice());
   }
 
   retainWaiting(present: readonly ClipId[], restart: readonly ClipId[] = []): void {
     let changed = false;
     for (const id of [...this.waitingSince.keys()]) {
-      if (!present.includes(id) || restart.includes(id)) { this.waitingSince.delete(id); changed = true; }
+      if (!present.includes(id) || restart.includes(id)) {
+        this.waitingSince.delete(id);
+        changed = true;
+      }
     }
     this.setPreviewed(this.previewedState.peek().filter((id) => this.waitingSince.has(id)));
     if (changed || this.loadingState.peek().some((id) => !this.waitingSince.has(id))) this.refreshLoading();
@@ -174,12 +188,19 @@ export class TransportCoordinator {
       else nextDue = Math.min(nextDue, due);
     }
     const prev = this.loadingState.peek();
-    if (prev.length !== shown.length || shown.some((id, i) => prev[i] !== id)) this.loadingState.value = Object.freeze(shown);
+    if (prev.length !== shown.length || shown.some((id, i) => prev[i] !== id))
+      this.loadingState.value = Object.freeze(shown);
     if (this.loadingTimer !== null) this.scheduler.clearTimeout(this.loadingTimer);
-    this.loadingTimer = nextDue === Infinity
-      ? null
-      : this.scheduler.setTimeout(() => { this.loadingTimer = null; this.refreshLoading(); },
-        Math.max(0, nextDue - this.scheduler.now()));
+    this.loadingTimer =
+      nextDue === Infinity
+        ? null
+        : this.scheduler.setTimeout(
+            () => {
+              this.loadingTimer = null;
+              this.refreshLoading();
+            },
+            Math.max(0, nextDue - this.scheduler.now()),
+          );
   }
 
   dispose(): void {

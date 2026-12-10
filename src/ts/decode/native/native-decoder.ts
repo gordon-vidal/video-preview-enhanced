@@ -8,7 +8,17 @@ import type { HostClock, TimerHandle } from '../../platform/clock';
 import { nodeMediaProcessHost, stillRunning } from '../../platform/process/media-process-host';
 import type { MediaProcessHost } from '../../platform/process/media-process-host';
 import type {
-  DecoderDebugState, DecoderFail, DecoderInput, DecoderLog, DecoderPost, DecoderRequest, DecoderSink, DecoderTools, HostDecoder, NativeDecoderOptions, ProbeResult,
+  DecoderDebugState,
+  DecoderFail,
+  DecoderInput,
+  DecoderLog,
+  DecoderPost,
+  DecoderRequest,
+  DecoderSink,
+  DecoderTools,
+  HostDecoder,
+  NativeDecoderOptions,
+  ProbeResult,
 } from '../contracts';
 import { AUDIO_RATE, takeAudio } from './audio-pump';
 import { STAMP_SKEW, endStampWait, pairStamps, queuePicture } from './frame-assembler';
@@ -21,29 +31,96 @@ import { closeLink, openLink } from './native-link';
 import type { LinkOffer } from './native-link';
 import { armStandby, readAudio, readPictures, readStamps, spawnRun } from './native-run';
 import type { DecodeRun } from './native-run';
-import { decodableProbe, frameBytesOf, isHdr, isLossy, saneRate, streamsInfo, videoSize, viewCap, viewOf } from './native-size';
+import {
+  decodableProbe,
+  frameBytesOf,
+  isHdr,
+  isLossy,
+  saneRate,
+  streamsInfo,
+  videoSize,
+  viewCap,
+  viewOf,
+} from './native-size';
 import type { FrameLink } from './native-size';
 import type { FrameSize, ViewSize } from '../../geometry';
 import { fpsOr } from '../../frame-rate';
 
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
 // Mirrors media/compare-grid.js nativeCredits (an IIFE the host cannot import); test/vitest/native-decode.test.ts holds them equal.
-export const nativeCredits = (large: boolean): { readonly batch: number; readonly cap: number } => (large ? { batch: 2, cap: 4 } : { batch: 8, cap: 16 });
+export const nativeCredits = (large: boolean): { readonly batch: number; readonly cap: number } =>
+  large ? { batch: 2, cap: 4 } : { batch: 8, cap: 16 };
 
 export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugState> {
-  transport: string; onMessages: (() => void) | null | undefined; origin: string | null | undefined; maxQueued: number; largeGrid: boolean;
-  credit: { readonly batch: number; readonly cap: number }; messageMaxHeight: number; link: FrameLink = 'message';
-  tools: DecoderTools; file: string | null | undefined; input: DecoderInput; post: DecoderPost; postRaw: DecoderPost; log: DecoderLog;
-  maxHeight: number; fitView: boolean; view: ViewSize | null; method: string; methodGuessed: boolean; onFail: DecoderFail;
-  pr: ProbeResult | null; stats: boolean; proc: DecodeRun | null = null; standby: DecodeRun | null = null; gen = 0;
-  frames: FrameEntry[] = []; credits = 0; early: { w: number; h: number } | null = null; lossAt = -Infinity; lead: BackLead | null = null;
-  disposed = false; failed = false; hidden = false; deep = false; fps = 0; w = 0; h = 0; frameBytes = 0; base = 0; frameIndex = 0;
-  samples = 0; rate = 0; nextRate = 0; audioChunks: Buffer[] = []; audioBytes = 0; audioFrom = -Infinity; pending = Buffer.alloc(0);
-  ended = false; eofSent = false; gotOutput = false; draining = false; recovering = false; resizePending = false; noStamps = false;
-  spawnedAt = 0; sentAt = 0; lastBackpressureAt = 0; seekBackoff = 0; stampOrigin = NaN; stampSilenceMs: number | undefined;
-  channel: frameserver.Channel | null = null; frameServerTransport: string | undefined; settle: (() => void) | null = null;
-  connectTimer: TimerHandle | null = null; messagesTimer: TimerHandle | null = null; connectFrom = 0; st: DecodeStats | null = null;
-  readonly processHost: MediaProcessHost; readonly clock: HostClock;
+  transport: string;
+  onMessages: (() => void) | null | undefined;
+  origin: string | null | undefined;
+  maxQueued: number;
+  largeGrid: boolean;
+  credit: { readonly batch: number; readonly cap: number };
+  messageMaxHeight: number;
+  link: FrameLink = 'message';
+  tools: DecoderTools;
+  file: string | null | undefined;
+  input: DecoderInput;
+  post: DecoderPost;
+  postRaw: DecoderPost;
+  log: DecoderLog;
+  maxHeight: number;
+  fitView: boolean;
+  view: ViewSize | null;
+  method: string;
+  methodGuessed: boolean;
+  onFail: DecoderFail;
+  pr: ProbeResult | null;
+  stats: boolean;
+  proc: DecodeRun | null = null;
+  standby: DecodeRun | null = null;
+  gen = 0;
+  frames: FrameEntry[] = [];
+  credits = 0;
+  early: { w: number; h: number } | null = null;
+  lossAt = -Infinity;
+  lead: BackLead | null = null;
+  disposed = false;
+  failed = false;
+  hidden = false;
+  deep = false;
+  fps = 0;
+  w = 0;
+  h = 0;
+  frameBytes = 0;
+  base = 0;
+  frameIndex = 0;
+  samples = 0;
+  rate = 0;
+  nextRate = 0;
+  audioChunks: Buffer[] = [];
+  audioBytes = 0;
+  audioFrom = -Infinity;
+  pending = Buffer.alloc(0);
+  ended = false;
+  eofSent = false;
+  gotOutput = false;
+  draining = false;
+  recovering = false;
+  resizePending = false;
+  noStamps = false;
+  spawnedAt = 0;
+  sentAt = 0;
+  lastBackpressureAt = 0;
+  seekBackoff = 0;
+  stampOrigin = NaN;
+  stampSilenceMs: number | undefined;
+  channel: frameserver.Channel | null = null;
+  frameServerTransport: string | undefined;
+  settle: (() => void) | null = null;
+  connectTimer: TimerHandle | null = null;
+  messagesTimer: TimerHandle | null = null;
+  connectFrom = 0;
+  st: DecodeStats | null = null;
+  readonly processHost: MediaProcessHost;
+  readonly clock: HostClock;
 
   constructor(o: NativeDecoderOptions) {
     this.transport = o.transport || 'message';
@@ -85,7 +162,9 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     }
     this.startAt(0);
     this.early = { w: this.w, h: this.h };
-    this.log(`native: ffmpeg started before the page (${v ? `${this.w}x${this.h}` : 'sound only'}, pid ${this.proc?.pid})`);
+    this.log(
+      `native: ffmpeg started before the page (${v ? `${this.w}x${this.h}` : 'sound only'}, pid ${this.proc?.pid})`,
+    );
   }
 
   attach({ post, postRaw, onFail, origin }: DecoderSink): void {
@@ -95,20 +174,41 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.origin = origin;
   }
 
-  lossy(): boolean { return isLossy(this.pr?.video, this.w, this.h); }
+  lossy(): boolean {
+    return isLossy(this.pr?.video, this.w, this.h);
+  }
 
   async handle(m: DecoderRequest): Promise<unknown> {
     if (this.disposed) return undefined;
     switch (m.type) {
-      case 'open': return this.open(m);
-      case 'config': return this.post({ type: 'configured', video: this.pr?.video ? 'soft' : 'none', audio: this.pr?.audio ? 'soft' : 'none' });
-      case 'more': return this.more(m);
-      case 'seek': return this.seek(m);
-      case 'transport': return this.toMessages(`webview: ${String(m.failed || 'failed').slice(0, 200)}`);
-      case 'view': return this.setView(m);
-      case 'hidden': return this.setHidden(!!m.on);
-      case 'audioRate': { const r = saneRate(m.rate); if (r) { if (r !== (this.nextRate || this.rate)) this.takeStandby(NaN); this.nextRate = r; } return undefined; }
-      default: return undefined;
+      case 'open':
+        return this.open(m);
+      case 'config':
+        return this.post({
+          type: 'configured',
+          video: this.pr?.video ? 'soft' : 'none',
+          audio: this.pr?.audio ? 'soft' : 'none',
+        });
+      case 'more':
+        return this.more(m);
+      case 'seek':
+        return this.seek(m);
+      case 'transport':
+        return this.toMessages(`webview: ${String(m.failed || 'failed').slice(0, 200)}`);
+      case 'view':
+        return this.setView(m);
+      case 'hidden':
+        return this.setHidden(!!m.on);
+      case 'audioRate': {
+        const r = saneRate(m.rate);
+        if (r) {
+          if (r !== (this.nextRate || this.rate)) this.takeStandby(NaN);
+          this.nextRate = r;
+        }
+        return undefined;
+      }
+      default:
+        return undefined;
     }
   }
 
@@ -141,37 +241,61 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       // The frame size depends on the transport, so the webview connects first (~15 ms).
       const link = await this.openChannel();
       if (link) {
-        const settled = new Promise<void>((r) => { this.settle = r; });
+        const settled = new Promise<void>((r) => {
+          this.settle = r;
+        });
         this.post({ type: 'link', ...link });
         await settled;
       }
       if (this.disposed) return;
       this.sizeVideo();
       this.fps = fpsOr(pr.video.fps);
-      if (this.fitView && this.view) this.log(`native: picture ${this.view.w}x${this.view.h}: frames at ${this.w}x${this.h}`);
+      if (this.fitView && this.view)
+        this.log(`native: picture ${this.view.w}x${this.view.h}: frames at ${this.w}x${this.h}`);
     }
     if (this.disposed || this.failed) return;
     const early = this.early;
     this.early = null;
     if (early && this.proc && this.w === early.w && this.h === early.h && !this.deep) {
-      this.log(`native: keeping the ffmpeg started before the page (${this.clock.now() - this.spawnedAt} ms ago, ${this.frames.length} frames waiting)`);
+      this.log(
+        `native: keeping the ffmpeg started before the page (${this.clock.now() - this.spawnedAt} ms ago, ${this.frames.length} frames waiting)`,
+      );
     } else {
       if (early) {
-        this.log(`native: restarting ffmpeg at ${this.w}x${this.h}${this.deep ? ' 10-bit for HDR output' : ''} (started before the page at ${early.w}x${early.h})`);
+        this.log(
+          `native: restarting ffmpeg at ${this.w}x${this.h}${this.deep ? ' 10-bit for HDR output' : ''} (started before the page at ${early.w}x${early.h})`,
+        );
         this.takeStandby(NaN);
       }
       this.startAt(0);
     }
-    this.post({ type: 'streams', info: streamsInfo(pr, { width: this.w, height: this.h, fps: this.fps, deep: this.deep, rate: this.rate || this.nextRate || AUDIO_RATE, method: this.method }) });
+    this.post({
+      type: 'streams',
+      info: streamsInfo(pr, {
+        width: this.w,
+        height: this.h,
+        fps: this.fps,
+        deep: this.deep,
+        rate: this.rate || this.nextRate || AUDIO_RATE,
+        method: this.method,
+      }),
+    });
   }
 
   videoSize(link: FrameLink = this.link): FrameSize {
     const v = this.pr?.video;
     if (!v) return { width: 0, height: 0 };
-    return videoSize(v, link, { maxHeight: this.maxHeight, messageMaxHeight: this.messageMaxHeight, deep: this.deep, viewCap: this.viewCap() });
+    return videoSize(v, link, {
+      maxHeight: this.maxHeight,
+      messageMaxHeight: this.messageMaxHeight,
+      deep: this.deep,
+      viewCap: this.viewCap(),
+    });
   }
 
-  viewCap(): number { return this.fitView ? viewCap(this.pr?.video, this.view) : Infinity; }
+  viewCap(): number {
+    return this.fitView ? viewCap(this.pr?.video, this.view) : Infinity;
+  }
 
   setView(m: unknown): void {
     const view = viewOf(m);
@@ -214,7 +338,9 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     return !this.recovering;
   }
 
-  openChannel(): Promise<LinkOffer | null> { return openLink(this); }
+  openChannel(): Promise<LinkOffer | null> {
+    return openLink(this);
+  }
 
   settled(): void {
     const r = this.settle;
@@ -224,7 +350,10 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
 
   toMessages(why: string): void {
     if (this.link === 'message') return;
-    if (!closeLink(this, why)) { if (this.fps && this.w) this.resizePending = true; return; }
+    if (!closeLink(this, why)) {
+      if (this.fps && this.w) this.resizePending = true;
+      return;
+    }
     // Socket writes may have consumed credits or sent EOF unseen: wait for the page's recovery seek.
     this.recovering = true;
     this.dropRun();
@@ -242,14 +371,14 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.audioChunks = [];
     this.ended = this.eofSent = this.gotOutput = false;
     this.credits = credits;
-    const seekAt = retry ? retry.seekAt : (t > 0 && this.seekBackoff > 0 ? Math.max(0, t - this.seekBackoff) : t);
+    const seekAt = retry ? retry.seekAt : t > 0 && this.seekBackoff > 0 ? Math.max(0, t - this.seekBackoff) : t;
     // A back lead's pictures fill the page's step-back memory; its sound starts at the target, as without one.
     const lead = this.lead && this.lead.start === t ? this.lead : null;
     this.audioFrom = Math.max(seekAt < t ? t : -Infinity, lead ? lead.target : -Infinity);
     const v = this.pr?.video;
     const proc = (seekAt === t ? this.takeStandby(t) : null) || this.launch(t, seekAt);
     proc.lead = lead;
-    proc.backoff = retry ? retry.backoff : (seekAt < t ? this.seekBackoff : 0);
+    proc.backoff = retry ? retry.backoff : seekAt < t ? this.seekBackoff : 0;
     proc.overshotSrc = retry ? retry.overshotSrc : NaN;
     proc.awaitingTarget = !!(proc.stamped && t > 0 && Number.isFinite(this.stampOrigin));
     this.proc = proc;
@@ -266,20 +395,43 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     };
     proc.on('error', (error) => finish(null, null, error));
     proc.on('close', (code, signal) => finish(code, signal));
-    this.log(`native decode from ${t.toFixed(3)} s: ${this.w}x${this.h}${this.deep ? ' 10-bit (HDR output)' : ''} (${this.method === 'none' ? 'software' : this.method})${proc.gpuFilter ? `, ${proc.gpuFilter}` : ''}${proc.adopted ? ', ffmpeg prepared at the end' : ''}`);
+    this.log(
+      `native decode from ${t.toFixed(3)} s: ${this.w}x${this.h}${this.deep ? ' 10-bit (HDR output)' : ''} (${this.method === 'none' ? 'software' : this.method})${proc.gpuFilter ? `, ${proc.gpuFilter}` : ''}${proc.adopted ? ', ffmpeg prepared at the end' : ''}`,
+    );
   }
 
   launch(t: number, seekAt = t): DecodeRun {
     const cmd = launchCommand({
-      tools: this.tools, input: this.input, video: this.pr?.video, audio: this.pr?.audio, method: this.method, width: this.w, height: this.h,
-      fps: this.fps, rate: this.rate, deep: this.deep, seekAt, noStamps: this.noStamps,
+      tools: this.tools,
+      input: this.input,
+      video: this.pr?.video,
+      audio: this.pr?.audio,
+      method: this.method,
+      width: this.w,
+      height: this.h,
+      fps: this.fps,
+      rate: this.rate,
+      deep: this.deep,
+      seekAt,
+      noStamps: this.noStamps,
     });
-    return spawnRun(this.processHost, this.clock, this.tools.ffmpeg, cmd, { t, seekAt, method: this.method, deep: this.deep, w: this.w, h: this.h });
+    return spawnRun(this.processHost, this.clock, this.tools.ffmpeg, cmd, {
+      t,
+      seekAt,
+      method: this.method,
+      deep: this.deep,
+      w: this.w,
+      h: this.h,
+    });
   }
 
-  picture(proc: DecodeRun, parts: FrameParts): void { queuePicture(this, proc, parts); }
+  picture(proc: DecodeRun, parts: FrameParts): void {
+    queuePicture(this, proc, parts);
+  }
 
-  endStampWait(proc: DecodeRun): void { endStampWait(this, proc); }
+  endStampWait(proc: DecodeRun): void {
+    endStampWait(this, proc);
+  }
 
   dropStamps(proc: DecodeRun): void {
     proc.untrusted = true;
@@ -300,11 +452,16 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     const restart = pairStamps(proc, this, flush);
     if (restart?.kind === 'lead') return this.restartAtLead(restart.target);
     if (restart?.kind === 'overshoot') {
-      this.log(`native: seek to ${proc.t.toFixed(3)} s landed at ${restart.src.toFixed(3)} s; retrying from ${restart.retry.seekAt.toFixed(3)} s`);
+      this.log(
+        `native: seek to ${proc.t.toFixed(3)} s landed at ${restart.src.toFixed(3)} s; retrying from ${restart.retry.seekAt.toFixed(3)} s`,
+      );
       return this.startAt(proc.t, this.credits, restart.retry);
     }
     if (proc.stampWait && proc.raw.length < STAMP_SKEW / 2) this.endStampWait(proc);
-    if (this.frames.length >= this.maxQueued && proc.stdout && !proc.stdout.isPaused()) { this.lastBackpressureAt = this.clock.now(); proc.stdout.pause(); }
+    if (this.frames.length >= this.maxQueued && proc.stdout && !proc.stdout.isPaused()) {
+      this.lastBackpressureAt = this.clock.now();
+      proc.stdout.pause();
+    }
   }
 
   // A looping clip restarts without ffmpeg's start-up (0.4-1.4 s for 4K with a GPU method on a Core Ultra laptop).
@@ -318,7 +475,10 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.standby = null;
     if (!sb) return null;
     this.clock.clear(sb.timer);
-    if (canAdopt(sb, { t, method: this.method, w: this.w, h: this.h, deep: !!this.deep, tools: this.tools })) { sb.adopted = true; return sb; }
+    if (canAdopt(sb, { t, method: this.method, w: this.w, h: this.h, deep: !!this.deep, tools: this.tools })) {
+      sb.adopted = true;
+      return sb;
+    }
     sb.kill('SIGKILL');
     return null;
   }
@@ -342,10 +502,16 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.sendAudio(gen);
     if (this.link === 'pending') return;
     const ch = this.channel;
-    const stop = sendFrames(this, gen, () => { if (this.channel === ch) { this.draining = false; this.flushWaiting(); } });
+    const stop = sendFrames(this, gen, () => {
+      if (this.channel === ch) {
+        this.draining = false;
+        this.flushWaiting();
+      }
+    });
     if (stop === 'gone') return this.toMessages('connection gone');
     const stdout = this.proc?.stdout;
-    if (stdout && stdout.isPaused() && !this.proc?.stampWait && this.frames.length < this.maxQueued / 2) stdout.resume();
+    if (stdout && stdout.isPaused() && !this.proc?.stampWait && this.frames.length < this.maxQueued / 2)
+      stdout.resume();
     if (this.ended && this.frames.length === 0 && !this.eofSent) {
       this.sendAudio(gen);
       this.eofSent = true;
@@ -356,7 +522,9 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     }
   }
 
-  now(): number { return this.clock.now(); }
+  now(): number {
+    return this.clock.now();
+  }
 
   debugState(): DecoderDebugState {
     return {
@@ -367,9 +535,13 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     };
   }
 
-  busy(): boolean { return !!this.proc && this.clock.now() - Math.max(this.sentAt || 0, (this.spawnedAt || 0) + 3000) < 1500; }
+  busy(): boolean {
+    return !!this.proc && this.clock.now() - Math.max(this.sentAt || 0, (this.spawnedAt || 0) + 3000) < 1500;
+  }
 
-  account(): void { accountStats(this); }
+  account(): void {
+    accountStats(this);
+  }
 
   sendAudio(gen: number): void {
     // Hold audio until the first picture so a decoder or overshoot retry cannot send duplicate/wrong audio.
@@ -381,7 +553,12 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     if (!this.pr?.video) this.credits--;
   }
 
-  seek(m: { readonly gen: number; readonly t: number; readonly back?: unknown; readonly recoverTransport?: boolean | undefined }): void {
+  seek(m: {
+    readonly gen: number;
+    readonly t: number;
+    readonly back?: unknown;
+    readonly recoverTransport?: boolean | undefined;
+  }): void {
     if (this.recovering) {
       if (!m.recoverTransport || m.gen <= this.gen) return;
       this.recovering = false;
@@ -404,7 +581,14 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     // back: n (a paused step back, media/engine/back-lead.ts): decode from n frames before, for the page's memory.
     // Only when source timestamps are active and anchored; unstamped runs count pictures and would shift VFR targets.
     const v = this.pr?.video;
-    const canLead = !!(v && stamps.parseTimeBase(v.timeBase) && !this.tools?.legacy && !this.noStamps && !toolMemory.stampsFailed(this.tools) && Number.isFinite(this.stampOrigin));
+    const canLead = !!(
+      v &&
+      stamps.parseTimeBase(v.timeBase) &&
+      !this.tools?.legacy &&
+      !this.noStamps &&
+      !toolMemory.stampsFailed(this.tools) &&
+      Number.isFinite(this.stampOrigin)
+    );
     const start = backLead.leadStart(idx, canLead ? backLead.backFrames(m.back) : 0, fps);
     this.lead = start.index < idx ? { start: start.t, target: idx / fps, slots: idx - start.index } : null;
     this.startAt(start.t);

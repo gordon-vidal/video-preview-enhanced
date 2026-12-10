@@ -52,14 +52,27 @@ export interface BurstCollector<U, P extends BurstPanel, T extends BurstTab> {
   readonly waiting: number;
 }
 
-function burstColumn({ tabs, panels }: { readonly tabs?: readonly (BurstTab | undefined)[]; readonly panels?: readonly (BurstPanel | undefined)[] }): number | undefined {
+function burstColumn({
+  tabs,
+  panels,
+}: {
+  readonly tabs?: readonly (BurstTab | undefined)[];
+  readonly panels?: readonly (BurstPanel | undefined)[];
+}): number | undefined {
   return tabs?.[0]?.group?.viewColumn ?? panels?.[0]?.viewColumn;
 }
 
 export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T extends BurstTab = BurstTab>(
   options: BurstOptions<U, P, T>,
 ): BurstCollector<U, P, T> {
-  const { windowMs = BURST_WINDOW_MS, max, onBurst, setTimer = setTimeout, clearTimer = clearTimeout, log = ignoreLine } = options;
+  const {
+    windowMs = BURST_WINDOW_MS,
+    max,
+    onBurst,
+    setTimer = setTimeout,
+    clearTimer = clearTimeout,
+    log = ignoreLine,
+  } = options;
   type Entry = BurstEntry<U, P, T>;
   let pending = new Map<string, Entry>();
   const closing = new Map<string, Entry>();
@@ -72,7 +85,10 @@ export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T ex
     const candidates = [...pending.values()];
     pending = new Map();
     const opened = candidates.find((item) => !item.changed);
-    if (!opened) { resume(candidates, false); return; }
+    if (!opened) {
+      resume(candidates, false);
+      return;
+    }
     const viewColumn = burstColumn(opened);
     const all = candidates.filter((item) => {
       const col = burstColumn(item);
@@ -80,7 +96,10 @@ export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T ex
       resume([item], false);
       return false;
     });
-    if (all.length < 2) { resume(all, false); return; }
+    if (all.length < 2) {
+      resume(all, false);
+      return;
+    }
     const n = Math.max(2, max());
     const items = all.slice(0, n);
     const extra = all.slice(n);
@@ -128,7 +147,9 @@ export function createBurst<U = unknown, P extends BurstPanel = BurstPanel, T ex
       resume(pending.values(), false);
       pending = new Map();
     },
-    get waiting() { return pending.size; },
+    get waiting() {
+      return pending.size;
+    },
   };
 }
 
@@ -144,7 +165,11 @@ export interface LeftoverGroup<T extends LeftoverTab> {
   readonly tabs?: readonly T[] | null;
 }
 
-export function leftoverTabs<T extends LeftoverTab>(groups: Iterable<LeftoverGroup<T>> | null | undefined, uris: Iterable<string>, viewColumn: number | undefined): T[] {
+export function leftoverTabs<T extends LeftoverTab>(
+  groups: Iterable<LeftoverGroup<T>> | null | undefined,
+  uris: Iterable<string>,
+  viewColumn: number | undefined,
+): T[] {
   const want = new Set(uris);
   const out: T[] = [];
   for (const g of groups || []) {

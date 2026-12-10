@@ -40,7 +40,7 @@ const ASK_MS = 10e3;
 const SWEEP_MS = 30e3;
 
 const picture = (x: { readonly rel: number; readonly data?: WireBytes } | null | undefined): HostThumbPicture | null =>
-  (x && x.data ? { rel: x.rel, data: new Uint8Array(x.data) } : null);
+  x && x.data ? { rel: x.rel, data: new Uint8Array(x.data) } : null;
 
 export class HostThumbnailClient {
   private readonly waits = new Map<number, (thumb: HostThumb | null) => void>();
@@ -55,7 +55,13 @@ export class HostThumbnailClient {
   request(ask: HostThumbAsk, signal: AbortSignal): Promise<HostThumb | null> {
     const id = ++this.lastId;
     const request: ThumbRequest = {
-      type: 'thumb', page: this.page, id, t: Math.max(0, ask.t), w: ask.w, h: ask.h, mode: ask.mode,
+      type: 'thumb',
+      page: this.page,
+      id,
+      t: Math.max(0, ask.t),
+      w: ask.w,
+      h: ask.h,
+      mode: ask.mode,
       ...(ask.pass ? { pass: true } : {}),
       ...(ask.mode === 'sweep' ? { to: ask.to, step: ask.step, gpu: !!ask.gpu } : {}),
     };
@@ -81,13 +87,25 @@ export class HostThumbnailClient {
     if (m.page !== this.page) return;
     const done = this.waits.get(m.id);
     if (!done) return;
-    if (!m.data) { done(null); return; }
+    if (!m.data) {
+      done(null);
+      return;
+    }
     const more = Array.isArray(m.more)
-      ? m.more.map(picture).filter((x): x is HostThumbPicture => x !== null) : undefined;
+      ? m.more.map(picture).filter((x): x is HostThumbPicture => x !== null)
+      : undefined;
     done({
-      rel: m.rel, w: m.w, h: m.h, fmt: m.fmt, data: new Uint8Array(m.data),
-      next: picture(m.next) ?? undefined, kn: m.kn === null ? null : undefined, more, end: m.end === true,
-      cpu: Number.isFinite(m.cpu) ? m.cpu : undefined, gpu: typeof m.gpu === 'string' ? m.gpu : undefined,
+      rel: m.rel,
+      w: m.w,
+      h: m.h,
+      fmt: m.fmt,
+      data: new Uint8Array(m.data),
+      next: picture(m.next) ?? undefined,
+      kn: m.kn === null ? null : undefined,
+      more,
+      end: m.end === true,
+      cpu: Number.isFinite(m.cpu) ? m.cpu : undefined,
+      gpu: typeof m.gpu === 'string' ? m.gpu : undefined,
     });
   }
 

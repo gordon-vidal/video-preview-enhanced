@@ -38,13 +38,23 @@ function subtitleFileOf(v: unknown): SubtitleFileInput | null {
   const data = own(v, 'data');
   if (typeof name !== 'string') return null;
   // Not instanceof: the bytes may come from another realm.
-  if (typeof data !== 'string' && tagOf(data) !== '[object Uint8Array]' && tagOf(data) !== '[object ArrayBuffer]') return null;
-  const s = (k: string): string | undefined => { const x = own(v, k); return typeof x === 'string' ? x : undefined; };
+  if (typeof data !== 'string' && tagOf(data) !== '[object Uint8Array]' && tagOf(data) !== '[object ArrayBuffer]')
+    return null;
+  const s = (k: string): string | undefined => {
+    const x = own(v, k);
+    return typeof x === 'string' ? x : undefined;
+  };
   const flags = own(v, 'flags');
   return {
-    id: s('id'), name, data: data as SubtitleFileInput['data'], lang: s('lang'),
+    id: s('id'),
+    name,
+    data: data as SubtitleFileInput['data'],
+    lang: s('lang'),
     flags: Array.isArray(flags) ? flags.filter((x): x is string => typeof x === 'string') : [],
-    exact: own(v, 'exact') === true, auto: own(v, 'auto') !== false, title: s('title')?.slice(0, 80), stream: own(v, 'stream') === true,
+    exact: own(v, 'exact') === true,
+    auto: own(v, 'auto') !== false,
+    title: s('title')?.slice(0, 80),
+    stream: own(v, 'stream') === true,
   };
 }
 
@@ -56,7 +66,8 @@ export function hostSubtitleFilesOf(message: unknown): HostSubtitleFiles | null 
   const list: unknown = Array.isArray(files) ? files : tracks;
   if (!Array.isArray(list)) return null;
   const clipId = own(message, 'clipId');
-  const origin: FileOrigin = own(message, 'select') === true ? 'loaded' : own(message, 'restore') === true ? 'restored' : 'sidecar';
+  const origin: FileOrigin =
+    own(message, 'select') === true ? 'loaded' : own(message, 'restore') === true ? 'restored' : 'sidecar';
   return {
     clipId: typeof clipId === 'string' && clipId ? clipId : null,
     files: list.map(subtitleFileOf).filter((f): f is SubtitleFileInput => f !== null),
@@ -88,7 +99,9 @@ export interface SubtitleTrackView extends TrackLabel {
   readonly short?: string;
 }
 
-export type AddFileResult = { readonly ok: true; readonly key: TrackKey } | { readonly ok: false; readonly reason: 'unreadable' | 'empty' };
+export type AddFileResult =
+  | { readonly ok: true; readonly key: TrackKey }
+  | { readonly ok: false; readonly reason: 'unreadable' | 'empty' };
 
 interface FileTrack {
   readonly key: TrackKey;
@@ -99,8 +112,16 @@ interface FileTrack {
 
 const FLAG_NAMES: Readonly<Record<string, string>> = { forced: 'forced', sdh: 'SDH', cc: 'CC', hi: 'SDH', default: '' };
 const CODECS: Readonly<Record<string, string>> = {
-  hdmv_pgs_subtitle: 'PGS', dvd_subtitle: 'DVD', dvb_subtitle: 'DVB', subrip: 'SRT', srt: 'SRT', ass: 'ASS', ssa: 'SSA',
-  webvtt: 'WebVTT', mov_text: 'Timed text', text: 'Text',
+  hdmv_pgs_subtitle: 'PGS',
+  dvd_subtitle: 'DVD',
+  dvb_subtitle: 'DVB',
+  subrip: 'SRT',
+  srt: 'SRT',
+  ass: 'ASS',
+  ssa: 'SSA',
+  webvtt: 'WebVTT',
+  mov_text: 'Timed text',
+  text: 'Text',
 };
 
 export function streamLabel(t: StreamInfo, n: number, uiLocale: string): TrackLabel {
@@ -113,7 +134,7 @@ export function streamLabel(t: StreamInfo, n: number, uiLocale: string): TrackLa
 function subtitleStreamLabel(t: StreamInfo, n: number, uiLocale: string): TrackLabel {
   const lang = languageName(t.lang, uiLocale);
   const main = t.title || lang || `Track ${n + 1}`;
-  const codec = t.codec ? CODECS[t.codec] ?? t.codec : '';
+  const codec = t.codec ? (CODECS[t.codec] ?? t.codec) : '';
   return { main, detail: [t.title ? lang : '', codec, 'embedded'].filter(Boolean).join(' · ') };
 }
 
@@ -141,11 +162,18 @@ export class TrackCatalog {
   private streams: readonly StreamInfo[] = [];
   private readonly cues = new Map<string, CueIndex | BitmapCueIndex>();
 
-  constructor(readonly clipId: string, private readonly uiLocale: string) {}
+  constructor(
+    readonly clipId: string,
+    private readonly uiLocale: string,
+  ) {}
 
   addFile(f: SubtitleFileInput, origin: FileOrigin): AddFileResult {
     let cues;
-    try { cues = parse(f.data, f.name).cues; } catch { return { ok: false, reason: 'unreadable' }; }
+    try {
+      cues = parse(f.data, f.name).cues;
+    } catch {
+      return { ok: false, reason: 'unreadable' };
+    }
     if (!cues.length) return { ok: false, reason: 'empty' };
     // Keyed by the file's URI: two loaded files may share a name.
     const key = `f:${f.id || f.name}`;
@@ -191,13 +219,24 @@ export class TrackCatalog {
 
   tracks(): SubtitleTrackView[] {
     return [
-      ...this.streams.map((t, i): SubtitleTrackView => ({
-        key: this.streamKey(t.id), ...subtitleStreamLabel(t, i, this.uiLocale),
-        kind: isBitmapStream(t) ? 'bitmap' : 'text', source: 'embedded', ...badge(t.lang),
-      })),
-      ...[...this.files.values()].map((f): SubtitleTrackView => ({
-        key: f.key, ...fileLabel(f.input, this.uiLocale), kind: 'text', source: f.input.stream ? 'stream' : 'file', ...badge(f.input.lang),
-      })),
+      ...this.streams.map(
+        (t, i): SubtitleTrackView => ({
+          key: this.streamKey(t.id),
+          ...subtitleStreamLabel(t, i, this.uiLocale),
+          kind: isBitmapStream(t) ? 'bitmap' : 'text',
+          source: 'embedded',
+          ...badge(t.lang),
+        }),
+      ),
+      ...[...this.files.values()].map(
+        (f): SubtitleTrackView => ({
+          key: f.key,
+          ...fileLabel(f.input, this.uiLocale),
+          kind: 'text',
+          source: f.input.stream ? 'stream' : 'file',
+          ...badge(f.input.lang),
+        }),
+      ),
     ];
   }
 
@@ -233,9 +272,12 @@ export class TrackCatalog {
   }
 
   autoChoose(): TrackKey | null {
-    const score = (f: FileTrack): number => (f.input.exact ? 4 : 0) + (matchesUiLanguage(f.input.lang, this.uiLocale) ? 2 : 0)
-      + ((f.input.flags ?? []).includes('forced') ? -3 : 0);
-    const best = [...this.files.values()].filter((f) => f.origin === 'sidecar' && f.input.auto !== false)
+    const score = (f: FileTrack): number =>
+      (f.input.exact ? 4 : 0) +
+      (matchesUiLanguage(f.input.lang, this.uiLocale) ? 2 : 0) +
+      ((f.input.flags ?? []).includes('forced') ? -3 : 0);
+    const best = [...this.files.values()]
+      .filter((f) => f.origin === 'sidecar' && f.input.auto !== false)
       .sort((a, b) => score(b) - score(a))[0];
     if (best) return best.key;
     const def = this.streams.find((t) => t.default && !isBitmapStream(t)) ?? this.streams.find((t) => t.default);

@@ -88,78 +88,326 @@ export function isGpuEncoder(enc: string | null | undefined): boolean {
   return !!enc && enc !== 'copy' && !CPU_ENCODERS.includes(enc);
 }
 
-export const GPU_ENCODERS: readonly string[] = ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf', 'h264_videotoolbox', 'h264_vaapi'];
+export const GPU_ENCODERS: readonly string[] = [
+  'h264_nvenc',
+  'h264_qsv',
+  'h264_amf',
+  'h264_mf',
+  'h264_videotoolbox',
+  'h264_vaapi',
+];
 
 // firstKeyBits: only libx264 honours it (NVENC ignores it, measured). SPS/PPS must not change: the page keeps both.
-export function encoderArgs(enc: string, fps: number, maxKbps?: number | null, gopS: number | null = 2, opts: EncoderOptions | null = {}): string[] {
+export function encoderArgs(
+  enc: string,
+  fps: number,
+  maxKbps?: number | null,
+  gopS: number | null = 2,
+  opts: EncoderOptions | null = {},
+): string[] {
   const g = String(Math.max(1, Math.round(fpsOr(fps) * (positive(gopS) ? gopS : 2))));
   const cap = positive(maxKbps) ? Math.round(maxKbps) : 20000;
   const capStr = `${cap}k`;
   const bufStr = `${Math.max(1, Math.round(cap))}k`;
   if (opts?.sharp) return sharpArgs(enc, g);
   const firstKeyBits = opts?.firstKeyBits;
-  const first = positive(firstKeyBits) && enc === 'libx264'
-    ? ['-rc_init_occupancy', String(Math.max(8000, Math.min(Math.round(firstKeyBits), cap * 1000)))] : [];
+  const first =
+    positive(firstKeyBits) && enc === 'libx264'
+      ? ['-rc_init_occupancy', String(Math.max(8000, Math.min(Math.round(firstKeyBits), cap * 1000)))]
+      : [];
   switch (enc) {
     case 'h264_nvenc':
-      return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'vbr', '-cq', '22', '-b:v', '0',
-        '-maxrate', capStr, '-bufsize', bufStr, '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_nvenc',
+        '-preset',
+        'p4',
+        '-tune',
+        'll',
+        '-rc',
+        'vbr',
+        '-cq',
+        '22',
+        '-b:v',
+        '0',
+        '-maxrate',
+        capStr,
+        '-bufsize',
+        bufStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_qsv':
-      return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '22', '-look_ahead', '0', '-async_depth', '1',
-        '-maxrate', capStr, '-bufsize', bufStr, '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_qsv',
+        '-preset',
+        'veryfast',
+        '-global_quality',
+        '22',
+        '-look_ahead',
+        '0',
+        '-async_depth',
+        '1',
+        '-maxrate',
+        capStr,
+        '-bufsize',
+        bufStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_amf':
-      return ['-c:v', 'h264_amf', '-usage', 'lowlatency', '-quality', 'speed', '-rc', 'vbr_peak',
-        '-b:v', capStr, '-maxrate', capStr, '-bufsize', bufStr, '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_amf',
+        '-usage',
+        'lowlatency',
+        '-quality',
+        'speed',
+        '-rc',
+        'vbr_peak',
+        '-b:v',
+        capStr,
+        '-maxrate',
+        capStr,
+        '-bufsize',
+        bufStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_mf':
       // -hw_encoding 1 prevents Media Foundation from silently falling back to Microsoft's CPU encoder.
-      return ['-c:v', 'h264_mf', '-hw_encoding', '1', '-rate_control', 'quality', '-quality', '75',
-        '-b:v', capStr, '-maxrate', capStr, '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_mf',
+        '-hw_encoding',
+        '1',
+        '-rate_control',
+        'quality',
+        '-quality',
+        '75',
+        '-b:v',
+        capStr,
+        '-maxrate',
+        capStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_videotoolbox':
-      return ['-c:v', 'h264_videotoolbox', '-realtime', 'true', '-b:v', capStr, '-maxrate', capStr,
-        '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_videotoolbox',
+        '-realtime',
+        'true',
+        '-b:v',
+        capStr,
+        '-maxrate',
+        capStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_vaapi':
-      return ['-c:v', 'h264_vaapi', '-qp', '22', '-maxrate', capStr, '-bufsize', bufStr,
-        '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_vaapi',
+        '-qp',
+        '22',
+        '-maxrate',
+        capStr,
+        '-bufsize',
+        bufStr,
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'libopenh264':
       // No B-frames in OpenH264. 4 slices on 4 threads: ~3x single-thread speed at 1080p.
-      return ['-c:v', 'libopenh264', '-rc_mode', 'quality',
-        '-b:v', positive(maxKbps) ? capStr : '8M', '-maxrate', capStr,
-        '-allow_skip_frames', '0', '-threads', '4', '-slices', '4', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'libopenh264',
+        '-rc_mode',
+        'quality',
+        '-b:v',
+        positive(maxKbps) ? capStr : '8M',
+        '-maxrate',
+        capStr,
+        '-allow_skip_frames',
+        '0',
+        '-threads',
+        '4',
+        '-slices',
+        '4',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     default:
-      return ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '22',
-        '-maxrate', capStr, '-bufsize', bufStr, ...first, '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-tune',
+        'zerolatency',
+        '-crf',
+        '22',
+        '-maxrate',
+        capStr,
+        '-bufsize',
+        bufStr,
+        ...first,
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
   }
 }
 
 function sharpArgs(enc: string, g: string): string[] {
   switch (enc) {
     case 'h264_nvenc':
-      return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-rc', 'vbr', '-cq', '13', '-b:v', '0',
-        '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_nvenc',
+        '-preset',
+        'p4',
+        '-tune',
+        'hq',
+        '-rc',
+        'vbr',
+        '-cq',
+        '13',
+        '-b:v',
+        '0',
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_qsv':
-      return ['-c:v', 'h264_qsv', '-preset', 'medium', '-global_quality', '14', '-look_ahead', '0', '-bf', '0', '-g', g,
-        '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_qsv',
+        '-preset',
+        'medium',
+        '-global_quality',
+        '14',
+        '-look_ahead',
+        '0',
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_amf':
-      return ['-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'quality', '-rc', 'cqp', '-qp_i', '13', '-qp_p', '13',
-        '-bf', '0', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_amf',
+        '-usage',
+        'transcoding',
+        '-quality',
+        'quality',
+        '-rc',
+        'cqp',
+        '-qp_i',
+        '13',
+        '-qp_p',
+        '13',
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_mf':
-      return ['-c:v', 'h264_mf', '-hw_encoding', '1', '-rate_control', 'quality', '-quality', '95', '-bf', '0', '-g', g,
-        '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'h264_mf',
+        '-hw_encoding',
+        '1',
+        '-rate_control',
+        'quality',
+        '-quality',
+        '95',
+        '-bf',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     case 'h264_videotoolbox':
       return ['-c:v', 'h264_videotoolbox', '-b:v', '100M', '-bf', '0', '-g', g, '-profile:v', 'high'];
     case 'h264_vaapi':
       return ['-c:v', 'h264_vaapi', '-qp', '12', '-bf', '0', '-g', g, '-profile:v', 'high'];
     case 'libopenh264':
-      return ['-c:v', 'libopenh264', '-rc_mode', 'quality', '-b:v', '100M', '-allow_skip_frames', '0', '-g', g,
-        '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'libopenh264',
+        '-rc_mode',
+        'quality',
+        '-b:v',
+        '100M',
+        '-allow_skip_frames',
+        '0',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
     default:
-      return ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '11', '-g', g, '-profile:v', 'high'];
+      return [
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-tune',
+        'zerolatency',
+        '-crf',
+        '11',
+        '-g',
+        g,
+        '-profile:v',
+        'high',
+      ];
   }
 }
 
 export function encoderFrame(enc: string, device?: string): EncoderFrame {
-  if (enc === 'h264_vaapi') return { pre: ['-vaapi_device', device || '/dev/dri/renderD128'], vf: 'format=nv12,hwupload' };
-  if (enc === 'h264_qsv' || enc === 'h264_amf' || enc === 'h264_mf' || enc === 'h264_videotoolbox') return { pre: [], vf: 'format=nv12' };
+  if (enc === 'h264_vaapi')
+    return { pre: ['-vaapi_device', device || '/dev/dri/renderD128'], vf: 'format=nv12,hwupload' };
+  if (enc === 'h264_qsv' || enc === 'h264_amf' || enc === 'h264_mf' || enc === 'h264_videotoolbox')
+    return { pre: [], vf: 'format=nv12' };
   return { pre: [], vf: 'format=yuv420p' };
 }
 
@@ -172,24 +420,28 @@ export function canCudaFullGpu(v: FilterVideo | null | undefined, gpuFilters: Fi
 
 export function canQsvFullGpu(v: FilterVideo | null | undefined, gpuFilters: FilterSet | null | undefined): boolean {
   if (!v || !gpuFilters || !gpuFilters.has('vpp_qsv')) return false;
-  return /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p');
+  return (
+    /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p')
+  );
 }
 
 export function canVaapiFullGpu(v: FilterVideo | null | undefined, gpuFilters: FilterSet | null | undefined): boolean {
   if (!v || !gpuFilters || !gpuFilters.has('scale_vaapi')) return false;
-  return /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p');
+  return (
+    /^(hevc|av1|vp9|h264)$/.test(v.codec || '') && /^(yuv420p|yuv420p10le|nv12|p010le)$/.test(v.pixFmt || 'yuv420p')
+  );
 }
 
 // Stock BtbN LGPL builds have no tonemap_cuda, so NVENC uses the cpu path (or libplacebo when present).
 export function toneMapSupport(f: FilterSet | null | undefined, encoder?: string): ToneMapSupport {
   const has = (n: string): boolean => !!f && f.has(n);
   const cpu = has('zscale') && has('tonemap');
-  const hw = (!encoder || !CPU_ENCODERS.includes(encoder)) && (
-    ((!encoder || encoder === 'h264_qsv') && has('vpp_qsv'))
-    || ((!encoder || encoder === 'h264_vaapi') && has('tonemap_vaapi'))
-    || has('libplacebo')
-    || (encoder !== 'h264_vaapi' && has('tonemap_opencl') && has('hwupload') && has('hwdownload'))
-  );
+  const hw =
+    (!encoder || !CPU_ENCODERS.includes(encoder)) &&
+    (((!encoder || encoder === 'h264_qsv') && has('vpp_qsv')) ||
+      ((!encoder || encoder === 'h264_vaapi') && has('tonemap_vaapi')) ||
+      has('libplacebo') ||
+      (encoder !== 'h264_vaapi' && has('tonemap_opencl') && has('hwupload') && has('hwdownload')));
   return { cpu, any: cpu || hw };
 }
 
@@ -214,25 +466,57 @@ function cudaDecodeDownload(o: PipelineOptions, fmt: string): EncoderFrame | nul
 }
 
 function cpuToneMap(v: PipelineVideo, fmt: string): string {
-  return `zscale=tin=${hdrTransfer(v)}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,`
-    + `zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=${fmt}`;
+  return (
+    `zscale=tin=${hdrTransfer(v)}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,` +
+    `zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=${fmt}`
+  );
 }
 
-function buildHdrPipeline(o: PipelineOptions, encArgs: string[], isCpu: boolean, wantGpuDec: boolean): VideoPipeline | null {
+function buildHdrPipeline(
+  o: PipelineOptions,
+  encArgs: string[],
+  isCpu: boolean,
+  wantGpuDec: boolean,
+): VideoPipeline | null {
   const { encoder, device, decodeMethod, gpuFilters, video, w, h } = o;
   const bad = o.badTonemap || new Set<string>();
   const sup = toneMapSupport(gpuFilters);
   const gf = gpuFilters || new Set<string>();
   if (!isCpu && wantGpuDec) {
-    if (encoder === 'h264_qsv' && (decodeMethod === 'qsv' || decodeMethod === 'auto') && canQsvFullGpu(video, gpuFilters) && !bad.has('qsv')) {
-      return { pre: ['-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv'], vf: `vpp_qsv=w=${w}:h=${h}:format=nv12:tonemap=1`, encArgs, mode: 'gpu-full', tonemap: 'qsv' };
-    }
-    if (encoder === 'h264_vaapi' && (decodeMethod === 'vaapi' || decodeMethod === 'auto') && canVaapiFullGpu(video, gpuFilters)
-      && gf.has('tonemap_vaapi') && !bad.has('vaapi')) {
+    if (
+      encoder === 'h264_qsv' &&
+      (decodeMethod === 'qsv' || decodeMethod === 'auto') &&
+      canQsvFullGpu(video, gpuFilters) &&
+      !bad.has('qsv')
+    ) {
       return {
-        pre: ['-hwaccel', 'vaapi', '-hwaccel_device', device || '/dev/dri/renderD128', '-hwaccel_output_format', 'vaapi'],
+        pre: ['-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv'],
+        vf: `vpp_qsv=w=${w}:h=${h}:format=nv12:tonemap=1`,
+        encArgs,
+        mode: 'gpu-full',
+        tonemap: 'qsv',
+      };
+    }
+    if (
+      encoder === 'h264_vaapi' &&
+      (decodeMethod === 'vaapi' || decodeMethod === 'auto') &&
+      canVaapiFullGpu(video, gpuFilters) &&
+      gf.has('tonemap_vaapi') &&
+      !bad.has('vaapi')
+    ) {
+      return {
+        pre: [
+          '-hwaccel',
+          'vaapi',
+          '-hwaccel_device',
+          device || '/dev/dri/renderD128',
+          '-hwaccel_output_format',
+          'vaapi',
+        ],
         vf: `scale_vaapi=w=${w}:h=${h},tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709`,
-        encArgs, mode: 'gpu-full', tonemap: 'vaapi',
+        encArgs,
+        mode: 'gpu-full',
+        tonemap: 'vaapi',
       };
     }
   }
@@ -242,28 +526,55 @@ function buildHdrPipeline(o: PipelineOptions, encArgs: string[], isCpu: boolean,
   const tail = fr.vf.includes('hwupload') ? ',hwupload' : '';
   if (!isCpu && gf.has('libplacebo') && !bad.has('libplacebo')) {
     return {
-      pre: fr.pre, mode, tonemap: 'libplacebo', encArgs,
+      pre: fr.pre,
+      mode,
+      tonemap: 'libplacebo',
+      encArgs,
       vf: `libplacebo=w=${w}:h=${h}:tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=${fmt}${tail}`,
     };
   }
   // -vaapi_device already is the filter device, so OpenCL (needs its own) only runs beside the other encoders.
-  if (!isCpu && encoder !== 'h264_vaapi' && gf.has('tonemap_opencl') && gf.has('hwupload') && gf.has('hwdownload') && !bad.has('opencl')) {
+  if (
+    !isCpu &&
+    encoder !== 'h264_vaapi' &&
+    gf.has('tonemap_opencl') &&
+    gf.has('hwupload') &&
+    gf.has('hwdownload') &&
+    !bad.has('opencl')
+  ) {
     // NVDEC + scale_cuda in front when it can (4K PQ to 1080p, NVENC: 51 -> 70 fps; seeks decode on the GPU too).
     const down = wantGpuDec && !fr.pre.length ? cudaDecodeDownload(o, 'p010le') : null;
     return {
-      pre: [...(down ? down.pre : fr.pre), '-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl'], mode, tonemap: 'opencl', encArgs,
-      vf: `${down ? down.vf : `scale=${w}:${h}:flags=bilinear,format=p010le`},hwupload,`
-        + `tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,`
-        + `hwdownload,format=nv12${fmt === 'nv12' ? '' : ',format=yuv420p'}`,
+      pre: [...(down ? down.pre : fr.pre), '-init_hw_device', 'opencl=ocl', '-filter_hw_device', 'ocl'],
+      mode,
+      tonemap: 'opencl',
+      encArgs,
+      vf:
+        `${down ? down.vf : `scale=${w}:${h}:flags=bilinear,format=p010le`},hwupload,` +
+        `tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:format=nv12,` +
+        `hwdownload,format=nv12${fmt === 'nv12' ? '' : ',format=yuv420p'}`,
       ...(down ? { gpuDecode: true as const } : {}),
     };
   }
   if (sup.cpu && !bad.has('cpu')) {
     const down = wantGpuDec && !fr.pre.length ? cudaDecodeDownload(o, 'p010le') : null;
     if (down) {
-      return { pre: down.pre, vf: `${down.vf},${cpuToneMap(video, fmt)}${tail}`, encArgs, mode, tonemap: 'cpu', gpuDecode: true };
+      return {
+        pre: down.pre,
+        vf: `${down.vf},${cpuToneMap(video, fmt)}${tail}`,
+        encArgs,
+        mode,
+        tonemap: 'cpu',
+        gpuDecode: true,
+      };
     }
-    return { pre: fr.pre, vf: `scale=${w}:${h}:flags=bilinear,${cpuToneMap(video, fmt)}${tail}`, encArgs, mode, tonemap: 'cpu' };
+    return {
+      pre: fr.pre,
+      vf: `scale=${w}:${h}:flags=bilinear,${cpuToneMap(video, fmt)}${tail}`,
+      encArgs,
+      mode,
+      tonemap: 'cpu',
+    };
   }
   return null;
 }
@@ -282,7 +593,11 @@ export function buildVideoPipeline(o: PipelineOptions): VideoPipeline {
   }
 
   if (!isCpu && wantGpuDec) {
-    if (encoder === 'h264_nvenc' && (decodeMethod === 'cuda' || decodeMethod === 'auto') && canCudaFullGpu(video, gpuFilters)) {
+    if (
+      encoder === 'h264_nvenc' &&
+      (decodeMethod === 'cuda' || decodeMethod === 'auto') &&
+      canCudaFullGpu(video, gpuFilters)
+    ) {
       return {
         pre: ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'],
         vf: `scale_cuda=w=${w}:h=${h}:format=nv12:interp_algo=bilinear`,
@@ -291,7 +606,11 @@ export function buildVideoPipeline(o: PipelineOptions): VideoPipeline {
         tonemap: null,
       };
     }
-    if (encoder === 'h264_qsv' && (decodeMethod === 'qsv' || decodeMethod === 'auto') && canQsvFullGpu(video, gpuFilters)) {
+    if (
+      encoder === 'h264_qsv' &&
+      (decodeMethod === 'qsv' || decodeMethod === 'auto') &&
+      canQsvFullGpu(video, gpuFilters)
+    ) {
       return {
         pre: ['-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv'],
         vf: `vpp_qsv=w=${w}:h=${h}:format=nv12`,
@@ -300,7 +619,11 @@ export function buildVideoPipeline(o: PipelineOptions): VideoPipeline {
         tonemap: null,
       };
     }
-    if (encoder === 'h264_vaapi' && (decodeMethod === 'vaapi' || decodeMethod === 'auto') && canVaapiFullGpu(video, gpuFilters)) {
+    if (
+      encoder === 'h264_vaapi' &&
+      (decodeMethod === 'vaapi' || decodeMethod === 'auto') &&
+      canVaapiFullGpu(video, gpuFilters)
+    ) {
       const dev = device || '/dev/dri/renderD128';
       return {
         pre: ['-hwaccel', 'vaapi', '-hwaccel_device', dev, '-hwaccel_output_format', 'vaapi'],
@@ -341,7 +664,10 @@ export function seekArgs(t: number, { formatName = '', bFrames = false }: SeekSo
   const margin = /^matroska/.test(formatName) && bFrames ? 3 / 23 : 0;
   const seek = Number((t + 0.0005 + margin).toFixed(6));
   const shift = (seek - Math.max(0, t - 0.0005)).toFixed(6);
-  return { input: ['-ss', seek.toFixed(6), '-noaccurate_seek'], vf: `select='gte(t,-${shift})',setpts=PTS+${shift}/TB` };
+  return {
+    input: ['-ss', seek.toFixed(6), '-noaccurate_seek'],
+    vf: `select='gte(t,-${shift})',setpts=PTS+${shift}/TB`,
+  };
 }
 
 // -copyts -start_at_zero -avoid_negative_ts disabled: real source PTS must survive B-frame reordering, VFR and seeks.
@@ -349,18 +675,37 @@ export function buildDirectStreamArgs({ file, streamIndex = 0, startTime = 0 }: 
   const args = ['-hide_banner', '-nostdin', '-v', 'error'];
   if (startTime > 0) args.push('-ss', Math.max(0, startTime - 0.0005).toFixed(4));
   args.push(
-    '-copyts', '-start_at_zero', '-noautorotate', '-protocol_whitelist', 'file', '-i', file,
-    '-map', `0:${streamIndex}`,
-    '-c:v', 'copy',
-    '-bsf:v', 'h264_mp4toannexb',
-    '-avoid_negative_ts', 'disabled',
-    '-muxdelay', '0', '-muxpreload', '0',
-    '-f', 'mpegts', 'pipe:1',
+    '-copyts',
+    '-start_at_zero',
+    '-noautorotate',
+    '-protocol_whitelist',
+    'file',
+    '-i',
+    file,
+    '-map',
+    `0:${streamIndex}`,
+    '-c:v',
+    'copy',
+    '-bsf:v',
+    'h264_mp4toannexb',
+    '-avoid_negative_ts',
+    'disabled',
+    '-muxdelay',
+    '0',
+    '-muxpreload',
+    '0',
+    '-f',
+    'mpegts',
+    'pipe:1',
   );
   return args;
 }
 
-export function defaultCodecLevel(w: number | null | undefined, h: number | null | undefined, fps: number | null | undefined): number {
+export function defaultCodecLevel(
+  w: number | null | undefined,
+  h: number | null | undefined,
+  fps: number | null | undefined,
+): number {
   const mbs = Math.ceil((w || 1920) / 16) * Math.ceil((h || 1080) / 16);
   const mbps = mbs * fpsOr(fps);
   if (mbps > 983040 || mbs > 36864) return 52; // 5.2 (4K60)

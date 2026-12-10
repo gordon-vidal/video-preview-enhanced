@@ -5,14 +5,28 @@ import { isRec } from '../wire/schema';
 export function clipsOf(cfg: PageConfig | null | undefined): ClipSpec[] {
   const c: PageConfig = cfg || {};
   if (Array.isArray(c.clips) && c.clips.length) {
-    return (c.clips as unknown[]).filter((x): x is ClipSpec => isRec(x) && typeof x['id'] === 'string')
+    return (c.clips as unknown[])
+      .filter((x): x is ClipSpec => isRec(x) && typeof x['id'] === 'string')
       .map((x) => ({ ...x }));
   }
   return [{ id: typeof c.clipId === 'string' ? c.clipId : 'A', name: typeof c.name === 'string' ? c.name : 'Video' }];
 }
 
-const CLIP_FIELDS = ['name', 'size', 'duration', 'fps', 'frames', 'width', 'height', 'hasAudio', 'native', 'codec',
-  'kind', 'rotation', 'transcoded'];
+const CLIP_FIELDS = [
+  'name',
+  'size',
+  'duration',
+  'fps',
+  'frames',
+  'width',
+  'height',
+  'hasAudio',
+  'native',
+  'codec',
+  'kind',
+  'rotation',
+  'transcoded',
+];
 
 export function descriptorOf(m: unknown): Record<string, unknown> {
   if (!isRec(m)) return {};
@@ -29,15 +43,20 @@ export function readCfg(doc: Pick<Document, 'getElementById'> | null | undefined
   try {
     const v: unknown = JSON.parse(el.textContent || '{}');
     return isRec(v) ? v : {};
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
 }
 
 export const isSequence = (clip: ClipSpec | null | undefined, cfg: PageConfig | null | undefined): boolean =>
   !!(clip && (clip['frameMeta'] || clip['kind'] === 'sequence')) || !!(cfg && cfg.sequence);
 
 /** Returns `ws` itself when nothing changes, so a page that booted with the host's clips changes nothing. */
-export function applySessionState(ws: WorkspaceState, ids: readonly string[],
-  o: { capture?: boolean | undefined; maxVideos?: number | undefined } = {}): WorkspaceState {
+export function applySessionState(
+  ws: WorkspaceState,
+  ids: readonly string[],
+  o: { capture?: boolean | undefined; maxVideos?: number | undefined } = {},
+): WorkspaceState {
   if (!ids.length) return ws;
   let next = ws;
   const t0 = S.getTab(next);
@@ -59,7 +78,8 @@ export function applySessionState(ws: WorkspaceState, ids: readonly string[],
   });
   const capture = typeof o.capture === 'boolean' ? o.capture : capture0;
   if (S.getTab(next).capture !== capture) next = S.toggleCapture(next).state;
-  const a = S.getTab(ws), b = S.getTab(next);
+  const a = S.getTab(ws),
+    b = S.getTab(next);
   const same = a.tiles.join('\n') === b.tiles.join('\n') && a.capture === b.capture && a.maxVideos === b.maxVideos;
   return same ? ws : next;
 }

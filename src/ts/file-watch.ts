@@ -21,7 +21,12 @@ const nodeIo: WatchIo = {
 };
 
 // Watch the parent, not the file: replacing the file (atomic save) ends a watch on the file itself.
-export function watchFile(file: string, onChange: () => void, onError: (error: unknown) => void, io: WatchIo = nodeIo): FileWatch {
+export function watchFile(
+  file: string,
+  onChange: () => void,
+  onError: (error: unknown) => void,
+  io: WatchIo = nodeIo,
+): FileWatch {
   const dir = path.dirname(file);
   const base = path.basename(file).toLowerCase();
   let closed = false;

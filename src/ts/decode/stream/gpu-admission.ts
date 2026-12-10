@@ -9,17 +9,26 @@ export function holdGpu(s: StreamView): void {
   s.gpuToken = s.gpu.acquire(s.gpuPriority);
   if (s.gpuToken || !s.cpuEncoder || !s.allowSoftwareFallback) return; // no CPU encoder: try the GPU anyway
   const enc = s.encoder;
-  const name = String(s.file || '').split(/[\\/]/).pop();
-  s.log(`live transcode: all ${s.gpu.limit} GPU encoder sessions on this host are in use (${JSON.stringify(s.gpu.counts())}); `
-    + `encoding with ${s.cpuEncoder} instead of ${enc} until one is free (videoPreviewEnhanced.gpuEncoderSessions)`);
+  const name = String(s.file || '')
+    .split(/[\\/]/)
+    .pop();
+  s.log(
+    `live transcode: all ${s.gpu.limit} GPU encoder sessions on this host are in use (${JSON.stringify(s.gpu.counts())}); ` +
+      `encoding with ${s.cpuEncoder} instead of ${enc} until one is free (videoPreviewEnhanced.gpuEncoderSessions)`,
+  );
   s.gpuFallback = { encoder: enc, decodeMethod: s.decodeMethod, device: s.device };
   s.encoder = s.cpuEncoder;
   s.decodeMethod = 'none';
   s.device = undefined;
   s.pipelineMode = s.defaultPipelineMode();
   if (s.gpu.firstNotice()) {
-    s.post({ type: 'remoteNotice', kind: 'gpuSessions', text: `${name} is transcoded on the processor for now: all `
-      + `${s.gpu.limit} GPU encoder sessions here are in use. It may play less smoothly until one is free. Settings: GPU Encoder Sessions.` });
+    s.post({
+      type: 'remoteNotice',
+      kind: 'gpuSessions',
+      text:
+        `${name} is transcoded on the processor for now: all ` +
+        `${s.gpu.limit} GPU encoder sessions here are in use. It may play less smoothly until one is free. Settings: GPU Encoder Sessions.`,
+    });
   }
 }
 
@@ -44,7 +53,7 @@ export function releaseGpu(s: StreamView): void {
 /** The session stays held until every process that encoded with it has closed (the GPU frees it only then). */
 export function trackGpu(s: StreamView, proc: StreamProc, token: GpuToken): void {
   let procs = s.gpuProcs.get(token);
-  if (!procs) s.gpuProcs.set(token, procs = new Set());
+  if (!procs) s.gpuProcs.set(token, (procs = new Set()));
   const held = procs;
   held.add(proc);
   proc.gpuToken = token;
@@ -70,7 +79,10 @@ export function waitForGpu(s: StreamView, then: () => void): boolean {
   if (sb && sb.t === s.vBase) return false;
   if (!s.playing && s.warmWanted && !s.warmRefusal() && s.warmHasSession()) return false;
   const ticket = s.gpu.request(s.gpuPriority, { token: s.gpuToken });
-  if (ticket.result) { s.admit(ticket.result); return false; }
+  if (ticket.result) {
+    s.admit(ticket.result);
+    return false;
+  }
   s.admission = ticket;
   ticket.onSettle((a) => {
     if (s.admission !== ticket) return;
@@ -82,7 +94,11 @@ export function waitForGpu(s: StreamView, then: () => void): boolean {
 }
 
 export function admit(s: StreamView, a: Admission): void {
-  s.gpuAdmission = { waitMs: Math.round(a.waitedMs), preempted: a.preempted, outcome: a.state === 'granted' ? 'granted' : a.reason };
+  s.gpuAdmission = {
+    waitMs: Math.round(a.waitedMs),
+    preempted: a.preempted,
+    outcome: a.state === 'granted' ? 'granted' : a.reason,
+  };
   if (a.state !== 'granted') return; // launch() then encodes on the CPU unless a session is free by then
   if (s.gpuToken !== a.token) s.gpu.release(s.gpuToken);
   s.gpuToken = a.token;

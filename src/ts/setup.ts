@@ -104,7 +104,11 @@ export interface InstalledBuild {
 }
 
 /** Unpacks one downloaded archive into `dir` and says where ffmpeg and ffprobe landed. */
-export type ExtractTools = (archive: string, dir: string, signal?: AbortSignal) => Promise<Partial<Record<'ffmpeg' | 'ffprobe', string>>>;
+export type ExtractTools = (
+  archive: string,
+  dir: string,
+  signal?: AbortSignal,
+) => Promise<Partial<Record<'ffmpeg' | 'ffprobe', string>>>;
 
 export interface InstallOptions {
   readonly extract?: ExtractTools;
@@ -150,7 +154,14 @@ interface GetOptions {
 
 function get(url: string, { json = false, redirects = 6, signal }: GetOptions = {}): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    if (!/^https:/i.test(url)) { try { client(url); } catch (e) { reject(e as Error); return; } }
+    if (!/^https:/i.test(url)) {
+      try {
+        client(url);
+      } catch (e) {
+        reject(e as Error);
+        return;
+      }
+    }
     const req = client(url).get(url, { headers: UA, signal, agent: agentFor(url) }, (res) => {
       const location = redirectTo(res, redirects);
       if (location) {
@@ -158,50 +169,89 @@ function get(url: string, { json = false, redirects = 6, signal }: GetOptions = 
         resolve(get(new URL(location, url).toString(), { json, redirects: redirects - 1, signal }));
         return;
       }
-      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode} for ${url}`)); return; }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+        return;
+      }
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d: string) => (body += d));
       res.on('end', () => {
-        try { resolve(json ? JSON.parse(body) as unknown : body); } catch (e) { reject(e as Error); }
+        try {
+          resolve(json ? (JSON.parse(body) as unknown) : body);
+        } catch (e) {
+          reject(e as Error);
+        }
       });
       res.on('error', reject);
     });
     // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the request's own idle timer: it ends with the request.
-    req.setTimeout(IDLE_TIMEOUT_MS, () => req.destroy(new Error(`no response from ${new URL(url).host} for ${IDLE_TIMEOUT_MS / 1000} s`)));
+    req.setTimeout(IDLE_TIMEOUT_MS, () =>
+      req.destroy(new Error(`no response from ${new URL(url).host} for ${IDLE_TIMEOUT_MS / 1000} s`)),
+    );
     req.on('error', reject);
   });
 }
 
 const getText = async (url: string, signal?: AbortSignal): Promise<string> => String(await get(url, { signal }));
 
-function download(url: string, dest: string, onBytes: ((bytes: number, total: number) => void) | null | undefined,
-  signal: AbortSignal | undefined, redirects = 6): Promise<string> {
+function download(
+  url: string,
+  dest: string,
+  onBytes: ((bytes: number, total: number) => void) | null | undefined,
+  signal: AbortSignal | undefined,
+  redirects = 6,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!/^https:/i.test(url)) { try { client(url); } catch (e) { reject(e as Error); return; } }
-    const req = client(url).get(url, { headers: { 'User-Agent': UA['User-Agent'] }, signal, agent: agentFor(url) }, (res) => {
-      const location = redirectTo(res, redirects);
-      if (location) {
-        res.resume();
-        resolve(download(new URL(location, url).toString(), dest, onBytes, signal, redirects - 1));
+    if (!/^https:/i.test(url)) {
+      try {
+        client(url);
+      } catch (e) {
+        reject(e as Error);
         return;
       }
-      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode} for ${url}`)); return; }
-      const total = Number(res.headers['content-length']) || 0;
-      const hash = crypto.createHash('sha256');
-      const out = fs.createWriteStream(dest);
-      let bytes = 0;
-      res.on('data', (d: Buffer) => { hash.update(d); bytes += d.length; if (onBytes) onBytes(bytes, total); });
-      res.pipe(out);
-      out.on('finish', () => {
-        if (total && bytes !== total) reject(new Error(`download ended early (${bytes} of ${total} bytes)`));
-        else resolve(hash.digest('hex'));
-      });
-      out.on('error', reject);
-      res.on('error', (e) => { out.destroy(); reject(e); });
-    });
+    }
+    const req = client(url).get(
+      url,
+      { headers: { 'User-Agent': UA['User-Agent'] }, signal, agent: agentFor(url) },
+      (res) => {
+        const location = redirectTo(res, redirects);
+        if (location) {
+          res.resume();
+          resolve(download(new URL(location, url).toString(), dest, onBytes, signal, redirects - 1));
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+          return;
+        }
+        const total = Number(res.headers['content-length']) || 0;
+        const hash = crypto.createHash('sha256');
+        const out = fs.createWriteStream(dest);
+        let bytes = 0;
+        res.on('data', (d: Buffer) => {
+          hash.update(d);
+          bytes += d.length;
+          if (onBytes) onBytes(bytes, total);
+        });
+        res.pipe(out);
+        out.on('finish', () => {
+          if (total && bytes !== total) reject(new Error(`download ended early (${bytes} of ${total} bytes)`));
+          else resolve(hash.digest('hex'));
+        });
+        out.on('error', reject);
+        res.on('error', (e) => {
+          out.destroy();
+          reject(e);
+        });
+      },
+    );
     // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the request's own idle timer: it ends with the request.
-    req.setTimeout(IDLE_TIMEOUT_MS, () => req.destroy(new Error(`no data from ${new URL(url).host} for ${IDLE_TIMEOUT_MS / 1000} s`)));
+    req.setTimeout(IDLE_TIMEOUT_MS, () =>
+      req.destroy(new Error(`no data from ${new URL(url).host} for ${IDLE_TIMEOUT_MS / 1000} s`)),
+    );
     req.on('error', reject);
   });
 }
@@ -233,34 +283,47 @@ export async function chooseBuild(hw: HardwareInfo, { base = BTBN_DL }: { base?:
   if (hw.os === 'darwin') {
     const arch = hw.arch === 'arm64' ? 'arm64' : 'amd64';
     return {
-      source: 'martin-riedl.de', label: `ffmpeg (latest release, macOS ${arch}, signed)`, licence: 'GPL', page: 'https://ffmpeg.martin-riedl.de/',
-      sizeMB: downloadSizeMB('darwin'), note: 'VideoToolbox GPU decoding',
-      files: ['ffmpeg', 'ffprobe'].map((n) => ({ name: `${n}.zip`, url: `${RIEDL}/macos/${arch}/release/${n}.zip`, sha256Url: `${RIEDL}/macos/${arch}/release/${n}.zip.sha256` })),
+      source: 'martin-riedl.de',
+      label: `ffmpeg (latest release, macOS ${arch}, signed)`,
+      licence: 'GPL',
+      page: 'https://ffmpeg.martin-riedl.de/',
+      sizeMB: downloadSizeMB('darwin'),
+      note: 'VideoToolbox GPU decoding',
+      files: ['ffmpeg', 'ffprobe'].map((n) => ({
+        name: `${n}.zip`,
+        url: `${RIEDL}/macos/${arch}/release/${n}.zip`,
+        sha256Url: `${RIEDL}/macos/${arch}/release/${n}.zip.sha256`,
+      })),
     };
   }
 
-  const plat = hw.os === 'win32' ? (hw.arch === 'arm64' ? 'winarm64' : 'win64') : (hw.arch === 'arm64' ? 'linuxarm64' : 'linux64');
+  const plat =
+    hw.os === 'win32' ? (hw.arch === 'arm64' ? 'winarm64' : 'win64') : hw.arch === 'arm64' ? 'linuxarm64' : 'linux64';
   const ext = hw.os === 'win32' ? 'zip' : 'tar.xz';
   // Shared builds are about half the size on Windows; Linux uses the static ones (no library path to set up).
   const variant = hw.os === 'win32' ? 'lgpl-shared' : 'lgpl';
   const extRe = ext.replace('.', '\\.');
   // checksums.sha256 needs no GitHub API call, so no API rate limit.
   const text = await getText(`${base}latest/checksums.sha256`);
-  const latest = text.split(/\r?\n/).map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim()))
+  const latest = text
+    .split(/\r?\n/)
+    .map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim()))
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => ({ sha256: String(m[1]).toLowerCase(), name: String(m[2]), url: `${base}latest/${m[2]}` }));
   const re = new RegExp(`^ffmpeg-n(\\d+)\\.(\\d+)-latest-${plat}-${variant}-[\\d.]+\\.${extRe}$`);
-  const candidates: Candidate[] = latest.flatMap((asset) => {
-    const m = re.exec(asset.name);
-    return m ? [{ asset, major: Number(m[1]), minor: Number(m[2]) }] : [];
-  }).sort((p, q) => q.major - p.major || q.minor - p.minor);
+  const candidates: Candidate[] = latest
+    .flatMap((asset) => {
+      const m = re.exec(asset.name);
+      return m ? [{ asset, major: Number(m[1]), minor: Number(m[2]) }] : [];
+    })
+    .sort((p, q) => q.major - p.major || q.minor - p.minor);
   const vendors = new Set((hw.gpus || []).map((g) => g.vendor));
   // A known NVIDIA driver means an NVIDIA GPU even when none was listed (WSL, hosts without lspci).
   if (hw.nvidiaDriver) vendors.add('nvidia');
   const cap = vendors.has('nvidia') ? nvidiaLineMax(hw.nvidiaDriver) : null;
   const pick = cap
-    ? (candidates.find((c) => c.major < cap.major || (c.major === cap.major && c.minor <= cap.minor))
-      || candidates[candidates.length - 1])
+    ? candidates.find((c) => c.major < cap.major || (c.major === cap.major && c.minor <= cap.minor)) ||
+      candidates[candidates.length - 1]
     : candidates[0];
   if (!pick) throw new Error(`no ${plat} build found in BtbN's latest release`);
   const gpu: string[] = [];
@@ -269,10 +332,14 @@ export async function chooseBuild(hw: HardwareInfo, { base = BTBN_DL }: { base?:
   if (vendors.has('nvidia')) gpu.push('NVIDIA NVDEC');
   if (hw.os === 'linux' && hw.vaapi) gpu.push('VA-API');
   return {
-    source: 'BtbN/FFmpeg-Builds', label: `ffmpeg ${pick.major}.${pick.minor} (${plat}, LGPL)`, licence: 'LGPL-2.1',
+    source: 'BtbN/FFmpeg-Builds',
+    label: `ffmpeg ${pick.major}.${pick.minor} (${plat}, LGPL)`,
+    licence: 'LGPL-2.1',
     page: 'https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest',
-    sizeMB: downloadSizeMB(hw.os, hw.arch), note: gpu.length ? `GPU decoding via ${gpu.join(', ')}` : 'CPU decoding',
-    files: [pick.asset], line: { major: pick.major, minor: pick.minor },
+    sizeMB: downloadSizeMB(hw.os, hw.arch),
+    note: gpu.length ? `GPU decoding via ${gpu.join(', ')}` : 'CPU decoding',
+    files: [pick.asset],
+    line: { major: pick.major, minor: pick.minor },
   };
 }
 
@@ -281,11 +348,18 @@ export function ffmpegLine(version: string | null | undefined): FfmpegLine | nul
   return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
 }
 
-const above = (a: FfmpegLine, b: FfmpegLine): boolean => a.major > b.major || (a.major === b.major && a.minor > b.minor);
+const above = (a: FfmpegLine, b: FfmpegLine): boolean =>
+  a.major > b.major || (a.major === b.major && a.minor > b.minor);
 // Inverse of nvidiaLineMax: keep both in sync.
 const lineDriver = (l: FfmpegLine): string | null => (l.major >= 9 ? '610' : l.major >= 8 ? '570' : null);
 
-export function downloadItem({ build, found = null, nvidiaDriver = null, driverNotice = null, host = null }: DownloadItemInput): DownloadItem {
+export function downloadItem({
+  build,
+  found = null,
+  nvidiaDriver = null,
+  driverNotice = null,
+  host = null,
+}: DownloadItemInput): DownloadItem {
   let why = '';
   let mismatch: DriverMismatch | null = null;
   const cap = nvidiaLineMax(nvidiaDriver);
@@ -294,10 +368,15 @@ export function downloadItem({ build, found = null, nvidiaDriver = null, driverN
     const have = ffmpegLine(found.version);
     const tooNew = have && above(have, cap);
     if (driverNotice || tooNew) {
-      const need = driverNotice && driverNotice.minDriver ? String(driverNotice.minDriver).replace(/\.0+$/, '')
-        : have && tooNew ? lineDriver(have) : null;
-      why = `Matches NVIDIA driver ${nvidiaDriver}, so GPU encoding (NVENC) works. The ffmpeg you have${have ? ` (${have.major}.${have.minor})` : ''} `
-        + `needs ${need ? `driver ${need} or newer` : 'a newer driver'} for it. `;
+      const need =
+        driverNotice && driverNotice.minDriver
+          ? String(driverNotice.minDriver).replace(/\.0+$/, '')
+          : have && tooNew
+            ? lineDriver(have)
+            : null;
+      why =
+        `Matches NVIDIA driver ${nvidiaDriver}, so GPU encoding (NVENC) works. The ffmpeg you have${have ? ` (${have.major}.${have.minor})` : ''} ` +
+        `needs ${need ? `driver ${need} or newer` : 'a newer driver'} for it. `;
       mismatch = {
         have: have ? `${have.major}.${have.minor}` : '',
         need: need ? `driver ${need}+` : 'a newer driver',
@@ -308,7 +387,8 @@ export function downloadItem({ build, found = null, nvidiaDriver = null, driverN
   const recommended = !found || !!why;
   const matches = cap && build.line && !above(build.line, cap) ? `, matches NVIDIA driver ${nvidiaDriver}` : '';
   return {
-    id: 'build', label: `$(cloud-download) Download portable ffmpeg${host ? ` for ${host}` : ''}${recommended ? '  (recommended)' : ''}`,
+    id: 'build',
+    label: `$(cloud-download) Download portable ffmpeg${host ? ` for ${host}` : ''}${recommended ? '  (recommended)' : ''}`,
     description: `${build.label}${matches}, ~${build.sizeMB} MB from ${build.source}, no admin rights`,
     detail: `${why}Real-time 4K, HEVC 10-bit, AV1 and ProRes. ${build.note ? `${build.note}. ` : ''}Checked against the SHA-256 listed in the same release; stored in the extension's folder.`,
     recommended,
@@ -342,10 +422,19 @@ export async function findBinary(dir: string, name: string): Promise<string | nu
 }
 
 // Always unpack into a new folder: the build in use stays intact until the caller switches over.
-export async function installBuild(build: InstallableBuild, storageDir: string, onProgress?: ProgressFn | null,
-  signal?: AbortSignal, opts: InstallOptions = {}): Promise<InstalledBuild> {
+export async function installBuild(
+  build: InstallableBuild,
+  storageDir: string,
+  onProgress?: ProgressFn | null,
+  signal?: AbortSignal,
+  opts: InstallOptions = {},
+): Promise<InstalledBuild> {
   const root = path.join(storageDir, 'ffmpeg-builds');
-  const hash = crypto.createHash('sha1').update(build.files.map((f) => f.url).join('|')).digest('hex').slice(0, 10);
+  const hash = crypto
+    .createHash('sha1')
+    .update(build.files.map((f) => f.url).join('|'))
+    .digest('hex')
+    .slice(0, 10);
   const id = `${hash}-${Date.now().toString(36)}`;
   const dir = path.join(root, id);
   await fs.promises.mkdir(dir, { recursive: true });
@@ -357,17 +446,30 @@ export async function installBuild(build: InstallableBuild, storageDir: string, 
   }
 }
 
-async function unpackInto(build: InstallableBuild, dir: string, root: string, id: string, onProgress: ProgressFn | null | undefined,
-  signal: AbortSignal | undefined, extract: ExtractTools | undefined): Promise<InstalledBuild> {
+async function unpackInto(
+  build: InstallableBuild,
+  dir: string,
+  root: string,
+  id: string,
+  onProgress: ProgressFn | null | undefined,
+  signal: AbortSignal | undefined,
+  extract: ExtractTools | undefined,
+): Promise<InstalledBuild> {
   let done = 0;
   const found: Partial<Record<'ffmpeg' | 'ffprobe', string>> = {};
   const totalMB = build.sizeMB || 100;
   for (const f of build.files) {
     const archive = path.join(dir, f.name);
     const want = await expectedSha(f, signal);
-    const got = await download(f.url, archive, (b) => onProgress && onProgress(Math.min(0.97, (done + b / 1e6) / totalMB)), signal);
+    const got = await download(
+      f.url,
+      archive,
+      (b) => onProgress && onProgress(Math.min(0.97, (done + b / 1e6) / totalMB)),
+      signal,
+    );
     if (!want) throw new Error(`no checksum published for ${f.name}`);
-    if (got !== want) throw new Error(`${f.name} failed its checksum (expected ${want.slice(0, 12)}…, got ${got.slice(0, 12)}…)`);
+    if (got !== want)
+      throw new Error(`${f.name} failed its checksum (expected ${want.slice(0, 12)}…, got ${got.slice(0, 12)}…)`);
     done += (await fs.promises.stat(archive)).size / 1e6;
     if (extract) {
       Object.assign(found, await extract(archive, dir, signal));

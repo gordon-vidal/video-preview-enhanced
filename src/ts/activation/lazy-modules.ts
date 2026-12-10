@@ -41,7 +41,7 @@ export interface LazyModules {
 export function lazy<T extends object>(load: () => T): T {
   let loaded: T | undefined;
   const target = {};
-  return new Proxy(target, { get: (_, key) => Reflect.get(loaded ??= load(), key) as unknown }) as T;
+  return new Proxy(target, { get: (_, key) => Reflect.get((loaded ??= load()), key) as unknown }) as T;
 }
 
 // A require inside each loader is what keeps the module lazy (an import would load it with this one).

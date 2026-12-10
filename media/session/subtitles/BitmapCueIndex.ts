@@ -26,7 +26,7 @@ export function bitmapRgba(r: BitmapRect): Uint8ClampedArray<ArrayBuffer> {
   const lut = new Uint32Array(256); // RGBA bytes as one little-endian word
   for (let i = 0; i < Math.min(256, pal.length); i++) {
     const v = pal[i] ?? 0;
-    lut[i] = (((v >>> 24) & 0xff) << 24 | (v & 0xff) << 16 | ((v >>> 8) & 0xff) << 8 | ((v >>> 16) & 0xff)) >>> 0;
+    lut[i] = ((((v >>> 24) & 0xff) << 24) | ((v & 0xff) << 16) | (((v >>> 8) & 0xff) << 8) | ((v >>> 16) & 0xff)) >>> 0;
   }
   const bm = r.bitmap;
   const little = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -36,7 +36,10 @@ export function bitmapRgba(r: BitmapRect): Uint8ClampedArray<ArrayBuffer> {
   } else {
     for (let i = 0; i < n; i++) {
       const v = lut[bm[i] ?? 0] ?? 0;
-      out[i * 4] = v & 0xff; out[i * 4 + 1] = (v >>> 8) & 0xff; out[i * 4 + 2] = (v >>> 16) & 0xff; out[i * 4 + 3] = v >>> 24;
+      out[i * 4] = v & 0xff;
+      out[i * 4 + 1] = (v >>> 8) & 0xff;
+      out[i * 4 + 2] = (v >>> 16) & 0xff;
+      out[i * 4 + 3] = v >>> 24;
     }
   }
   return out;
@@ -52,7 +55,8 @@ export function bitmapBox(r: Pick<BitmapRect, 'x' | 'y' | 'w' | 'h'>, frame: rea
 const KEEP_S = 30;
 const KEEP_BYTES = 64 << 20;
 
-const keyOf = (c: BitmapCue): string => `${c.start.toFixed(3)}|${c.rects.map((r) => `${r.x},${r.y},${r.w}x${r.h}`).join(';')}`;
+const keyOf = (c: BitmapCue): string =>
+  `${c.start.toFixed(3)}|${c.rects.map((r) => `${r.x},${r.y},${r.w}x${r.h}`).join(';')}`;
 
 export class BitmapCueIndex {
   private list: BitmapCue[] = [];
@@ -61,24 +65,42 @@ export class BitmapCueIndex {
   private genNow = -Infinity;
   private byteCount = 0;
 
-  get size(): number { return this.list.length; }
-  get span(): number { return this.spanNow; }
+  get size(): number {
+    return this.list.length;
+  }
+  get span(): number {
+    return this.spanNow;
+  }
   /** A decoder past this generation has seeked and has nothing to show yet. */
-  get gen(): number { return this.genNow; }
-  get bytes(): number { return this.byteCount; }
-  get cues(): readonly BitmapCue[] { return this.list; }
+  get gen(): number {
+    return this.genNow;
+  }
+  get bytes(): number {
+    return this.byteCount;
+  }
+  get cues(): readonly BitmapCue[] {
+    return this.list;
+  }
 
   add(p: BitmapPacket): boolean {
     if (p.span < this.spanNow) return false;
     const newSpan = p.span > this.spanNow;
     const newGen = typeof p.gen === 'number' && p.gen > this.genNow;
-    if (newSpan) { this.reset(); this.spanNow = p.span; }
+    if (newSpan) {
+      this.reset();
+      this.spanNow = p.span;
+    }
     if (newGen) this.genNow = p.gen;
     const advanced = newSpan || newGen;
     if (!p.rects || typeof p.start !== 'number' || !Number.isFinite(p.start)) return advanced;
     const cue: BitmapCue = {
-      kind: 'bitmap', start: p.start, end: typeof p.end === 'number' ? p.end : null, rects: p.rects,
-      frame: [Number(p.frame?.[0]) || 1, Number(p.frame?.[1]) || 1], span: p.span, gen: p.gen ?? 0,
+      kind: 'bitmap',
+      start: p.start,
+      end: typeof p.end === 'number' ? p.end : null,
+      rects: p.rects,
+      frame: [Number(p.frame?.[0]) || 1, Number(p.frame?.[1]) || 1],
+      span: p.span,
+      gen: p.gen ?? 0,
     };
     const k = keyOf(cue);
     if (this.keys.has(k)) return advanced;

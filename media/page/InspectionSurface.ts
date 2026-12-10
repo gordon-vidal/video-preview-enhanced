@@ -44,22 +44,44 @@ export class InspectionSurface implements InspectionPort {
     // Paused, the page fetches the exact frame (the path Scopes use) while the pixel inspector is on: the host asks here, and the overlay re-reads when it lands.
     o.tools.pixelHost.useExternal({
       active: () => this.o.controls.state.peek().inspector !== null && !this.o.controls.state.peek().multi,
-      changed: () => { this.exactCount.value += 1; },
+      changed: () => {
+        this.exactCount.value += 1;
+      },
     });
   }
 
-  get state(): ReadonlySignal<InspectionView> { return this.o.controls.state; }
-  get statsText(): ReadonlySignal<string> { return this.o.controls.statsText; }
-  get chapters(): ReadonlySignal<readonly ChapterMark[]> { return this.marks; }
+  get state(): ReadonlySignal<InspectionView> {
+    return this.o.controls.state;
+  }
+  get statsText(): ReadonlySignal<string> {
+    return this.o.controls.statsText;
+  }
+  get chapters(): ReadonlySignal<readonly ChapterMark[]> {
+    return this.marks;
+  }
   /** Counts the exact frames that landed: the pixel overlay reads again when it changes. */
-  get exactFrames(): ReadonlySignal<number> { return this.exactCount; }
+  get exactFrames(): ReadonlySignal<number> {
+    return this.exactCount;
+  }
 
-  setScopes(mode: ScopeMode | null): void { this.o.controls.setScopes(mode); }
-  setInspector(mode: InspectorMode | null): void { this.o.controls.setInspector(mode); }
-  toggleStats(): void { this.o.controls.toggleStats(); }
-  toggleXray(): void { this.o.controls.toggleXray(); }
-  stepKey(dir: 1 | -1): void { this.o.controls.stepKey(dir); }
-  pickAt(x: number, y: number): boolean { return this.o.controls.pickAt(x, y); }
+  setScopes(mode: ScopeMode | null): void {
+    this.o.controls.setScopes(mode);
+  }
+  setInspector(mode: InspectorMode | null): void {
+    this.o.controls.setInspector(mode);
+  }
+  toggleStats(): void {
+    this.o.controls.toggleStats();
+  }
+  toggleXray(): void {
+    this.o.controls.toggleXray();
+  }
+  stepKey(dir: 1 | -1): void {
+    this.o.controls.stepKey(dir);
+  }
+  pickAt(x: number, y: number): boolean {
+    return this.o.controls.pickAt(x, y);
+  }
 
   createScopes(view: HTMLCanvasElement, source: HTMLCanvasElement): ScopesHandle | null {
     return this.o.tools.scopesHost.adopt(view, source);
@@ -67,7 +89,9 @@ export class InspectionSurface implements InspectionPort {
 
   createXray(parts: XrayParts): XrayHandle {
     let live = true;
-    const release = this.o.tools.xrayHost.adopt(parts, (list) => { if (live) this.marks.value = list; });
+    const release = this.o.tools.xrayHost.adopt(parts, (list) => {
+      if (live) this.marks.value = list;
+    });
     return {
       dispose: () => {
         if (!live) return;
@@ -89,8 +113,14 @@ export class InspectionSurface implements InspectionPort {
   }
 
   probe(x: number, y: number): PixelRead | null {
-    try { return this.o.tools.pixelRead(x, y); } catch { return null; }
+    try {
+      return this.o.tools.pixelRead(x, y);
+    } catch {
+      return null;
+    }
   }
 
-  gridAllowed(): boolean { return !this.o.controls.state.peek().multi; }
+  gridAllowed(): boolean {
+    return !this.o.controls.state.peek().multi;
+  }
 }

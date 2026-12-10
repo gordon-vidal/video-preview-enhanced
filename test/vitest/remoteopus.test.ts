@@ -10,7 +10,10 @@ function page(packets: Buffer[], { flags = 0, granule = 0n }: { flags?: number; 
   const lacing: number[] = [];
   for (const p of packets) {
     let left = p.length;
-    while (left >= 255) { lacing.push(255); left -= 255; }
+    while (left >= 255) {
+      lacing.push(255);
+      left -= 255;
+    }
     lacing.push(left);
   }
   const header = Buffer.alloc(27);
@@ -36,7 +39,11 @@ function opusHead(preSkip: number, { channels = 2, family = 0, length = 19 } = {
 const opusTags = () => Buffer.concat([Buffer.from('OpusTags', 'ascii'), Buffer.alloc(8)]);
 /** An Opus packet: TOC byte from `config` and frame-count `code`, optional frame-count byte, then filler. */
 const audio = (config: number, code = 0, countByte?: number, filler = 3) =>
-  Buffer.from([(config << 3) | code, ...(countByte === undefined ? [] : [countByte]), ...new Array<number>(filler).fill(0xaa)]);
+  Buffer.from([
+    (config << 3) | code,
+    ...(countByte === undefined ? [] : [countByte]),
+    ...new Array<number>(filler).fill(0xaa),
+  ]);
 const CELT_20MS = 31; // 120 << 3 = 960 samples
 
 function collect(): { ogg: OggOpus; packets: OggOpusPacket[] } {
@@ -57,7 +64,11 @@ describe('OggOpus header', () => {
     expect(head?.length).toBe(19);
     expect(head?.[10]).toBe(0);
     expect(head?.[11]).toBe(0);
-    expect(Buffer.from(head ?? []).subarray(0, 8).toString()).toBe('OpusHead');
+    expect(
+      Buffer.from(head ?? [])
+        .subarray(0, 8)
+        .toString(),
+    ).toBe('OpusHead');
   });
 
   it('refuses anything but a 19-byte stereo header with mapping family 0', () => {
@@ -85,14 +96,29 @@ describe('OggOpus packets', () => {
     const { ogg, packets } = collect();
     ogg.push(header(312));
     ogg.push(page([audio(CELT_20MS), audio(CELT_20MS), audio(CELT_20MS)]));
-    expect(packets.map(({ s, n }) => [s, n])).toEqual([[-312, 960], [648, 960], [1608, 960]]);
-    expect([...packets[0]?.b ?? []]).toEqual([...audio(CELT_20MS)]);
+    expect(packets.map(({ s, n }) => [s, n])).toEqual([
+      [-312, 960],
+      [648, 960],
+      [1608, 960],
+    ]);
+    expect([...(packets[0]?.b ?? [])]).toEqual([...audio(CELT_20MS)]);
   });
 
   it.each([
-    [0, 480], [1, 960], [2, 1920], [3, 2880], [11, 2880], // SILK: 10 / 20 / 40 / 60 ms
-    [12, 480], [13, 960], [14, 480], [15, 960], // hybrid: 10 / 20 ms
-    [16, 120], [17, 240], [18, 480], [19, 960], [31, 960], // CELT: 2.5 / 5 / 10 / 20 ms
+    [0, 480],
+    [1, 960],
+    [2, 1920],
+    [3, 2880],
+    [11, 2880], // SILK: 10 / 20 / 40 / 60 ms
+    [12, 480],
+    [13, 960],
+    [14, 480],
+    [15, 960], // hybrid: 10 / 20 ms
+    [16, 120],
+    [17, 240],
+    [18, 480],
+    [19, 960],
+    [31, 960], // CELT: 2.5 / 5 / 10 / 20 ms
   ])('config %i is %i samples a frame', (config, samples) => {
     const { ogg, packets } = collect();
     ogg.push(header(0));
@@ -151,7 +177,11 @@ describe('OggOpus packets', () => {
   });
 
   it('waits for the rest of a page that arrives in pieces', () => {
-    const stream = Buffer.concat([header(312), page([audio(CELT_20MS), audio(CELT_20MS)]), page([audio(CELT_20MS)], { flags: EOS, granule: 2500n })]);
+    const stream = Buffer.concat([
+      header(312),
+      page([audio(CELT_20MS), audio(CELT_20MS)]),
+      page([audio(CELT_20MS)], { flags: EOS, granule: 2500n }),
+    ]);
     const whole = collect();
     whole.ogg.push(stream);
     const bytes = collect();
@@ -171,7 +201,10 @@ describe('OggOpus final granule', () => {
     const { ogg, packets } = collect();
     ogg.push(header(312));
     ogg.push(page([audio(CELT_20MS), audio(CELT_20MS)], { flags: EOS, granule: 312n + 1500n }));
-    expect(packets.map(({ s, n }) => [s, n])).toEqual([[-312, 960], [648, 852]]);
+    expect(packets.map(({ s, n }) => [s, n])).toEqual([
+      [-312, 960],
+      [648, 852],
+    ]);
     const last = packets.at(-1);
     expect((last?.s ?? 0) + (last?.n ?? 0)).toBe(1500);
   });

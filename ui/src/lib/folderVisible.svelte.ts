@@ -45,7 +45,10 @@ export class VisibleRowsReporter {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const soon = (): void => {
         if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(() => { timer = null; send(); }, VISIBLE_MS);
+        timer = setTimeout(() => {
+          timer = null;
+          send();
+        }, VISIBLE_MS);
       };
       this.#send = send;
       list.addEventListener('scroll', soon, { passive: true });

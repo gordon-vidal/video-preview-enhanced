@@ -72,9 +72,7 @@ function mergeInfo(base: ClipInfo, known: ClipInput): ClipInfo {
   const duration = num(known.duration, base.duration);
   const explicitFrames = Math.floor(finite(known.frames));
   const timingChanged = (fps !== base.fps || duration !== base.duration) && fps > 0 && duration > 0;
-  const frames = explicitFrames > 0
-    ? explicitFrames
-    : (base.frames > 0 && !timingChanged) ? base.frames : 0;
+  const frames = explicitFrames > 0 ? explicitFrames : base.frames > 0 && !timingChanged ? base.frames : 0;
   return normalizeClip({
     id: base.id,
     name: text(known.name, base.name),
@@ -114,11 +112,23 @@ function reconcile(s: CompareState): CompareState {
 }
 
 export class CompareCoordinator {
-  private readonly state = signal<CompareState>(reconcile({
-    tiles: [], layout: 'grid', spotlightId: null, clockId: null, soundId: null, offsets: {}, split: 0.5,
-    maxVideos: DEFAULT_MAX_VIDEOS, dock: 'top', heroRatio: HERO_DEFAULT, statsOpen: [], removeConfirmId: null,
-    syncMode: false,
-  }));
+  private readonly state = signal<CompareState>(
+    reconcile({
+      tiles: [],
+      layout: 'grid',
+      spotlightId: null,
+      clockId: null,
+      soundId: null,
+      offsets: {},
+      split: 0.5,
+      maxVideos: DEFAULT_MAX_VIDEOS,
+      dock: 'top',
+      heroRatio: HERO_DEFAULT,
+      statsOpen: [],
+      removeConfirmId: null,
+      syncMode: false,
+    }),
+  );
   readonly clock: ReadonlySignal<ClipInfo | null> = computed(() => {
     const s = this.state.value;
     return s.tiles.find((c) => c.id === s.clockId) ?? null;
@@ -128,7 +138,9 @@ export class CompareCoordinator {
     this.commit({ ...this.state.peek(), maxVideos: Math.min(clampMax(platformMax), DEFAULT_MAX_VIDEOS) });
   }
 
-  get view(): ReadonlySignal<CompareState> { return this.state; }
+  get view(): ReadonlySignal<CompareState> {
+    return this.state;
+  }
 
   ids(): ClipId[] {
     return this.state.peek().tiles.map((c) => c.id);
@@ -155,16 +167,32 @@ export class CompareCoordinator {
     };
     const tiles = [...unique].sort((x, y) => rank(x) - rank(y)).slice(0, max);
     this.commit({
-      ...this.state.peek(), tiles, maxVideos: max, layout: 'grid', offsets: {}, clockId: null, soundId: null,
-      spotlightId: null, statsOpen: [], removeConfirmId: null, syncMode: false,
+      ...this.state.peek(),
+      tiles,
+      maxVideos: max,
+      layout: 'grid',
+      offsets: {},
+      clockId: null,
+      soundId: null,
+      spotlightId: null,
+      statsOpen: [],
+      removeConfirmId: null,
+      syncMode: false,
     });
   }
 
   single(input: ClipInput): void {
     const clip = normalizeClip(input);
     this.commit({
-      ...this.state.peek(), tiles: [clip], layout: 'grid', offsets: {}, clockId: clip.id, soundId: clip.id,
-      statsOpen: [], removeConfirmId: null, syncMode: false,
+      ...this.state.peek(),
+      tiles: [clip],
+      layout: 'grid',
+      offsets: {},
+      clockId: clip.id,
+      soundId: clip.id,
+      statsOpen: [],
+      removeConfirmId: null,
+      syncMode: false,
     });
   }
 
@@ -206,7 +234,12 @@ export class CompareCoordinator {
     delete offsets[oldId];
     if (reload && s.offsets[oldId]) offsets[clip.id] = s.offsets[oldId];
     this.commit({
-      ...s, tiles, offsets, spotlightId: swap(s.spotlightId), clockId: swap(s.clockId), soundId: swap(s.soundId),
+      ...s,
+      tiles,
+      offsets,
+      spotlightId: swap(s.spotlightId),
+      clockId: swap(s.clockId),
+      soundId: swap(s.soundId),
       statsOpen: s.statsOpen.filter((id) => id !== oldId),
       removeConfirmId: s.removeConfirmId === oldId ? null : s.removeConfirmId,
     });
@@ -245,7 +278,10 @@ export class CompareCoordinator {
     const s = this.state.peek();
     if (s.tiles.length < 2 || (layout === 'split' && s.tiles.length !== 2) || s.layout === layout) return false;
     this.commit({
-      ...s, layout, spotlightId: layout === 'spotlight' ? (s.spotlightId ?? s.clockId) : null, removeConfirmId: null,
+      ...s,
+      layout,
+      spotlightId: layout === 'spotlight' ? (s.spotlightId ?? s.clockId) : null,
+      removeConfirmId: null,
     });
     return true;
   }

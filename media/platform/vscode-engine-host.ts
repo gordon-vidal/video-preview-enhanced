@@ -34,7 +34,9 @@ export class VsCodeEngineHost implements EngineHost {
     return source;
   }
 
-  report(report: EngineReport): void { if (!this.disposed) this.channel.postMessage(report); }
+  report(report: EngineReport): void {
+    if (!this.disposed) this.channel.postMessage(report);
+  }
 
   /** A raw host message: decoded here, so a malformed one reaches neither the bytes nor the native decoder. */
   receive(message: unknown): void {
@@ -42,9 +44,18 @@ export class VsCodeEngineHost implements EngineHost {
     const reply = vscodeHostReplyOf(message);
     if (!reply) return;
     switch (reply.type) {
-      case 'block': for (const source of this.sources) if (source.deliver(reply)) return; break;
-      case 'thumb': case 'nd': case 'ndv': case 'nda': case 'resize': this.native.receive(reply); break;
-      default: break;
+      case 'block':
+        for (const source of this.sources) if (source.deliver(reply)) return;
+        break;
+      case 'thumb':
+      case 'nd':
+      case 'ndv':
+      case 'nda':
+      case 'resize':
+        this.native.receive(reply);
+        break;
+      default:
+        break;
     }
   }
 

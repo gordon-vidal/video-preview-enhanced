@@ -259,7 +259,7 @@ node test/run.js unit engine vscode --changed     # only what covers the files c
 node test/run.js engine --grep frames_            # only matching files / scenarios
 ```
 
-`verify:fast` runs typecheck, dependency rules (including the webview boundary), Knip, source syntax checks, and the personal-data
+`verify:fast` runs the Biome format check, typecheck, dependency rules (including the webview boundary), Knip, source syntax checks, and the personal-data
 and Markdown link checks, and the doc-reference check (`tools/check-doc-refs.js`: backticked repo paths, `npm run` scripts
 and `node` commands named in `AGENTS.md`, skills and `docs/` must exist). It also fails when a generated file is out of date: the bundles in `media/dist/`. The development tools require Node 20.19+ on the Node 20 line.
 Dependency rules cover statically resolvable imports. Knip reports on `src/` and reads test imports

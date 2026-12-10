@@ -54,14 +54,24 @@ export interface Workspace {
   readonly maxVideos: number;
 }
 
-type TabInit = Partial<Omit<WorkTab, 'offsets'>> & { id: number; tiles: string[]; offsets?: Readonly<Record<string, unknown>> | undefined };
+type TabInit = Partial<Omit<WorkTab, 'offsets'>> & {
+  id: number;
+  tiles: string[];
+  offsets?: Readonly<Record<string, unknown>> | undefined;
+};
 
 const DOCKS: readonly string[] = ['top', 'bottom', 'left', 'right'];
 const PIC_MODES: readonly string[] = ['fit', 'fill', 'stretch', 'actual'];
 const DEFAULT_MAX_VIDEOS = 8;
 // Same as media/compare-grid.js SPOTLIGHT_DEFAULT.
 const HERO_DEFAULT = 0.72;
-const LAYOUT_ALIASES: Readonly<Record<string, LayoutMode>> = { grid: 'grid', side: 'grid', spotlight: 'spotlight', split: 'split', wipe: 'split' };
+const LAYOUT_ALIASES: Readonly<Record<string, LayoutMode>> = {
+  grid: 'grid',
+  side: 'grid',
+  spotlight: 'spotlight',
+  split: 'split',
+  wipe: 'split',
+};
 
 const clamp = (v: number, lo: number, hi: number): number => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo);
 const roundFor = (unit: OffsetUnit, v: number): number => {
@@ -82,7 +92,9 @@ function toOffset(o: unknown): Offset {
 }
 
 const normalizeLayout = (mode: unknown): LayoutMode | null =>
-  (typeof mode === 'string' && Object.prototype.hasOwnProperty.call(LAYOUT_ALIASES, mode) ? LAYOUT_ALIASES[mode] ?? null : null);
+  typeof mode === 'string' && Object.prototype.hasOwnProperty.call(LAYOUT_ALIASES, mode)
+    ? (LAYOUT_ALIASES[mode] ?? null)
+    : null;
 
 /** Every tab change goes through here, so no action can leave a dangling id behind. */
 function reconcile(t: WorkTab): WorkTab {
@@ -117,8 +129,8 @@ function createTab(init: TabInit): WorkTab {
     capture: !!init.capture,
     layout: normalizeLayout(init.layout) || 'grid',
     spotlightId: init.spotlightId ?? null,
-    dock: DOCKS.includes(String(init.dock)) ? init.dock as DockSide : 'top',
-    heroRatio: clamp(init.heroRatio ?? HERO_DEFAULT, 0.10, 0.90),
+    dock: DOCKS.includes(String(init.dock)) ? (init.dock as DockSide) : 'top',
+    heroRatio: clamp(init.heroRatio ?? HERO_DEFAULT, 0.1, 0.9),
     split: clamp(init.split ?? 0.5, 0, 1),
     offsets,
     clockId: init.clockId ?? null,
@@ -128,7 +140,7 @@ function createTab(init: TabInit): WorkTab {
     zoom: clamp(init.zoom ?? 1, ACTUAL_ZOOM_FLOOR, ZOOM_CEILING),
     panX: Number.isFinite(init.panX) ? Number(init.panX) : 0,
     panY: Number.isFinite(init.panY) ? Number(init.panY) : 0,
-    picMode: PIC_MODES.includes(String(init.picMode)) ? init.picMode as PicMode : 'fit',
+    picMode: PIC_MODES.includes(String(init.picMode)) ? (init.picMode as PicMode) : 'fit',
     syncMode: !!init.syncMode,
     playing: !!init.playing,
     frame: Math.max(0, Math.floor(init.frame ?? 48)),
@@ -144,8 +156,10 @@ function getTab(ws: Workspace, tabId?: number): WorkTab {
   return (ws.tabs.find((t) => t.id === id) || ws.tabs[0]) as WorkTab;
 }
 
-const updateTab = (ws: Workspace, tabId: number, fn: (t: WorkTab) => WorkTab): Workspace =>
-  ({ ...ws, tabs: ws.tabs.map((t) => (t.id === tabId ? reconcile(fn(t)) : t)) });
+const updateTab = (ws: Workspace, tabId: number, fn: (t: WorkTab) => WorkTab): Workspace => ({
+  ...ws,
+  tabs: ws.tabs.map((t) => (t.id === tabId ? reconcile(fn(t)) : t)),
+});
 
 /**
  * The page's workspace: pure, immutable tab state the decoders, tools and probes read. The page session is the truth
@@ -154,10 +168,15 @@ const updateTab = (ws: Workspace, tabId: number, fn: (t: WorkTab) => WorkTab): W
 export const WorkspaceModel = {
   TILE_KEYS,
 
-  createWorkspaceState(opts: { tiles?: string[]; capture?: boolean; frame?: number; maxVideos?: number } = {}): Workspace {
+  createWorkspaceState(
+    opts: { tiles?: string[]; capture?: boolean; frame?: number; maxVideos?: number } = {},
+  ): Workspace {
     const maxVideos = Math.max(2, Math.min(TILE_KEYS.length, Math.floor(opts.maxVideos || DEFAULT_MAX_VIDEOS)));
     const first = createTab({
-      id: 1, tiles: opts.tiles && opts.tiles.length ? opts.tiles : ['clip-0'], capture: !!opts.capture, maxVideos,
+      id: 1,
+      tiles: opts.tiles && opts.tiles.length ? opts.tiles : ['clip-0'],
+      capture: !!opts.capture,
+      maxVideos,
       frame: opts.frame ?? 48,
     });
     return { tabs: [first], activeTabId: first.id, nextTabId: 2, maxVideos };
@@ -176,18 +195,25 @@ export const WorkspaceModel = {
     const tabs = ws.tabs.map((t) => ({ ...t, capture: t.id === target.id ? nextOn : false }));
     // One video: Add mode's own prompt explains it, so no toast says it a second time.
     const toast = nextOn
-      ? (target.tiles.length === 1 ? '' : 'New videos will open in this compare view')
+      ? target.tiles.length === 1
+        ? ''
+        : 'New videos will open in this compare view'
       : 'Paused — new videos open in their own tab';
     return { state: { ...ws, tabs }, toast };
   },
 
-  openVideo(ws: Workspace, clipId: string, opts: { forceNewTab?: boolean; label?: string } = {}): { state: Workspace; toast: string } {
+  openVideo(
+    ws: Workspace,
+    clipId: string,
+    opts: { forceNewTab?: boolean; label?: string } = {},
+  ): { state: Workspace; toast: string } {
     const label = opts.label || clipId;
     const active = getTab(ws);
     // Capture pauses while another editor/tab is active: only an active capturing tab catches opens.
     const capTab = !opts.forceNewTab && active.capture ? active : null;
     if (capTab) {
-      if (capTab.tiles.includes(clipId)) return { state: { ...ws, activeTabId: capTab.id }, toast: `${label} is already in this view` };
+      if (capTab.tiles.includes(clipId))
+        return { state: { ...ws, activeTabId: capTab.id }, toast: `${label} is already in this view` };
       if (capTab.tiles.length >= capTab.maxVideos) {
         return { state: { ...ws, activeTabId: capTab.id }, toast: `Maximum ${capTab.maxVideos} videos reached` };
       }
@@ -200,7 +226,13 @@ export const WorkspaceModel = {
     if (!opts.forceNewTab && active.tiles.length === 1) {
       return { state: updateTab(ws, active.id, (t) => ({ ...t, tiles: [clipId], offsets: {} })), toast: '' };
     }
-    const created = createTab({ id: ws.nextTabId, tiles: [clipId], capture: false, maxVideos: ws.maxVideos, frame: active.frame });
+    const created = createTab({
+      id: ws.nextTabId,
+      tiles: [clipId],
+      capture: false,
+      maxVideos: ws.maxVideos,
+      frame: active.frame,
+    });
     return {
       state: { ...ws, tabs: [...ws.tabs, created], activeTabId: created.id, nextTabId: ws.nextTabId + 1 },
       toast: `Opened ${label} in new tab`,
@@ -227,8 +259,14 @@ export const WorkspaceModel = {
       delete offsets[oldId];
       offsets[newId] = { unit: 'frames', v: 0 };
       return {
-        ...t, tiles, offsets, spotlightId: swapId(t.spotlightId), clockId: swapId(t.clockId), soundId: swapId(t.soundId),
-        statsOpen: t.statsOpen.filter((id) => id !== oldId), removeConfirmId: t.removeConfirmId === oldId ? null : t.removeConfirmId,
+        ...t,
+        tiles,
+        offsets,
+        spotlightId: swapId(t.spotlightId),
+        clockId: swapId(t.clockId),
+        soundId: swapId(t.soundId),
+        statsOpen: t.statsOpen.filter((id) => id !== oldId),
+        removeConfirmId: t.removeConfirmId === oldId ? null : t.removeConfirmId,
       };
     });
   },
@@ -239,7 +277,11 @@ export const WorkspaceModel = {
     const tiles = target.tiles.filter((id) => id !== clipId);
     const dropSpot = target.spotlightId === clipId;
     const state = updateTab(ws, target.id, (t) => ({
-      ...t, tiles, layout: dropSpot ? 'grid' : target.layout, spotlightId: dropSpot ? null : target.spotlightId, removeConfirmId: null,
+      ...t,
+      tiles,
+      layout: dropSpot ? 'grid' : target.layout,
+      spotlightId: dropSpot ? null : target.spotlightId,
+      removeConfirmId: null,
     }));
     return { state, toast: tiles.length === 1 ? 'Back to single video' : '' };
   },
@@ -248,7 +290,8 @@ export const WorkspaceModel = {
   moveTile(ws: Workspace, from: number, to: number, tabId?: number): Workspace {
     const target = getTab(ws, tabId);
     const n = target.tiles.length;
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= n || to < 0 || to >= n || from === to) return ws;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= n || to < 0 || to >= n || from === to)
+      return ws;
     const tiles = target.tiles.slice();
     tiles.splice(to, 0, ...tiles.splice(from, 1));
     return updateTab(ws, target.id, (t) => ({ ...t, tiles }));

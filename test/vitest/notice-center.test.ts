@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NoticeCenter, type IPageNotices, type NoticeDismissals, type PageNotice,
+  NoticeCenter,
+  type IPageNotices,
+  type NoticeDismissals,
+  type PageNotice,
 } from '../../media/session/NoticeCenter';
 import type { NoticeHostCommand } from '../../media/session/contracts';
 
@@ -14,8 +17,17 @@ interface Rig {
 function rig(dismissals: unknown = {}): Rig {
   const sent: NoticeHostCommand[] = [];
   const dismissed: [string, NoticeDismissals][] = [];
-  const center = new NoticeCenter({ send: (c) => { sent.push(c); } });
-  const board = center.open({ dismissals, onDismiss: (kind, d) => { dismissed.push([kind, d]); } });
+  const center = new NoticeCenter({
+    send: (c) => {
+      sent.push(c);
+    },
+  });
+  const board = center.open({
+    dismissals,
+    onDismiss: (kind, d) => {
+      dismissed.push([kind, d]);
+    },
+  });
   return { center, board, sent, dismissed };
 }
 
@@ -42,8 +54,23 @@ describe('IPageNotices: the waiting queue', () => {
 describe('NoticeCenter: typed specs', () => {
   it('lists a typed spec, drops blank actions and keeps the newest revision per id', () => {
     const { center } = rig();
-    center.list({ id: 'n1', priority: 'warning', text: 'First', actions: [{ id: 'go', label: 'Go' }, { id: 'x', label: '  ' }], dismissible: true });
-    center.list({ id: 'n1', priority: 'warning', text: 'Second', actions: [{ id: 'go', label: 'Go' }], dismissible: false });
+    center.list({
+      id: 'n1',
+      priority: 'warning',
+      text: 'First',
+      actions: [
+        { id: 'go', label: 'Go' },
+        { id: 'x', label: '  ' },
+      ],
+      dismissible: true,
+    });
+    center.list({
+      id: 'n1',
+      priority: 'warning',
+      text: 'Second',
+      actions: [{ id: 'go', label: 'Go' }],
+      dismissible: false,
+    });
     const [only] = center.listed.value;
     expect(center.listed.value).toHaveLength(1);
     expect(only).toMatchObject({ id: 'n1', text: 'Second', actions: [{ id: 'go', label: 'Go' }], dismissible: false });
@@ -53,7 +80,13 @@ describe('NoticeCenter: typed specs', () => {
   it('shows no button whose label is blank', () => {
     const { board } = rig();
     board.show({ kind: 'info', text: 'Hi', action: { label: ' ', id: 'a' }, settings: { label: 'Settings', id: 's' } });
-    expect(board.current.value).toMatchObject({ kind: 'info', text: 'Hi', action: null, settings: { label: 'Settings' }, hide: null });
+    expect(board.current.value).toMatchObject({
+      kind: 'info',
+      text: 'Hi',
+      action: null,
+      settings: { label: 'Settings' },
+      hide: null,
+    });
   });
 
   it('records a dismissal of a built-in notice under its kind', () => {

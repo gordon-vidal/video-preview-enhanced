@@ -52,8 +52,14 @@ export interface CopyOptions {
 
 const movInputs = new Set(['.mp4', '.mov', '.m4v']);
 const fallbackMuxers = new Map([
-  ['webm', '.webm'], ['avi', '.avi'], ['asf', '.wmv'],
-  ['mxf', '.mxf'], ['mpegts', '.ts'], ['mpeg', '.mpg'], ['flv', '.flv'], ['ogg', '.ogv'],
+  ['webm', '.webm'],
+  ['avi', '.avi'],
+  ['asf', '.wmv'],
+  ['mxf', '.mxf'],
+  ['mpegts', '.ts'],
+  ['mpeg', '.mpg'],
+  ['flv', '.flv'],
+  ['ogg', '.ogv'],
 ]);
 
 export function containerFor(file: string, format: string): string {
@@ -79,12 +85,25 @@ export function streamsForClip<S extends ClipStream>(streams: readonly S[]): Cli
 }
 
 export function validRange(r: Partial<ClipRange> | null | undefined): boolean {
-  return !!r && Number.isFinite(r.a) && Number.isFinite(r.b) && (r.a ?? NaN) <= (r.b ?? NaN)
-    && Number.isFinite(r.early) && (r.early ?? NaN) >= 0 && (r.early ?? NaN) <= 1;
+  return (
+    !!r &&
+    Number.isFinite(r.a) &&
+    Number.isFinite(r.b) &&
+    (r.a ?? NaN) <= (r.b ?? NaN) &&
+    Number.isFinite(r.early) &&
+    (r.early ?? NaN) >= 0 &&
+    (r.early ?? NaN) <= 1
+  );
 }
 
 // ffprobe gives source PTS; the player measures time from the first video presentation.
-export function selectRange(range: ClipRange, frames: readonly ClipFrame[], videoStart: number, tick: number, videoEnd: number): FrameSelection {
+export function selectRange(
+  range: ClipRange,
+  frames: readonly ClipFrame[],
+  videoStart: number,
+  tick: number,
+  videoEnd: number,
+): FrameSelection {
   const { a, b, early } = range;
   if (a < -tick / 2 || b + videoStart >= videoEnd) {
     throw new Error('the mapped range falls outside the video');
@@ -96,12 +115,13 @@ export function selectRange(range: ClipRange, frames: readonly ClipFrame[], vide
     while (i >= 0 && !((frames[i]?.t ?? NaN) <= videoStart + t + early + eps)) i--;
     return i;
   };
-  const first = target(a), last = target(b);
+  const first = target(a),
+    last = target(b);
   const head = frames[first];
   const tail = frames[last];
   if (first < 0 || last < first || !head || !tail) throw new Error('could not find the marked video frames');
   const start = head.t;
-  const end = frames[last + 1]?.t ?? (tail.t + tail.duration);
+  const end = frames[last + 1]?.t ?? tail.t + tail.duration;
   if (!(end > tail.t) || b + videoStart >= end + eps) {
     throw new Error('could not determine the end of the last marked frame');
   }
@@ -130,8 +150,11 @@ export function copyArgs(file: FfmpegInput, output: string, options: CopyOptions
     if (subtitles.length) {
       const end = seconds(duration);
       // Clip before MOV muxing to keep the cue data and prevent an edit from moving later cues.
-      args.push('-bsf:s', String.raw`noise=amount=0:drop=lte(pts+duration\,0)+gte(pts*tb\,${end}),`
-        + String.raw`setts=pts=max(PTS\,0):dts=max(DTS\,0):duration=min(PTS+DURATION\,${end}/TB)-max(PTS\,0)`);
+      args.push(
+        '-bsf:s',
+        String.raw`noise=amount=0:drop=lte(pts+duration\,0)+gte(pts*tb\,${end}),` +
+          String.raw`setts=pts=max(PTS\,0):dts=max(DTS\,0):duration=min(PTS+DURATION\,${end}/TB)-max(PTS\,0)`,
+      );
     }
     audio.forEach((track, i) => {
       const codec = track.codec_name;
@@ -140,8 +163,18 @@ export function copyArgs(file: FfmpegInput, output: string, options: CopyOptions
         args.push(`-c:a:${i}`, codec, `-filter:a:${i}`, `atrim=start=0:end=${seconds(duration)}`);
       }
     });
-    args.push('-avoid_negative_ts', 'disabled', '-use_editlist', '1', '-movie_timescale', '1000000',
-      '-movflags', '+faststart', '-write_tmcd', '0');
+    args.push(
+      '-avoid_negative_ts',
+      'disabled',
+      '-use_editlist',
+      '1',
+      '-movie_timescale',
+      '1000000',
+      '-movflags',
+      '+faststart',
+      '-write_tmcd',
+      '0',
+    );
   } else args.push('-avoid_negative_ts', 'make_zero');
   return [...args, output];
 }

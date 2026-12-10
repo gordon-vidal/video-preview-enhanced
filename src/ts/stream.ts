@@ -6,7 +6,12 @@ import { boundMediaProcessHost } from './platform/process/media-process-host';
 export { LINK_SETTLE_MS, LINK_TIERS } from './stream-adapt';
 export { OPUS_KBPS, PCM_KBPS, audioEncoderFor, opusArgs } from './decode/stream/audio-track';
 export { PAUSED_GOP_S, PLAY_GOP_S } from './decode/stream/encode-args';
-export { REMOTE_STEP_BACK_LEAD_S, STEP_BACK_LEAD_S, STEP_BACK_SPAN_S, stepBackStart } from './decode/stream/output-size';
+export {
+  REMOTE_STEP_BACK_LEAD_S,
+  STEP_BACK_LEAD_S,
+  STEP_BACK_SPAN_S,
+  stepBackStart,
+} from './decode/stream/output-size';
 export { FAST_FIRST_SHARE, FAST_FIRST_SKIP_MS } from './decode/stream/video-pump';
 export { TranscodeHostState, transcodeHostState } from './decode/stream/transcode-host-state';
 export type { EncodedStreamOptions } from './decode/stream/stream-view';

@@ -1,5 +1,9 @@
 import type { Readable } from 'node:stream';
-import { nodeMediaProcessHost, type MediaProcess, type MediaProcessHost } from '../../platform/process/media-process-host';
+import {
+  nodeMediaProcessHost,
+  type MediaProcess,
+  type MediaProcessHost,
+} from '../../platform/process/media-process-host';
 import { bestEffort } from '../../best-effort';
 import { FRAME_BYTES, decodedPerInput, segmentOf, segmentSpeed, type BenchItem } from './bench-args';
 
@@ -34,7 +38,15 @@ export interface SpawnHandle {
 
 /** Runs one benchmark ffmpeg with live stderr and extra pipes; a time limit or the signal kills it. */
 export function ffSpawn(ffmpeg: string, args: readonly string[], options: SpawnOptions = {}): SpawnHandle {
-  const { pipes = 0, onStdout, onStderr, onPipe, signal, limitMs = REF_LIMIT_MS, host = nodeMediaProcessHost } = options;
+  const {
+    pipes = 0,
+    onStdout,
+    onStderr,
+    onPipe,
+    signal,
+    limitMs = REF_LIMIT_MS,
+    host = nodeMediaProcessHost,
+  } = options;
   let p: MediaProcess | undefined;
   let killed = false;
   const kill = (): void => {
@@ -44,7 +56,12 @@ export function ffSpawn(ffmpeg: string, args: readonly string[], options: SpawnO
   const done = new Promise<SpawnResult>((resolve) => {
     try {
       // Normal priority on purpose: a lowered child measures too slow and the stored choice would be wrong.
-      p = host.spawn({ command: ffmpeg, args, stdio: ['ignore', 'pipe', 'pipe', ...Array<'pipe'>(pipes).fill('pipe')], lowerPriority: false });
+      p = host.spawn({
+        command: ffmpeg,
+        args,
+        stdio: ['ignore', 'pipe', 'pipe', ...Array<'pipe'>(pipes).fill('pipe')],
+        lowerPriority: false,
+      });
     } catch (e) {
       resolve({ code: -1, stderr: String(e), pipes: [], aborted: false, killed: false });
       return;
@@ -52,15 +69,22 @@ export function ffSpawn(ffmpeg: string, args: readonly string[], options: SpawnO
     const proc = p;
     const bufs = Array.from({ length: pipes }, (): Buffer[] => []);
     bufs.forEach((buf, i) => {
-      (proc.stdio[3 + i] as Readable | null | undefined)?.on('data', (d: Buffer) => { buf.push(d); onPipe?.(i, d.length); });
+      (proc.stdio[3 + i] as Readable | null | undefined)?.on('data', (d: Buffer) => {
+        buf.push(d);
+        onPipe?.(i, d.length);
+      });
     });
     let err = '';
-    proc.stdout?.on('data', (d: Buffer) => { onStdout?.(d.toString()); });
+    proc.stdout?.on('data', (d: Buffer) => {
+      onStdout?.(d.toString());
+    });
     proc.stderr?.on('data', (d: Buffer) => {
       onStderr?.(d.toString());
       if (err.length < STDERR_KEEP) err += d.toString();
     });
-    proc.on('error', (e) => { err += String(e); });
+    proc.on('error', (e) => {
+      err += String(e);
+    });
     // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the run's own time limit: cleared on close
     const limit = setTimeout(kill, limitMs);
     const onAbort = (): void => kill();
@@ -71,7 +95,13 @@ export function ffSpawn(ffmpeg: string, args: readonly string[], options: SpawnO
     proc.on('close', (code) => {
       clearTimeout(limit);
       signal?.removeEventListener('abort', onAbort);
-      resolve({ code: code === null ? -1 : code, stderr: err, pipes: bufs.map((b) => Buffer.concat(b)), aborted: !!signal?.aborted, killed });
+      resolve({
+        code: code === null ? -1 : code,
+        stderr: err,
+        pipes: bufs.map((b) => Buffer.concat(b)),
+        aborted: !!signal?.aborted,
+        killed,
+      });
     });
   });
   return { done, kill };
@@ -85,10 +115,19 @@ export interface ReferenceResult {
   readonly frames: (Buffer | null)[];
 }
 
-export async function ffReference(ffmpeg: string, args: readonly string[], n: number,
-  { signal, host }: { signal?: AbortSignal | undefined; host?: MediaProcessHost } = {}): Promise<ReferenceResult> {
+export async function ffReference(
+  ffmpeg: string,
+  args: readonly string[],
+  n: number,
+  { signal, host }: { signal?: AbortSignal | undefined; host?: MediaProcessHost } = {},
+): Promise<ReferenceResult> {
   const r = await ffSpawn(ffmpeg, args, { pipes: n, signal, host }).done;
-  return { code: r.code, stderr: r.stderr, aborted: r.aborted, frames: r.pipes.map((b) => (b.length >= FRAME_BYTES ? b.subarray(0, FRAME_BYTES) : null)) };
+  return {
+    code: r.code,
+    stderr: r.stderr,
+    aborted: r.aborted,
+    frames: r.pipes.map((b) => (b.length >= FRAME_BYTES ? b.subarray(0, FRAME_BYTES) : null)),
+  };
 }
 
 export interface BenchRunResult {
@@ -112,7 +151,10 @@ class FrameTimes {
   curStart = 0;
   private buf = '';
 
-  constructor(private readonly n: number, private readonly now: () => number) {
+  constructor(
+    private readonly n: number,
+    private readonly now: () => number,
+  ) {
     this.times = Array.from({ length: n }, (): number[] => []);
   }
 
@@ -126,7 +168,10 @@ class FrameTimes {
       if (!m) continue;
       const i = Number(m[1]);
       if (i >= this.n) continue;
-      if (i !== this.cur) { this.cur = i; this.curStart = now; }
+      if (i !== this.cur) {
+        this.cur = i;
+        this.curStart = now;
+      }
       this.times[i]?.push(now);
     }
   }
@@ -134,25 +179,40 @@ class FrameTimes {
 
 function failedInput(stderr: string): number {
   const dec = decodedPerInput(stderr);
-  const bad = Object.keys(dec).map(Number).sort((a, b) => a - b).find((i) => (dec[i]?.errors ?? 0) > 0);
+  const bad = Object.keys(dec)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .find((i) => (dec[i]?.errors ?? 0) > 0);
   if (bad !== undefined) return bad;
   const m = /vist#(\d+):\d+[^\n]*(error|fail)/i.exec(stderr);
   return m ? Number(m[1]) : -1;
 }
 
-export async function ffRun(ffmpeg: string, args: readonly string[], items: readonly BenchItem[],
-  { signal, host }: { signal?: AbortSignal | undefined; host?: MediaProcessHost } = {}): Promise<BenchRunResult> {
+export async function ffRun(
+  ffmpeg: string,
+  args: readonly string[],
+  items: readonly BenchItem[],
+  { signal, host }: { signal?: AbortSignal | undefined; host?: MediaProcessHost } = {},
+): Promise<BenchRunResult> {
   const n = items.length;
-  const method = args.includes('-hwaccel') ? args[args.indexOf('-hwaccel') + 1] ?? 'none' : 'none';
+  const method = args.includes('-hwaccel') ? (args[args.indexOf('-hwaccel') + 1] ?? 'none') : 'none';
   const want = items.map((it) => segmentOf(it, method).frames);
   const ft = new FrameTimes(n, () => Date.now());
   let slow = false;
-  const h = ffSpawn(ffmpeg, args, { signal, pipes: 1, onStderr: (text) => ft.add(text), limitMs: START_LIMIT_MS + n * SEGMENT_LIMIT_MS,
-    host });
+  const h = ffSpawn(ffmpeg, args, {
+    signal,
+    pipes: 1,
+    onStderr: (text) => ft.add(text),
+    limitMs: START_LIMIT_MS + n * SEGMENT_LIMIT_MS,
+    host,
+  });
   // eslint-disable-next-line vpe/no-unscoped-lifecycle -- the run's own watchdog: cleared when the run ends
   const watchdog = setInterval(() => {
     const t = ft.times[ft.cur];
-    if (ft.cur >= 0 && t && t.length < (want[ft.cur] ?? 0) && Date.now() - ft.curStart > SEGMENT_LIMIT_MS) { slow = true; h.kill(); }
+    if (ft.cur >= 0 && t && t.length < (want[ft.cur] ?? 0) && Date.now() - ft.curStart > SEGMENT_LIMIT_MS) {
+      slow = true;
+      h.kill();
+    }
   }, 50);
   const r = await h.done;
   clearInterval(watchdog);
@@ -162,7 +222,10 @@ export async function ffRun(ffmpeg: string, args: readonly string[], items: read
   let bad = -1;
   const t = times[cur];
   if (slow && cur >= 0 && t) {
-    fps[cur] = t.length > 1 ? Math.round((((t.length - 1) * 1000) / Math.max(1, (t[t.length - 1] ?? 0) - curStart)) * 10) / 10 : 0.1;
+    fps[cur] =
+      t.length > 1
+        ? Math.round((((t.length - 1) * 1000) / Math.max(1, (t[t.length - 1] ?? 0) - curStart)) * 10) / 10
+        : 0.1;
     done[cur] = true;
   } else if (r.code !== 0 && !r.killed) {
     bad = failedInput(r.stderr);
@@ -174,7 +237,9 @@ export async function ffRun(ffmpeg: string, args: readonly string[], items: read
   const checks: (Buffer | null)[] = [];
   let shifted = false;
   for (let i = 0; i < n; i++) {
-    checks.push(!shifted && chk.length >= (i + 1) * FRAME_BYTES ? chk.subarray(i * FRAME_BYTES, (i + 1) * FRAME_BYTES) : null);
+    checks.push(
+      !shifted && chk.length >= (i + 1) * FRAME_BYTES ? chk.subarray(i * FRAME_BYTES, (i + 1) * FRAME_BYTES) : null,
+    );
     if (shifted) done[i] = false;
     else if (done[i] && times[i]?.length !== want[i] && !(slow && i === cur)) shifted = true;
   }

@@ -51,7 +51,9 @@ describe('SegmentedControl', () => {
     const screen = await render(SegmentedControl, { value: 'fit', options, label: 'Zoom' });
     const group = screen.getByRole('group', { name: 'Zoom' }).element();
     expect(group.getBoundingClientRect().height).toBe(30);
-    const heights = options.map((o) => screen.getByRole('radio', { name: o.label }).element().getBoundingClientRect().height);
+    const heights = options.map(
+      (o) => screen.getByRole('radio', { name: o.label }).element().getBoundingClientRect().height,
+    );
     expect(new Set(heights).size).toBe(1);
   });
 });
@@ -100,7 +102,9 @@ describe('Switch', () => {
 
   it('is described by its description', async () => {
     const screen = await render(Switch, { label: 'Loop', description: 'Start over at the end' });
-    await expect.element(screen.getByRole('switch', { name: 'Loop' })).toHaveAccessibleDescription('Start over at the end');
+    await expect
+      .element(screen.getByRole('switch', { name: 'Loop' }))
+      .toHaveAccessibleDescription('Start over at the end');
   });
 
   it('ignores input while disabled', async () => {

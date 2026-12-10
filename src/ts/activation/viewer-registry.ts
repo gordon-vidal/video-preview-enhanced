@@ -3,7 +3,14 @@ import type { FullscreenController } from '../fullscreen-controller';
 import { createUnifiedRegistry, sourceKindOf } from '../unified-session';
 import { createUnifiedViewer } from '../unified-viewer';
 import type {
-  PanelPort, UnifiedViewer, ViewerClip, ViewerDeps, ViewerOpenTarget, ViewerSessions, ViewerUri, WebviewPort,
+  PanelPort,
+  UnifiedViewer,
+  ViewerClip,
+  ViewerDeps,
+  ViewerOpenTarget,
+  ViewerSessions,
+  ViewerUri,
+  WebviewPort,
 } from '../viewer/ports';
 import type { Vscode } from '../vscode/api';
 import { messageOf } from './errors';
@@ -41,15 +48,27 @@ export class ViewerRegistry {
 
   constructor(private readonly deps: ViewerRegistryDeps) {}
 
-  list(): UnifiedViewer[] { return [...this.viewers]; }
+  list(): UnifiedViewer[] {
+    return [...this.viewers];
+  }
 
-  ofPanel(panel: object): UnifiedViewer | undefined { return this.panelViewers.get(panel); }
-  hasPanel(panel: object): boolean { return this.panelViewers.has(panel); }
-  panelUri(panel: object): string | undefined { return this.panelUris.get(panel); }
-  setPanelUri(panel: object, key: string): void { this.panelUris.set(panel, key); }
+  ofPanel(panel: object): UnifiedViewer | undefined {
+    return this.panelViewers.get(panel);
+  }
+  hasPanel(panel: object): boolean {
+    return this.panelViewers.has(panel);
+  }
+  panelUri(panel: object): string | undefined {
+    return this.panelUris.get(panel);
+  }
+  setPanelUri(panel: object, key: string): void {
+    this.panelUris.set(panel, key);
+  }
 
   active(): UnifiedViewer | null {
-    return this.list().find((v) => v.panel.active) || (this.lastViewer && !this.lastViewer.disposed ? this.lastViewer : null);
+    return (
+      this.list().find((v) => v.panel.active) || (this.lastViewer && !this.lastViewer.disposed ? this.lastViewer : null)
+    );
   }
 
   activeVideo(): ViewerUri | null {
@@ -59,26 +78,37 @@ export class ViewerRegistry {
   }
 
   isFileViewer(v: UnifiedViewer | null | undefined): v is UnifiedViewer {
-    return !!v && !v.disposed && v.session.clips.length > 0 && v.session.clips.every((c) => sourceKindOf(c) === 'file' && !!c.uri);
+    return (
+      !!v &&
+      !v.disposed &&
+      v.session.clips.length > 0 &&
+      v.session.clips.every((c) => sourceKindOf(c) === 'file' && !!c.uri)
+    );
   }
 
   recentCompare(): UnifiedViewer | null {
     const compares = this.list().filter((v) => this.isFileViewer(v) && v.session.clips.length >= 2);
     const order = this.sessions.sessions;
-    const rank = (v: UnifiedViewer): number => (v.panel.active ? -1 : order.indexOf(v.session) < 0 ? order.length : order.indexOf(v.session));
+    const rank = (v: UnifiedViewer): number =>
+      v.panel.active ? -1 : order.indexOf(v.session) < 0 ? order.length : order.indexOf(v.session);
     return compares.sort((a, b) => rank(a) - rank(b))[0] ?? null;
   }
 
   viewerOf(uri: ViewerUri): UnifiedViewer | null {
     const key = fileKey(uri);
-    const all = this.list().filter((v) => !v.disposed && v.session.clips.some((c) => {
-      return c.uri && fileKey(c.uri) === key;
-    }));
+    const all = this.list().filter(
+      (v) =>
+        !v.disposed &&
+        v.session.clips.some((c) => {
+          return c.uri && fileKey(c.uri) === key;
+        }),
+    );
     return all.find((v) => v.panel.active) || all.find((v) => v.panel.visible) || all[0] || null;
   }
 
   reloadAll(why: string): void {
-    for (const v of this.viewers) v.reloadAll(why).catch((e: unknown) => this.deps.log(`reload (${why}) failed: ${messageOf(e)}`));
+    for (const v of this.viewers)
+      v.reloadAll(why).catch((e: unknown) => this.deps.log(`reload (${why}) failed: ${messageOf(e)}`));
   }
 
   post(message: unknown): void {
@@ -92,8 +122,14 @@ export class ViewerRegistry {
       this.contextLogged.set(key, on);
       Promise.resolve(this.deps.vscode.commands.executeCommand('setContext', key, on)).catch(() => {});
     };
-    set('videoPreviewEnhanced.compareOpen', all.some((v) => v.session.clips.length >= 2));
-    set('videoPreviewEnhanced.addMode', all.some((v) => v.session.capture));
+    set(
+      'videoPreviewEnhanced.compareOpen',
+      all.some((v) => v.session.clips.length >= 2),
+    );
+    set(
+      'videoPreviewEnhanced.addMode',
+      all.some((v) => v.session.capture),
+    );
     const active = all.find((v) => !v.disposed && v.panel.active);
     const files = this.isFileViewer(active) ? active.session.clips.length : 0;
     set('videoPreviewEnhanced.activeSingle', files === 1);
@@ -115,18 +151,30 @@ export class ViewerRegistry {
     const gone = !!this.panelClosed.get(panel);
     if (!this.panelClosed.has(panel)) {
       this.panelClosed.set(panel, false);
-      panel.onDidDispose(() => { this.panelClosed.set(panel, true); });
+      panel.onDidDispose(() => {
+        this.panelClosed.set(panel, true);
+      });
     }
     return () => gone || !!this.panelClosed.get(panel);
   }
 
   /** One show at a time per panel: a second waits for the first, then joins its viewer or finds it taken. */
-  async show(panel: PanelPort, clip: ViewerClip, openTarget: ViewerOpenTarget | null = null, more: readonly ViewerClip[] = [],
-    opts: ShowOptions = {}): Promise<UnifiedViewer | null> {
+  async show(
+    panel: PanelPort,
+    clip: ViewerClip,
+    openTarget: ViewerOpenTarget | null = null,
+    more: readonly ViewerClip[] = [],
+    opts: ShowOptions = {},
+  ): Promise<UnifiedViewer | null> {
     const before = this.panelShows.get(panel) || Promise.resolve();
     let done = (): void => {};
-    const mine = new Promise<void>((r) => { done = r; });
-    this.panelShows.set(panel, before.then(() => mine));
+    const mine = new Promise<void>((r) => {
+      done = r;
+    });
+    this.panelShows.set(
+      panel,
+      before.then(() => mine),
+    );
     try {
       await before;
       return await this.showNow(panel, clip, openTarget, more, opts);
@@ -135,10 +183,18 @@ export class ViewerRegistry {
     }
   }
 
-  private async showNow(panel: PanelPort, clip: ViewerClip, openTarget: ViewerOpenTarget | null, more: readonly ViewerClip[],
-    { allowDuplicate = false, join = false }: ShowOptions): Promise<UnifiedViewer | null> {
+  private async showNow(
+    panel: PanelPort,
+    clip: ViewerClip,
+    openTarget: ViewerOpenTarget | null,
+    more: readonly ViewerClip[],
+    { allowDuplicate = false, join = false }: ShowOptions,
+  ): Promise<UnifiedViewer | null> {
     const closed = this.closeWatch(panel);
-    const existing = (): UnifiedViewer | null => { const v = this.panelViewers.get(panel); return v && !v.disposed ? v : null; };
+    const existing = (): UnifiedViewer | null => {
+      const v = this.panelViewers.get(panel);
+      return v && !v.disposed ? v : null;
+    };
     const joinTo = (v: UnifiedViewer): UnifiedViewer | null => {
       if (!join) return null;
       for (const c of [clip, ...more]) {
@@ -156,7 +212,12 @@ export class ViewerRegistry {
     if (second) return joinTo(second);
     this.deps.remoteAuthority(panel.webview);
     const viewer = createUnifiedViewer({
-      vscode: this.deps.vscode, context: this.deps.context, panel, clip, registry: this.sessions, openTarget,
+      vscode: this.deps.vscode,
+      context: this.deps.context,
+      panel,
+      clip,
+      registry: this.sessions,
+      openTarget,
       deps: { ...this.deps.viewerDeps(), ...(framePort !== undefined ? { framePort } : {}) },
     });
     for (const c of more) viewer.session.addClip(c, { compare: true, allowDuplicate });
@@ -182,11 +243,16 @@ export class ViewerRegistry {
       }
       if (e === 'clips' || e === 'capture' || e === 'active') this.updateContexts();
       // VS Code replaces a preview (italic) tab on the next Explorer single-click before routeOpen() runs: pin it.
-      if (((e === 'capture' && viewer.session.capture) || (e === 'clips' && viewer.session.clips.length >= 2)) && viewer.panel.active) {
+      if (
+        ((e === 'capture' && viewer.session.capture) || (e === 'clips' && viewer.session.clips.length >= 2)) &&
+        viewer.panel.active
+      ) {
         Promise.resolve(vscode.commands.executeCommand('workbench.action.keepEditor')).catch(() => {});
       }
       if (e === 'capture' && debug) {
-        log(`[${viewer.session.title}] compare: add from the Explorer ${viewer.session.capture ? 'on' : 'off'}${this.captureWhy ? ` (${this.captureWhy})` : ''}`);
+        log(
+          `[${viewer.session.title}] compare: add from the Explorer ${viewer.session.capture ? 'on' : 'off'}${this.captureWhy ? ` (${this.captureWhy})` : ''}`,
+        );
         this.captureWhy = '';
       }
     });

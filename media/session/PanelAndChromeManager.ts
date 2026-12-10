@@ -10,13 +10,18 @@ export class ToastPresenter {
 
   constructor(private readonly scheduler: IScheduler) {}
 
-  get toast(): ReadonlySignal<ToastView | null> { return this.current; }
+  get toast(): ReadonlySignal<ToastView | null> {
+    return this.current;
+  }
 
   show(text: string, ms = TOAST_MS): void {
     if (!text) return;
     this.clearTimer();
     this.current.value = Object.freeze({ id: this.nextId++, text, ms });
-    this.timer = this.scheduler.setTimeout(() => { this.timer = null; this.current.value = null; }, ms);
+    this.timer = this.scheduler.setTimeout(() => {
+      this.timer = null;
+      this.current.value = null;
+    }, ms);
   }
 
   dismiss(): boolean {
@@ -53,11 +58,21 @@ export class PanelAndChromeManager {
     this.toasts = new ToastPresenter(scheduler);
   }
 
-  get panel(): ReadonlySignal<PanelState | null> { return this.panelState; }
-  get overlay(): ReadonlySignal<OverlayId | null> { return this.overlayState; }
-  get railOpen(): ReadonlySignal<boolean> { return this.railOpenState; }
-  get capture(): ReadonlySignal<boolean> { return this.captureState; }
-  get fullscreen(): ReadonlySignal<boolean> { return this.fullscreenState; }
+  get panel(): ReadonlySignal<PanelState | null> {
+    return this.panelState;
+  }
+  get overlay(): ReadonlySignal<OverlayId | null> {
+    return this.overlayState;
+  }
+  get railOpen(): ReadonlySignal<boolean> {
+    return this.railOpenState;
+  }
+  get capture(): ReadonlySignal<boolean> {
+    return this.captureState;
+  }
+  get fullscreen(): ReadonlySignal<boolean> {
+    return this.fullscreenState;
+  }
 
   openPanel(id: PanelId, subpage: string | null = null): void {
     this.overlayState.value = null;

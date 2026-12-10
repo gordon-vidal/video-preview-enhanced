@@ -14,7 +14,12 @@ describe('leadStart', () => {
 
 describe('backFrames', () => {
   it.each([
-    [undefined, 0], ['4', 0], [0.5, 0], [Number.POSITIVE_INFINITY, 0], [3.9, 3], [1000, 256],
+    [undefined, 0],
+    ['4', 0],
+    [0.5, 0],
+    [Number.POSITIVE_INFINITY, 0],
+    [3.9, 3],
+    [1000, 256],
   ])('reads %s as %d frames of lead', (back, frames) => {
     expect(backFrames(back)).toBe(frames);
   });

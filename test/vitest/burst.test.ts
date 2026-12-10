@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BURST_WINDOW_MS, createBurst, leftoverTabs } from '../../src/ts/burst';
 import type { Burst, BurstPanel, BurstTab, LeftoverTab } from '../../src/ts/burst';
 
-interface Uri { n: string }
+interface Uri {
+  n: string;
+}
 type Panel = BurstPanel & { id?: string };
 type Tab = BurstTab & { id?: string };
 type B = Burst<Uri, Panel, Tab>;
@@ -15,18 +17,34 @@ function setup(onBurst: (b: B) => Promise<boolean> | boolean | void = () => unde
   const burst = createBurst<Uri, Panel, Tab>({
     windowMs: WINDOW,
     max: () => limit,
-    onBurst: (b) => { bursts.push(b); return onBurst(b); },
+    onBurst: (b) => {
+      bursts.push(b);
+      return onBurst(b);
+    },
   });
-  const add = (n: string, source?: { panel?: Panel; tab?: Tab; changed?: boolean }) => burst.add(`file:///v/${n}.mp4`, { n }, source);
+  const add = (n: string, source?: { panel?: Panel; tab?: Tab; changed?: boolean }) =>
+    burst.add(`file:///v/${n}.mp4`, { n }, source);
   const names = (b: B | undefined) => b?.items.map((i) => i.uri.n);
-  return { burst, bursts, add, names, setMax: (n: number) => { limit = n; } };
+  return {
+    burst,
+    bursts,
+    add,
+    names,
+    setMax: (n: number) => {
+      limit = n;
+    },
+  };
 }
 
 const col = (viewColumn: number): Tab => ({ group: { viewColumn } });
 
 describe('createBurst', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it('keeps the measured default window', () => {
     expect(BURST_WINDOW_MS).toBe(120);
@@ -133,7 +151,12 @@ describe('createBurst', () => {
 
   it('holds a player only while another video is pending or its burst is opening', async () => {
     let release: (taken: boolean) => void = () => undefined;
-    const { add, burst } = setup(() => new Promise<boolean>((done) => { release = done; }));
+    const { add, burst } = setup(
+      () =>
+        new Promise<boolean>((done) => {
+          release = done;
+        }),
+    );
     add('a');
     expect(burst.wait('file:///v/a.mp4')).toBe(false);
     add('b');
@@ -150,7 +173,14 @@ describe('createBurst', () => {
   });
 
   it('tells waiters the burst was not taken when onBurst declines or throws', async () => {
-    for (const result of [() => false, () => undefined, () => { throw new Error('boom'); }, () => Promise.reject(new Error('x'))]) {
+    for (const result of [
+      () => false,
+      () => undefined,
+      () => {
+        throw new Error('boom');
+      },
+      () => Promise.reject(new Error('x')),
+    ]) {
       const { add, burst } = setup(result);
       add('a');
       add('b');
@@ -241,7 +271,12 @@ describe('createBurst', () => {
 
   it('adds a report for a file whose burst is opening to that entry', async () => {
     let release: (taken: boolean) => void = () => undefined;
-    const { add, bursts, burst } = setup(() => new Promise<boolean>((done) => { release = done; }));
+    const { add, bursts, burst } = setup(
+      () =>
+        new Promise<boolean>((done) => {
+          release = done;
+        }),
+    );
     add('a');
     add('b');
     await vi.advanceTimersByTimeAsync(WINDOW);
@@ -256,14 +291,20 @@ describe('createBurst', () => {
 });
 
 describe('leftoverTabs', () => {
-  const T = (uri: string, viewType: unknown = 'videoPreviewEnhanced.player'): LeftoverTab => ({ input: { uri: { toString: () => uri }, viewType } });
+  const T = (uri: string, viewType: unknown = 'videoPreviewEnhanced.player'): LeftoverTab => ({
+    input: { uri: { toString: () => uri }, viewType },
+  });
   const a = T('file:///v/a.mp4');
   const b = T('file:///v/b.mp4');
   const z = T('file:///v/z.mp4');
   const txt = T('file:///v/a.mp4', 'default');
   const num = T('file:///v/a.mp4', 7);
   const other = T('file:///v/a.mp4');
-  const groups = [{ viewColumn: 1, tabs: [a, z, txt, num, { input: {} }, { input: null }, {}] }, { viewColumn: 2, tabs: [other, b] }, { tabs: null }];
+  const groups = [
+    { viewColumn: 1, tabs: [a, z, txt, num, { input: {} }, { input: null }, {}] },
+    { viewColumn: 2, tabs: [other, b] },
+    { tabs: null },
+  ];
 
   it('finds players still showing the compared videos', () => {
     expect(leftoverTabs(groups, ['file:///v/a.mp4', 'file:///v/b.mp4'], undefined)).toEqual([a, other, b]);

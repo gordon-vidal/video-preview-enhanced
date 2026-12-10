@@ -70,7 +70,12 @@ export function clampView(v: PanZoom, g: PictureGeometry): PanZoom {
   if (!b.w) return { ...v };
   const lim = zoomLimits(v.mode, b, g.source, g.dpr);
   const zoom = Math.max(lim.min, Math.min(lim.max, v.zoom));
-  return { mode: v.mode, zoom, cx: clampAxis(v.cx, b.w * zoom, g.viewport.w), cy: clampAxis(v.cy, b.h * zoom, g.viewport.h) };
+  return {
+    mode: v.mode,
+    zoom,
+    cx: clampAxis(v.cx, b.w * zoom, g.viewport.w),
+    cy: clampAxis(v.cy, b.h * zoom, g.viewport.h),
+  };
 }
 
 /** Zooms to `zoom` (clamped) keeping the picture point under (px, py) where it is. */
@@ -85,7 +90,8 @@ export function zoomAt(v: PanZoom, zoom: number, px: number, py: number, g: Pict
   const u = r.w > 0 ? (px - r.x) / r.w : 0.5;
   const t = r.h > 0 ? (py - r.y) / r.h : 0.5;
   return {
-    mode: v.mode, zoom: z,
+    mode: v.mode,
+    zoom: z,
     cx: clampAxis((g.viewport.w / 2 - px) / w + u, w, g.viewport.w),
     cy: clampAxis((g.viewport.h / 2 - py) / h + t, h, g.viewport.h),
   };

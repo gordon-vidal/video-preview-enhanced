@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAILED_KEY, FAILED_TTL_MS, FRAME_SERVER_BPS, FRAME_SERVER_HEIGHT, SPEED_KEY, TRANSPORT_BPS, addFailed, builtinSpeed, decide,
-  defaultMethod, describe as describeStream, failedBefore, nativeEstimate, nativeMethod, probeEntry, recordSpeed,
-  streamHeight, transportFps, vendorMethod, videoClass, webcodecsPlays,
+  FAILED_KEY,
+  FAILED_TTL_MS,
+  FRAME_SERVER_BPS,
+  FRAME_SERVER_HEIGHT,
+  SPEED_KEY,
+  TRANSPORT_BPS,
+  addFailed,
+  builtinSpeed,
+  decide,
+  defaultMethod,
+  describe as describeStream,
+  failedBefore,
+  nativeEstimate,
+  nativeMethod,
+  probeEntry,
+  recordSpeed,
+  streamHeight,
+  transportFps,
+  vendorMethod,
+  videoClass,
+  webcodecsPlays,
 } from '../../src/ts/decide';
 import type { DecideContext, FailedList, ProbeRecord, ProbeTry, SpeedTable, VideoInfo } from '../../src/ts/decide';
 
@@ -12,19 +30,67 @@ const tried = (list: readonly (readonly [string, number])[]): ProbeTry[] =>
 /** A laptop with an Intel iGPU: GPU paths download at ~55-70 fps in 4K, the CPU is faster. */
 const probe: ProbeRecord = {
   results: {
-    'h264/8/1080': { method: 'd3d11va', tried: tried([['d3d11va', 163], ['qsv', 97], ['dxva2', 232], ['none', 586]]) },
-    'hevc/10/1080': { method: 'd3d11va', tried: tried([['d3d11va', 110], ['qsv', 81], ['dxva2', 248], ['none', 591]]) },
-    'hevc/10/2160': { method: 'dxva2', tried: tried([['d3d11va', 58], ['qsv', 43], ['dxva2', 64], ['none', 142]]) },
-    'av1/8/2160': { method: 'none', tried: tried([['d3d11va', 0], ['none', 20]]) },
+    'h264/8/1080': {
+      method: 'd3d11va',
+      tried: tried([
+        ['d3d11va', 163],
+        ['qsv', 97],
+        ['dxva2', 232],
+        ['none', 586],
+      ]),
+    },
+    'hevc/10/1080': {
+      method: 'd3d11va',
+      tried: tried([
+        ['d3d11va', 110],
+        ['qsv', 81],
+        ['dxva2', 248],
+        ['none', 591],
+      ]),
+    },
+    'hevc/10/2160': {
+      method: 'dxva2',
+      tried: tried([
+        ['d3d11va', 58],
+        ['qsv', 43],
+        ['dxva2', 64],
+        ['none', 142],
+      ]),
+    },
+    'av1/8/2160': {
+      method: 'none',
+      tried: tried([
+        ['d3d11va', 0],
+        ['none', 20],
+      ]),
+    },
     'prores/10/1080': { method: 'none', tried: tried([['none', 293]]) },
-    'vp9/8/1080': { method: 'qsv', tried: tried([['qsv', 118], ['none', 1262]]) },
+    'vp9/8/1080': {
+      method: 'qsv',
+      tried: tried([
+        ['qsv', 118],
+        ['none', 1262],
+      ]),
+    },
   },
 };
 
-const video = (codec: string, pixFmt: string | undefined, width: number, height: number, fps = 30): VideoInfo =>
-  ({ codec, pixFmt, width, height, fps });
+const video = (codec: string, pixFmt: string | undefined, width: number, height: number, fps = 30): VideoInfo => ({
+  codec,
+  pixFmt,
+  width,
+  height,
+  fps,
+});
 const hevc4k = video('hevc', 'yuv420p10le', 3840, 2160);
-const base: DecideContext = { setting: 'auto', trusted: true, tools: { ffmpeg: 'ffmpeg' }, probe, failed: false, gpu: true };
+const base: DecideContext = {
+  setting: 'auto',
+  trusted: true,
+  tools: { ffmpeg: 'ffmpeg' },
+  probe,
+  failed: false,
+  gpu: true,
+};
 const go = (over: DecideContext) => decide({ ...base, ...over });
 
 describe('decide', () => {
@@ -35,7 +101,11 @@ describe('decide', () => {
     ['no ffmpeg', { tools: null, video: hevc4k }, /not installed/],
     ['an earlier native failure', { failed: true, video: hevc4k }, /failed on this file/],
     ['an SSH window', { remote: 'ssh-remote', video: hevc4k }, /remote window \(ssh-remote\)/],
-    ['a dev container, even with ffmpeg set', { remote: 'dev-container', setting: 'ffmpeg', video: hevc4k }, /raw frames/],
+    [
+      'a dev container, even with ffmpeg set',
+      { remote: 'dev-container', setting: 'ffmpeg', video: hevc4k },
+      /raw frames/,
+    ],
     ['sound only', { video: null }, /no video stream/],
   ])('keeps the built-in decoder for %s', (_name, over, reason) => {
     const d = go(over);
@@ -45,7 +115,10 @@ describe('decide', () => {
   });
 
   it.each([
-    ['h264', 'yuv420p'], ['h264', 'yuvj420p'], ['h264', undefined], ['vp8', 'yuv420p'],
+    ['h264', 'yuv420p'],
+    ['h264', 'yuvj420p'],
+    ['h264', undefined],
+    ['vp8', 'yuv420p'],
   ])('leaves %s %s to WebCodecs', (codec, pixFmt) => {
     const d = go({ video: video(codec, pixFmt, 3840, 2160) });
     expect(d).toMatchObject({ use: 'builtin', method: null });
@@ -58,13 +131,21 @@ describe('decide', () => {
 
   it('lets the ffmpeg setting reach WSL but never an SSH window', () => {
     expect(go({ setting: 'ffmpeg', remote: 'wsl', video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('native');
-    expect(go({ setting: 'ffmpeg', remote: 'ssh-remote', video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('builtin');
+    expect(go({ setting: 'ffmpeg', remote: 'ssh-remote', video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe(
+      'builtin',
+    );
   });
 
   it('plays light HEVC and unprobed codecs natively too, with the common method', () => {
     expect(go({ video: video('hevc', 'yuv420p', 1280, 720) }).use).toBe('native');
-    expect(go({ video: video('mpeg2video', 'yuv420p', 1920, 1080) })).toMatchObject({ use: 'native', method: 'd3d11va' });
-    for (const [codec, pixFmt] of [['h264', 'yuv420p10le'], ['h264', 'yuv422p']] as const) {
+    expect(go({ video: video('mpeg2video', 'yuv420p', 1920, 1080) })).toMatchObject({
+      use: 'native',
+      method: 'd3d11va',
+    });
+    for (const [codec, pixFmt] of [
+      ['h264', 'yuv420p10le'],
+      ['h264', 'yuv422p'],
+    ] as const) {
       expect(go({ video: video(codec, pixFmt, 1920, 1080) }).use).toBe('native');
     }
   });
@@ -77,8 +158,12 @@ describe('decide', () => {
 
   it('with no GPU test and GPUs known, guesses per vendor and honours gpuDecoding off and the ffmpeg setting', () => {
     const nvidia = { os: 'win32', gpus: [{ vendor: 'nvidia' }] };
-    expect(go({ probe: null, hw: { os: 'win32', gpus: [{ vendor: 'intel' }, { vendor: 'nvidia' }] }, video: hevc4k })).toMatchObject({ method: 'cuda', guessed: true });
-    expect(go({ probe: null, hw: nvidia, setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }).method).toBe('cuda');
+    expect(
+      go({ probe: null, hw: { os: 'win32', gpus: [{ vendor: 'intel' }, { vendor: 'nvidia' }] }, video: hevc4k }),
+    ).toMatchObject({ method: 'cuda', guessed: true });
+    expect(go({ probe: null, hw: nvidia, setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }).method).toBe(
+      'cuda',
+    );
     expect(go({ probe: null, hw: nvidia, gpu: false, video: hevc4k }).method).toBe('none');
     expect(go({ probe: null, gpu: false, video: video('prores', 'yuv422p10le', 1920, 1080) }).method).toBe('none');
     expect(go({ probe: null, video: video('h264', 'yuv420p', 1920, 1080) }).use).toBe('builtin');
@@ -93,8 +178,12 @@ describe('decide', () => {
   });
 
   it('forces native with the ffmpeg setting, even for WebCodecs-friendly video', () => {
-    expect(go({ setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) }))
-      .toEqual({ use: 'native', method: 'd3d11va', guessed: false, reason: 'setting: ffmpeg' });
+    expect(go({ setting: 'ffmpeg', video: video('h264', 'yuv420p', 1920, 1080) })).toEqual({
+      use: 'native',
+      method: 'd3d11va',
+      guessed: false,
+      reason: 'setting: ffmpeg',
+    });
   });
 
   it('guesses the vendor method with the ffmpeg setting and no GPU test yet', () => {
@@ -104,13 +193,21 @@ describe('decide', () => {
 
   it('takes the first comfortable method from the probe', () => {
     const d = go({ video: video('hevc', 'yuv420p10le', 1920, 1080), transport: 'stream' });
-    expect(d).toEqual({ use: 'native', method: 'd3d11va', reason: 'hevc/10/1080: ffmpeg d3d11va ~110 fps (probe hevc/10/1080)' });
+    expect(d).toEqual({
+      use: 'native',
+      method: 'd3d11va',
+      reason: 'hevc/10/1080: ffmpeg d3d11va ~110 fps (probe hevc/10/1080)',
+    });
     expect(go({ video: hevc4k }).method).toBe('dxva2');
   });
 
   it('names the transport cap when frames are scaled down for the editor', () => {
-    expect(go({ video: hevc4k }).reason).toMatch(/~48 fps \(probe hevc\/10\/2160, capped by sending 1080p frames to the editor\)$/);
-    expect(go({ video: hevc4k, maxHeight: 2160, transport: 'stream' }).reason).toMatch(/~32 fps .*capped by sending 2160p frames/);
+    expect(go({ video: hevc4k }).reason).toMatch(
+      /~48 fps \(probe hevc\/10\/2160, capped by sending 1080p frames to the editor\)$/,
+    );
+    expect(go({ video: hevc4k, maxHeight: 2160, transport: 'stream' }).reason).toMatch(
+      /~32 fps .*capped by sending 2160p frames/,
+    );
   });
 
   it('falls back to the CPU when the GPU paths are too slow for 60 fps', () => {
@@ -119,11 +216,19 @@ describe('decide', () => {
 
   it('says why it could not estimate', () => {
     expect(go({ gpu: false, video: hevc4k }).reason).toBe('hevc/10/2160: ffmpeg (gpuDecoding off)');
-    expect(go({ probe: null, video: hevc4k }).reason).toBe("hevc/10/2160: ffmpeg (GPU test not run yet: ffmpeg's own pick)");
-    expect(go({ probe: null, hw: { os: 'win32', gpus: [{ vendor: 'amd' }] }, video: hevc4k }))
-      .toMatchObject({ method: 'd3d11va', guessed: true, reason: 'hevc/10/2160: ffmpeg (GPU test not run yet: d3d11va for this GPU)' });
-    expect(go({ probe: { results: {} }, video: hevc4k }))
-      .toMatchObject({ method: 'none', guessed: false, reason: 'hevc/10/2160: ffmpeg (hevc/10/2160 not probed)' });
+    expect(go({ probe: null, video: hevc4k }).reason).toBe(
+      "hevc/10/2160: ffmpeg (GPU test not run yet: ffmpeg's own pick)",
+    );
+    expect(go({ probe: null, hw: { os: 'win32', gpus: [{ vendor: 'amd' }] }, video: hevc4k })).toMatchObject({
+      method: 'd3d11va',
+      guessed: true,
+      reason: 'hevc/10/2160: ffmpeg (GPU test not run yet: d3d11va for this GPU)',
+    });
+    expect(go({ probe: { results: {} }, video: hevc4k })).toMatchObject({
+      method: 'none',
+      guessed: false,
+      reason: 'hevc/10/2160: ffmpeg (hevc/10/2160 not probed)',
+    });
   });
 });
 
@@ -141,7 +246,11 @@ describe('probeEntry', () => {
     const hd = probeEntry(probe, video('hevc', 'yuv420p10le', 1280, 720));
     expect(hd).toMatchObject({ cls: 'hevc/10/1080', from: 'hevc/10/1080' });
     expect(hd?.scale).toBeCloseTo((1920 * 1080) / (1280 * 720));
-    expect(probeEntry(probe, video('av1', 'yuv420p10le', 1920, 1080))).toMatchObject({ cls: 'av1/10/1080', from: 'av1/8/2160', scale: 4 });
+    expect(probeEntry(probe, video('av1', 'yuv420p10le', 1920, 1080))).toMatchObject({
+      cls: 'av1/10/1080',
+      from: 'av1/8/2160',
+      scale: 4,
+    });
   });
 
   it('measures intermediate codecs against ProRes', () => {
@@ -159,23 +268,61 @@ describe('nativeEstimate', () => {
   });
 
   it('keeps an earlier method unless a later one is 1.3x faster', () => {
-    const record: ProbeRecord = { results: { 'hevc/8/1080': { method: 'a', tried: tried([['a', 50], ['b', 60], ['c', 70]]) } } };
+    const record: ProbeRecord = {
+      results: {
+        'hevc/8/1080': {
+          method: 'a',
+          tried: tried([
+            ['a', 50],
+            ['b', 60],
+            ['c', 70],
+          ]),
+        },
+      },
+    };
     expect(nativeEstimate(record, video('hevc', 'yuv420p', 1920, 1080, 60))?.method).toBe('c');
-    const close: ProbeRecord = { results: { 'hevc/8/1080': { method: 'a', tried: tried([['a', 50], ['b', 60]]) } } };
+    const close: ProbeRecord = {
+      results: {
+        'hevc/8/1080': {
+          method: 'a',
+          tried: tried([
+            ['a', 50],
+            ['b', 60],
+          ]),
+        },
+      },
+    };
     expect(nativeEstimate(close, video('hevc', 'yuv420p', 1920, 1080, 60))?.method).toBe('a');
   });
 
   it('scales by pixels from the nearest class', () => {
-    expect(nativeEstimate(probe, video('hevc', 'yuv420p10le', 2560, 1440))).toMatchObject({ fps: 62, method: 'd3d11va', from: 'hevc/10/1080' });
+    expect(nativeEstimate(probe, video('hevc', 'yuv420p10le', 2560, 1440))).toMatchObject({
+      fps: 62,
+      method: 'd3d11va',
+      from: 'hevc/10/1080',
+    });
     expect(nativeEstimate(probe, video('hevc', 'yuv420p', 1920, 1080))).not.toBeNull();
     expect(nativeEstimate(probe, video('dnxhd', 'yuv422p10le', 1920, 1080))?.method).toBe('none');
   });
 
   describe('with the bit rate of the file', () => {
     const light: ProbeRecord = {
-      results: { 'hevc/10/2160': { method: 'qsv', bpp: 0.004, tried: tried([['d3d11va', 55], ['qsv', 100], ['none', 250]]) } },
+      results: {
+        'hevc/10/2160': {
+          method: 'qsv',
+          bpp: 0.004,
+          tried: tried([
+            ['d3d11va', 55],
+            ['qsv', 100],
+            ['none', 250],
+          ]),
+        },
+      },
     };
-    const heavy4k = (bitRate: number, fps = 30): VideoInfo => ({ ...video('hevc', 'yuv420p10le', 3840, 2160, fps), bitRate });
+    const heavy4k = (bitRate: number, fps = 30): VideoInfo => ({
+      ...video('hevc', 'yuv420p10le', 3840, 2160, fps),
+      bitRate,
+    });
 
     it('slows software estimates for a file heavier than the test clip, and leaves GPU ones alone', () => {
       expect(nativeEstimate(light, heavy4k(12e6), false)).toMatchObject({ method: 'none', fps: 79 });
@@ -188,7 +335,17 @@ describe('nativeEstimate', () => {
 
     it('keeps the earlier method when a later one is not 1.3x faster', () => {
       const close: ProbeRecord = {
-        results: { 'h264/8/2160': { method: 'd3d11va', bpp: 0.006, tried: tried([['d3d11va', 50], ['dxva2', 58], ['none', 150]]) } },
+        results: {
+          'h264/8/2160': {
+            method: 'd3d11va',
+            bpp: 0.006,
+            tried: tried([
+              ['d3d11va', 50],
+              ['dxva2', 58],
+              ['none', 150],
+            ]),
+          },
+        },
       };
       expect(nativeEstimate(close, { ...video('h264', 'yuv420p', 3840, 2160), bitRate: 18e6 })?.method).toBe('d3d11va');
     });
@@ -207,7 +364,17 @@ describe('nativeEstimate', () => {
 describe('defaultMethod and vendorMethod', () => {
   it('picks the most common 1080 method, swapping qsv for its fallback', () => {
     expect(defaultMethod(probe)).toBe('d3d11va');
-    const qsvOnly: ProbeRecord = { results: { 'vp9/8/1080': { method: 'qsv', tried: tried([['qsv', 118], ['none', 1262]]) } } };
+    const qsvOnly: ProbeRecord = {
+      results: {
+        'vp9/8/1080': {
+          method: 'qsv',
+          tried: tried([
+            ['qsv', 118],
+            ['none', 1262],
+          ]),
+        },
+      },
+    };
     expect(defaultMethod(qsvOnly)).toBe('none');
   });
 
@@ -279,7 +446,9 @@ describe('built-in speed records', () => {
     expect(speeds).toEqual({ 'hevc/10/2160': { ratio: 0.5, n: 1, at: 1 } });
     speeds = recordSpeed(speeds, { ...sample, ratio: 1 }, 2);
     expect(speeds['hevc/10/2160']).toEqual({ ratio: 0.65, n: 2, at: 2 });
-    expect(recordSpeed({ 'hevc/10/2160': { ratio: 1, n: 1000, at: 0 } }, { ...sample, ratio: 1 }, 3)['hevc/10/2160']?.n).toBe(1000);
+    expect(
+      recordSpeed({ 'hevc/10/2160': { ratio: 1, n: 1000, at: 0 } }, { ...sample, ratio: 1 }, 3)['hevc/10/2160']?.n,
+    ).toBe(1000);
   });
 
   it('counts real time as at least 1 and ignores empty samples', () => {
@@ -296,7 +465,10 @@ describe('built-in speed records', () => {
   });
 
   it('reads a speed back by class', () => {
-    const speeds: SpeedTable = { 'hevc/10/2160': { ratio: 0.8, n: 3, at: 0 }, 'h264/8/1080': { ratio: 2, n: 0, at: 0 } };
+    const speeds: SpeedTable = {
+      'hevc/10/2160': { ratio: 0.8, n: 3, at: 0 },
+      'h264/8/1080': { ratio: 2, n: 0, at: 0 },
+    };
     expect(builtinSpeed(speeds, hevc4k)).toBe(0.8);
     expect(builtinSpeed(speeds, video('h264', 'yuv420p', 1920, 1080))).toBeNull();
     expect(builtinSpeed(null, hevc4k)).toBeNull();
@@ -340,7 +512,9 @@ describe('native failure cache', () => {
     expect(failedBefore(list, 'a.mkv', st, '1.2.3', 1000 + FAILED_TTL_MS - 1)).toBe(true);
     expect(failedBefore(list, 'a.mkv', st, '1.2.3', 1000 + FAILED_TTL_MS)).toBe(false);
     expect(failedBefore(list, 'a.mkv', st, '1.2.4', 2000)).toBe(false);
-    expect(failedBefore({ 'a.mkv': { size: 10, mtime: 5, at: 1000, error: '' } }, 'a.mkv', st, '1.2.3', 2000)).toBe(false);
+    expect(failedBefore({ 'a.mkv': { size: 10, mtime: 5, at: 1000, error: '' } }, 'a.mkv', st, '1.2.3', 2000)).toBe(
+      false,
+    );
   });
 
   it('truncates errors and keeps the 100 newest', () => {

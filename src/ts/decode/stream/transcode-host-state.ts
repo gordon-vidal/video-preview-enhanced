@@ -20,9 +20,14 @@ export class TranscodeHostState {
   cpuSharpActive = 0;
   readonly cpuSharpQueue: CpuSharpJob[] = [];
 
-  constructor(readonly maxFills: number = MAX_FILLS, readonly maxCpuSharp: number = MAX_CPU_SHARP) {}
+  constructor(
+    readonly maxFills: number = MAX_FILLS,
+    readonly maxCpuSharp: number = MAX_CPU_SHARP,
+  ) {}
 
-  nextEncode(): number { return ++this.encodeSeq; }
+  nextEncode(): number {
+    return ++this.encodeSeq;
+  }
 
   /** The tone-mappers that failed on this ffmpeg installation (one set per located tools object). */
   badTonemapFor(tools: unknown): Set<string> {
@@ -42,7 +47,9 @@ export class TranscodeHostState {
     return true;
   }
 
-  endFill(): void { this.fillsRunning = Math.max(0, this.fillsRunning - 1); }
+  endFill(): void {
+    this.fillsRunning = Math.max(0, this.fillsRunning - 1);
+  }
 
   queueCpuSharp(job: CpuSharpJob): void {
     this.cpuSharpQueue.push(job);

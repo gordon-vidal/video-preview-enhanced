@@ -10,7 +10,9 @@ export interface KeyRouting {
 export function bindPlayerKeys(onCommand: (action: string) => void = () => {}): KeyRouting {
   const dispatched: string[] = [];
   const reachedDocument: string[] = [];
-  const onDocumentKey = (event: KeyboardEvent): void => { reachedDocument.push(event.key); };
+  const onDocumentKey = (event: KeyboardEvent): void => {
+    reachedDocument.push(event.key);
+  };
   document.addEventListener('keydown', onDocumentKey);
   const adapter = new DesktopInputAdapter();
   adapter.bindKeyboard(document, {

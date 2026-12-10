@@ -5,7 +5,9 @@ export const MAX_URL = 4096;
 export const RECENT_KEY = 'videoPreviewEnhanced.recentUrls';
 export const MAX_RECENT = 10;
 
-export type UrlCheck = { readonly url: string; readonly error?: undefined } | { readonly url?: undefined; readonly error: string };
+export type UrlCheck =
+  | { readonly url: string; readonly error?: undefined }
+  | { readonly url?: undefined; readonly error: string };
 
 /** The slice of a VS Code Memento the recent-URL list needs. */
 export interface RecentStore {
@@ -46,10 +48,16 @@ export function checkUrl(text: unknown): UrlCheck {
   if (s.length > MAX_URL) return { error: `The URL is longer than ${MAX_URL} characters` };
   if (/[\s\u0000-\u001f\u007f]/.test(s)) return { error: 'The URL contains spaces or control characters' };
   let u: URL;
-  try { u = new URL(s); } catch { return { error: 'Not a valid URL (it should look like https://example.com/video.mp4)' }; }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: `Only http:// and https:// URLs can be opened (not ${u.protocol.replace(/:$/, '')}:)` };
+  try {
+    u = new URL(s);
+  } catch {
+    return { error: 'Not a valid URL (it should look like https://example.com/video.mp4)' };
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:')
+    return { error: `Only http:// and https:// URLs can be opened (not ${u.protocol.replace(/:$/, '')}:)` };
   if (!u.hostname) return { error: 'The URL has no host name' };
-  if (u.username || u.password) return { error: 'URLs with a user name or password (user:pass@host) are not supported' };
+  if (u.username || u.password)
+    return { error: 'URLs with a user name or password (user:pass@host) are not supported' };
   u.hash = '';
   return { url: u.href };
 }
@@ -59,7 +67,9 @@ export function redact(url: string): string {
   try {
     const u = new URL(url);
     return `${u.protocol}//${u.host}${u.pathname}${u.search ? '?…' : ''}`;
-  } catch { return '(bad URL)'; }
+  } catch {
+    return '(bad URL)';
+  }
 }
 
 export function displayName(url: string): string {
@@ -69,11 +79,17 @@ export function displayName(url: string): string {
     let name = last ? decodeURIComponent(last) : u.host;
     if (name.length > 60) name = `${name.slice(0, 57)}…`;
     return name || u.host;
-  } catch { return 'video'; }
+  } catch {
+    return 'video';
+  }
 }
 
 export function hostOf(url: string): string {
-  try { return new URL(url).host; } catch { return ''; }
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
 }
 
 export function recentUrls(state: RecentStore | null | undefined): string[] {
@@ -110,8 +126,20 @@ export function closedError(): NetError {
 }
 
 export function httpError(status: number, url: string): NetError {
-  const why = status === 404 ? 'not found' : status === 410 ? 'gone' : status === 401 || status === 403 ? 'access denied: the link may have expired or need a login'
-    : status === 416 ? 'range not satisfiable' : status === 429 ? 'too many requests' : status >= 500 ? 'server error' : 'unexpected answer';
+  const why =
+    status === 404
+      ? 'not found'
+      : status === 410
+        ? 'gone'
+        : status === 401 || status === 403
+          ? 'access denied: the link may have expired or need a login'
+          : status === 416
+            ? 'range not satisfiable'
+            : status === 429
+              ? 'too many requests'
+              : status >= 500
+                ? 'server error'
+                : 'unexpected answer';
   const e: NetError = new Error(`${redact(url)}: ${why} (HTTP ${status})`);
   e.status = status;
   return e;
