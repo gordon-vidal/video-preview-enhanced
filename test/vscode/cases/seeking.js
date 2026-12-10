@@ -138,13 +138,13 @@ module.exports = [{
               const x = sx + sw * frac;
               const y = sy + sh / 2;
               P.dom('pointermove', x, y, { target: 'seek' });
-              const hv = await P.waitState((s) => s.tip && !s.tip.hidden && /#\d+/.test(s.tip.text || ''), { what: `hover tip at ${frac}` });
-              const m = /#(\d+)/.exec(hv.tip.text);
+              const hv = await P.waitState((s) => s.tip && !s.tip.hidden && /· f\d+/.test(s.tip.text || ''), { what: `hover tip at ${frac}` });
+              const m = /· f(\d+)/.exec(hv.tip.text);
               ok(m, `tip "${hv.tip.text}" has frame number`);
               const want = Number(m[1]);
               P.dom('pointerdown', x, y, { target: 'seek' });
               P.dom('pointerup', x, y, { target: 'seek' });
-              await P.expectFrame(want, `click at ${frac} matches tip #${want}`, 15000);
+              await P.expectFrame(want, `click at ${frac} matches tip f${want}`, 15000);
               const landed = await P.state();
               ok(landed.seekValue === want, `slider value ${landed.seekValue} matches tip frame ${want}`);
             }
