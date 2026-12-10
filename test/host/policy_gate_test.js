@@ -85,6 +85,64 @@ assert.equal(pc.gateVerdict(holdout, []).pass, false, 'a holdout/tamper finding 
 assert.ok(pc.gateVerdict(holdout, []).reasons.some((r) => /^tamper/.test(r)));
 assert.equal(pc.gateVerdict({ ...auto, tier: 'mystery' }, []).pass, false, 'an unknown tier fails closed');
 
+// diff shape: tests may not lose assertions or gain skip/only, and a test port never rides along with production edits
+const patched = (p, status, ...lines) => ({ path: p, status, patch: lines.join('\n') });
+const shape = (...files) => pc.classifyDiff(files, {}, policy);
+const weakened = (c) => c.gates.filter((g) => g.rule === 'test-weakening');
+for (const line of ["+  it.skip('seeks', () => {", "+  test.only('seeks', () => {", "+describe.skip('bar', () => {", "+  xit('seeks', () => {", "+  xdescribe('bar', () => {", "+  R.skip('hdr', 'no media');"]) {
+  const c = shape(patched('test/engine/seek_test.js', 'M', line));
+  assert.equal(c.tier, 'humanGate', `adding ${line}`);
+  assert.match(weakened(c)[0].detail, /^test assertion removed or skipped: 1 skip\/only added/);
+}
+assert.equal(shape(patched('ui/test/controls.test.ts', 'M', "+  it.only('x', () => {")).tier, 'humanGate', 'ui/test is a test path');
+assert.equal(shape(patched('test/engine/seek_test.js', 'M', "-  it.skip('seeks', () => {", "+  it('seeks', () => {")).tier, 'auto', 'removing a skip is fine');
+const moved2 = shape(
+  patched('test/engine/a_test.js', 'M', '-assert.equal(frame, 12);', '-assert.ok(done);'),
+  patched('test/engine/b_test.js', 'M', '+assert.ok(true);', '+assert.ok(true);', '+assert.ok(true);'),
+);
+assert.equal(moved2.tier, 'humanGate', 'assertions lost in file A are not paid for by dummies in file B');
+assert.deepEqual(weakened(moved2).map((g) => [g.path, g.detail]), [['test/engine/a_test.js', 'test assertion removed or skipped: 2 net assertion(s) removed in this file']]);
+assert.equal(shape(patched('test/vitest/seek.test.ts', 'M', '-  expect.soft(frame).toBe(12);')).tier, 'humanGate', 'expect.soft counts as an assertion');
+assert.equal(shape(patched('test/engine/a_test.js', 'M', '-assert.equal(frame, 12);', '+assert.equal(frame, 13);', '+assert.ok(done);')).tier, 'auto', 'replacing and adding assertions in the same file');
+assert.equal(shape(patched('src/ts/foo.ts', 'M', '-assert(x);')).tier, 'auto', 'production asserts are not test assertions');
+
+const legacyGone = patched('test/host/foo_test.js', 'D', '-assert.equal(foo(1), 2);', '-assert.deepEqual(foo([]), []);');
+const vitestAdded = patched('test/vitest/foo.test.ts', 'A', "+it('foo', () => {", '+  expect(foo(1)).toBe(2);', '+  expect(foo([])).toEqual([]);', '+});');
+assert.equal(shape(legacyGone, vitestAdded).tier, 'auto', 'a pure test port lands alone');
+const thin = shape(legacyGone, patched('test/vitest/foo.test.ts', 'A', '+  expect(foo(1)).toBe(2);'));
+assert.equal(thin.tier, 'humanGate', 'a port that drops assertions needs a human');
+assert.match(weakened(thin)[0].detail, /1 assertion\(s\) of deleted legacy tests not re-added in the port target/);
+assert.equal(shape(legacyGone, patched('test/engine/b_test.js', 'M', '+assert.ok(1);', '+assert.ok(1);')).tier, 'humanGate', 'only the port target re-adds a deleted legacy test');
+assert.equal(shape(patched('test/engine/old_test.js', 'D', '-assert.ok(x);')).tier, 'humanGate', 'deleting another test file loses its assertions');
+const bundled = shape(legacyGone, vitestAdded, patched('src/ts/foo.ts', 'M', '-  return 1;', '+  return 2;'));
+assert.equal(bundled.tier, 'humanGate', 'a test port bundled with a production edit needs a human');
+assert.deepEqual(bundled.gates.map((g) => [g.rule, g.detail]), [['one-kind-of-change', 'test port bundled with production edits; split into separate PRs (src/ts/foo.ts)']]);
+assert.match(land.refusals(bundled, {}, policy).join(), /--allow-human-gate/);
+for (const prod of ['media/engine.js', 'ui/src/Bar.svelte', 'apps/web/main.ts']) {
+  assert.ok(shape(legacyGone, vitestAdded, f(prod)).gates.some((g) => g.rule === 'one-kind-of-change'), `${prod} is production`);
+}
+const renamedPort = shape({ ...patched('test/vitest/foo.test.ts', 'R', '-assert.equal(a, 1);', '+expect(a).toBe(1);'), from: 'test/host/foo_test.js' }, f('src/ts/foo.ts'));
+assert.ok(renamedPort.gates.some((g) => g.rule === 'one-kind-of-change'), 'a port git reports as a rename is still a port');
+assert.equal(shape(f('test/host/foo_test.js', 'D'), f('src/ts/foo.ts')).tier, 'auto', 'deleting a test without a port is not a port');
+assert.equal(shape(vitestAdded, f('src/ts/foo.ts')).tier, 'auto', 'a new test with its feature is one kind of change');
+for (const to of ['src/ts/foo_test.js', 'test/host/foo_test.md', 'docs/foo_test.js']) {
+  const out = shape({ ...f(to, 'R'), from: 'test/host/foo_test.js' });
+  assert.equal(out.tier, 'humanGate', `renaming a test to ${to} loses its assertions`);
+  assert.match(weakened(out)[0].detail, /test file renamed out of the test paths/);
+}
+assert.equal(shape({ ...f('test/engine/seek2_test.js', 'R'), from: 'test/engine/seek_test.js' }).tier, 'auto', 'a rename within the test paths is fine');
+assert.equal(shape({ ...f('docs/a.md', 'R'), from: 'test/media/a.md' }).tier, 'auto', 'non-test files may move out of test/');
+const intoExisting = shape(legacyGone, patched('test/vitest/bar.test.ts', 'M', '+  expect(foo(1)).toBe(2);', '+  expect(foo([])).toEqual([]);'), f('src/ts/foo.ts'));
+assert.deepEqual(intoExisting.gates.map((g) => g.rule), ['one-kind-of-change'], 'a port pasted into an existing vitest file is still a port');
+assert.equal(shape(patched('test/vitest/bar.test.ts', 'M', '+  expect(x).toBe(1);'), f('src/ts/foo.ts')).tier, 'auto', 'growing a vitest file with its feature is one kind of change');
+for (const comment of ['+  // assert.equal(frame, 12);', '+  /* assert.equal(frame, 12); */', '+   * assert.equal(frame, 12);']) {
+  assert.equal(shape(patched('test/engine/a_test.js', 'M', '-  assert.equal(frame, 12);', comment)).tier, 'humanGate', `${comment} keeps no assertion`);
+}
+assert.equal(shape(patched('test/engine/a_test.js', 'M', '-  // assert.equal(frame, 12);')).tier, 'auto', 'deleting a commented-out assertion loses nothing');
+for (const line of ['-  P.expectFrame(12);', '-  clip.expectFrame(3, { tolerance: 0 });', '-  J.assertClose(a, b);']) {
+  assert.equal(shape(patched('test/engine/seek_test.js', 'M', line)).tier, 'humanGate', `${line} is an assertion`);
+}
+
 // CLI arguments and summary
 assert.deepEqual(gate.parseArgs(['--base', 'b', '--head', 'h'], { PR_LABELS: '["human-approved"]' }).labels, ['human-approved']);
 assert.throws(() => gate.parseArgs(['--base', 'b'], {}), /usage/);
@@ -149,6 +207,17 @@ try {
   const renameRun = run('feat/rename', []);
   assert.equal(renameRun.status, 0, `a pure rename (R100, 0/0) is not counted: ${renameRun.stdout}`);
   assert.match(renameRun.stdout, /\| Changed lines \| 0 counted/);
+
+  git('checkout', '-q', 'main');
+  write('test/engine/seek_test.js', "test('seeks', () => {\n  assert.equal(seek(12), 12);\n  assert.ok(done);\n});\n");
+  git('add', '-A');
+  git('commit', '-q', '-m', 'seek test');
+  git('checkout', '-q', '-b', 'feat/weaken');
+  write('test/engine/seek_test.js', "test('seeks', () => {\n  assert.ok(true);\n});\n");
+  git('commit', '-q', '-am', 'replace the seek check with a tautology');
+  const weakenRun = run('feat/weaken', []);
+  assert.equal(weakenRun.status, 1, `gatherDiff hands test patches to the classifier: ${weakenRun.stdout}`);
+  assert.match(weakenRun.stdout, /test\/engine\/seek_test\.js.*test assertion removed or skipped: 1 net assertion\(s\) removed/);
 
   git('checkout', '-q', '-b', 'feat/unicode', 'main');
   write('.github/workflows/\u00fc.yml', 'on: push\n');

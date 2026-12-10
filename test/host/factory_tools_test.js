@@ -145,6 +145,8 @@ try {
   assert.ok(checkPolicy.policyGlobs(policy).length > 0);
   assert.deepStrictEqual(checkPolicy.deadGlobs({ humanGate: { paths: ['tools/*.js', 'gone/**'], contentRules: [{ path: 'nope.js' }] }, autoVisual: ['ui/**'] },
     ['tools/land.js', 'ui/a.svelte']), ['gone/**', 'nope.js']);
+  assert.deepStrictEqual(checkPolicy.deadGlobs({ diffShape: { testPaths: ['test/**', 'gone/**'], testPort: { from: ['old/*.js'], to: ['test/*.ts'] }, productionPaths: ['src/**', 'lost/**'] } },
+    ['test/a.ts', 'src/b.js']), ['gone/**', 'old/*.js', 'lost/**'], 'diffShape globs fail closed too');
   assert.ok(land.globToRegExp('a/**/b.js').test('a/x/y/b.js') && !land.globToRegExp('a/*.js').test('a/x/b.js'));
   assert.deepStrictEqual(land.parseNameStatus('M\0a.js\0D\0b.js\0R100\0old.js\0new.js\0').map((x) => x.status + x.path), ['Ma.js', 'Db.js', 'Rnew.js']);
   const parsedLand = land.parseArgs(['b', '--dry-run', '--allow-human-gate']);

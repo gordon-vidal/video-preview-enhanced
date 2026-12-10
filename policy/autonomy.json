@@ -34,6 +34,11 @@
     ]
   },
   "sizeLimit": { "maxChangedLines": 1000, "excludePaths": ["**/package-lock.json"], "mechanicalTrailer": "Mechanical" },
+  "diffShape": {
+    "testPaths": ["test/**", "ui/test/**"],
+    "testPort": { "from": ["test/host/*.js"], "to": ["test/vitest/*.test.ts"] },
+    "productionPaths": ["src/**", "media/**", "ui/src/**", "apps/**"]
+  },
   "protectedTests": ["test/vscode/journeys/**", "test/twin/specs/**", "test/twin/parity-ledger.json"],
   "autoVisual": ["ui/src/**", "media/*.css"]
 }
