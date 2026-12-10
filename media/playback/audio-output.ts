@@ -256,10 +256,14 @@ export class AudioOutput implements TimeSource {
     if (!preserveSources) this.stop();
     const ctx = this.context;
     const audioT = ctx ? ctx.currentTime + (at - this.clock.now()) / 1000 : 0;
-    this.anchor = { mediaT, audioT, rate, ownsClock: this.master(rate) };
+    this.anchor = {
+      mediaT,
+      audioT: this.unheld.reanchor(this.sources.size > 0, this.anchor, mediaT, audioT),
+      rate,
+      ownsClock: this.master(rate),
+    };
     this.segment = null;
     this.stretchCursor = Math.max(mediaT, this.heard);
-    this.unheld.reset();
     this.endHold();
   }
 
@@ -290,12 +294,21 @@ export class AudioOutput implements TimeSource {
 
   /** Fades out every voice; what was heard up to the end of the fade bounds the next start. */
   stop(): void {
-    this.stopSources(this.context?.state === 'running' && !this.disposed);
+    this.stopSources(
+      this.context?.state === 'running' && !this.disposed,
+      this.unheld.playsOut({
+        playing: this.host.playing(),
+        nextWhen: this.nextWhen,
+        currentTime: this.context?.currentTime ?? 0,
+      }),
+    );
   }
 
-  private stopSources(fade: boolean): void {
+  /** `playOut`: the voices end by themselves then (unheld.playsOut) instead of fading now. */
+  private stopSources(fade: boolean, playOut: number | null = null): void {
     const ctx = this.context;
-    const at = ctx ? ctx.currentTime + (fade && this.sink ? this.sink.renderAhead : 0) : 0;
+    const at =
+      fade && playOut !== null ? playOut : ctx ? ctx.currentTime + (fade && this.sink ? this.sink.renderAhead : 0) : 0;
     const anchor = this.anchor;
     if (ctx && anchor && (this.sources.size || this.fading.size)) {
       // The fade is planned past what the audio thread may have rendered already, so its end is what was heard.
@@ -305,7 +318,7 @@ export class AudioOutput implements TimeSource {
     for (const voice of this.sources) {
       bestEffort(() => {
         if (fade) {
-          voice.fadeOut(FADE_S, at);
+          if (playOut === null) voice.fadeOut(FADE_S, at);
           this.fading.add(voice);
         } else voice.stop();
       });

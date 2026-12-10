@@ -30,13 +30,14 @@ export interface UnheldTick {
 }
 
 /**
- * Sound whose clock never waits for it (a Compare follower's) starts on the clock once the watermark is queued. Else, so
- * that no piece that only just made it fades in and out alone, it starts `lag` behind (shifting its anchor), enough that
- * the lowest lead in STEADY_MS would have kept STEADY_S queued, up to MAX_LAG_S; back on the clock after SHED_S ahead.
+ * Sound whose clock never waits for it (a Compare follower's) starts on the clock at the watermark, else late, once
+ * STEADY_S is queued there: enough that the lowest lead in STEADY_MS kept STEADY_S queued, and MAX_LAG_S at once after
+ * it ran dry; on the clock again after SHED_S ahead. Late voices outlive re-anchors and ends.
  */
 export class UnheldStart {
   private readonly leads: { ms: number; lead: number }[] = [];
   private since: number | null = null;
+  private started = false;
   lag = 0;
 
   constructor(private readonly stop: () => void) {}
@@ -44,35 +45,50 @@ export class UnheldStart {
   reset(): void {
     this.leads.length = 0;
     this.since = null;
+    this.started = false;
     this.lag = 0;
+  }
+
+  reanchor(sounding: boolean, from: { mediaT: number; audioT: number } | null, mediaT: number, audioT: number): number {
+    if (sounding && this.lag && from) return from.audioT + (mediaT - from.mediaT);
+    this.reset();
+    return audioT;
+  }
+
+  playsOut(o: { playing: boolean; nextWhen: number | null; currentTime: number }): number | null {
+    if (!this.lag || o.playing || o.nextWhen === null) return null;
+    return o.nextWhen <= o.currentTime + this.lag + JOIN_S ? o.nextWhen : null;
   }
 
   /** Where scheduling goes on from, or null for no sound this tick (silent, or `stop`ped to go back on the clock). */
   step(chunks: readonly PcmChunk[], tick: UnheldTick, anchor: { audioT: number }, nowMs: number): number | null {
+    const lowest = this.lowestLead(chunks, tick, nowMs);
     if (tick.sounding) {
-      if (!this.lag || this.lowestLead(chunks, tick, nowMs) < SHED_S) return Math.max(tick.now - this.lag, tick.heard);
+      if (!this.lag || lowest < SHED_S) return Math.max(tick.now - this.lag, tick.heard);
       this.stop();
       anchor.audioT -= this.lag;
       this.lag = 0;
+      this.started = false;
       return null;
     }
-    const lag = this.lagFor(chunks, tick, nowMs);
+    const lag = this.lagFor(chunks, tick, lowest);
     if (lag === null) return null;
     anchor.audioT += lag - this.lag;
-    this.reset();
     this.lag = lag;
+    this.started = true;
     return Math.max(tick.now - lag, tick.heard);
   }
 
-  private lagFor(chunks: readonly PcmChunk[], tick: UnheldTick, nowMs: number): number | null {
+  private lagFor(chunks: readonly PcmChunk[], tick: UnheldTick, lowest: number): number | null {
     const from = Math.max(tick.now, tick.heard);
     const next = chunks.find((c) => !c.src && c.t + c.dur > from + 1e-9);
     const at = next ? Math.max(from, next.t) : from;
     const end = next ? contiguousEnd(chunks, at) : from;
     if (end - at >= tick.need(at) - 1e-9) return 0;
-    const lag = Math.max(0, STEADY_S - this.lowestLead(chunks, tick, nowMs));
-    const start = tick.now - lag;
-    return lag > MAX_LAG_S || start < tick.heard || contiguousEnd(chunks, start) <= start + 1e-9 ? null : lag;
+    if (lowest === -Infinity && !this.started) return null;
+    const lag = this.started ? MAX_LAG_S : Math.min(MAX_LAG_S, Math.max(0, STEADY_S - lowest));
+    const start = Math.max(tick.now - lag, tick.heard);
+    return contiguousEnd(chunks, start) - start >= STEADY_S - 1e-9 ? lag : null;
   }
 
   private lowestLead(chunks: readonly PcmChunk[], tick: UnheldTick, nowMs: number): number {
