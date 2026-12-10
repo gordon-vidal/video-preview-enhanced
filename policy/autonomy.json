@@ -20,6 +20,8 @@
       "tools/verify-fast.js",
       "test/host/verify_fast_test.js",
       "tools/premerge.js",
+      "config/eslint.config.cjs",
+      "config/eslint-statement-budget.cjs",
       "test/vscode/journeys/**",
       "test/twin/specs/**",
       "test/twin/parity-ledger.json"

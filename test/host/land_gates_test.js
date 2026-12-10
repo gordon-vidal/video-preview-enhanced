@@ -94,6 +94,22 @@ for (const odd of ['null', '[]', '3', '"x"']) {
 }
 assert.equal(ceil(base, null).tier, 'humanGate', 'a null ceiling file fails closed instead of crashing');
 
+// ESLint bulk suppressions ({file: {rule: {count}}}): pruning and lowering counts is the ratchet, anything else needs the maintainer
+const supFile = 'config/eslint-suppressions.json';
+const sup = (before, after) => cls(f(supFile, 'M', { before: ceilings(before), after: ceilings(after) })).tier;
+const supBase = { 'media/engine.js': { complexity: { count: 3 }, 'max-depth': { count: 1 } }, 'src/a.js': { complexity: { count: 2 } } };
+assert.equal(sup(supBase, { ...supBase, 'src/new.js': { complexity: { count: 1 } } }), 'humanGate', 'a new suppressed file');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 2 }, 'max-params': { count: 1 } } }), 'humanGate', 'a new rule under an existing file');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 3 } } }), 'humanGate', 'a raised count');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: '3' } } }), 'humanGate', 'a string count is malformed');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: {} } }), 'humanGate', 'a missing count is malformed');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': 5 }), 'humanGate', 'nested to flat');
+assert.equal(sup({ ...supBase, 'src/a.js': 5 }, supBase), 'humanGate', 'flat to nested');
+assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 1 } } }), 'auto', 'a lowered count');
+assert.equal(sup(supBase, { 'media/engine.js': supBase['media/engine.js'] }), 'auto', 'a pruned file');
+assert.equal(sup(supBase, { ...supBase, 'media/engine.js': { complexity: { count: 3 } } }), 'auto', 'a pruned rule');
+for (const p of ['config/eslint.config.cjs', 'config/eslint-statement-budget.cjs']) assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
+
 // frozen-file allowlist: an agent can only shrink it; adding an entry (legacy JS/.d.ts exception) needs the maintainer
 const allow = (before, after) => cls(f('tools/legacy-js-allowlist.json', 'M', { before: JSON.stringify(before), after: JSON.stringify(after) }));
 const frozen = { js: ['media/a.js', 'media/b.js'], dts: ['src/a.d.ts'] };
