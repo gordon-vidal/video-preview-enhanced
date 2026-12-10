@@ -572,16 +572,18 @@ function applyRevalidatesPrBranches() {
 // git worktree remove deletes ignored files silently: only build output and caches may go with a worktree.
 function ignoredFiles() {
   for (const yes of ['node_modules/', 'ui/node_modules/', 'dist/', 'media/dist/', 'out/', 'test/out/', '.vitest-cache/', 'tools/hero-gif/.cache/',
-    '.claude/skills/', '.claude/skills', '.githooks/post-merge', 'src/activation/', 'src/viewer/page-html.js', 'npmci.log', 'test/media/tracks/']) {
+    '.githooks/post-merge', 'src/activation/', 'src/viewer/page-html.js', 'npmci.log', 'test/media/tracks/']) {
     assert.strictEqual(gc.isDisposable(yes), true, yes);
   }
-  for (const no of ['.notes/', '.notes/notes.md', 'review.local.json', '.claude/settings.local.json', '.worktrees/', 'src/notes.md', 'distill.md']) {
+  for (const no of ['.notes/', '.notes/notes.md', 'review.local.json', '.claude/settings.local.json', '.worktrees/', 'src/notes.md', 'distill.md', '.claude/skills/']) {
     assert.strictEqual(gc.isDisposable(no), false, no);
   }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-ignored-'));
   try {
     const repo = makeRepo(root);
-    commit(repo, '.gitignore', 'node_modules/\ndist/\n*.log\n.notes/\n');
+    commit(repo, '.gitignore', 'node_modules/\ndist/\n*.log\n.notes/\n.claude/skills\n');
+    fs.mkdirSync(path.join(repo, '.claude'));
+    commit(repo, '.claude/settings.json', '{}');
     const add = (name, files) => {
       const wt = path.join(root, `w-${name}`);
       git(repo, 'worktree', 'add', '-q', '-b', `fix/${name}`, wt);
@@ -594,11 +596,17 @@ function ignoredFiles() {
     const build = add('build', ['node_modules/x/index.js', 'dist/out.js', 'npm.log']);
     const notes = add('notes', ['node_modules/x/index.js', '.notes/notes.md']);
     const late = add('late', ['dist/out.js']);
+    const skillsReal = add('skills-real', ['.claude/skills/mine/SKILL.md']);
+    const skillsLink = add('skills-link', []);
+    fs.mkdirSync(path.join(skillsLink, '.agents', 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(skillsLink, '.claude'), { recursive: true });
+    fs.symlinkSync(path.join(skillsLink, '.agents', 'skills'), path.join(skillsLink, '.claude', 'skills'), 'junction');
 
     const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
     assert.deepStrictEqual(p.errors, []);
     const wtOf = (branch) => p.worktrees.find((w) => w.branch === branch);
-    assert.deepStrictEqual([wtOf('fix/build').action, wtOf('fix/late').action], ['remove', 'remove']);
+    assert.deepStrictEqual([wtOf('fix/build').action, wtOf('fix/late').action, wtOf('fix/skills-link').action], ['remove', 'remove', 'remove']);
+    assert.deepStrictEqual(wtOf('fix/skills-real'), { ...wtOf('fix/skills-real'), action: 'skip', reason: 'holds ignored files that are not build output: .claude/skills/' });
     assert.deepStrictEqual(wtOf('fix/notes'), { ...wtOf('fix/notes'), action: 'skip', reason: 'holds ignored files that are not build output: .notes/' });
     assert.strictEqual(p.branches.find((b) => b.name === 'fix/notes').action, 'skip', 'its branch stays with it');
 
@@ -612,6 +620,7 @@ function ignoredFiles() {
     assert.ok(!fs.existsSync(build), 'a worktree with only build output is removed');
     assert.strictEqual(fs.readFileSync(path.join(late, '.notes', 'late.md'), 'utf8'), 'written after planning');
     assert.ok(fs.existsSync(path.join(notes, '.notes', 'notes.md')));
+    assert.ok(fs.existsSync(path.join(skillsReal, '.claude', 'skills', 'mine', 'SKILL.md')), 'a real .claude/skills folder keeps its worktree');
   } finally {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }

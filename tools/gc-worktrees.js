@@ -11,7 +11,7 @@ const DEFAULT_GRACE_HOURS = 2;
 const HOUR_MS = 3600 * 1000;
 // `git worktree remove` deletes ignored files without asking; only these regenerable outputs may go with it.
 const DISPOSABLE_DIR_NAMES = new Set(['node_modules', 'dist', 'out', 'coverage', '.cache', '.vitest-cache', '.vitest-attachments', '__screenshots__', '__pycache__', '.vscode-test', '.code']);
-const DISPOSABLE_PATHS = [/^\.claude\/skills\/?$/, /^\.githooks\//, /^src\/.*(\.js|\/)$/, /^test\/media\//, /^build\/libav\/dist_/, /^\.lfs-ids$/, /\.(log|vsix)$/, /(^|\/)(\.DS_Store|Thumbs\.db)$/];
+const DISPOSABLE_PATHS = [/^\.githooks\//, /^src\/.*(\.js|\/)$/, /^test\/media\//, /^build\/libav\/dist_/, /^\.lfs-ids$/, /\.(log|vsix)$/, /(^|\/)(\.DS_Store|Thumbs\.db)$/];
 
 // checkJs: start
 /**
@@ -467,7 +467,16 @@ function containingHead(cwd, commit, heads, run = gitRun) {
 function keptIgnoredFiles(wtPath, run = gitRun) {
   const r = run(wtPath, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
   if (r.status !== 0) throw new Error((r.stderr || `git ls-files exited ${r.status}`).trim());
-  return r.stdout.split('\0').filter(Boolean).filter((entry) => !isDisposable(entry));
+  return r.stdout.split('\0').filter(Boolean).filter((entry) => !isDisposable(entry) && !isSkillsLink(wtPath, entry));
+}
+
+/**
+ * `.claude/skills` is disposable only as the link tools/link-skills.js makes; a real folder holds local skill edits.
+ * @param {string} wtPath @param {string} entry @returns {boolean}
+ */
+function isSkillsLink(wtPath, entry) {
+  if (!/^\.claude\/skills\/?$/.test(entry)) return false;
+  try { return fs.lstatSync(path.join(wtPath, '.claude', 'skills')).isSymbolicLink(); } catch { return false; }
 }
 
 /** @param {string} entry a path relative to the worktree, `/`-separated, directories ending in `/` @returns {boolean} */
