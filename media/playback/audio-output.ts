@@ -7,13 +7,12 @@ import { BufferSourceSink } from './buffer-source-sink';
 import type { Clock, TimeSource, TimerId } from './clock';
 import { PcmBlock, type PcmBuffer, type PcmChunk } from './pcm-queue';
 import { bufferStep, watermark } from './transport-fsm';
+import { contiguousEnd, UnheldStart } from './unheld-start';
 
 const REST_MS = 3000;
 const WAKE_MAX_MS = 400;
 const DRY_MS = 500;
 const CONTIGUOUS_S = 0.002;
-/** Chunks this close in media time follow each other (decoders round their timestamps). */
-const JOIN_S = 0.005;
 /** A restart after a hold is scheduled this far ahead, so its first piece is not already late when it starts. */
 const RESTART_LEAD_S = 0.02;
 /** A sink swapped out mid-fade is released once its voices faded, or after this at the latest (a suspended context ends none). */
@@ -67,16 +66,6 @@ export interface AudioAnchor {
   rate: number;
 }
 
-function contiguousEnd(chunks: readonly PcmChunk[], from: number): number {
-  let end = from;
-  for (const c of chunks) {
-    if (c.t + c.dur <= end) continue;
-    if (c.t > end + JOIN_S) break;
-    end = c.t + c.dur;
-  }
-  return end;
-}
-
 /**
  * A tile's sound: scheduling decoded chunks on its sink at the anchor, the sound clock (TimeSource), and its
  * AudioContext lease's rest / wake / autoplay life.
@@ -105,6 +94,7 @@ export class AudioOutput implements TimeSource {
   /** The queued sound's end when it last changed, and when (clock ms): a hold without new sound ends after DRY_MS. */
   private queuedEnd: number | null = null;
   private progressAt = 0;
+  private readonly unheld = new UnheldStart();
   private lease: AudioLease | null = null;
   private sink: AudioSink | null = null;
   private nextSink: AudioSink | null = null;
@@ -269,6 +259,7 @@ export class AudioOutput implements TimeSource {
     this.anchor = { mediaT, audioT, rate, ownsClock: this.master(rate) };
     this.segment = null;
     this.stretchCursor = Math.max(mediaT, this.heard);
+    this.unheld.reset();
     this.endHold();
   }
 
@@ -395,7 +386,11 @@ export class AudioOutput implements TimeSource {
       this.endHold();
       if (step === 'give-up') return;
     }
-    if (this.sources.size === 0) this.swapSink();
+    if (this.sources.size === 0) {
+      const need = (at: number) => this.need(this.nextWhen === null, at);
+      if (!this.mayHold() && !this.unheld.mayStart(chunks, from, need, this.clock.now())) return;
+      this.swapSink();
+    }
     for (const chunk of chunks) {
       if (chunk.src || chunk.t + chunk.dur <= from + 1e-9) continue;
       if (chunk.t > from + 1) break;

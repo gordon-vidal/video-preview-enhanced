@@ -52,6 +52,7 @@ function player(extra) {
 /**
  * One playback: `supply(ms)` is how far (media s) the sound is decoded at page time ms, `video.decoded(ms)` the
  * pictures; `stall` [from, to) ms is a main-thread stall (no tick, no decoded data, no events; the audio renders on).
+ * `o.onTick(p, ms, ctl)` runs before each tick; `ctl.seekTo(t)` seeks the player and decodes on from media time t.
  */
 async function run(sc, o = {}) {
   const sink = o.sink ?? 'worklet';
@@ -81,6 +82,12 @@ async function run(sc, o = {}) {
   deliver(sc.supply(0));
   o.beforePlay?.(p);
   P.play.call(p);
+  const ctl = {
+    seekTo(t) {
+      P.seekAbs.call(p, t, true);
+      decodedIdx = Math.round(t * SR);
+    },
+  };
   let nextTick = 0;
   for (let ms = 0; ms <= sc.ms; ms++) {
     model.renderUntilPage(ms);
@@ -96,7 +103,7 @@ async function run(sc, o = {}) {
       }
     }
     if (ms >= nextTick) {
-      o.onTick?.(p, ms);
+      o.onTick?.(p, ms, ctl);
       P.tick.call(p);
       nextTick = ms + 1000 / 60;
     }
