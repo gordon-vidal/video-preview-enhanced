@@ -19,7 +19,15 @@
       "PowerShell(git reset --hard*)",
       "PowerShell(git branch -D*)",
       "PowerShell(*vsce publish*)",
-      "PowerShell(*ovsx publish*)"
+      "PowerShell(*ovsx publish*)",
+      "Bash(gh pr merge *--admin*)",
+      "Bash(gh pr review *--approve*)",
+      "Bash(gh pr edit *human-approved*)",
+      "Bash(gh issue edit *human-approved*)",
+      "PowerShell(gh pr merge *--admin*)",
+      "PowerShell(gh pr review *--approve*)",
+      "PowerShell(gh pr edit *human-approved*)",
+      "PowerShell(gh issue edit *human-approved*)"
     ]
   },
   "hooks": {
@@ -31,6 +39,11 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PROJECT_DIR}/tools/hooks/block-visible-launch.js"]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/tools/hooks/block-self-approval.js"]
           }
         ]
       }

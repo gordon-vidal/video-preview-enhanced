@@ -55,7 +55,8 @@ reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-me
 - **Landing work & never publish:** land through `node tools/land.js <branch>` ([docs/FACTORY.md](docs/FACTORY.md)): it
   pushes the branch and opens a PR; `main` accepts only PRs with green required CI ([config/github-main-ruleset.json](config/github-main-ruleset.json)).
   The diff decides the class (`policy/autonomy.json`): `auto`/`autoVisual` PRs auto-merge, `humanGate` PRs wait for
-  maintainer review. Before landing an autoVisual or user-facing branch run the `evaluate` skill. Never change
+  maintainer review: the required `Policy gate` check stays red until the maintainer adds the `human-approved` label,
+  which agents never add. Before landing an autoVisual or user-facing branch run the `evaluate` skill. Never change
   `version` in `package.json` / `package-lock.json` (merging a bump publishes), tag, force-push, or publish unless
   explicitly asked (releases: `release-checklist`). Commit as the preconfigured identity.
 - **Make references viewable:** always link every file, ADR, or doc you mention as a clickable path, and quote

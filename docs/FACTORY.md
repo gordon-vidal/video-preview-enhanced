@@ -27,16 +27,19 @@ Rules of thumb:
 
 ## Autonomy classes
 
-[policy/autonomy.json](../policy/autonomy.json) is the single source. `tools/land.js` computes the class of a
-branch from its diff against `main`; nobody declares it.
+[policy/autonomy.json](../policy/autonomy.json) is the single source. [tools/policy-classify.js](../tools/policy-classify.js)
+computes the class of a branch from its diff against `main`, for both `tools/land.js` and the server-side Policy gate;
+nobody declares it.
 
 | Class | Rule in the policy | What it means |
 |---|---|---|
 | `auto` | the `default` | The pull request auto-merges without a human once the required CI checks pass. |
 | `autoVisual` | `autoVisual` globs (UI sources and player CSS) | Auto-merges like `auto`, but is reported as a visible change so the maintainer can look at the result afterwards (workbench render or twin screenshots). |
-| `humanGate` | `humanGate.paths` and `packageJsonFields` | The pull request waits for maintainer review: the policy itself, the landing tool, protected tests, the parity ledger, and `package.json` fields such as `version` and dependencies. |
+| `humanGate` | `humanGate.paths`, `packageJsonFields` and `sizeLimit` | The pull request waits for maintainer review: the policy itself, the classifier, landing tool, workflows and agent hooks, protected tests, the parity ledger, `package.json` fields such as `version` and dependencies, and diffs over the size limit. |
 
-The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
+The size limit counts added plus deleted lines, without `sizeLimit.excludePaths` (lockfiles) and without commits that
+carry a `Mechanical: <reason>` trailer (pure renames, formatting, generated files); the Policy gate lists those commits
+so the reviewer can check them. The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
 the branch that needs them: `tools/land.js` runs a tamper guard over removed or assertion-stripped tests.
 
 ## Deterministic landing
@@ -62,13 +65,32 @@ node tools/land.js <branch> --check-only
 Exit codes: 0 pull request opened, 1 gate or premerge failed, 2 usage or preflight, 3 needs a human.
 `--allow-human-gate` is the maintainer's approval flag, never an agent's.
 
+## The Policy gate
+
+[.github/workflows/policy-gate.yml](../.github/workflows/policy-gate.yml) enforces the classes on GitHub, so a
+pull request opened without `tools/land.js` (`gh pr create` plus `gh pr merge --auto`) cannot merge a `humanGate`
+change alone. It runs on `pull_request_target` with the code and policy of `main`, reads the pull request head as git
+data only, and runs [tools/policy-gate.js](../tools/policy-gate.js); the job summary shows the tier and every reason.
+
+- `auto` and `autoVisual` pass on their own.
+- `humanGate` (or any holdout, tamper or size finding) passes only while the pull request has the `human-approved`
+  label. The maintainer adds it after reviewing; the `labeled` event re-runs the gate, it turns green, and an armed
+  auto-merge then completes.
+- A new push removes the label, so an approval covers only the head it was given for.
+
+Only the maintainer adds `human-approved`. [tools/hooks/block-self-approval.js](../tools/hooks/block-self-approval.js)
+blocks agents from adding it, approving reviews, merging with `--admin` and writing rulesets, statuses, reviews or
+checks.
+
 ## The `main` ruleset
 
 [config/github-main-ruleset.json](../config/github-main-ruleset.json) is the repository ruleset for `main`, in the
 shape of the GitHub Rulesets REST API. It blocks deleting `main`, force-pushes and direct pushes, requires linear
 history and a pull request (no approving review, so `auto` pull requests can merge themselves), and requires the CI
 checks it lists to pass on a branch that is up to date with `main`. Its check names must match the job names in
-[.github/workflows/ci.yml](../.github/workflows/ci.yml); rename both together.
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) and [policy-gate.yml](../.github/workflows/policy-gate.yml);
+rename both together. Every required check is pinned to the GitHub Actions app (`integration_id`), so a commit status
+with the same name posted by anyone else does not satisfy it.
 
 The maintainer applies it once, from a checkout with an authenticated `gh` (an admin token):
 
@@ -97,6 +119,7 @@ Tests that guard user journeys and the twin's specs are protected: changing them
 | Autonomy policy and its checker | [policy/autonomy.json](../policy/autonomy.json), [tools/check-policy.js](../tools/check-policy.js) |
 | Landing and premerge | [tools/land.js](../tools/land.js), [tools/premerge.js](../tools/premerge.js) |
 | Pre-merge CI and the `main` ruleset | [.github/workflows/ci.yml](../.github/workflows/ci.yml), [config/github-main-ruleset.json](../config/github-main-ruleset.json) |
+| Policy gate and classifier | [.github/workflows/policy-gate.yml](../.github/workflows/policy-gate.yml), [tools/policy-gate.js](../tools/policy-gate.js), [tools/policy-classify.js](../tools/policy-classify.js) |
 | Static checks | [tools/verify-fast.js](../tools/verify-fast.js) |
 | Test runner and layers | [test/run.js](../test/run.js), [TESTING.md](TESTING.md) |
 | Digital twin | [test/twin/](../test/twin/) |

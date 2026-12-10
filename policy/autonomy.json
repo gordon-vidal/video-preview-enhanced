@@ -5,6 +5,12 @@
     "paths": [
       "policy/autonomy.json",
       "tools/land.js",
+      "tools/policy-classify.js",
+      "tools/policy-gate.js",
+      ".github/workflows/**",
+      "config/github-main-ruleset.json",
+      "tools/hooks/**",
+      ".claude/settings.json",
       "test/host/loc_ratchet_test.js",
       "tools/check-loc-ratchet.js",
       "tools/check-comments.js",
@@ -25,6 +31,7 @@
       { "id": "verify-fast-wiring", "paths": ["package.json"], "changedLinePattern": "verify:fast|loc-ratchet|check-comments", "reason": "package.json scripts wire verify:fast, the LOC ratchet and the comment ratchet; changing them could drop the ratchet from the gate" }
     ]
   },
+  "sizeLimit": { "maxChangedLines": 1000, "excludePaths": ["**/package-lock.json"], "mechanicalTrailer": "Mechanical" },
   "protectedTests": ["test/vscode/journeys/**", "test/twin/specs/**", "test/twin/parity-ledger.json"],
   "autoVisual": ["ui/src/**", "media/*.css"]
 }

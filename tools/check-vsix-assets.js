@@ -7,7 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { globToRegExp } = require('./land');
+const { globToRegExp } = require('./policy-classify');
 const { walk } = require('./host-js');
 
 const ROOT = path.join(__dirname, '..');

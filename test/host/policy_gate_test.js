@@ -1,0 +1,185 @@
+'use strict';
+// The server-side Policy gate (tools/policy-gate.js over tools/policy-classify.js): the PR size rule, humanGate passing
+// only with the human-approved label, auto/autoVisual passing alone, a real base...head diff with a mechanical commit,
+// and the self-approval deny hook (tools/hooks/block-self-approval.js).
+const { finish } = require('../lib/finish');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const pc = require('../../tools/policy-classify');
+const gate = require('../../tools/policy-gate');
+const land = require('../../tools/land');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8'));
+const f = (p, status = 'M') => ({ path: p, status });
+const stat = (entries) => Object.fromEntries(entries.map(([p, added, deleted = 0]) => [p, { added, deleted }]));
+
+// land.js and CI share one classifier
+assert.equal(land.classifyDiff, pc.classifyDiff, 'tools/land.js classifies with tools/policy-classify.js');
+assert.ok(policy.humanGate.paths.includes('tools/policy-classify.js'), 'the shared classifier is itself human-gated');
+assert.ok(policy.humanGate.paths.includes('.github/workflows/**'), 'workflows (and the gate itself) are human-gated');
+
+// PR size rule
+const limit = pc.sizeLimit(policy).maxChangedLines;
+assert.equal(limit, 1000);
+const big = pc.classifyDiff([f('src/a.js'), f('src/b.js')], stat([['src/a.js', 600], ['src/b.js', 300, 101]]), policy);
+assert.equal(big.tier, 'humanGate', '1001 changed lines needs a human');
+assert.equal(big.size.changed, 1001);
+assert.ok(big.gates.some((g) => g.rule === 'pr-size' && /1001 changed lines exceed the 1000-line limit/.test(g.detail)));
+const atLimit = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 500, 500]]), policy);
+assert.equal(atLimit.tier, 'auto', 'exactly the limit is fine');
+const lock = pc.classifyDiff([f('src/a.js'), f('package-lock.json'), f('ui/package-lock.json')],
+  stat([['src/a.js', 10], ['package-lock.json', 5000], ['ui/package-lock.json', 3000]]), policy);
+assert.equal(lock.tier, 'auto', 'lockfiles do not count');
+assert.equal(lock.size.excludedPathLines, 8000);
+const mech = (reason, lines) => ({ sha: 'a'.repeat(40), subject: 'rename', reason, diffStat: stat([['src/a.js', lines]]) });
+const withMech = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('rename engine files, no logic', 900)] });
+assert.equal(withMech.tier, 'auto', 'a declared mechanical commit does not count');
+assert.equal(withMech.size.changed, 600);
+const shortReason = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('fmt', 900)] });
+assert.equal(shortReason.tier, 'humanGate', 'a mechanical trailer without a real reason is ignored');
+assert.equal(shortReason.size.ignoredMechanical.length, 1);
+assert.match(land.refusals(big, {}, policy).join(), /--allow-human-gate/, 'land.js refuses an oversized PR without approval');
+
+// the gate verdict
+const human = pc.classifyDiff([f('tools/land.js')], {}, policy);
+assert.equal(pc.gateVerdict(human, []).pass, false, 'humanGate without the label fails');
+assert.equal(pc.gateVerdict(human, ['bug']).pass, false);
+assert.equal(pc.gateVerdict(human, ['human-approved']).pass, true, 'humanGate with the label passes');
+assert.equal(pc.gateVerdict(big, ['Human-Approved']).pass, true, 'label names compare case-insensitively');
+assert.match(pc.gateVerdict(human, []).reasons.join(), /tools\/land\.js/);
+const auto = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 20]]), policy);
+assert.equal(auto.tier, 'auto');
+assert.deepEqual(pc.gateVerdict(auto, []), { pass: true, needsHuman: false, approved: false, reasons: [] });
+const visual = pc.classifyDiff([f('ui/src/Bar.svelte')], {}, policy);
+assert.equal(visual.tier, 'autoVisual');
+assert.equal(pc.gateVerdict(visual, []).pass, true, 'autoVisual passes without the label');
+const holdout = pc.classifyDiff([f('test/twin/specs/a.spec.js', 'D')], {}, policy);
+assert.equal(pc.gateVerdict(holdout, []).pass, false, 'a holdout/tamper finding needs the label');
+assert.ok(pc.gateVerdict(holdout, []).reasons.some((r) => /^tamper/.test(r)));
+assert.equal(pc.gateVerdict({ ...auto, tier: 'mystery' }, []).pass, false, 'an unknown tier fails closed');
+
+// CLI arguments and summary
+assert.deepEqual(gate.parseArgs(['--base', 'b', '--head', 'h'], { PR_LABELS: '["human-approved"]' }).labels, ['human-approved']);
+assert.throws(() => gate.parseArgs(['--base', 'b'], {}), /usage/);
+assert.throws(() => gate.parseArgs(['--base', 'b', '--head', 'h', '--labels-json', '{}'], {}), /JSON array/);
+const sum = gate.renderSummary(human, pc.gateVerdict(human, []), { base: 'b'.repeat(40), head: 'c'.repeat(40), files: 1 });
+assert.match(sum, /\| Tier \| `humanGate` \|/);
+assert.match(sum, /needs the `human-approved` label/);
+assert.match(sum, /`labeled` event re-runs this check/, 'the summary tells the maintainer how to approve');
+
+// end to end on a real repository: base...head, merge-base before/after, mechanical trailer
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-policy-gate-'));
+const git = (...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const write = (p, text) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), text); };
+const lines = (n, tag) => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
+const run = (head, labels, summary) => spawnSync(process.execPath,
+  [path.join(ROOT, 'tools', 'policy-gate.js'), '--root', dir, '--base', 'main', '--head', head, '--labels-json', JSON.stringify(labels), ...(summary ? ['--summary', summary] : [])],
+  { encoding: 'utf8', windowsHide: true, env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+try {
+  git('init', '-q', '-b', 'main');
+  write('policy/autonomy.json', JSON.stringify(policy));
+  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 100 }));
+  write('src/a.js', 'a\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+
+  git('checkout', '-q', '-b', 'feat/small');
+  write('src/a.js', lines(20, 'x'));
+  git('commit', '-q', '-am', 'small change');
+  const small = run('feat/small', []);
+  assert.equal(small.status, 0, `an auto PR passes without the label: ${small.stdout}${small.stderr}`);
+  assert.match(small.stdout, /Tier \| `auto`/);
+
+  git('checkout', '-q', '-b', 'feat/big', 'main');
+  write('src/big.js', lines(1200, 'y'));
+  git('add', '-A');
+  git('commit', '-q', '-m', 'big change');
+  const summary = path.join(dir, 'summary.md');
+  const bigRun = run('feat/big', [], summary);
+  assert.equal(bigRun.status, 1, 'an oversized PR fails without the label');
+  assert.match(fs.readFileSync(summary, 'utf8'), /1200 changed lines exceed the 1000-line limit/, 'the step summary names the reason');
+  assert.equal(run('feat/big', ['human-approved']).status, 0, 'and passes once the maintainer adds human-approved');
+
+  git('checkout', '-q', '-b', 'feat/mech', 'main');
+  write('src/gen.js', lines(1200, 'z'));
+  git('add', '-A');
+  git('commit', '-q', '-m', 'vendor generated table', '-m', 'Mechanical: generated lookup table, no hand-written logic');
+  write('src/a.js', lines(5, 'w'));
+  git('commit', '-q', '-am', 'use the table');
+  const mechRun = run('feat/mech', []);
+  assert.equal(mechRun.status, 0, `the mechanical commit is excluded: ${mechRun.stdout}`);
+  assert.match(mechRun.stdout, /Mechanical commits \(not counted\)/);
+
+  // main lowers a ceiling after the branch forked; the branch did not touch it, so it is not "raised"
+  git('checkout', '-q', '-b', 'feat/ceiling', 'main');
+  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 100, 'src/b.js': 10 }));
+  git('commit', '-q', '-am', 'add a ceiling');
+  git('checkout', '-q', 'main');
+  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 50 }));
+  git('commit', '-q', '-am', 'lower a ceiling on main');
+  const ceilingRun = run('feat/ceiling', []);
+  assert.equal(ceilingRun.status, 1, 'a new ceiling still needs a human');
+  assert.match(ceilingRun.stdout, /src\/b\.js: new ceiling 10/);
+  assert.doesNotMatch(ceilingRun.stdout, /src\/a\.js: ceiling raised/, 'before comes from the merge base, not the moved base');
+
+  const gone = run('no-such-ref', []);
+  assert.equal(gone.status, 1, 'an unreadable head fails closed');
+  assert.match(gone.stdout, /fail closed/);
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// the self-approval deny hook
+const HOOK = path.join(ROOT, 'tools', 'hooks', 'block-self-approval.js');
+const hook = (command, toolName) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ ...(toolName ? { tool_name: toolName } : {}), tool_input: { command } }), encoding: 'utf8' });
+for (const command of [
+  'gh pr edit 12 --add-label human-approved',
+  'gh pr edit 12 --add-label "bug,human-approved"',
+  'gh issue edit 12 --add-label=human-approved',
+  'gh pr review 12 --approve',
+  'gh.exe pr review 12 -a -b lgtm',
+  'gh pr merge 12 --admin --rebase',
+  'bash -c "echo ok; gh pr merge 12 --admin"',
+  'gh api -X PUT repos/o/r/rulesets/1 --input config/github-main-ruleset.json',
+  'gh api repos/o/r/statuses/0123abc -f state=success -f context="Policy gate"',
+  'gh api --method=POST repos/o/r/pulls/12/reviews -f event=APPROVE',
+  'gh api repos/o/r/check-runs -f name="Policy gate" -f head_sha=abc -f conclusion=success',
+  'gh api repos/o/r/issues/12/labels -f "labels[]=human-approved"',
+  'gh api graphql -f query="mutation { addPullRequestReview(input: {pullRequestId: \\"x\\", event: APPROVE}) { clientMutationId } }"',
+  'curl -X POST -H "Authorization: token x" https://api.github.com/repos/o/r/statuses/abc -d "{}"',
+]) {
+  const r = hook(command);
+  assert.equal(r.status, 2, `blocked: ${command}`);
+  assert.match(r.stderr, /only the maintainer approves/);
+}
+assert.equal(hook('powershell -Command "gh pr merge 12 --admin"', 'PowerShell').status, 2);
+for (const command of [
+  'gh pr view 12',
+  'gh pr list --label human-approved',
+  'gh pr checks 12',
+  'gh pr create --base main --head fix/x --title t --body-file b.md',
+  'gh pr merge 12 --auto --rebase',
+  'gh pr edit 12 --remove-label human-approved',
+  'gh pr edit 12 --add-label bug',
+  'gh pr review 12 --comment -b "looks fine"',
+  'gh api repos/o/r/rulesets',
+  'gh api repos/o/r/commits/main/check-runs --jq ".check_runs[].name"',
+  'gh api graphql -f query="query { viewer { login } }"',
+  'git commit -m "docs: never run gh pr merge --admin or gh pr review --approve"',
+  'node tools/land.js fix/x --open-pr',
+]) {
+  const r = hook(command);
+  assert.equal(r.status, 0, `allowed: ${command}: ${r.stderr}`);
+}
+const ag = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ toolCall: { args: { CommandLine: 'gh pr review 1 --approve' } } }), encoding: 'utf8' });
+assert.equal(JSON.parse(ag.stdout).decision, 'deny', 'Antigravity payloads get a deny decision');
+
+finish('policy gate: size rule, label verdict, base...head CLI with mechanical commits, self-approval hook');

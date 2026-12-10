@@ -1,0 +1,318 @@
+'use strict';
+// The policy/autonomy.json classifier shared by tools/land.js (local landing) and tools/policy-gate.js (the base-trusted
+// Policy gate check on every PR): tier, human-gated paths, LOC-ceiling and allowlist loosening, the tamper and holdout
+// guards for protected tests, and the PR size limit. One module so the local and the server-side verdicts never drift.
+
+const { spawnSync } = require('child_process');
+
+const MIN_REASON = 10;
+const ASSERTION = /\b(assert(?:\.\w+)?|expect|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
+const DEFAULT_MAX_CHANGED_LINES = 1000;
+const DEFAULT_MECHANICAL_TRAILER = 'Mechanical';
+const APPROVAL_LABEL = 'human-approved';
+
+function globToRegExp(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') { re += '.*'; i++; if (glob[i + 1] === '/') i++; } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+const matchesAny = (file, globs) => (globs || []).some((g) => globToRegExp(g).test(file));
+const norm = (p) => p.replace(/\\/g, '/');
+
+function packageGateFields(file, fields) {
+  if (!file.before || !file.after) return ['(no before/after: treated as gated)'];
+  let a; let b;
+  try { a = JSON.parse(file.before); b = JSON.parse(file.after); } catch { return ['(unparseable package.json)']; }
+  return fields.filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
+}
+
+/**
+ * How a change weakens test/twin/parity-ledger.json: rows removed, demoted from passing or re-pointed to another twin test.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function ledgerWeakening(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as weakened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ledger)']; }
+  const rows = (j) => new Map((Array.isArray(j && j.rows) ? j.rows : []).map((r) => [r && r.id, r]));
+  const old = rows(a);
+  const now = rows(b);
+  const out = [];
+  for (const [id, r] of old) {
+    const n = now.get(id);
+    if (!n) out.push(`row ${id} removed`);
+    else if (r.status === 'passing' && n.status !== 'passing') out.push(`row ${id} demoted from passing to ${n.status}`);
+    else if (r.status === 'passing' && r.twinSpec !== n.twinSpec) out.push(`row ${id} twinSpec changed`);
+  }
+  return out;
+}
+
+/**
+ * How a change to a LOC ceiling file (tools/loc-ratchet.json) loosens it: a ceiling raised, a new entry (its ceiling is
+ * whatever the file measured at the time) or an entry removed. Lowering a ceiling is the ratchet working and is not gated.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function ceilingLoosening(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ceilings)']; }
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(a) || !plain(b)) return ['(unparseable ceilings)'];
+  const out = [];
+  for (const [file, ceiling] of Object.entries(b)) {
+    if (!(file in a)) out.push(`${file}: new ceiling ${ceiling}`);
+    else if (!(ceiling <= a[file])) out.push(`${file}: ceiling raised ${a[file]} -> ${ceiling}`);
+  }
+  for (const file of Object.keys(a)) if (!(file in b)) out.push(`${file}: ceiling removed`);
+  return out;
+}
+
+/**
+ * How a change to a frozen-file allowlist (tools/legacy-js-allowlist.json: {kind: [path, ...]}) loosens it: an entry added.
+ * Removing entries is the ratchet working and is not gated.
+ * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ */
+function allowlistGrowth(before, after) {
+  if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
+  let a; let b;
+  try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable allowlist)']; }
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(a) || !plain(b)) return ['(unparseable allowlist)'];
+  const lists = (v) => Object.entries(v).every(([, list]) => Array.isArray(list));
+  if (!lists(a) || !lists(b)) return ['(unparseable allowlist)'];
+  return Object.entries(b).flatMap(([kind, list]) =>
+    list.filter((file) => !(a[kind] || []).includes(file)).map((file) => `${kind}: ${file} added`));
+}
+
+const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) => /^[+-](?![+-]{2} )/.test(l));
+
+/** @param {object} policy @returns {{maxChangedLines: number, excludePaths: string[], mechanicalTrailer: string}} */
+function sizeLimit(policy) {
+  const s = policy.sizeLimit || {};
+  return {
+    maxChangedLines: Number.isFinite(s.maxChangedLines) ? s.maxChangedLines : DEFAULT_MAX_CHANGED_LINES,
+    excludePaths: Array.isArray(s.excludePaths) ? s.excludePaths : [],
+    mechanicalTrailer: s.mechanicalTrailer || DEFAULT_MECHANICAL_TRAILER,
+  };
+}
+
+/** @param {Record<string, {added: number, deleted: number}>} diffStat @param {string[]} excludePaths @returns {{counted: number, excluded: number}} */
+function countLines(diffStat, excludePaths) {
+  let counted = 0;
+  let excluded = 0;
+  for (const [p, s] of Object.entries(diffStat || {})) {
+    const n = (s.added || 0) + (s.deleted || 0);
+    if (matchesAny(norm(p), excludePaths)) excluded += n; else counted += n;
+  }
+  return { counted, excluded };
+}
+
+/**
+ * The PR size rule: added + deleted lines, minus excluded paths (lockfiles) and commits declared mechanical with a
+ * `<trailer>: <reason>` trailer (a reason under MIN_REASON characters does not count), against maxChangedLines.
+ * @param {Record<string, {added: number, deleted: number}>} diffStat @param {object} policy
+ * @param {{sha: string, subject: string, reason: string, diffStat: Record<string, {added: number, deleted: number}>}[]} [mechanical]
+ */
+function measureSize(diffStat, policy, mechanical = []) {
+  const limit = sizeLimit(policy);
+  const total = countLines(diffStat, limit.excludePaths);
+  const accepted = [];
+  const ignored = [];
+  for (const m of mechanical) {
+    const lines = countLines(m.diffStat, limit.excludePaths).counted;
+    const entry = { sha: m.sha, subject: m.subject, reason: m.reason, lines };
+    if (String(m.reason || '').trim().length >= MIN_REASON) accepted.push(entry); else ignored.push(entry);
+  }
+  const mechanicalLines = accepted.reduce((n, m) => n + m.lines, 0);
+  const changed = Math.max(0, total.counted - mechanicalLines);
+  return { changed, limit: limit.maxChangedLines, excludedPathLines: total.excluded, mechanicalLines, mechanical: accepted, ignoredMechanical: ignored, over: changed > limit.maxChangedLines };
+}
+
+/**
+ * Pure classifier.
+ * @param {{path: string, status: string, patch?: string, before?: string, after?: string, from?: string}[]} files status: A | M | D | R
+ * @param {Record<string, {added: number, deleted: number}>} diffStat per path
+ * @param {object} policy parsed policy/autonomy.json
+ * @param {{mechanical?: {sha: string, subject: string, reason: string, diffStat: Record<string, {added: number, deleted: number}>}[]}} [o]
+ * @returns {{tier: 'humanGate'|'autoVisual'|'auto', gates: {rule: string, path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[], size: ReturnType<typeof measureSize>}}
+ */
+function classifyDiff(files, diffStat, policy, o = {}) {
+  const gates = [];
+  const tamper = [];
+  const holdout = [];
+  let visual = false;
+  const hg = policy.humanGate || {};
+  for (const f of files) {
+    const p = norm(f.path);
+    const paths = [p, f.from && norm(f.from)].filter(Boolean);
+    const stat = (diffStat && diffStat[f.path]) || (diffStat && diffStat[p]) || { added: 0, deleted: 0 };
+    for (const q of paths) if (matchesAny(q, hg.paths)) gates.push({ rule: 'path', path: q, detail: q === p ? 'human-gated path' : `human-gated path (renamed to ${p})` });
+    if (p === 'package.json') {
+      const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
+      if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
+    }
+    const ceilingPath = paths.find((q) => matchesAny(q, hg.ceilingFiles));
+    if (ceilingPath) {
+      const loosened = f.status === 'D' ? ['(ceiling file deleted)'] : ceilingPath !== p ? [`(ceiling file renamed to ${p})`] : ceilingLoosening(f.before, f.after);
+      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: ceilingPath, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
+    }
+    const allowlistPath = paths.find((q) => matchesAny(q, hg.allowlistFiles));
+    if (allowlistPath) {
+      const grown = f.status === 'D' ? ['(allowlist deleted)'] : allowlistPath !== p ? [`(allowlist renamed to ${p})`] : allowlistGrowth(f.before, f.after);
+      if (grown.length) gates.push({ rule: 'frozen-allowlist', path: allowlistPath, detail: `frozen-file allowlist loosened (port the file to TypeScript instead): ${grown.join('; ')}` });
+    }
+    for (const rule of hg.contentRules || []) {
+      const rulePaths = rule.paths || (rule.path ? [rule.path] : []);
+      if (!paths.some((q) => matchesAny(q, rulePaths))) continue;
+      if (rule.changedLinePattern && changedLines(f.patch).some((l) => new RegExp(rule.changedLinePattern).test(l))) {
+        gates.push({ rule: rule.id, path: p, detail: rule.reason || rule.id });
+      }
+      if (rule.minDeletedLines && stat.deleted > rule.minDeletedLines) {
+        gates.push({ rule: rule.id, path: p, detail: `${stat.deleted} deleted lines (> ${rule.minDeletedLines}): ${rule.reason || ''}`.trim() });
+      }
+    }
+    const fromProtected = Boolean(f.from) && matchesAny(norm(f.from), policy.protectedTests);
+    if (fromProtected && !matchesAny(p, policy.protectedTests)) {
+      tamper.push({ path: norm(f.from), detail: `protected test file renamed away (to ${p})` });
+    } else if (matchesAny(p, policy.protectedTests)) {
+      if (f.status === 'D') tamper.push({ path: p, detail: 'protected test file deleted' });
+      else if (f.status === 'R' && !f.from) tamper.push({ path: p, detail: 'protected test file renamed (source unknown)' });
+      else {
+        const lines = changedLines(f.patch);
+        const removed = lines.filter((l) => l[0] === '-' && ASSERTION.test(l)).length;
+        const added = lines.filter((l) => l[0] === '+' && ASSERTION.test(l)).length;
+        if (removed > added) tamper.push({ path: p, detail: `${removed - added} net assertion(s) removed` });
+      }
+    }
+    for (const q of paths) {
+      if (!matchesAny(q, policy.protectedTests)) continue;
+      const verb = { A: 'added', D: 'deleted', R: 'renamed' }[f.status] || 'modified';
+      let detail = `holdout file ${verb}`;
+      if (q === p && /(^|\/)parity-ledger\.json$/.test(q) && f.status !== 'D') {
+        const weak = ledgerWeakening(f.before, f.after);
+        if (weak.length) detail += `; weakens the ledger: ${weak.join('; ')}`;
+      }
+      holdout.push({ path: q, detail });
+    }
+    if (matchesAny(p, policy.autoVisual)) visual = true;
+  }
+  const size = measureSize(diffStat, policy, o.mechanical);
+  if (size.over) {
+    gates.push({ rule: 'pr-size', path: '(whole diff)', detail: `${size.changed} changed lines exceed the ${size.limit}-line limit (split the PR, or move pure renames/formatting into a commit with a "${sizeLimit(policy).mechanicalTrailer}: <reason>" trailer)` });
+  }
+  const tier = gates.length || holdout.length || tamper.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
+  return { tier, gates, tamper, holdout, size };
+}
+
+const TIER_RANK = { auto: 0, autoVisual: 1, humanGate: 2 };
+/** @param {string} tier @returns {number} higher is stricter; an unknown tier ranks strictest */
+const tierRank = (tier) => (tier in TIER_RANK ? TIER_RANK[tier] : 3);
+
+/**
+ * Whether a classified branch may land without (more) maintainer approval. Holdout files need their own, reasoned
+ * approval: --allow-human-gate alone never lets an agent edit the tests that judge it.
+ * @param {{gates: {path: string}[], holdout: {path: string}[]}} cls
+ * @param {{allowHumanGate?: boolean, holdoutReason?: string}} o
+ * @param {object} policy @returns {string[]} why it is refused (empty = may land)
+ */
+function refusals(cls, o, policy) {
+  const out = [];
+  if (cls.holdout.length && !o.holdoutReason) out.push('holdout files changed: rerun with --allow-holdout-edit "<reason>" once the maintainer approved');
+  const other = cls.gates.filter((g) => !matchesAny(g.path, policy.protectedTests));
+  if (other.length && !o.allowHumanGate) out.push('human-gated paths changed: rerun with --allow-human-gate once the maintainer approved');
+  return out;
+}
+
+/**
+ * The server-side verdict: auto and autoVisual pass on their own; humanGate, or any gate, holdout or tamper finding,
+ * passes only while the PR carries the human-approved label.
+ * @param {{tier: string, gates: {path: string, detail: string}[], holdout: {path: string, detail: string}[], tamper: {path: string, detail: string}[]}} cls
+ * @param {string[]} labels the PR's current label names
+ * @returns {{pass: boolean, needsHuman: boolean, approved: boolean, reasons: string[]}}
+ */
+function gateVerdict(cls, labels) {
+  const reasons = [
+    ...cls.gates.map((g) => `gate \`${g.path}\`: ${g.detail}`),
+    ...cls.holdout.map((h) => `holdout \`${h.path}\`: ${h.detail}`),
+    ...cls.tamper.map((t) => `tamper \`${t.path}\`: ${t.detail}`),
+  ];
+  const needsHuman = tierRank(cls.tier) >= tierRank('humanGate') || reasons.length > 0;
+  if (needsHuman && !reasons.length) reasons.push(`tier \`${cls.tier}\``);
+  const approved = (labels || []).some((l) => String(l).toLowerCase() === APPROVAL_LABEL);
+  return { pass: !needsHuman || approved, needsHuman, approved, reasons };
+}
+
+// ---- git plumbing --------------------------------------------------------------------------------------------------
+
+function git(cwd, ...args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  return { ok: r.status === 0, out: (r.stdout || '').replace(/\s+$/, ''), err: (r.stderr || '').trim() };
+}
+
+function parseNameStatus(text) {
+  return text.split(/\r?\n/).filter(Boolean).map((line) => {
+    const parts = line.split('\t');
+    const status = parts[0][0];
+    return { status, path: parts[parts.length - 1], from: status === 'R' ? parts[1] : undefined };
+  });
+}
+
+function parseNumstat(text) {
+  const stat = {};
+  for (const line of text.split(/\r?\n/).filter(Boolean)) {
+    const [a, d, ...rest] = line.split('\t');
+    stat[rest.join('\t').replace(/.* => /, '').replace(/[{}]/g, '')] = { added: Number(a) || 0, deleted: Number(d) || 0 };
+  }
+  return stat;
+}
+
+/**
+ * Commits in base..branch that declare themselves mechanical with a `<trailer>: <reason>` trailer, with their own numstat.
+ * @param {string} root @param {string} base @param {string} branch @param {object} policy
+ */
+function mechanicalCommits(root, base, branch, policy) {
+  const key = sizeLimit(policy).mechanicalTrailer;
+  const log = git(root, 'log', '--no-merges', `--format=%H%x1f%s%x1f%(trailers:key=${key},valueonly,separator=%x1d)%x1e`, `${base}..${branch}`);
+  if (!log.ok) throw new Error(`git log for mechanical commits failed: ${log.err}`);
+  return log.out.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
+    const [sha, subject, trailers] = r.split('\x1f');
+    return { sha, subject, reason: String(trailers || '').split('\x1d')[0].trim() };
+  }).filter((m) => m.reason).map((m) => ({ ...m, diffStat: parseNumstat(git(root, 'show', '--numstat', '--format=', '-M', m.sha).out) }));
+}
+
+/**
+ * Everything classifyDiff needs for base...branch. Before/after contents come from the merge base, so commits that landed
+ * on base after the branch forked never read as the branch's own change.
+ * @param {string} root @param {string} base @param {string} branch @param {object} policy
+ */
+function gatherDiff(root, base, branch, policy) {
+  const range = `${base}...${branch}`;
+  const mb = git(root, 'merge-base', base, branch);
+  if (!mb.ok) throw new Error(`git merge-base ${base} ${branch} failed: ${mb.err}`);
+  const files = parseNameStatus(git(root, 'diff', '--name-status', '-M', range).out);
+  const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-M', range).out);
+  const hg = policy.humanGate || {};
+  const needPatch = (p) => matchesAny(p, policy.protectedTests)
+    || (hg.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
+  for (const f of files) {
+    if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
+    if (f.path === 'package.json' || matchesAny(f.path, hg.ceilingFiles) || matchesAny(f.path, hg.allowlistFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
+      const show = (ref, p) => { const r = git(root, 'show', `${ref}:${p}`); return r.ok ? r.out : undefined; };
+      f.before = show(mb.out, f.from || f.path);
+      f.after = show(branch, f.path);
+    }
+  }
+  return { files, diffStat, mechanical: mechanicalCommits(root, base, branch, policy) };
+}
+
+module.exports = {
+  APPROVAL_LABEL, MIN_REASON, globToRegExp, matchesAny, ledgerWeakening, ceilingLoosening, allowlistGrowth, sizeLimit,
+  measureSize, classifyDiff, tierRank, refusals, gateVerdict, git, parseNameStatus, parseNumstat, mechanicalCommits, gatherDiff,
+};
