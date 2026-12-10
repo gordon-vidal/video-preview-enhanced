@@ -74,6 +74,15 @@ assert.equal(pc.gateVerdict(human, ['bug']).pass, false);
 assert.equal(pc.gateVerdict(human, ['human-approved']).pass, true, 'humanGate with the label passes');
 assert.equal(pc.gateVerdict(big, ['Human-Approved']).pass, true, 'label names compare case-insensitively');
 assert.match(pc.gateVerdict(human, []).reasons.join(), /tools\/land\.js/);
+for (const page of ['README.md', 'docs/comparison.md']) {
+  assert.equal(pc.classifyDiff([f(page)], {}, policy).tier, 'humanGate', `${page} is Marketplace text: the maintainer approves it`);
+}
+const pkgText = (before, after) =>
+  pc.classifyDiff([{ path: 'package.json', status: 'M', before: JSON.stringify(before), after: JSON.stringify(after) }], {}, policy).tier;
+for (const field of ['displayName', 'description', 'keywords']) {
+  assert.equal(pkgText({ [field]: 'a' }, { [field]: 'b' }), 'humanGate', `package.json ${field} is Marketplace text`);
+}
+assert.equal(pkgText({ scripts: { a: 'x' } }, { scripts: { a: 'y' } }), 'auto', 'other package.json fields stay auto');
 const auto = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 20]]), policy);
 assert.equal(auto.tier, 'auto');
 assert.deepEqual(pc.gateVerdict(auto, []), { pass: true, needsHuman: false, approved: false, reasons: [] });

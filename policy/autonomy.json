@@ -24,10 +24,15 @@
       "config/eslint-statement-budget.cjs",
       "test/vscode/journeys/**",
       "test/twin/specs/**",
-      "test/twin/parity-ledger.json"
+      "test/twin/parity-ledger.json",
+      "README.md",
+      "docs/comparison.md"
     ],
     "packageJsonFields": [
       "version",
+      "displayName",
+      "description",
+      "keywords",
       "dependencies",
       "devDependencies",
       "peerDependencies",
