@@ -1,12 +1,15 @@
 'use strict';
 // The policy/autonomy.json classifier shared by tools/land.js (local landing) and tools/policy-gate.js (the base-trusted
 // Policy gate check on every PR): tier, human-gated paths, LOC-ceiling and allowlist loosening, the tamper and holdout
-// guards for protected tests, and the PR size limit. One module so the local and the server-side verdicts never drift.
+// guards for protected tests, the diff-shape rules (test weakening, test port bundled with production edits) and the PR
+// size limit. One module so the local and the server-side verdicts never drift.
 
 const { spawnSync } = require('child_process');
 
 const MIN_REASON = 10;
-const ASSERTION = /\b(assert(?:\.\w+)?|expect|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
+const ASSERTION = /\b(assert(?:\.\w+)?|expect(?:\.\w+)?|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
+const SKIP_OR_ONLY = /\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(|\b(?:test|it|describe)\.(?:skip|only)\b/;
+const TEST_WEAKENED = 'test assertion removed or skipped';
 const DEFAULT_MAX_CHANGED_LINES = 1000;
 const DEFAULT_MECHANICAL_TRAILER = 'Mechanical';
 const APPROVAL_LABEL = 'human-approved';
@@ -152,6 +155,54 @@ function measureSize(diffStat, policy, mechanical = []) {
   return { changed: total.counted, limit: limit.maxChangedLines, excludedPathLines: total.excluded, mechanical: declared, over: total.counted > limit.maxChangedLines };
 }
 
+/** @param {string|undefined} patch @returns {{removed: number, added: number, skips: number}} */
+function assertionCounts(patch) {
+  const lines = changedLines(patch);
+  const count = (sign, re) => lines.filter((l) => l[0] === sign && re.test(l)).length;
+  return { removed: count('-', ASSERTION), added: count('+', ASSERTION), skips: count('+', SKIP_OR_ONLY) };
+}
+
+/**
+ * The diff-shape rules (policy diffShape). Under a test path, a skip/only added or a file losing net assertions needs a
+ * human; assertions only move between files in a test port, where a deleted legacy test's assertions must be re-added in
+ * the port target. A test port in the same diff as a production edit needs a human too: one kind of change per PR.
+ * @param {{path: string, status: string, patch?: string, from?: string}[]} files @param {object} policy
+ * @returns {{rule: string, path: string, detail: string}[]}
+ */
+function diffShapeGates(files, policy) {
+  const ds = policy.diffShape || {};
+  const port = ds.testPort || {};
+  const gates = [];
+  const deleted = [];
+  const ported = [];
+  const production = [];
+  let lost = 0;
+  let readded = 0;
+  for (const f of files) {
+    const p = norm(f.path);
+    const from = f.from ? norm(f.from) : undefined;
+    const paths = [p, from].filter(Boolean);
+    if (paths.some((q) => matchesAny(q, ds.productionPaths))) production.push(p);
+    const legacyGone = f.status === 'D' && matchesAny(p, port.from);
+    if (legacyGone || (from && matchesAny(from, port.from))) deleted.push(from || p);
+    if ((f.status === 'A' || from) && matchesAny(p, port.to)) ported.push(p);
+    if (!paths.some((q) => matchesAny(q, ds.testPaths))) continue;
+    const c = assertionCounts(f.patch);
+    if (c.skips) gates.push({ rule: 'test-weakening', path: p, detail: `${TEST_WEAKENED}: ${c.skips} skip/only added` });
+    if (legacyGone) { lost += c.removed; continue; }
+    if (matchesAny(p, port.to)) readded += Math.max(0, c.added - c.removed);
+    if (c.removed > c.added) gates.push({ rule: 'test-weakening', path: p, detail: `${TEST_WEAKENED}: ${c.removed - c.added} net assertion(s) removed in this file` });
+  }
+  if (lost > readded) {
+    gates.push({ rule: 'test-weakening', path: '(deleted legacy tests)', detail: `${TEST_WEAKENED}: ${lost - readded} assertion(s) of deleted legacy tests not re-added in the port target` });
+  }
+  if (deleted.length && ported.length && production.length) {
+    const shown = production.slice(0, 3).join(', ') + (production.length > 3 ? ', ...' : '');
+    gates.push({ rule: 'one-kind-of-change', path: '(whole diff)', detail: `test port bundled with production edits; split into separate PRs (${shown})` });
+  }
+  return gates;
+}
+
 const UNREADABLE_PATH = /^"|[\x00-\x1f\x7f]/;
 
 /**
@@ -223,6 +274,7 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     }
     if (matchesAny(p, policy.autoVisual)) visual = true;
   }
+  gates.push(...diffShapeGates(files, policy));
   for (const q of Object.keys(diffStat || {})) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path in the diff stat (fail closed)' });
   const size = measureSize(diffStat, policy, o.mechanical);
   if (size.over) {
@@ -340,7 +392,7 @@ function gatherDiff(root, base, branch, policy) {
   const files = parseNameStatus(git(root, 'diff', '--name-status', '-z', '-M', range).out);
   const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-z', '-M', range).out);
   const hg = policy.humanGate || {};
-  const needPatch = (p) => matchesAny(p, policy.protectedTests)
+  const needPatch = (p) => matchesAny(p, policy.protectedTests) || matchesAny(p, (policy.diffShape || {}).testPaths)
     || (hg.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;

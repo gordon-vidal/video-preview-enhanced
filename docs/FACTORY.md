@@ -44,6 +44,10 @@ can check the claim. Paths git would have to quote (non-ASCII or control charact
 that still looks quoted fails closed to `humanGate`. The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
 the branch that needs them: `tools/land.js` runs a tamper guard over removed or assertion-stripped tests.
 
+Two diff-shape rules (`diffShape` in the policy) also gate to `humanGate`, in `tools/land.js` and the Policy gate alike:
+- **Test weakening:** a test file (`diffShape.testPaths`) that gains `.skip`/`.only`/`xit`/`xdescribe`, or loses more assertion lines than it adds, counted per file so dummy assertions elsewhere never pay for it; a deleted legacy test's assertions must be re-added in its port target (`diffShape.testPort`).
+- **One kind of change:** a test port (a deleted `testPort.from` file plus an added `testPort.to` file) in the same diff as a production edit (`diffShape.productionPaths`); land the port and the production change as separate PRs.
+
 ## Deterministic landing
 
 Trunk-based: short-lived branches reach `main` only through a pull request that passes the required CI checks.
