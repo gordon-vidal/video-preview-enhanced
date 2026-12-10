@@ -167,8 +167,7 @@ export class SveltePageView implements PageViewApi {
     this.ctrlJump = signal(this.jumps.ctrl);
     this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
-    const keptOnEnd = saved['onEnd'];
-    const onEnd = keptOnEnd === 'off' || keptOnEnd === 'loop' || keptOnEnd === 'next' ? keptOnEnd : typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
+    const onEnd = (['off', 'loop', 'next'] as const).find((m) => m === saved['onEnd']) ?? (typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off');
 
     this.notices = session.notices.open({ dismissals: saved['dismissals'], onDismiss: () => this.persist() });
     this.cleanups.push(() => this.notices.dispose());
