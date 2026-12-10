@@ -3,9 +3,10 @@
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
+    "strict": false,
     "noResolve": true,
     "module": "commonjs",
-    "moduleResolution": "node10",
+    "moduleResolution": "bundler",
     "target": "ES2022",
     "types": []
   },

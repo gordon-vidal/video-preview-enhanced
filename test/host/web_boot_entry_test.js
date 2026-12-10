@@ -6,11 +6,12 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const esbuild = require('esbuild');
+const { binScript } = require('../../tools/parallel-run');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WEB = path.join(ROOT, 'apps', 'web');
 
-const tsc = spawnSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', path.join(WEB, 'tsconfig.json')],
+const tsc = spawnSync(process.execPath, [binScript('@typescript/native', 'tsc', ROOT), '-p', path.join(WEB, 'tsconfig.json')],
   { cwd: ROOT, encoding: 'utf8', windowsHide: true });
 assert.equal(tsc.status, 0, `apps/web typechecks:\n${tsc.stdout}${tsc.stderr}`);
 
