@@ -19,8 +19,9 @@ You judge a branch someone else built. Your verdict is only worth something if i
 - **Default FAIL.** Every criterion starts as FAIL. It flips to PASS only on evidence you produced or read in this
   session: a command's output, a test name with its result, a screenshot you looked at. "Should work", "covered by
   existing tests" and green CI you did not see stay FAIL. Unverifiable is FAIL with the reason, not N/A.
-- **Real defects only, two rounds.** Block only on High or Medium defects a real input, caller or user can reach.
-  Style, naming and taste go in a non-blocking list. A branch gets at most 2 review rounds; what is still disputed
+- **Real defects only, two rounds.** Block only on High or Medium defects a real input, caller or user can reach,
+  that you rate at 80 or more out of 100 confidence after step 4. Lower-confidence suspicions, style, naming and
+  taste go in a non-blocking list. A branch gets at most 2 review rounds; what is still disputed
   after round 2 goes to the maintainer, not to round 3.
 - **No independent review, no auto-merge.** A branch lands on its own only after a diff-only review from a fresh
   context that did not write it. If the reviewing model or provider hits its quota, rerun the review with a
@@ -54,6 +55,16 @@ git diff main...<branch> | grep -nE '^\+.*(\bany\b|as unknown as|@ts-(ignore|noc
 git diff main...<branch> | grep -nE '^-.*(expect\(|assert[.(])'
 ```
 
+When the diff touches `test/`, run the `audit-tests` checklist too. Then size the blast radius of each changed
+exported function, class, message or setting:
+
+```
+git grep -n '<symbol>'                            # every caller: does each still get what it expects?
+git log -L '/<symbol>/,+20:<file>' main          # why the old code was that way; a reverted fix returning?
+```
+
+For each caller, try the edge inputs the change touches (empty, error, boundary, repeat, dispose).
+
 UI branches also:
 
 ```
@@ -79,6 +90,8 @@ the changed surface is driven at narrow and wide widths.
 | Deterministic tests | no real sleeps, polling loops or wall-clock waits; time runs on fake timers or an injected clock; no dependence on order, machine or network |
 | Test shape | new and ported tests follow "Test shape and quality" in [TESTING.md](../../../docs/TESTING.md): one behaviour per `test()`, never a whole file wrapped in one |
 | No regressions | `verify:fast` and `unit engine --changed` green; the 1-3 layer-4 scenarios the change needs, named with a reason |
+| Evidence on the real surface | a claim about VS Code, the webview or playback rests on a twin or layer-4 run at the branch's HEAD that you saw, not on a unit test over a mock |
+| Blast radius | every caller of a changed export found with `git grep` still holds; history read for lines the diff reverts or removes |
 | Holdouts untouched | no `holdout` lines from `land.js --check-only`, or each one justified and approved by the maintainer |
 | Docs | no user-visible change, or docs plus an **Unreleased** line in `CHANGELOG.md` |
 
@@ -92,7 +105,14 @@ the changed surface is driven at narrow and wide widths.
 | Responsive widths | the changed surface checked at the narrowest and widest panel widths the twin uses |
 | Edge cases | empty, error, very short / long media, rapid repeat input, dispose mid-interaction (`test/lib/teardown.js`) |
 
-## 4. Report
+## 4. Verify each finding
+
+Before reporting a finding, try to refute it: re-read the code at the branch's HEAD (not the hunk alone), write
+down the concrete input or caller that reaches it, and run or trace that path. Check that no upstream guard or caller
+already rules it out. Rate your confidence 0-100; report it as blocking only at 80 or more, otherwise list it as
+unconfirmed in the non-blocking list with what would settle it.
+
+## 5. Report
 
 One table: criterion, PASS / FAIL, the evidence (command and the line that proves it) or why it stays FAIL. Then
 each blocking finding with its severity (High / Medium), the file and line, the input that reaches it and the
