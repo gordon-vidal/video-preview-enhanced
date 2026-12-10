@@ -102,13 +102,21 @@ const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no
     await P.until(() => errorsLogged(P) === 2 && p.seekTarget === null && p.vReread === undefined, 'the second error', 10000);
     P.seek(0.2);
     await P.until(() => p.seekTarget === null && p.shownT !== null && p.shownT < 0.3, 'the seek back', 10000);
+    // The software decoder's 'configured' is held: on a busy machine it comes well after the third error.
+    const configured = P.holdReplies('configured');
     P.seek(2.8);
-    J.assert(await P.until(() => P.vmode === 'soft' && p.seekTarget === null, 'software video', 15000), `no software fallback after three errors (${errorsLogged(P)} errors, ${P.vmode})`);
+    J.assert(await P.until(() => P.vmode === 'soft' && configured.held.length, 'the reconfigure to software', 15000), `no software fallback after three errors (${errorsLogged(P)} errors, ${P.vmode})`);
     J.assert(P.logs.includes('VideoDecoder keeps failing; decoding the picture in software'), 'fallback was not logged');
-    J.assert(!host.some((m) => m.type === 'wcFailed'), 'video recovery emitted a host notice');
+    await P.clock.advance(320);
+    J.assert(!p.eof && p.seekTarget !== null, `the failed decoder's flush counted as the end of the file at ${p.lastT} s while software video was being configured`);
+    // Play pressed before software video is ready plays on once it is.
     const { shown, ends } = watch(P);
     P.play();
+    await P.clock.advance(320);
+    configured.release();
+    J.assert(!host.some((m) => m.type === 'wcFailed'), 'video recovery emitted a host notice');
     J.assert(await P.until(() => ends.length, 'the end', 15000), `never reached the end (t ${P.time().toFixed(2)} s)`);
+    J.assert(P.player.pipeline().recovery.kind === 'software', `recovery ${P.player.pipeline().recovery.kind}`);
     J.assert(ends[0].at > 4.9 && shown[shown.length - 1] === frameMs(149), `ended at ${ends[0].at.toFixed(3)} s on ${shown[shown.length - 1]} ms`);
   });
   await job('webcodecs-error/sound-unbroken', 's_h264.mp4', onceAt(1.5), async (P) => {

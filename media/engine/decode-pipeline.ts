@@ -198,7 +198,10 @@ export class DecodePipeline {
     return flush;
   }
 
-  /** The flush began with `token` finished: the end is reached unless a seek, rewind or re-read came in between. */
+  /**
+   * The flush began with `token` finished: the end is reached unless a seek, rewind or re-read came in between, or
+   * WebCodecs is giving way to software (the failed decoder did not reach the end; the recovery seeks again).
+   */
   flushed(token: FlushToken): FlushOutcome {
     const live = this.live;
     if (!live || this.disposed || !this.epochs.isPresentation(token.gen)) return 'stale';
@@ -206,6 +209,11 @@ export class DecodePipeline {
     if (token.rewinds !== live.rewinds) { this.set({ read: IDLE }); return 'rewound'; }
     if (this.rereading && live.reread.kind === 'rereading') {
       this.set({ read: IDLE, reread: Object.freeze({ ...live.reread, eofHeld: true }) });
+      return 'held';
+    }
+    const recovery = live.recovery.kind;
+    if (recovery === 'reconfiguring' || recovery === 'switching') {
+      this.set({ read: recovery === 'switching' ? REQUESTING : IDLE });
       return 'held';
     }
     this.set({ read: EOF });
