@@ -1,0 +1,76 @@
+# The server-side autonomy gate (docs/FACTORY.md): a required status check on main that classifies every PR against
+# policy/autonomy.json with the same tools/policy-classify.js that tools/land.js uses. auto and autoVisual pass alone.
+# humanGate (a gated path, a holdout or tamper finding, or more than the size limit) passes only while the PR carries
+# the human-approved label. Adding the label fires `labeled`, which re-runs this check and turns it green. A new push
+# (`synchronize`) removes the label, so an approval covers only the head it was given for.
+#
+# Security: pull_request_target runs this file and checks out the code of the base branch, never of the PR. The PR
+# head is fetched as git objects only (diff, show, log); nothing from it is executed, installed or sourced. Untrusted
+# event fields reach the shell only through env, never through ${{ }} inside run.
+name: Policy gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+
+permissions: {}
+
+# synchronize (which drops human-approved) and labeled runs of one PR must run in order, never side by side.
+concurrency:
+  group: policy-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  policy-gate:
+    name: Policy gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Only to remove a stale human-approved label on synchronize; no PR code runs with this token.
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          lfs: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Fetch the PR head as data
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git fetch --no-tags "$REPO_URL" "+refs/pull/${PR_NUMBER}/head:refs/policy-gate/head"
+          git cat-file -e "${HEAD_SHA}^{commit}" || git fetch --no-tags "$REPO_URL" "$HEAD_SHA"
+          git cat-file -e "${HEAD_SHA}^{commit}"
+
+      - name: Current labels (a push drops human-approved)
+        id: labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          labels=$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/labels" --jq '[.[].name]')
+          if [ "$EVENT_ACTION" = synchronize ] && jq -e 'index("human-approved")' <<<"$labels" >/dev/null; then
+            gh api -X DELETE "repos/${GH_REPO}/issues/${PR_NUMBER}/labels/human-approved" >/dev/null
+            labels=$(jq -c 'map(select(. != "human-approved"))' <<<"$labels")
+            echo "::notice::New commits pushed: removed the human-approved label; the maintainer re-approves this head."
+          fi
+          echo "json=$(jq -c . <<<"$labels")" >> "$GITHUB_OUTPUT"
+
+      - name: Classify and decide
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ steps.labels.outputs.json }}
+        run: node tools/policy-gate.js --base HEAD --head "$HEAD_SHA"

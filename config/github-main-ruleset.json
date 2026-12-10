@@ -30,13 +30,14 @@
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "Static checks" },
-          { "context": "Unit & Engine (ubuntu-latest)" },
-          { "context": "Unit & Engine (windows-latest)" },
-          { "context": "Twin & UI (ubuntu-latest)" },
-          { "context": "Secret scan (gitleaks)" },
-          { "context": "Package (ubuntu-latest)" },
-          { "context": "Package (windows-latest)" }
+          { "context": "Static checks", "integration_id": 15368 },
+          { "context": "Unit & Engine (ubuntu-latest)", "integration_id": 15368 },
+          { "context": "Unit & Engine (windows-latest)", "integration_id": 15368 },
+          { "context": "Twin & UI (ubuntu-latest)", "integration_id": 15368 },
+          { "context": "Secret scan (gitleaks)", "integration_id": 15368 },
+          { "context": "Package (ubuntu-latest)", "integration_id": 15368 },
+          { "context": "Package (windows-latest)", "integration_id": 15368 },
+          { "context": "Policy gate", "integration_id": 15368 }
         ]
       }
     }

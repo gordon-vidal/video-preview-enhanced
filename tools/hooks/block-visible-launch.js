@@ -185,17 +185,9 @@ function violation(command, toolName) {
   return null;
 }
 
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c) => { input += c; });
-process.stdin.on('end', () => {
-  let payload;
-  try { payload = JSON.parse(input); } catch { process.exit(0); }
-  const isAntigravity = Boolean(payload && payload.toolCall);
-  const command = isAntigravity
-    ? String((payload.toolCall.args || {}).CommandLine || (payload.toolCall.args || {}).command || '')
-    : String(((payload && payload.tool_input) || {}).command || '');
-  const hit = violation(command, payload && payload.tool_name);
+/** @param {string} command @param {string} [toolName] @returns {string|null} why the command is blocked */
+function violationReason(command, toolName) {
+  const hit = violation(command, toolName);
   let reason = null;
   if (hit && hit.bareTest) {
     const name = hit.bareTest.split(/[\\/]/).pop().replace(/(_test)?\.js$/, '');
@@ -208,13 +200,34 @@ process.stdin.on('end', () => {
       'Use the hidden-desktop runner (node test/run.js vscode, node test/vscode/screenshot.js) or Node tests; ' +
       'see AGENTS.md. If a human really wants this, they run it themselves.';
   }
-  if (isAntigravity) {
-    process.stdout.write(JSON.stringify(reason ? { decision: 'deny', reason } : { decision: 'allow' }) + '\n');
+  return reason;
+}
+
+/** Reads the hook payload (Claude Code or Antigravity) from stdin and answers block or allow. */
+function runHook(decide) {
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (c) => { input += c; });
+  process.stdin.on('end', () => {
+    let payload;
+    try { payload = JSON.parse(input); } catch { process.exit(0); }
+    const isAntigravity = Boolean(payload && payload.toolCall);
+    const command = isAntigravity
+      ? String((payload.toolCall.args || {}).CommandLine || (payload.toolCall.args || {}).command || '')
+      : String(((payload && payload.tool_input) || {}).command || '');
+    const reason = decide(command, payload && payload.tool_name);
+    if (isAntigravity) {
+      process.stdout.write(JSON.stringify(reason ? { decision: 'deny', reason } : { decision: 'allow' }) + '\n');
+      process.exit(0);
+    }
+    if (reason) {
+      process.stderr.write(reason + '\n');
+      process.exit(2);
+    }
     process.exit(0);
-  }
-  if (reason) {
-    process.stderr.write(reason + '\n');
-    process.exit(2);
-  }
-  process.exit(0);
-});
+  });
+}
+
+if (require.main === module) runHook(violationReason);
+
+module.exports = { words, base, isPowerShell, splitSegments, WRAPPERS, SHELL_WRAPPERS, runHook };

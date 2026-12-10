@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { globToRegExp } = require('./land');
+const { globToRegExp } = require('./policy-classify');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -16,7 +16,7 @@ function policyGlobs(policy) {
   const hg = policy.humanGate || {};
   return [
     ...(hg.paths || []), ...(hg.allowlistFiles || []), ...(policy.protectedTests || []), ...(policy.autoVisual || []),
-    ...(hg.contentRules || []).flatMap((r) => r.paths || (r.path ? [r.path] : [])),
+    ...(hg.contentRules || []).flatMap((r) => r.paths || (r.path ? [r.path] : [])), ...((policy.sizeLimit || {}).excludePaths || []),
   ];
 }
 
