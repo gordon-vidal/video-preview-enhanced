@@ -26,8 +26,9 @@ which one the bug needs by forcing it (see `docs/commands-and-settings.md` for t
 1. **Engine in Node** (no VS Code): the WebAssembly decoder runs in Node. `test/engine/unit.js` and
    `test/bench/run_bench.js` show how a file is opened, seeked and stepped. Compare a frame with
    `ffmpeg -i <file> -vf "select=eq(n\,120)" -frames:v 1 out.png`. Covers decoder B for most bugs.
-2. **Host logic** (decoder choice, probe, remux, ffmpeg arguments): a `test/host/*_test.js`, with a
-   synthetic or tiny file (many tests generate media, see the `*_synth_test.js` files).
+2. **Host logic** (decoder choice, probe, remux, ffmpeg arguments): a Vitest suite in `test/vitest/`
+   (new tests) or a `test/host/*_test.js`, with a synthetic or tiny file (many tests generate media,
+   see `test/host/mp4_synth_test.js`).
 3. **Real VS Code, hidden desktop**: a scenario in `test/vscode/cases/` (copy `seeking.js` for
    frame-exactness), or a picture with `node test/vscode/screenshot.js out.png <file> --wait 25`.
    Logs: run with `VPE_LOG=<file>`; the extension's "Show Log" shows the same text.

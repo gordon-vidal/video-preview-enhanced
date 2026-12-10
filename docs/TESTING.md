@@ -39,17 +39,17 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 |---|---|
 | Stepping, seeking, the decoder pool, end of file (`media/engine.js` seek paths, `media/pool.js`) | `seeking`, `playback` |
 | Native ffmpeg transport or frame sizes (`src/ts/decode/native/`, `src/ts/frameserver.ts`, `sizeFramesToView`) | `native`, `picture-size-native` |
-| Running commands (`run()` in `src/ffmpeg.js`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
+| Running commands (`run()` in `src/ts/ffmpeg/run.ts`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
 | The host's notifications (`src/ts/notices/`: the "No ffmpeg found" prompt, the GPU test offer, the NVENC driver notice) and the setup list (`src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |
 | Drawn picture size, zoom, pan (`media/picture.js`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
 | The viewer's host and Compare commands (`src/ts/viewer/`, `src/ts/unified-session.ts`, `src/ts/unified-sources.ts`, `src/ts/activation/`) | `compare`, `multiview`, `ui` |
-| Remote stream (`src/remotestream.js`) | `remote-stream` |
-| URLs (`src/urlsource.js`) | `url`, `url-native` |
+| Remote stream (`src/ts/remotestream.ts`) | `remote-stream` |
+| URLs (`src/ts/urlsource.ts`, `src/ts/sources/url/`) | `url`, `url-native` |
 | The bar, panels, keys (`ui/src/features/PlayerBar.svelte`, `SettingsPanel.svelte`) | `ui` |
 | The page and its workspace (the page root `media/page/`: `SveltePageView.ts`, `WorkspaceBridge.ts`, `WorkspaceModel.ts`) | `ui`, `compare`, `folder-rail` |
 | Subtitles, tracks | `subtitles` |
-| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/folder-rail.js`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
+| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/ts/folder-rail.ts`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
 - **GitHub Actions:** static checks, layers 1-2, the twin and the `ui/` tests on every pull request
@@ -156,7 +156,7 @@ must prove is the real-webview half of a gesture, not decoding.
 
 ### What runs in production
 
-The viewer's page (the root `media/page/`, bundled to `media/dist/page-entry.js` and listed in `src/unified-html.js`)
+The viewer's page (the root `media/page/`, bundled to `media/dist/page-entry.js` and listed in `media/page-manifest.json`)
 mounts the Svelte player (`media/dist/vpe-ui.js`) over the production adapters (`media/player-engine-adapter.js`,
 `media/session/VsCodeWebviewPort.ts`, `VsCodePagePlatform.ts`) for one video and for several; 1C holds the fakes and
 the production adapters to the same contract. What only a real webview shows (layout, focus, pointer capture,
@@ -284,7 +284,7 @@ exports against namespace and lazy consumers before removing them.
 - CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin and the `ui/` tests; its job names
   are the required checks of [config/github-main-ruleset.json](../config/github-main-ruleset.json). The Publish
   workflow runs `node test/run.js unit engine`.
-- Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/link-sim.js` with `test/lib/virtual-clock.js`.
+- Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/ts/link-sim.ts` with `test/lib/virtual-clock.js`.
 - Change base for `--changed`: `VPE_BASE` (default `main`). VS Code: `VPE_CODE` or the portable build of
   `node test/vscode/get_code.js`.
 

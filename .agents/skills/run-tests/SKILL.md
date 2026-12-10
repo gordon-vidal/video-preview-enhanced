@@ -14,7 +14,7 @@ Read them if a command below fails; if they disagree with this file, they win an
 
 | Changed | Run |
 |---|---|
-| `src/*.js` pure logic (decide, probe, sequence, urlsource ...) | `node test/run.js unit --grep <name>`, then `node test/run.js unit engine` |
+| `src/ts/` host logic (decide, probe, sequence, urlsource ...) | `npm run test:vitest -- <name>` for its `test/vitest/` suite, `node test/run.js unit --grep <name>` for a `test/host/` one, then `node test/run.js unit engine` |
 | `media/*.js` logic (engine, subtitles, timestretch, inspect, hdr ...) | `node test/run.js unit engine --changed` |
 | Decoder behaviour, seeking, formats | `node test/run.js engine` plus scenario `seeking` / `playback` |
 | Player UI, panels, compare, scopes | the scenario(s) that cover the file, see the table in `test/vscode/README.md` |

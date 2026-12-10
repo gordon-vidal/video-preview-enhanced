@@ -27,7 +27,7 @@ LGPL) and an optional user-installed native ffmpeg. Works locally, in WSL and ov
 ## Commands
 
 ```
-npm ci                                            # Node 22.15+, Git LFS, ffmpeg on PATH; also in fresh worktrees
+npm ci && npm --prefix ui ci                      # Node 22.15+, Git LFS, ffmpeg on PATH; also in fresh worktrees
 npm run build                                     # rebuild all TS/UI bundles in parallel (--check to verify)
 npm run where                                     # repo orientation: what lives where, which tool to use
 npm run verify:fast                               # typecheck, bundle checks, dependency-cruiser, knip, syntax, hygiene, links
