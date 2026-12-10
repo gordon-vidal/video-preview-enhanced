@@ -8,7 +8,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const gc = require('../../tools/gc-worktrees');
 
 function pure() {
@@ -79,23 +79,25 @@ function pure() {
   assert.strictEqual(gc.classifyBranch('solo', 'x', { ...bgrace, lastActivity: () => null }).action, 'remove');
   assert.strictEqual(gc.classifyBranch('solo', 'x', { ...bgrace, graceMs: 0 }).action, 'remove');
   // A squash-merged branch is merged when its merged PR's head contains the local tip.
-  const prMerged = (name) => (name === 'squashed' ? 'abcdef1234' : null);
+  const prMerged = (name) => (name === 'squashed' ? { head: 'abcdef1234', mergeCommit: 'fedcba9876', base: 'main' } : null);
   assert.deepStrictEqual(gc.classifyBranch('squashed', 'x', { ...bctx, merged: () => false, prMerged }),
-    { action: 'remove', reason: 'merged as a pull request (head abcdef1)', prHead: 'abcdef1234' });
+    { action: 'remove', reason: 'merged as a pull request into main (head abcdef1)', prHead: 'abcdef1234' });
   assert.match(gc.classifyBranch('other', 'x', { ...bctx, merged: () => false, prMerged }).reason, /not merged/);
-  assert.deepStrictEqual(why({ branch: 'squashed' }, { merged: () => false, prMerged }), { action: 'remove', reason: 'merged as a pull request (head abcdef1)' });
+  assert.deepStrictEqual(why({ branch: 'squashed' }, { merged: () => false, prMerged }), { action: 'remove', reason: 'merged as a pull request into main (head abcdef1)' });
   assert.match(why({}, { merged: () => false, prMerged }).reason, /not merged/);
 
   // gh: one bulk list of merged PRs; per-branch queries only for names a truncated list may have missed.
   const ghCalls = [];
   const fakeGh = (pages) => (args) => { ghCalls.push(args.join(' ')); return pages(args); };
-  const full = gc.ghMergedPrHeads('/r', fakeGh(() => [{ headRefName: 'fix/a', headRefOid: 'a1' }, { headRefName: 'fix/a', headRefOid: 'a2' }]), 3);
-  assert.deepStrictEqual([full('fix/a'), full('fix/none'), full('fix/a')], [['a1', 'a2'], [], ['a1', 'a2']]);
-  assert.deepStrictEqual(ghCalls, ['pr list --state merged --json headRefName,headRefOid --limit 3']);
+  const ghPr = (name, head, merge, base = 'main') => ({ headRefName: name, headRefOid: head, baseRefName: base, mergeCommit: merge ? { oid: merge } : null });
+  const pr = (head, merge, base = 'main') => ({ head, mergeCommit: merge, base });
+  const full = gc.ghMergedPrHeads('/r', fakeGh(() => [ghPr('fix/a', 'a1', 'm1'), ghPr('fix/a', 'a2', 'm2', 'feat/p'), ghPr('fix/a', 'a3', '')]), 4);
+  assert.deepStrictEqual([full('fix/a'), full('fix/none'), full('fix/a')], [[pr('a1', 'm1'), pr('a2', 'm2', 'feat/p')], [], [pr('a1', 'm1'), pr('a2', 'm2', 'feat/p')]]);
+  assert.deepStrictEqual(ghCalls, ['pr list --state merged --json headRefName,headRefOid,baseRefName,mergeCommit --limit 4']);
   ghCalls.length = 0;
-  const cut = gc.ghMergedPrHeads('/r', fakeGh((args) => (args.includes('--head') ? [{ headRefOid: 'old1' }] : [{ headRefName: 'fix/a', headRefOid: 'a1' }])), 1);
-  assert.deepStrictEqual([cut('fix/a'), cut('fix/old')], [['a1'], ['old1']]);
-  assert.deepStrictEqual(ghCalls.slice(1), ['pr list --state merged --head fix/old --json headRefOid --limit 100']);
+  const cut = gc.ghMergedPrHeads('/r', fakeGh((args) => (args.includes('--head') ? [ghPr(undefined, 'old1', 'mo')] : [ghPr('fix/a', 'a1', 'm1')])), 1);
+  assert.deepStrictEqual([cut('fix/a'), cut('fix/old')], [[pr('a1', 'm1')], [pr('old1', 'mo')]]);
+  assert.deepStrictEqual(ghCalls.slice(1), ['pr list --state merged --head fix/old --json headRefOid,baseRefName,mergeCommit --limit 100']);
   const down = gc.ghMergedPrHeads('/r', () => null);
   assert.strictEqual(down('fix/a'), null);
 
@@ -403,16 +405,18 @@ function squashMerged() {
     git(repo, 'branch', 'fix/unknown-head', prHead);
     git(repo, 'merge', '-q', '--squash', 'fix/squashed');
     git(repo, 'commit', '-q', '-m', 'fix: squashed (#1)');
+    const squash = git(repo, 'rev-parse', 'HEAD');
+    const into = (head) => ({ head, mergeCommit: squash, base: 'main' });
     const heads = {
-      'fix/squashed': [prHead], 'fix/solo-squashed': ['1'.repeat(40), prHead], 'fix/behind-pr': [prHead],
-      'fix/ahead-of-pr': [prHead], 'fix/unknown-head': ['2'.repeat(40)],
+      'fix/squashed': [into(prHead)], 'fix/solo-squashed': [into('1'.repeat(40)), into(prHead)], 'fix/behind-pr': [into(prHead)],
+      'fix/ahead-of-pr': [into(prHead)], 'fix/unknown-head': [into('2'.repeat(40))],
     };
     const lookups = [];
     const prHeads = (branch) => { lookups.push(branch); return heads[branch] || []; };
 
     const dry = JSON.parse(run(repo, ['--json'], prHeads).text);
     assert.deepStrictEqual(dry.errors, []);
-    assert.deepStrictEqual(dry.worktrees.find((w) => w.branch === 'fix/squashed').reason, `merged as a pull request (head ${prHead.slice(0, 7)})`);
+    assert.deepStrictEqual(dry.worktrees.find((w) => w.branch === 'fix/squashed').reason, `merged as a pull request into main (head ${prHead.slice(0, 7)})`);
     assert.deepStrictEqual(dry.branches.map((b) => `${b.name}:${b.action}`).sort(), [
       'fix/ahead-of-pr:skip', 'fix/behind-pr:remove', 'fix/solo-squashed:remove', 'fix/squashed:remove', 'fix/unknown-head:skip', 'main:skip',
     ]);
@@ -426,7 +430,7 @@ function squashMerged() {
 
     // A branch that moved after planning is kept: the delete compares against the planned tip.
     git(repo, 'branch', 'fix/raced', prHead);
-    const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: (b) => (b === 'fix/raced' ? [prHead] : []) });
+    const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: (b) => (b === 'fix/raced' ? [into(prHead)] : []) });
     assert.strictEqual(p.branches.find((b) => b.name === 'fix/raced').action, 'remove');
     git(repo, 'branch', '-f', 'fix/raced', 'fix/ahead-of-pr');
     const res = gc.apply(p);
@@ -437,6 +441,177 @@ function squashMerged() {
     const offline = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => null });
     assert.deepStrictEqual(offline.errors, []);
     assert.match(offline.branches.find((b) => b.name === 'fix/raced').reason, /not merged into main/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+// A PR merged into another branch is not merged into the base: its merge commit must be reachable from the base.
+function prMergedElsewhere() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-elsewhere-'));
+  try {
+    const repo = makeRepo(root);
+    commit(repo, 'a.txt', 'a');
+    git(repo, 'checkout', '-q', '-b', 'feat/parent');
+    commit(repo, 'p.txt', 'parent');
+    git(repo, 'checkout', '-q', '-b', 'fix/child');
+    commit(repo, 'c.txt', 'child');
+    const childHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', 'feat/parent');
+    git(repo, 'merge', '-q', '--squash', 'fix/child');
+    git(repo, 'commit', '-q', '-m', 'fix: child (#2)');
+    const intoParent = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'checkout', '-q', '-b', 'fix/landed');
+    commit(repo, 'l.txt', 'landed');
+    const landedHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--squash', 'fix/landed');
+    git(repo, 'commit', '-q', '-m', 'fix: landed (#3)');
+    const intoMain = git(repo, 'rev-parse', 'HEAD');
+    const merged = [
+      { headRefName: 'fix/child', headRefOid: childHead, baseRefName: 'feat/parent', mergeCommit: { oid: intoParent } },
+      { headRefName: 'fix/landed', headRefOid: landedHead, baseRefName: 'main', mergeCommit: { oid: intoMain } },
+      { headRefName: 'fix/gone', headRefOid: landedHead, baseRefName: 'main', mergeCommit: { oid: '3'.repeat(40) } },
+      { headRefName: 'fix/no-merge-commit', headRefOid: landedHead, baseRefName: 'main', mergeCommit: null },
+    ];
+    git(repo, 'branch', 'fix/gone', landedHead);
+    git(repo, 'branch', 'fix/no-merge-commit', landedHead);
+    const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: gc.ghMergedPrHeads(repo, () => merged) });
+    assert.deepStrictEqual(p.errors, []);
+    const action = (name) => { const b = p.branches.find((x) => x.name === name); return `${b.action}: ${b.reason}`; };
+    assert.strictEqual(action('fix/child'), 'skip: not merged into main', 'a child PR merged into feat/parent is kept');
+    assert.strictEqual(action('fix/landed'), `remove: merged as a pull request into main (head ${landedHead.slice(0, 7)})`);
+    assert.strictEqual(action('fix/gone'), 'skip: not merged into main', 'a merge commit missing locally never counts');
+    assert.strictEqual(action('fix/no-merge-commit'), 'skip: not merged into main');
+    assert.strictEqual(action('feat/parent'), 'skip: not merged into main');
+
+    // Each deleted branch prints its tip and the command that restores it.
+    const applied = run(repo, ['--apply'], gc.ghMergedPrHeads(repo, () => merged));
+    assert.strictEqual(applied.code, 0, applied.err || applied.text);
+    const restore = `git branch fix/landed ${landedHead}`;
+    assert.ok(applied.text.split(/\r?\n/).includes(`done   branch fix/landed (was ${landedHead.slice(0, 9)}; restore: ${restore})`), `no restore hint for fix/landed in:\n${applied.text}`);
+    git(repo, ...restore.split(' ').slice(1));
+    assert.strictEqual(git(repo, 'rev-parse', 'refs/heads/fix/landed'), landedHead);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+const realGit = (cwd, args) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+};
+
+// apply() re-checks a PR-merged branch right before update-ref -d, which (unlike git branch -d) checks nothing itself.
+function applyRevalidatesPrBranches() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-recheck-'));
+  try {
+    const repo = makeRepo(root);
+    commit(repo, 'a.txt', 'a');
+    const mainStart = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', '-b', 'fix/pr-src');
+    commit(repo, 's.txt', 's1');
+    const behind = git(repo, 'rev-parse', 'HEAD');
+    commit(repo, 's.txt', 's2');
+    const prHead = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--squash', 'fix/pr-src');
+    git(repo, 'commit', '-q', '-m', 'fix: pr (#4)');
+    const squash = git(repo, 'rev-parse', 'HEAD');
+    for (const name of ['fix/late-checkout', 'fix/cas']) git(repo, 'branch', name, prHead);
+    git(repo, 'branch', 'fix/behind', behind);
+    const prHeads = (b) => (['fix/late-checkout', 'fix/cas', 'fix/behind'].includes(b) ? [{ head: prHead, mergeCommit: squash, base: 'main' }] : []);
+    const planned = () => {
+      const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads });
+      assert.deepStrictEqual(p.errors, []);
+      return p;
+    };
+    const only = (p, name) => ({ ...p, worktrees: [], orphans: [], branches: p.branches.filter((b) => b.name === name) });
+
+    // A branch checked out in a worktree added after planning is kept, and that worktree stays on it.
+    const late = only(planned(), 'fix/late-checkout');
+    assert.strictEqual(late.branches[0].prHead, prHead);
+    const lateWt = path.join(root, 'w-late');
+    git(repo, 'worktree', 'add', '-q', lateWt, 'fix/late-checkout');
+    const lateRes = gc.apply(late);
+    assert.strictEqual(lateRes.length, 1);
+    assert.strictEqual(lateRes[0].ok, false, 'a branch checked out after planning is not deleted');
+    assert.match(lateRes[0].error, /^branch is now checked out in .*w-late$/);
+    assert.strictEqual(git(lateWt, 'symbolic-ref', 'HEAD'), 'refs/heads/fix/late-checkout');
+    assert.strictEqual(git(repo, 'rev-parse', 'refs/heads/fix/late-checkout'), prHead);
+
+    // A branch another process moves between apply's tip check and the delete survives: update-ref compares.
+    const cas = only(planned(), 'fix/cas');
+    const racing = (cwd, args) => {
+      if (args[0] === 'update-ref' && args[1] === '-d') realGit(cwd, ['update-ref', 'refs/heads/fix/cas', mainStart]);
+      return realGit(cwd, args);
+    };
+    const casRes = gc.apply(cas, racing);
+    assert.strictEqual(casRes.length, 1);
+    assert.strictEqual(casRes[0].ok, false, 'a branch moved after the tip check is not deleted');
+    assert.match(casRes[0].error, /fix\/cas/);
+    assert.strictEqual(git(repo, 'rev-parse', 'refs/heads/fix/cas'), mainStart, 'the concurrent move is kept');
+
+    // A branch whose PR head is gone from the repo by the time apply runs is no longer proven merged.
+    const gone = only(planned(), 'fix/behind');
+    assert.strictEqual(gone.branches[0].action, 'remove');
+    git(repo, 'worktree', 'remove', lateWt);
+    for (const name of ['fix/pr-src', 'fix/late-checkout']) git(repo, 'update-ref', '-d', `refs/heads/${name}`);
+    git(repo, 'reflog', 'expire', '--expire=now', '--all');
+    git(repo, 'gc', '-q', '--prune=now');
+    assert.notStrictEqual(realGit(repo, ['cat-file', '-e', `${prHead}^{commit}`]).status, 0, 'the PR head is gone');
+    const goneRes = gc.apply(gone);
+    assert.deepStrictEqual(goneRes.map((r) => [r.label, r.ok, r.error]), [['fix/behind', false, 'branch is no longer inside its merged pull request']]);
+    assert.strictEqual(git(repo, 'rev-parse', 'refs/heads/fix/behind'), behind);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+// git worktree remove deletes ignored files silently: only build output and caches may go with a worktree.
+function ignoredFiles() {
+  for (const yes of ['node_modules/', 'ui/node_modules/', 'dist/', 'media/dist/', 'out/', 'test/out/', '.vitest-cache/', 'tools/hero-gif/.cache/',
+    '.claude/skills/', '.claude/skills', '.githooks/post-merge', 'src/activation/', 'src/viewer/page-html.js', 'npmci.log', 'test/media/tracks/']) {
+    assert.strictEqual(gc.isDisposable(yes), true, yes);
+  }
+  for (const no of ['.notes/', '.notes/notes.md', 'review.local.json', '.claude/settings.local.json', '.worktrees/', 'src/notes.md', 'distill.md']) {
+    assert.strictEqual(gc.isDisposable(no), false, no);
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-ignored-'));
+  try {
+    const repo = makeRepo(root);
+    commit(repo, '.gitignore', 'node_modules/\ndist/\n*.log\n.notes/\n');
+    const add = (name, files) => {
+      const wt = path.join(root, `w-${name}`);
+      git(repo, 'worktree', 'add', '-q', '-b', `fix/${name}`, wt);
+      for (const f of files) {
+        fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true });
+        fs.writeFileSync(path.join(wt, f), f);
+      }
+      return wt;
+    };
+    const build = add('build', ['node_modules/x/index.js', 'dist/out.js', 'npm.log']);
+    const notes = add('notes', ['node_modules/x/index.js', '.notes/notes.md']);
+    const late = add('late', ['dist/out.js']);
+
+    const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
+    assert.deepStrictEqual(p.errors, []);
+    const wtOf = (branch) => p.worktrees.find((w) => w.branch === branch);
+    assert.deepStrictEqual([wtOf('fix/build').action, wtOf('fix/late').action], ['remove', 'remove']);
+    assert.deepStrictEqual(wtOf('fix/notes'), { ...wtOf('fix/notes'), action: 'skip', reason: 'holds ignored files that are not build output: .notes/' });
+    assert.strictEqual(p.branches.find((b) => b.name === 'fix/notes').action, 'skip', 'its branch stays with it');
+
+    fs.mkdirSync(path.join(late, '.notes'));
+    fs.writeFileSync(path.join(late, '.notes', 'late.md'), 'written after planning');
+    const res = gc.apply(p);
+    const byLabel = (label) => res.find((r) => r.label.replace(/\\/g, '/').endsWith(label));
+    assert.strictEqual(byLabel('/w-build').ok, true);
+    assert.strictEqual(byLabel('/w-late').error, 'worktree holds ignored files that are not build output: .notes/');
+    assert.strictEqual(byLabel('fix/late').error, 'worktree removal failed; branch kept');
+    assert.ok(!fs.existsSync(build), 'a worktree with only build output is removed');
+    assert.strictEqual(fs.readFileSync(path.join(late, '.notes', 'late.md'), 'utf8'), 'written after planning');
+    assert.ok(fs.existsSync(path.join(notes, '.notes', 'notes.md')));
   } finally {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
@@ -462,6 +637,9 @@ function freshBranch() {
 pure();
 real();
 squashMerged();
+prMergedElsewhere();
+applyRevalidatesPrBranches();
+ignoredFiles();
 freshBranch();
 freshWorktree();
 edgeCases();
