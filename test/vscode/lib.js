@@ -105,6 +105,19 @@ const { refSlots, ncc } = frames;
 
 // ---- the player handle --------------------------------------------------------------------
 
+/**
+ * The JSON of a probe reply line `<tag> {json}` (`state`, `compare ui`, `compare a11y` ...). Throws on a probe error
+ * and when it read stand-ins: a control the page does not show must fail the case, not read as empty.
+ */
+function probeReply(line, tag, who = tag) {
+  const r = JSON.parse(line.slice(line.indexOf(`${tag} {`) + tag.length + 1));
+  if (r.error) throw new Error(`${who}: ${r.error}`);
+  if (Array.isArray(r.missing) && r.missing.length) {
+    throw new Error(`${who} read stand-ins for ${r.missing.join(', ')}: the page shows no such control (map it in media/player-tool-hosts.js SVELTE_CONTROLS)`);
+  }
+  return r;
+}
+
 class Player {
   constructor(vs, h, file) {
     this.vs = vs;
@@ -125,12 +138,7 @@ class Player {
     this.act({ action, id, ...extra });
     const re = new RegExp(`${this.tag}${action} \\{"id":${id}[,}]`);
     const line = await this.vs.waitLog(re, { from, timeout, what: `${this.name}: ${action}` });
-    const r = JSON.parse(line.slice(line.indexOf(`${action} {`) + action.length + 1));
-    if (r.error) throw new Error(`${this.name}: ${action}: ${r.error}`);
-    if (Array.isArray(r.missing) && r.missing.length) {
-      throw new Error(`${this.name}: ${action} read stand-ins for ${r.missing.join(', ')}: the page shows no such control (map it in media/player-tool-hosts.js SVELTE_CONTROLS)`);
-    }
-    return r;
+    return probeReply(line, action, `${this.name}: ${action}`);
   }
 
   state() { return this.ask('state'); }
@@ -326,4 +334,4 @@ async function fixture(vs, h, { clip: file, settings, stage, until } = {}) {
 /** The log lines of this instance from `from` on that match re. */
 const lines = (vs, re, from = 0) => { vs.mark(); return vs.lines.slice(from).filter((l) => re.test(l)); };
 
-module.exports = { withSelection, selected, hostState, compareState, waitProbe, pageError, frames, pictureOrError, ERR, sleep, esc, kv, recorder, clip, media, refFrames, refSlots, ncc, Player, open, waitOpen, fixture, probe, lines, brief };
+module.exports = { probeReply, withSelection, selected, hostState, compareState, waitProbe, pageError, frames, pictureOrError, ERR, sleep, esc, kv, recorder, clip, media, refFrames, refSlots, ncc, Player, open, waitOpen, fixture, probe, lines, brief };

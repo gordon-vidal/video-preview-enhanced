@@ -405,7 +405,7 @@ test('picture: a gesture measured on another tile keeps the point under the poin
 test('picture: a saved view comes back clamped; a bad one changes nothing', () => {
   const { s, run } = setup();
   run({ type: 'setViewport', size: { w: 640, h: 360 } }, { type: 'setPictureView', view: { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.9 } });
-  assert.deepStrictEqual(s.layout.value.picture, { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.75, zoomed: true });
+  assert.deepStrictEqual(s.layout.value.picture, { mode: 'fit', zoom: 2, cx: 0.4, cy: 0.75, zoomed: true, pannable: true });
   run({ type: 'setPictureView', view: { mode: 'huge', zoom: 2, cx: 0.5, cy: 0.5 } }, { type: 'setPictureView', view: { mode: 'fit', zoom: NaN, cx: 0.5, cy: 0.5 } });
   assert.strictEqual(s.layout.value.picture.cx, 0.4);
 });
@@ -598,7 +598,7 @@ test('picture: Z cycles the modes, zoomed Z goes back to Fit, the choice persist
   run({ type: 'zoomBy', factor: 2 });
   assert.strictEqual(s.layout.value.picture.zoomed, true);
   run({ type: 'cyclePicture' });
-  assert.deepStrictEqual(s.layout.value.picture, { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false });
+  assert.deepStrictEqual(s.layout.value.picture, { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false, pannable: false });
 });
 
 test('picture: zoom keeps the point under the pointer, pan stays inside the picture', () => {
@@ -618,6 +618,26 @@ test('picture: zoom keeps the point under the pointer, pan stays inside the pict
   assert.strictEqual(s.layout.value.picture.zoom, 1 / 16, '100 % zooms out to a sixteenth');
   run({ type: 'resetPicture' });
   assert.strictEqual(s.layout.value.picture.zoom, 1);
+});
+
+test('picture: 100 % larger than the area pans at zoom 1; smaller, or Fill, stays put', () => {
+  const { s, run } = setup();
+  // 1920x1080 at 100 % in 1000x800: 920 px wider than the area, 280 px taller.
+  run({ type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 1 }, { type: 'setPicture', mode: 'actual' });
+  let p = s.layout.value.picture;
+  assert.deepStrictEqual([p.zoomed, p.pannable], [false, true], 'larger at zoom 1: not zoomed, but pannable');
+  run({ type: 'panBy', dx: -200, dy: -100 });
+  p = s.layout.value.picture;
+  assert.ok(Math.abs(p.cx - (0.5 + 200 / 1920)) < 1e-9 && Math.abs(p.cy - (0.5 + 100 / 1080)) < 1e-9, `the drag moves the picture: ${p.cx}, ${p.cy}`);
+  run({ type: 'panBy', dx: -100000, dy: 0 });
+  assert.ok(Math.abs(s.layout.value.picture.cx - (1 - 500 / 1920)) < 1e-9, 'the pan stops at the right edge');
+  run({ type: 'setViewport', size: { w: 2000, h: 1200 }, dpr: 1 });
+  p = s.layout.value.picture;
+  assert.deepStrictEqual([p.pannable, p.cx, p.cy], [false, 0.5, 0.5], 'smaller than the area: centred, nothing to pan');
+  run({ type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 2 });
+  assert.strictEqual(s.layout.value.picture.pannable, false, 'at device pixel ratio 2 the picture is 960x540 CSS px');
+  run({ type: 'setViewport', size: { w: 1000, h: 800 }, dpr: 1 }, { type: 'setPicture', mode: 'fill' });
+  assert.strictEqual(s.layout.value.picture.pannable, false, 'Fill crops centred until zoomed');
 });
 
 test('picture: one view for every tile in Compare', () => {

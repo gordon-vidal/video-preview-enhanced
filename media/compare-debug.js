@@ -102,6 +102,8 @@
     } = deps;
     if (!cfg.debug) return;
     const ctl = (id) => { const e = ui[id]; return e && !e.standIn ? e : null; };
+    const REQUIRED = ['cells', 'seek', 'play', 'prev', 'next', 'time', 'cog', 'cmpBtn', 'live'];
+    const missingControls = () => REQUIRED.filter((id) => !ctl(id));
     let domPressed = false;
     const label = (e) => (e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '');
     const toastText = (e) => label(e && e.querySelector('[data-toast] > span, :scope > span') || e);
@@ -170,6 +172,7 @@
         };
       });
       return {
+        missing: missingControls(),
         fullscreen: document.body.classList.contains('maxi'),
         notice: shown($('notice')) ? text($('noticeText')) : '',
         bar: {
@@ -217,7 +220,7 @@
         spotlight: { mode: st.mode, dock: st.dock, heroRatio: st.heroRatio },
         picture: {
           ...st.pic, factor: frameFactor(), pct: picState().pct, chip: ctl('picBtn') ? text(ui.picBtn) : null,
-          pannable: !!stage.querySelector('[data-stage][data-zoomed]'),
+          pannable: !!stage.querySelector('[data-stage][data-pannable]'),
           tiles: cells.filter((c) => !c.add).map((c) => ({ tiles: c.tiles, box: [c.x, c.y, c.w, c.h], full: [c.full.x, c.full.y, c.full.w, c.full.h], pic: [c.pic.x, c.pic.y, c.pic.w, c.pic.h] })),
         },
       };
@@ -319,6 +322,7 @@
           const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'cmpBtn', 'rate', 'cog', 'full'];
           const a = /** @type {any} */ (document.activeElement);
           log(`compare a11y ${JSON.stringify({
+            missing: missingControls(),
             controls: Object.fromEntries(ids.map((k) => { const el = ctl(k); return [k, el ? { label: at(el, 'aria-label'), pressed: at(el, 'aria-pressed'), expanded: at(el, 'aria-expanded'), valuetext: at(el, 'aria-valuetext'), role: at(el, 'role') } : null]; })),
             unnamed: [...document.querySelectorAll('button')].filter((b) => !(b.getAttribute('aria-label') || '').trim() && !/[A-Za-z]/.test(b.textContent || '')).map((b) => b.id || b.className),
             live: ctl('live') ? toastText(ui.live) : null, active: a ? a.getAttribute('aria-label') || a.id || a.tagName : '', panel: controls.view(),

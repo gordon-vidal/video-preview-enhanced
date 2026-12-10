@@ -80,7 +80,6 @@ const storedScalar = (v: unknown): StoredValue =>
 
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
-const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
 const ZOOM_STEP = 1.25;
 /** media/player-engine-adapter.js snapshot(): PNG bytes in `{ data }`, the bytes themselves, or a promise of either. */
 type Still = Picture | { readonly data: Picture } | null;
@@ -776,11 +775,7 @@ export class SveltePageView implements PageViewApi {
       this.d.platform.files.copyText(text);
       this.toast(`Copied ${text}`);
     },
-    cyclePicture: (): void => {
-      const t = this.tab();
-      const next = t.zoom !== 1 ? 'fit' : PICTURE_MODES[(PICTURE_MODES.findIndex((m) => m === t.picMode) + 1) % PICTURE_MODES.length] || 'fit';
-      this.bridge.run([{ type: 'setPicture', mode: next }]);
-    },
+    cyclePicture: (): void => this.bridge.run([{ type: 'cyclePicture' }]),
     plus: (): void => this.zoomOrNudge(1),
     minus: (): void => this.zoomOrNudge(-1),
     cc: (): boolean => {

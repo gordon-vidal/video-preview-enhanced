@@ -70,7 +70,7 @@ export class DemoSession implements ISessionController {
       mode: count > 1 ? 'compare' : 'single', tiles, layout: count !== 2 && layout === 'split' ? 'grid' : layout,
       clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'top', heroRatio: 0.7, syncMode: false,
       maxVideos: MAX_VIDEOS, canAdd: count < MAX_VIDEOS,
-      picture: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false },
+      picture: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false, pannable: false },
     };
   }
 

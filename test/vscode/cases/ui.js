@@ -68,7 +68,7 @@ module.exports = [{
       await settle();
       s = await a11y();
       ok(s.loop === !loop0, `R: loop ${s.loop}`);
-      ok(/^Loop/.test(s.live.text) && s.live.text !== '', `R: the live region says ${JSON.stringify(s.live.text)}`);
+      ok(s.live.text === (s.loop ? 'Loop on' : 'Loop off'), `R: the live region says ${JSON.stringify(s.live.text)}`);
       P.key('r');
       await settle();
       const muted0 = (await a11y()).muted;
@@ -296,7 +296,7 @@ module.exports = [{
         const from = vs.mark();
         vs.send({ compare: true, action: 'a11y', ...o });
         const line = await vs.waitLog(/webview: compare a11y \{/, { from, timeout: 10000 });
-        return JSON.parse(line.slice(line.indexOf('compare a11y {') + 13));
+        return lib.probeReply(line, 'compare a11y');
       };
       let s = null;
       for (let i = 0; i < 40; i++) {
@@ -312,13 +312,14 @@ module.exports = [{
       ok(c.cmpBtn && c.cmpBtn.label === 'Compare options', `the Compare chip ${JSON.stringify(c.cmpBtn)}`);
       ok(/^(Play|Pause)$/.test(c.play.label || ''), `play label ${c.play.label}`);
       const loop0 = s.loop;
+      const announcement = loop0 ? 'Loop off' : 'Loop on';
       vs.send({ compare: true, action: 'key', key: 'r' });
       for (const end = Date.now() + 5000; Date.now() < end;) {
         s = await ask();
-        if (s.loop === !loop0 && /^Loop/.test(s.live || '')) break;
+        if (s.loop === !loop0 && s.live === announcement) break;
         await h.sleep(100);
       }
-      ok(s.loop === !loop0 && /^Loop/.test(s.live || ''), `R: loop ${loop0} -> ${s.loop}, live ${JSON.stringify(s.live)}`);
+      ok(s.loop === !loop0 && s.live === announcement, `R: loop ${loop0} -> ${s.loop}, live ${JSON.stringify(s.live)}`);
       vs.send({ compare: true, action: 'key', key: 'r' });
       await h.sleep(300);
       await h.closeClip(vs);

@@ -187,6 +187,7 @@ export interface PictureView {
   readonly cx: number;
   readonly cy: number;
   readonly zoomed: boolean;
+  readonly pannable: boolean;
 }
 
 export interface LayoutView {

@@ -41,7 +41,7 @@ interface Pan {
 /**
  * The stage's pointer gestures: a click that waits out the double-click window, a Grid or strip tile dragged onto
  * another to move it there, a strip tile onto the hero to swap it into the Spotlight, or the hero to an edge to dock
- * it; while zoomed the same press pans every tile in lockstep. Everything it starts (pointer capture, the Escape
+ * it; while the picture can pan (zoomed, or 100 % larger than the tile) the same press pans every tile in lockstep. Everything it starts (pointer capture, the Escape
  * listener, the click timer) ends with the stage.
  */
 export class StageGestures {
@@ -156,7 +156,8 @@ export class StageGestures {
       const clipId = cell?.dataset['tile'];
       if (!clipId || !node.contains(cell)) return;
       this.#swallowClick = false;
-      if (host.zoomed) {
+      if (!host.zoomed && host.pictureMode === 'actual') geometry.measure(clipId);
+      if (host.view.picture.pannable) {
         this.#pan = {
           pointerId: event.pointerId, clipId, x: event.clientX, y: event.clientY,
           lastX: event.clientX, lastY: event.clientY, moved: false,

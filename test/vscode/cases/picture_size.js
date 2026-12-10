@@ -1,8 +1,8 @@
 'use strict';
 // Picture size in a real VS Code: Z cycling Fit, Fill, Stretch, 100 % with a toast and the bar's picture chip
 // (shown outside Fit, a click returns to Fit), zoomed in Z going back to Fit, the Settings Picture and Zoom rows,
-// a drag that pans a zoomed picture while a click still plays / pauses, compare (one mode and one zoom / pan for
-// every tile), and native ffmpeg frames sized to Fill and 100 %.
+// a drag that pans a 100 % picture larger than the area or a zoomed one while a click still plays / pauses, compare
+// (one mode and one zoom / pan for every tile), and native ffmpeg frames sized to Fill and 100 %.
 // Read through the VPE_LOG test hook: the player's `state` probe (picture, canvasRect) and compare's
 // `compare ui` line (picture.tiles).
 const path = require('path');
@@ -49,8 +49,9 @@ module.exports = [{
         ok(near(w, AREA[0], 2) && near(hh, AREA[0] * 9 / 16, 2) && hh < AREA[1] - 100, `Fit shows the whole picture with bars: ${s.canvasRect}`);
 
         P.key('z');
-        s = await pic(fillOk);
+        s = await pic((x) => fillOk(x) && x.toast === 'Fill');
         ok(s.picture.mode === 'fill' && s.picture.chip === 'Fill' && s.picture.chipLabel === 'Picture Fill (click to return to Fit)', `Fill: ${JSON.stringify(s.picture)}`);
+        ok(s.toast === 'Fill', `Z toasts the mode: "${s.toast}"`);
         const r = s.canvasRect;
         ok(r[3] >= AREA[1] - 2 && r[2] > AREA[0] + 100 && near(r[2] / r[3], 16 / 9, 0.02), `Fill covers the area, shape kept, edges cropped: ${r}`);
 
@@ -103,20 +104,35 @@ module.exports = [{
       });
 
       await R.run('player/drag-pans', async (ok) => {
+        let s = await P.state();
+        const x = s.stageRect[0] + s.stageRect[2] / 2, y = s.stageRect[1] + s.stageRect[3] / 2;
+        const drag = async (what) => {
+          const r0 = (await P.state()).canvasRect;
+          const playing0 = s.playing;
+          P.dom('pointerdown', x, y); P.dom('pointermove', x - 50, y - 30); P.dom('pointermove', x - 120, y - 70); P.dom('pointerup', x - 120, y - 70);
+          P.dom('click', x - 120, y - 70);
+          s = await pic((q) => Math.abs(q.canvasRect[0] - r0[0]) > 40 || Math.abs(q.canvasRect[1] - r0[1]) > 30);
+          ok(Math.abs(s.canvasRect[0] - r0[0]) > 40 || Math.abs(s.canvasRect[1] - r0[1]) > 30, `${what}: the drag moved the picture: ${r0} -> ${s.canvasRect}`);
+          ok(s.playing === playing0, `${what}: a drag does not play or pause (${playing0} -> ${s.playing})`);
+        };
+
+        P.key('z'); P.key('z'); P.key('z'); // 100 %
+        s = await pic(actualOk);
+        ok(s.picture.mode === 'actual' && s.picture.zoom === 1, `100 %: ${JSON.stringify(s.picture)}`);
+        ok(s.canvasRect[2] > AREA[0], `the 100 % picture is larger than the area: ${s.canvasRect}`);
+        await drag('100 %');
+        P.key('z');
+        await pic(fitOk);
+
         P.key('z'); // Fill
         await pic(fillOk);
         P.key('+'); P.key('+');
-        let s = await pic((x) => x.picture.mode === 'fill' && x.picture.zoom > 1.2);
+        s = await pic((q) => q.picture.mode === 'fill' && q.picture.zoom > 1.2);
         ok(s.picture.zoom > 1.2, `zoomed in: ${JSON.stringify(s.picture)}`);
-        const r0 = s.canvasRect;
-        const playing0 = s.playing;
-        const x = s.stageRect[0] + s.stageRect[2] / 2, y = s.stageRect[1] + s.stageRect[3] / 2;
-        P.dom('pointerdown', x, y); P.dom('pointermove', x - 50, y - 30); P.dom('pointermove', x - 120, y - 70); P.dom('pointerup', x - 120, y - 70);
-        P.dom('click', x - 120, y - 70);
-        s = await pic((q) => Math.abs(q.canvasRect[0] - r0[0]) > 40 || Math.abs(q.canvasRect[1] - r0[1]) > 30);
-        ok(Math.abs(s.canvasRect[0] - r0[0]) > 40 || Math.abs(s.canvasRect[1] - r0[1]) > 30, `the drag moved the picture: ${r0} -> ${s.canvasRect}`);
-        ok(s.playing === playing0, `a drag does not play or pause (${playing0} -> ${s.playing})`);
+        await drag('zoomed Fill');
+
         // A click without movement still toggles play / pause.
+        const playing0 = s.playing;
         await lib.sleep(350);
         P.dom('pointerdown', x, y); P.dom('pointerup', x, y); P.dom('click', x, y);
         s = await pic((q) => q.playing !== playing0);
@@ -165,7 +181,7 @@ module.exports = [{
       const from = vs.mark();
       act({ action: 'ui', id, delay });
       const line = await vs.waitLog(new RegExp(`webview: compare ui \\{"id":${id},`), { from, timeout: 10000 });
-      return JSON.parse(/webview: compare ui (\{.*\})/.exec(line)[1]);
+      return lib.probeReply(line, 'compare ui');
     };
     // Reads compare's ui until pred(u) holds (bounded) and returns the last one either way: the assertion names the miss.
     const ui = async (pred, timeout = 6000) => {
@@ -196,8 +212,9 @@ module.exports = [{
       ok(u.picture.mode === 'fit' && u.picture.chip === null, `starts in Fit without a picture chip: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
       ok(u.picture.factor === 1, `Fit asks for the plain frame size: factor ${u.picture.factor}`);
       act({ action: 'key', key: 'z' });
-      u = await ui((x) => fillU(x) && x.picture.factor >= 1);
+      u = await ui((x) => fillU(x) && x.picture.factor >= 1 && x.toast === 'Fill' && x.live === 'Fill');
       ok(u.picture.mode === 'fill' && u.picture.chip === 'Fill' && u.picture.factor >= 1, `Z: Fill for both tiles: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
+      ok(u.toast === 'Fill' && u.live === 'Fill', `Z toasts Fill and says it in the live region: "${u.toast}", "${u.live}"`);
       ok(u.picture.tiles.length === 2 && u.picture.tiles.every((t) => t.full[2] >= t.box[2] - 1 && t.full[3] >= t.box[3] - 1), `every tile fills its cell: ${JSON.stringify(u.picture.tiles)}`);
       act({ action: 'key', key: 'z' });
       u = await ui((x) => x.picture.mode === 'stretch' && x.picture.tiles.every((t) => near(t.full[2], t.box[2], 1) && near(t.full[3], t.box[3], 1)));
