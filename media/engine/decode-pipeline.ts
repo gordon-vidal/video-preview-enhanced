@@ -287,7 +287,7 @@ export class DecodePipeline {
     return this.set({ recovery: Object.freeze({ kind: 'reconfiguring' }) });
   }
 
-  /** The worker's 'configured', or its 'config' error: true when it answers a reconfigure (the caller seeks again). */
+  /** The worker's 'configured', or its 'config' error ('failed' means the reply was lost; the worker already decodes in software): true when it answers a reconfigure (the caller seeks again). */
   configured(error?: string): boolean {
     if (this.live?.recovery.kind !== 'reconfiguring') return false;
     const recovery: RecoveryState =
