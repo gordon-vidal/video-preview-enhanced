@@ -265,6 +265,8 @@ function createEngine(env) {
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
           this.pipeline().answered();
           if (m.where === 'rereadVideo') this.onVideoReread({ gen: this.gen, rewound: false });
+          if (m.where === 'config' && this.pipeline().configured(String(m.message))) this.resumeInSoftware();
+          if (m.where === 'videoMode') this.onVideoMode({ error: m.message });
           break;
       }
     }
@@ -363,12 +365,7 @@ function createEngine(env) {
     }
 
     onConfigured(m) {
-      if (this.pipeline().configured()) {
-        this.vmode = m.video;
-        this.noteRendition();
-        this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT);
-        return;
-      }
+      if (this.pipeline().configured()) { this.vmode = m.video; this.resumeInSoftware(); return; }
       this.vmode = m.video;
       this.amode = m.audio;
       this.noteRendition();
@@ -388,6 +385,8 @@ function createEngine(env) {
       if (this.info.tracks) onTracks(this);
       this.pump();
     }
+
+    resumeInSoftware() { this.noteRendition(); this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT); }
 
     makeVideoDecoder(resume = false) {
       const token = this.epochs().nextDecoder('video');

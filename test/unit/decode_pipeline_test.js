@@ -191,6 +191,20 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(pipe.flushed(pipe.beginFlush()), 'eof', 'the software decoder reaches the end');
   });
 
+  await test('a config error answering the reconfigure ends the recovery: the end of the file counts again', () => {
+    const { pipe } = make();
+    assert.equal(pipe.configured('no decoder'), false, 'a config error at the open is not a recovery');
+    assert.deepEqual(pipe.recovery, { kind: 'none' });
+    pipe.reconfigure();
+    assert.ok(pipe.configured('no decoder'));
+    assert.deepEqual(pipe.recovery, { kind: 'failed', error: 'no decoder' });
+    assert.equal(pipe.configured(), false, 'a late configured is not a second answer');
+    assert.equal(pipe.configured('again'), false, 'nor is a second error');
+    assert.equal(pipe.reconfigure(), false, 'the recovery is not tried again');
+    assert.equal(pipe.flushed(pipe.beginFlush()), 'eof', 'reads after the failed recovery reach the end');
+    assert.ok(pipe.drained, 'no recovery is left to read the end again');
+  });
+
   await test('a flush that ends during the open-GOP switch is not the end: reads stay closed until videoMode', () => {
     const { pipe } = make();
     pipe.switchToSoftware();
@@ -220,6 +234,8 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.deepEqual(pipe.recovery, { kind: 'failed', error: 'no decoder' });
     assert.ok(pipe.canRead);
     assert.equal(pipe.reconfigure(), false);
+    assert.equal(pipe.flushed(pipe.beginFlush()), 'eof');
+    assert.ok(pipe.drained, 'the end after a failed switch is the end');
   });
 
   await test('restartLoop vs seekAbs: a wrap keeps the read state, a seek restarts it', () => {

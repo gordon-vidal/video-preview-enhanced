@@ -119,6 +119,25 @@ const DAMAGED = 'damaged_h264_b.mkv'; // 5 s, 30 fps, keyframes every second, no
     J.assert(P.player.pipeline().recovery.kind === 'software', `recovery ${P.player.pipeline().recovery.kind}`);
     J.assert(ends[0].at > 4.9 && shown[shown.length - 1] === frameMs(149), `ended at ${ends[0].at.toFixed(3)} s on ${shown[shown.length - 1]} ms`);
   });
+  await job('webcodecs-error/third-error-config-error', DAMAGED, damagedSlice, async (P) => {
+    // The worker answers the reconfigure to software with an error after it switched: playback goes on to the real end.
+    const p = P.player;
+    await P.until(() => errorsLogged(P) === 1 && p.vReread === undefined, 'the decoder error', 10000);
+    P.seek(2.8);
+    await P.until(() => errorsLogged(P) === 2 && p.seekTarget === null && p.vReread === undefined, 'the second error', 10000);
+    P.seek(0.2);
+    await P.until(() => p.seekTarget === null && p.shownT !== null && p.shownT < 0.3, 'the seek back', 10000);
+    P.failReply('configured', 'config');
+    P.seek(2.8);
+    J.assert(await P.until(() => P.logs.some((x) => /worker config error/.test(x)), 'the config error', 15000), `no config error (${errorsLogged(P)} errors, ${P.vmode})`);
+    const { shown, ends } = watch(P);
+    P.play();
+    J.assert(await P.until(() => ends.length, 'the end', 15000), `never reached the end (t ${P.time().toFixed(2)} s, recovery ${p.pipeline().recovery.kind})`);
+    J.assert(p.eof && !P.logs.some((x) => /without EOF/.test(x)), `the end did not come from the end of the file (eof ${p.eof}): ${P.logs.filter((x) => /decoding stopped/.test(x)).join(' | ')}`);
+    J.assert(ends[0].at > 4.9 && shown[shown.length - 1] === frameMs(149), `ended at ${ends[0].at.toFixed(3)} s on ${shown[shown.length - 1]} ms`);
+    const missing = range(90, 150).map(frameMs).filter((t) => !shown.includes(t));
+    J.assert(!missing.length, `pictures never shown after the config error (ms): ${missing.join(' ')}`);
+  });
   await job('webcodecs-error/sound-unbroken', 's_h264.mp4', onceAt(1.5), async (P) => {
     // 3 s with sound, read in one batch: the picture is read again from 1.5 s, the sound is neither repeated nor cut.
     const p = P.player;
