@@ -56,6 +56,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
     ['check-comments', [tool('check-comments.js')]],
     ['check-personal-data', [tool('check-personal-data.js')]],
     ['check-links', [tool('check-links.js')]],
+    ['check-doc-refs', [tool('check-doc-refs.js')]],
     ['check-policy', [tool('check-policy.js')]],
     ['check-vsix-assets', [tool('check-vsix-assets.js')]],
     ['test:vitest', [binScript('vitest', 'vitest', root), 'run', '--config', 'config/vitest.config.mts']],

@@ -256,7 +256,8 @@ node test/run.js engine --grep frames_            # only matching files / scenar
 ```
 
 `verify:fast` runs typecheck, dependency rules (including the webview boundary), Knip, source syntax checks, and the personal-data
-and Markdown link checks. It also fails when a generated file is out of date: the bundles in `media/dist/`. The development tools require Node 20.19+ on the Node 20 line.
+and Markdown link checks, and the doc-reference check (`tools/check-doc-refs.js`: backticked repo paths, `npm run` scripts
+and `node` commands named in `AGENTS.md`, skills and `docs/` must exist). It also fails when a generated file is out of date: the bundles in `media/dist/`. The development tools require Node 20.19+ on the Node 20 line.
 Dependency rules cover statically resolvable imports. Knip reports on `src/` and reads test imports
 so test-only consumers count. Its CommonJS analysis can miss unused members in shorthand
 `module.exports` objects when it ignores exports referenced in their own file. Review reported
