@@ -45,6 +45,8 @@ apps/**
 
 # Repository-only files (the README, CHANGELOG, LICENSE and THIRD_PARTY_NOTICES ship)
 .editorconfig
+.git-blame-ignore-revs
+biome.json
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
 SECURITY.md

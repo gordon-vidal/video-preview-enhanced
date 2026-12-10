@@ -1,0 +1,64 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true,
+    "defaultBranch": "main"
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**/*.ts",
+      "**/*.mts",
+      "**/*.cts",
+      "**/*.css",
+      "**/*.json",
+      "!**/node_modules",
+      "!**/dist",
+      "!media/libav-vpe",
+      "!build/libav/*.json",
+      "!test/media",
+      "!test/out",
+      "!**/*.vsix",
+      "!**/package-lock.json",
+      "!.claude",
+      "!.vscode",
+      "!tools/hero-gif/lib/stage.css",
+      "!tools/loc-ratchet.json",
+      "!tools/comment-ratchet.json",
+      "!tools/legacy-js-allowlist.json",
+      "!tools/statement-ratchet.json",
+      "!config/eslint-suppressions.json",
+      "!test/twin/parity-ledger.json"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "quoteProperties": "preserve",
+      "jsxQuoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all",
+      "arrowParentheses": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  }
+}
