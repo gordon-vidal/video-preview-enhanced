@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { warnStackLimits } = require('./check-stack-limits');
 
 const ROOT = (() => { const i = process.argv.indexOf('--root'); return i > 0 ? path.resolve(process.argv[i + 1]) : path.resolve(__dirname, '..'); })();
 const LFS_MAGIC = 'version https://git-lfs.github.com/spec';
@@ -62,6 +63,7 @@ function main() {
     console.log(`NOT READY: ${problems.join('; ')}`);
     process.exitCode = 1;
   } else console.log(`READY: ${ROOT}`);
+  warnStackLimits(ROOT);
 }
 
 if (require.main === module) main();
