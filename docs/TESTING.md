@@ -86,6 +86,43 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 - **Litmus test:** *"If I rewrite the internals of this module cleanly without changing what callers
   or users observe, does this test still pass?"* If not, test one level higher at the public seam.
 
+### Test shape and quality
+
+Reviews reject tests that break these rules (the `evaluate` skill's rubric).
+
+- **One behaviour per `test()`:** each case is named as a sentence about what a caller observes
+  ("denies after the admission wait when the stopped job never exits"), grouped by unit in `describe`; tables of
+  inputs use `it.each`. Never wrap a whole file, or a script of unrelated checks, in one `test()`.
+- **Strict TypeScript, zero `any`:** Vitest files typecheck under `config/tsconfig.vitest.json` with `strict`. Use
+  the module's real types and fakes that implement its interfaces; no `any`, `@ts-ignore` or `@ts-nocheck`. A cast
+  is allowed only where a fake stands in for a platform type it cannot fully implement.
+- **No real sleeps or polling:** time runs on `vi.useFakeTimers()` behind the unit's injected clock and moves with
+  `vi.advanceTimersByTime`; async work is awaited on the promise or event that ends it. `afterEach` checks
+  `vi.getTimerCount()` is 0 and restores real timers, so a leaked timer fails the test that leaked it.
+- **Deterministic, exact assertions:** assert the value you know (`toBe`, `toEqual`,
+  `toHaveBeenCalledExactlyOnceWith`), not `toBeTruthy` or `toBeDefined`; no unseeded randomness, wall-clock reads,
+  real network, or dependence on test order, locale or machine.
+- **Seen red:** a new test has failed once against broken code (the bug, or a deliberately broken line), so it
+  can fail at all.
+
+**Exemplar:** [test/vitest/gpu-session-arbiter.test.ts](../test/vitest/gpu-session-arbiter.test.ts). Copy its shape:
+an injected clock on fake timers, an `afterEach` that fails on leaked timers, `vi.fn` spies on the callbacks the unit
+calls out to, behaviour-named cases and exact expected results.
+
+### Porting a legacy `test/host/*.js` test to Vitest
+
+1. **Port only.** A port changes no production code. If the old test exposes a bug, fix it first in its own PR
+   (red → green), then port in a separate 1–2 file PR whose assertions pass unchanged.
+2. **List the behaviours first.** Read the legacy file and write down each behaviour it checks. Each becomes one
+   `it()` with a sentence name; rewrite as behaviours, never wrap the whole file in one `test()`.
+3. **Keep every assertion's strength.** An exact check stays exact, and the new file checks at least everything the
+   old one did. Dropping a check needs the product contract that changed, named in the commit.
+4. **Swap the harness, not the meaning.** `finish()`, hand-rolled runners and real `setTimeout` waits become Vitest
+   hooks, fake timers and an injected clock; `assert` becomes `expect`.
+5. **Type it strictly.** Import the module's real types and build fakes that implement them; no `any`.
+6. **Prove it, then delete.** Break the code under test once and watch the new cases go red, restore it, run
+   `npm run test:vitest`, and delete the legacy file in the same PR.
+
 ## UI and gesture tests without video
 
 The webview UI is split three ways (AGENTS.md, Rules): **pure state** (`media/page/WorkspaceModel.ts` and the session
