@@ -1,13 +1,19 @@
 'use strict';
 // Verifies config/eslint.config.cjs catches the intended bug classes (floating promises, non-exhaustive switches,
-// plain-object dispatcher lookups) and errors on raw timers/listeners without { signal }.
+// plain-object dispatcher lookups), errors on raw timers/listeners without { signal }, and holds the per-function
+// complexity tripwires with config/eslint-suppressions.json grandfathering only the counts it lists.
 // Under CI=true, typescript-estree infers singleRun=true and reads filePath from disk, ignoring lintText() buffers.
 process.env.TSESTREE_SINGLE_RUN = 'false';
 
 const { finish } = require('../lib/finish');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { ESLint } = require('eslint');
+const { SUPPRESSIONS_FILE, TRIPWIRE_ID } = require('../../config/eslint-statement-budget.cjs');
+const { verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -86,7 +92,66 @@ async function main() {
   assert.ok(unused.some((m) => /Unused eslint-disable directive/.test(m.message) && m.severity === 2), 'a stale eslint-disable must error');
   assert.deepStrictEqual(await lines(path.join('src', 'ts', 'machine-id.ts'), '// eslint-disable-next-line no-console -- demo of a live suppression', 'export function g() { console.log(1); }'), [], 'a directive that suppresses a live problem is allowed');
 
-  finish('eslint guardrails: bug classes error, raw lifecycle errors, clean code passes');
+  await complexityTripwires();
+
+  finish('eslint guardrails: bug classes error, raw lifecycle errors, complexity tripwires hold, clean code passes');
+}
+
+const NL = String.fromCharCode(10);
+const ifs = (n) => Array.from({ length: n }, (_, i) => `if (x === ${i}) n++;`).join(' ');
+const nestedIfs = (n) => `${'if (x) { '.repeat(n)}n++;${' }'.repeat(n)}`;
+const params = (n) => Array.from({ length: n }, (_, i) => `p${i}: number`).join(', ');
+const adds = (n) => Array.from({ length: n }, (_, i) => `n += ${i};`).join(' ');
+const callbacks = (n) => `${'run(() => { '.repeat(n)}n++;${' });'.repeat(n)}`;
+const TRIPWIRE_CASES = [
+  ['complexity', (k) => `export function f(x: number): number { let n = 0; ${ifs(k ? 20 : 19)} return n; }`],
+  ['max-depth', (k) => `export function f(x: boolean): number { let n = 0; ${nestedIfs(k ? 5 : 4)} return n; }`],
+  ['max-params', (k) => `export function f(${params(k ? 5 : 4)}): number { return p0; }`],
+  ['max-statements', (k) => `export function f(): number { let n = 0; ${adds(k ? 39 : 38)} return n; }`],
+  ['max-nested-callbacks', (k) => `declare function run(cb: () => void): void; export function f(): number { let n = 0; ${callbacks(k ? 4 : 3)} return n; }`],
+];
+
+async function complexityTripwires() {
+  for (const [rule, code] of TRIPWIRE_CASES) {
+    const at = (await lintSnippet(code(false))).filter((m) => m.ruleId === rule);
+    assert.deepStrictEqual(at, [], `${rule}: at the limit passes`);
+    const over = (await lintSnippet(code(true))).filter((m) => m.ruleId === rule);
+    assert.ok(over.length === 1 && over[0].severity === 2, `${rule}: one over the limit must error: ${JSON.stringify(over)}`);
+  }
+  const silenced = await lintSnippet(`// eslint-disable-next-line complexity -- generated table${NL}${TRIPWIRE_CASES[0][1](true)}`);
+  assert.ok(silenced.some((m) => m.ruleId === TRIPWIRE_ID && m.severity === 2), `an inline complexity disable must error: ${JSON.stringify(silenced)}`);
+  assert.deepStrictEqual(await lintSnippet(TRIPWIRE_CASES[0][1](true), path.join('test', 'vitest', 'probe.test.ts')), [], 'tests are not under the tripwires');
+
+  // A grandfathered file passes at its listed counts and fails as soon as it grows one more over-complex function.
+  const suppressions = JSON.parse(fs.readFileSync(path.join(ROOT, SUPPRESSIONS_FILE), 'utf8'));
+  const [file, rules] = Object.entries(suppressions).find(([, r]) => r.complexity);
+  const eslint = new ESLint({ cwd: ROOT, overrideConfigFile: path.join(ROOT, 'config', 'eslint.config.cjs'), applySuppressions: true, suppressionsLocation: SUPPRESSIONS_FILE });
+  const lintAs = async (code) => (await eslint.lintText(code, { filePath: path.join(ROOT, file) }))[0];
+  const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const kept = await lintAs(source);
+  assert.deepStrictEqual(kept.messages.filter((m) => m.ruleId === 'complexity'), [], `${file}: its ${rules.complexity.count} listed complexity sites are grandfathered`);
+  assert.ok(kept.suppressedMessages.some((m) => m.ruleId === 'complexity'), `${file}: the listed sites are suppressed, not gone`);
+  const grown = await lintAs(`${source}${NL}export function tripwireProbe(x: number): number { let n = 0; ${ifs(20)} return n; }${NL}`);
+  assert.ok(grown.messages.some((m) => m.ruleId === 'complexity' && m.severity === 2), `${file}: one more over-complex function must error`);
+
+  // The CLI that verify:fast runs fails on a stale count, so fixing a site forces the file to shrink (--prune-suppressions).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-suppressions-'));
+  try {
+    const stale = path.join(dir, 'eslint-suppressions.json');
+    fs.writeFileSync(stale, JSON.stringify({ [file]: { ...rules, complexity: { count: rules.complexity.count + 1 } } }));
+    const task = verifyTasks(ROOT, { includeUiTest: false }).find((t) => t.name === 'eslint');
+    const at = task.args.indexOf('--suppressions-location');
+    assert.strictEqual(task.args[at + 1], SUPPRESSIONS_FILE, 'verify:fast lints with the suppressions file');
+    const lintCli = (location) => spawnSync(process.execPath, [...task.args.slice(0, at + 1), location, file],
+      { cwd: ROOT, encoding: 'utf8', windowsHide: true, env: { ...process.env, TSESTREE_SINGLE_RUN: 'false' } });
+    const current = lintCli(SUPPRESSIONS_FILE);
+    assert.strictEqual(current.status, 0, `${file} passes the CLI at its listed counts: ${current.stdout}${current.stderr}`);
+    const cli = lintCli(stale);
+    assert.notStrictEqual(cli.status, 0, `a stale suppression count must fail the CLI: ${cli.stdout}${cli.stderr}`);
+    assert.match(`${cli.stdout}${cli.stderr}`, /prune-suppressions/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 main().catch((err) => {

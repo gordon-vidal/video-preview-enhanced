@@ -71,7 +71,7 @@ const ceil = (before, after) => cls(f(ceilingFile, 'M', { before: ceilings(befor
 const base = { 'media/engine.js': 100, 'ui/src/Stage.svelte': 50 };
 assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).tier, 'humanGate', 'raising a ceiling needs the maintainer');
 assert.match(land.refusals(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }), {}, policy).join(), /--allow-human-gate/);
-assert.match(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).gates[0].detail, /split the file instead.*ceiling raised 50 -> 51/);
+assert.match(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).gates[0].detail, /split the file or function instead.*ceiling raised 50 -> 51/);
 assert.equal(ceil(base, { ...base, 'new.js': 10 }).tier, 'humanGate', 'a new entry is a new ceiling');
 assert.equal(ceil(base, { 'media/engine.js': 100 }).tier, 'humanGate', 'dropping an entry un-ratchets the file');
 assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 40 }).tier, 'auto', 'lowering a ceiling is the ratchet working');

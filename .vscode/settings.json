@@ -7,6 +7,8 @@
     "test/vscode/out": true
   },
   "eslint.options": {
-    "overrideConfigFile": "config/eslint.config.cjs"
+    "overrideConfigFile": "config/eslint.config.cjs",
+    "applySuppressions": true,
+    "suppressionsLocation": "config/eslint-suppressions.json"
   }
 }

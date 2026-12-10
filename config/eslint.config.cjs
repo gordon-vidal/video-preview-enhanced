@@ -44,6 +44,15 @@ const BARE_BUILTIN_PATTERN = {
 };
 const BUILTIN_ONLY_IMPORTS = ['error', { patterns: [BARE_BUILTIN_PATTERN] }];
 
+// Grandfathered functions sit in config/eslint-suppressions.json (--prune-suppressions shrinks it; growing it is human-gated).
+const COMPLEXITY_TRIPWIRES = {
+  complexity: ['error', 20],
+  'max-depth': ['error', 4],
+  'max-params': ['error', 4],
+  'max-statements': ['error', 40],
+  'max-nested-callbacks': ['error', 3],
+};
+
 const LIFECYCLE_CALLS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame']);
 
 function hasSignalOption(node) {
@@ -181,7 +190,7 @@ module.exports = [
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     plugins: { vpe: vpePlugin },
     processor: 'vpe/statement-budget',
-    rules: { 'vpe/max-file-statements': ['error', { root: ROOT, ceilings: statementCeilings }] },
+    rules: { 'vpe/max-file-statements': ['error', { root: ROOT, ceilings: statementCeilings }], ...COMPLEXITY_TRIPWIRES },
   },
   {
     // Intentional fire-and-forget goes through fireAndLog, teardown through bestEffort: `void p` and `catch {}` hide failures.

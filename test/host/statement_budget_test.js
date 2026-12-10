@@ -1,6 +1,6 @@
 'use strict';
 // Verifies vpe/max-file-statements (config/eslint-statement-budget.cjs): formatter-invariant counts, the budget and
-// ratchet ceilings, and that no inline directive can switch it off.
+// ratchet ceilings, and that no inline directive can switch it or a per-function complexity tripwire off.
 process.env.TSESTREE_SINGLE_RUN = 'false';
 
 const { finish } = require('../lib/finish');
@@ -10,7 +10,8 @@ const path = require('node:path');
 const { ESLint, Linter } = require('eslint');
 const tseslint = require('typescript-eslint');
 const {
-  DEFAULT_MAX, RATCHET_FILE, RULE_ID, countStatements, maxFileStatements, statementBudgetProcessor,
+  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TRIPWIRE_ID, TRIPWIRE_RULES, countStatements, maxFileStatements,
+  statementBudgetProcessor,
 } = require('../../config/eslint-statement-budget.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -210,6 +211,35 @@ async function main() {
   assert.deepEqual(budgetMessages(lintWith(`export const t = \`// eslint-disable-line\`; export const r = /\\/\\* eslint-disable \\*\\//;\n`, {})), [], 'templates and regexes are not comments');
   assert.deepEqual(budgetMessages(lintWith(`export const s = 'eslint-disable';\n// see ${RULE_ID.replace('vpe/', '')}\n`, {})), [], 'strings and prose are not directives');
 
+  // The complexity tripwires: no inline directive may switch off, loosen or re-enable one either.
+  const tripwireMessages = (code) => lintWith(code, {}).filter((m) => m.ruleId === TRIPWIRE_ID);
+  for (const rule of TRIPWIRE_RULES) {
+    const tripwireEscapes = [
+      `// eslint-disable-next-line ${rule}\nexport const a = 1;`,
+      `// eslint-disable-next-line ${rule} -- generated table\nexport const a = 1;`,
+      `export const a = 1; // eslint-disable-line ${rule}`,
+      `/* eslint-disable ${rule} */\nexport const a = 1;`,
+      `/* eslint-disable no-console, ${rule} */\nexport const a = 1;`,
+      `/* eslint-disable no-console,${rule} */\nexport const a = 1;`,
+      `/* eslint ${rule}: ["error", 100] */\nexport const a = 1;`,
+      `/* eslint ${rule}:off */\nexport const a = 1;`,
+      `/* eslint "${rule}": "off" */\nexport const a = 1;`,
+      `/* eslint-enable ${rule} */\nexport const a = 1;`,
+    ];
+    for (const code of tripwireEscapes) {
+      const [error] = tripwireMessages(code);
+      assert.ok(error && error.severity === 2 && error.message.includes(`${rule} cannot be configured or disabled inline`), `inline ${rule} override must be rejected: ${code}`);
+      assert.match(error.message, new RegExp(SUPPRESSIONS_FILE.replace(/[./]/g, '\\$&')));
+    }
+  }
+  assert.match(tripwireMessages('/* eslint-disable complexity, max-depth */\nexport const a = 1;')[0].message, /^complexity, max-depth cannot/, 'every named tripwire is listed');
+  for (const allowed of [
+    '// eslint-disable-next-line max-statements-per-line -- a trap note\nexport const a = 1;',
+    '// eslint-disable-next-line no-console -- see complexity notes\nexport const a = 1;',
+    '// complexity: keep this under max-depth\nexport const a = 1;',
+    "export const s = '// eslint-disable-next-line complexity';\n",
+  ]) assert.deepEqual(tripwireMessages(allowed), [], `not a tripwire override: ${allowed}`);
+
   // A blanket disable suppresses reports, not rule execution: the rule still sees the parser's comments.
   let ran = 0;
   const probe = { ...maxFileStatements, create: (context) => {
@@ -232,7 +262,24 @@ async function main() {
   for (const root of ['src/ts', 'media/page', 'media/session', 'media/platform', 'media/playback', 'media/engine', 'media/ui', 'media/wire', 'ui/src', 'apps/web/src']) {
     const config = await eslint.calculateConfigForFile(path.join(ROOT, root, 'x.ts'));
     assert.equal(config.rules[RULE_ID][0], 2, `${root} must be under ${RULE_ID}`);
+    for (const rule of TRIPWIRE_RULES) assert.equal(config.rules[rule]?.[0], 2, `${root} must be under the ${rule} tripwire`);
   }
+  const testConfig = await eslint.calculateConfigForFile(path.join(ROOT, 'test', 'vitest', 'x.test.ts'));
+  assert.deepEqual(TRIPWIRE_RULES.filter((rule) => testConfig.rules[rule]), [], 'tests are not under the tripwires');
+  const realTripwire = await lintReal(`// eslint-disable-next-line max-params\nexport function f(a: number, b: number, c: number, d: number, e: number): number { return a + b + c + d + e; }\n`);
+  assert.ok(realTripwire.some((m) => m.ruleId === TRIPWIRE_ID && m.severity === 2), JSON.stringify(realTripwire));
+
+  // Grandfathered sites only name real files and tripwire rules; land.js gates growing the list like the ceilings.
+  const suppressions = JSON.parse(fs.readFileSync(path.join(ROOT, SUPPRESSIONS_FILE), 'utf8'));
+  for (const [file, rules] of Object.entries(suppressions)) {
+    assert.ok(fs.existsSync(path.join(ROOT, file)), `${SUPPRESSIONS_FILE}: ${file} does not exist; run eslint --prune-suppressions`);
+    for (const [rule, { count }] of Object.entries(rules)) {
+      assert.ok(TRIPWIRE_RULES.includes(rule), `${SUPPRESSIONS_FILE}: ${file} suppresses ${rule}; only the complexity tripwires are grandfathered`);
+      assert.ok(Number.isInteger(count) && count > 0, `${SUPPRESSIONS_FILE}: ${file} ${rule} needs a positive integer count`);
+    }
+  }
+  const lintTs = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['lint:ts'];
+  assert.ok(lintTs.includes(`--suppressions-location ${SUPPRESSIONS_FILE}`), 'npm run lint:ts lints with the suppressions file');
 
   // The ratchet only lists real files, and land.js gates loosening it like the line ratchet.
   const ratchet = JSON.parse(fs.readFileSync(path.join(ROOT, RATCHET_FILE), 'utf8'));
@@ -241,12 +288,12 @@ async function main() {
     assert.ok(Number.isInteger(ceiling) && ceiling > 0, `${RATCHET_FILE}: ${file} needs a positive integer ceiling`);
   }
   const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8'));
-  assert.ok(policy.humanGate.ceilingFiles.includes(RATCHET_FILE), `${RATCHET_FILE} must be a human-gated ceiling file`);
+  for (const file of [RATCHET_FILE, SUPPRESSIONS_FILE]) assert.ok(policy.humanGate.ceilingFiles.includes(file), `${file} must be a human-gated ceiling file`);
   const locRatchet = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'loc-ratchet.json'), 'utf8'));
   assert.deepEqual(Object.keys(locRatchet).filter((file) => file.endsWith('.ts')), [], 'strict TS is measured in statements, not lines');
 }
 
-main().then(() => finish('statement budget: formatter-invariant count, budget and ratchet ceilings, no inline override'), (error) => {
+main().then(() => finish('statement budget: formatter-invariant count, budget and ratchet ceilings, no inline budget or tripwire override'), (error) => {
   process.stderr.write(`${error.stack}\n`);
   process.exitCode = 1;
 });
