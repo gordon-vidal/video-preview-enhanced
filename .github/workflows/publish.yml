@@ -1,5 +1,6 @@
 # Automatic release: every push to main that changes package.json runs this workflow. If the
-# "version" in package.json has no tag yet (v<version>), it tests, packages, publishes to the VS
+# "version" in package.json has no tag yet (v<version>), it tests, packages, waits until the CI
+# workflow (ci.yml) has passed on exactly this commit, publishes to the VS
 # Marketplace (Trusted Publishing, no stored token), optionally to Open VSX, then creates the tag
 # v<version> and a GitHub Release with the VSIX and the CHANGELOG section as notes. A push that does
 # not change the version finds the tag and does nothing. Manual fallback: Actions > Publish > Run
@@ -149,9 +150,37 @@ jobs:
           path: ${{ steps.pack.outputs.vsix }}
           retention-days: 30
 
+  # The push to main starts CI and this workflow side by side, and package runs only layers 1-2 on Linux. This job
+  # waits for ci.yml on exactly this commit (twin, Windows, ui tests, secret scan) and fails closed when it failed,
+  # was cancelled, never started or is still running at the deadline: no publish job runs without it (tools/ci-gate.js).
+  # A dry run exercises it too. After a failed or cancelled CI, re-run CI, then re-run the failed jobs here.
+  ci-gate:
+    name: CI passed on this commit
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Wait for CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ci-gate.js --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --timeout-min 50 --missing-min 5
+
   marketplace:
     name: VS Marketplace
-    needs: [check, package]
+    needs: [check, package, ci-gate]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -4,10 +4,11 @@ Two kinds of release. Only maintainers make them; a public release is the projec
 
 - **Public release (automatic):** bumping `version` in `package.json` on `main` releases it. The
   **Publish** workflow (`.github/workflows/publish.yml`) runs on every push to `main` that changes
-  `package.json`; if tag `v<version>` does not exist yet, it tests, packages, publishes to the VS
-  Marketplace through Trusted Publishing, optionally to Open VSX, then creates the tag and the
-  GitHub Release (CHANGELOG section as notes, VSIX attached). Merging a version bump **is** the
-  decision to publish. A push that leaves the version unchanged finds the tag and does nothing.
+  `package.json`; if tag `v<version>` does not exist yet, it tests, packages, waits until the **CI**
+  workflow has passed on exactly that commit, publishes to the VS Marketplace through Trusted
+  Publishing, optionally to Open VSX, then creates the tag and the GitHub Release (CHANGELOG
+  section as notes, VSIX attached). Merging a version bump **is** the decision to publish. A push
+  that leaves the version unchanged finds the tag and does nothing.
 - **Internal release:** a tagged commit and a **draft** GitHub Release with the VSIX attached, for
   testing. Nothing goes to a marketplace. Never bump `version` on `main` for it.
 
@@ -73,18 +74,24 @@ Push the tag only when you want it on GitHub (a draft release can also create it
 3. The workflow: **check** reads `version` and looks for tag `v<version>` (exists: stops with a
    notice; missing: continues, and fails if CHANGELOG has no section for it); **package** runs the
    same checks as CI (syntax, hygiene, host and Node tests; LFS test videos fetched) and builds the
-   VSIX once; **marketplace** publishes that VSIX (`vsce publish --oidc --packagePath`); **open-vsx**
-   publishes it too if `OVSX_PAT` is set; **github-release** then creates the tag `v<version>` on the
+   VSIX once; **ci-gate** ([tools/ci-gate.js](../tools/ci-gate.js)) waits for the CI workflow
+   (`ci.yml`, which starts on the same push) on exactly this commit and passes only when a run of it on
+   `main` concluded success: CI failed, cancelled, never started (5 minutes' grace) or still running after
+   50 minutes fails the gate, and nothing is published; **marketplace** publishes that VSIX
+   (`vsce publish --oidc --packagePath`); **open-vsx** publishes it too if `OVSX_PAT` is set; **github-release** then creates the tag `v<version>` on the
    merged commit and the release `v<version>` with the CHANGELOG section as notes and the VSIX attached
-   (an existing draft release for the tag is updated and published instead). If the Marketplace
+   (an existing draft release for the tag is updated and published instead). If **ci-gate** fails, fix
+   or re-run CI on that commit (Actions > CI > Re-run failed jobs) until it is green, then re-run the
+   failed jobs of the Publish run; the gate picks up the new result. If the Marketplace
    publish fails, no tag or release is created; fix the cause and re-run the failed jobs, or run the
    workflow by hand. Runs are serialised (`concurrency: publish`) and only run from `main`.
 4. Install from the Marketplace in a clean profile and check the page: icon, banner, images, links.
    Verification of a new publisher by Microsoft can take a day.
 
 **Manual fallback:** Actions > **Publish** > **Run workflow** on `main` runs the same flow for the
-current `package.json` version (inputs: pre-release yes/no, Open VSX yes/no, `dry_run`). A dry run
-checks, tests and packages only: nothing is published, no tag or release is made. Pre-releases are
+current `package.json` version (inputs: pre-release yes/no, Open VSX yes/no, `dry_run`); it passes the
+same CI gate for the current `main` commit. A dry run checks, tests, packages and runs the CI gate only:
+nothing is published, no tag or release is made. Pre-releases are
 only made this way; an automatic run is always a normal release.
 
 If the Marketplace step fails after the VSIX was built, re-run the failed jobs; the OIDC token
