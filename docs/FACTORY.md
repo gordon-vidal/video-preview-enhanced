@@ -113,6 +113,33 @@ Then enable **Allow auto-merge** in the repository settings (General > Pull Requ
 `gh repo edit --enable-auto-merge`. To change the ruleset later, edit the file and send it with
 `--method PUT` to `repos/{owner}/{repo}/rulesets/<id>` (`gh api repos/{owner}/{repo}/rulesets` lists the id).
 
+### Drift sensor
+
+A ruleset edited by hand in the repository settings drifts from this file without a trace in git.
+[.github/workflows/ruleset-drift.yml](../.github/workflows/ruleset-drift.yml) runs
+[tools/check-ruleset.js](../tools/check-ruleset.js) daily, on every change to the file or the checker on `main`, and on
+demand: it reads the live ruleset and fails on any difference in meaning (order and the read-only fields GitHub adds
+do not count). A ruleset it cannot read in full also fails the run. To check by hand, with the maintainer's `gh`:
+
+```powershell
+npm run check:ruleset
+```
+
+Exit 0 means the live ruleset matches, 1 lists each difference, 2 means it could not be read. Fix drift by applying
+the file again (above) or by changing the file in a reviewed pull request.
+
+One-time setup for the workflow: GitHub returns a ruleset's `bypass_actors` only to a token with write access to it,
+and `GITHUB_TOKEN` cannot get that, so the job needs its own token.
+
+1. Create a fine-grained personal access token: resource owner the repository owner, **Only select repositories** with
+   this repository, Repository permissions **Administration: Read and write** (Metadata: Read comes with it). The
+   checker only reads.
+2. Settings > Environments > **New environment** `ruleset-sensor`; Deployment branches and tags: **Selected branches**,
+   add `main`. Add the token as the environment secret `RULESET_TOKEN`. The branch rule keeps it out of every pull
+   request workflow.
+3. Actions > **Ruleset drift** > **Run workflow** once to see it pass. Renew the token before it expires; an expired
+   or missing token fails the run.
+
 ## Escape-to-Sensor law
 
 A bug a human found is a hole in the pyramid. The fix is not done until the pyramid would have caught it:
@@ -129,7 +156,7 @@ Tests that guard user journeys and the twin's specs are protected: changing them
 |---|---|
 | Autonomy policy and its checker | [policy/autonomy.json](../policy/autonomy.json), [tools/check-policy.js](../tools/check-policy.js) |
 | Landing and premerge | [tools/land.js](../tools/land.js), [tools/premerge.js](../tools/premerge.js) |
-| Pre-merge CI and the `main` ruleset | [.github/workflows/ci.yml](../.github/workflows/ci.yml), [config/github-main-ruleset.json](../config/github-main-ruleset.json) |
+| Pre-merge CI, the `main` ruleset and its drift sensor | [.github/workflows/ci.yml](../.github/workflows/ci.yml), [config/github-main-ruleset.json](../config/github-main-ruleset.json), [.github/workflows/ruleset-drift.yml](../.github/workflows/ruleset-drift.yml), [tools/check-ruleset.js](../tools/check-ruleset.js) |
 | Policy gate and classifier | [.github/workflows/policy-gate.yml](../.github/workflows/policy-gate.yml), [tools/policy-gate.js](../tools/policy-gate.js), [tools/policy-classify.js](../tools/policy-classify.js) |
 | Static checks | [tools/verify-fast.js](../tools/verify-fast.js) |
 | Test runner and layers | [test/run.js](../test/run.js), [TESTING.md](TESTING.md) |

@@ -1,0 +1,84 @@
+{
+  "id": 27740404,
+  "name": "Protect main",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "OWNER/REPO",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": ["refs/heads/main"]
+    }
+  },
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
+    },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": false,
+        "required_reviewers": [],
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": false,
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": ["rebase", "squash"]
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "Static checks",
+            "integration_id": 15368
+          },
+          {
+            "context": "Unit & Engine (ubuntu-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Unit & Engine (windows-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Twin & UI (ubuntu-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Secret scan (gitleaks)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Package (ubuntu-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Package (windows-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Policy gate",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ],
+  "node_id": "RRS_NODE_ID",
+  "created_at": "2026-11-20T17:05:49.151+01:00",
+  "updated_at": "2026-12-10T22:05:10.419+01:00",
+  "bypass_actors": [],
+  "current_user_can_bypass": "never"
+}
