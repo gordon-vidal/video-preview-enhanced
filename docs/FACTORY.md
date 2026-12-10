@@ -63,7 +63,9 @@ node tools/land.js <branch> --check-only
 1. Classify the branch against the policy and run the tamper guard (`--check-only` stops here; exit 0 means
    landable without a human).
 2. Rebase onto current `main` in a temporary worktree.
-3. Run the thin local premerge ([tools/premerge.js](../tools/premerge.js)): fast feedback, not the gate.
+3. Run the thin local premerge ([tools/premerge.js](../tools/premerge.js)): fast feedback, not the gate. On a failure
+   it names the failing tests and keeps its full output in the git common directory (vpe-land-logs, newest 20 runs);
+   land prints the log's path.
 4. Push the feature branch and open a pull request against `main`. `--dry-run` does everything except the push.
 5. For `auto` and `autoVisual`, arm GitHub auto-merge: the pull request merges itself once every required check
    passes. For `humanGate`, the pull request waits for the maintainer's review and merge.

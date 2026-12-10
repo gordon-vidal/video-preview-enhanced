@@ -268,6 +268,25 @@ function postRebaseDrift(dir, policy, before, o) {
 }
 
 const LOCK_GRACE_MS = 60000;
+const LAND_LOG_KEEP = 20;
+
+/**
+ * Where a run keeps premerge's full output: the git common dir outlives the temp worktree and is never tracked.
+ * @param {string} gitCommonDir @param {string} branch @param {Date} [now] @returns {string}
+ */
+function landLogFile(gitCommonDir, branch, now = new Date()) {
+  const stamp = now.toISOString().replace(/[:.]/g, '-');
+  return path.join(gitCommonDir, 'vpe-land-logs', `${stamp}-${branch.replace(/[^\w.-]+/g, '-')}.log`);
+}
+
+/** Deletes all but the newest `keep` run logs in `dir` (their names sort by time). @returns {string[]} the deleted names */
+function pruneLandLogs(dir, keep = LAND_LOG_KEEP) {
+  let names;
+  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.log')).sort(); } catch { return []; }
+  const old = names.slice(0, Math.max(0, names.length - keep));
+  for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
+  return old;
+}
 
 function claimLock(lock, info) {
   fs.mkdirSync(lock);
@@ -488,16 +507,18 @@ function main(argv) {
     say(`  push: ${plan.detail}`);
     const vg = visualGate(cls.tier);
     if (vg.requireTwin && !fs.existsSync(path.join(tmp, 'test', 'twin', 'run.js'))) throw new Error('visual gate: test/twin/run.js is missing, so a visual change cannot be verified');
+    const logFile = landLogFile(common.out, o.branch);
+    pruneLandLogs(path.dirname(logFile), LAND_LOG_KEEP - 1);
     const steps = [
-      ['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp]],
-      ...vg.steps.map((s) => [`visual gate: ${s.label}`, [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)]]),
-      [`premerge ${premergeArgs(cls.tier, o).join(' ')}`.trim(), [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...premergeArgs(cls.tier, o)]],
+      ['wt-ready', [path.join(ROOT, 'tools', 'wt-ready.js'), '--root', tmp], ''],
+      ...vg.steps.map((s) => [`visual gate: ${s.label}`, [path.join(tmp, ...s.args[0].split('/')), ...s.args.slice(1)], '']),
+      [`premerge ${premergeArgs(cls.tier, o).join(' ')}`.trim(), [path.join(ROOT, 'tools', 'premerge.js'), '--root', tmp, ...premergeArgs(cls.tier, o), '--log', logFile], logFile],
     ];
     const ran = [];
-    for (const [label, args] of steps) {
+    for (const [label, args, log] of steps) {
       const s0 = Date.now();
       const r = spawnSync(process.execPath, args, { cwd: tmp, stdio: 'inherit', windowsHide: true, env: { ...process.env, VPE_BASE: 'origin/main' } });
-      if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status})`);
+      if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status})${log ? `; full log (kept after the temp worktree is removed): ${log}` : ''}`);
       ran.push({ label, ms: Date.now() - s0 });
     }
     const premergePlan = require('./premerge').buildPlan({ root: tmp, thin: premergeMode(o) === 'thin', withVscodeSmoke: vg.premergeArgs.includes('--with-vscode-smoke') }).map((p) => p.label);
@@ -552,4 +573,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
+module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, landLogFile, pruneLandLogs, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
