@@ -20,10 +20,11 @@ const showLaunch = (args) => args.map((a) => {
   return eq < 0 ? a : `${a.slice(0, eq + 1)}${q(a.slice(eq + 1))}`;
 }).join(' ');
 
-function git(cwd, ...args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true });
+function gitWithEnv(env, cwd, ...args) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, env });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), raw: r.stdout || '' };
 }
+const git = (cwd, ...args) => gitWithEnv(process.env, cwd, ...args);
 
 function run(file, args, opts = {}) {
   if (IS_WIN && /\.(cmd|bat)$/i.test(file)) {
@@ -164,6 +165,6 @@ async function stopVsCode(child, exited, timeoutMs = 10000) {
 }
 
 module.exports = {
-  IS_WIN, ReviewError, fail, q, say, cmd, note, showLaunch, git, run, runCode, which, isFile, isDir, linkOrCopy,
+  IS_WIN, ReviewError, fail, q, say, cmd, note, showLaunch, git, gitWithEnv, run, runCode, which, isFile, isDir, linkOrCopy,
   stamp, cleanEnv, makeWorkDir, hideFfmpeg, stopVsCode,
 };

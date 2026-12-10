@@ -16,7 +16,7 @@ everywhere too. It works from any directory, by full path (`<repo>` is your clon
 It prints a summary (target, commit, version, VS Code version, profile path), waits until you close
 the window, then deletes the temporary profile, worktree and folder.
 
-What it does: resolves the target; builds the VSIX with `npx --yes @vscode/vsce package --no-dependencies` from a
+What it does: resolves the target; builds the VSIX with `npm run package` (the pinned `vsce` that CI and publishing use) from a
 temporary detached worktree of that commit (the **committed** state; if another worktree has the
 branch checked out and has uncommitted changes it tells you, and `--dirty` builds from that working
 copy instead); starts the pinned portable VS Code (`test/vscode/.code/<version>`, fetched by
@@ -74,6 +74,7 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | `--svelte-ui` | accepted, does nothing: Svelte 5 is the only player UI |
 | `--ui` | open the menu |
 | `--dry-run` | print every command and path; create and launch nothing |
+| `--package-only` | the build alone: temp worktree, linked dependencies, `npm run build`, `npm run package`, then check that the VSIX has its key files and the commit's version, and delete it all. Never fetches or launches VS Code; CI's Package job runs it on Linux and Windows |
 | `--no-wait` | return once VS Code started; nothing is cleaned up |
 | `--keep` | keep the temp profile, worktree and folder |
 | `--first-run` | open the setup guide on start, as a new user sees it after installing (the extension opens it once per profile, and every review profile is new) |
@@ -143,4 +144,5 @@ matches your GPU driver). The generated `REVIEW.md` says what each clip stresses
 
 The first package build needs network once for `npx` to fetch `@vscode/vsce` (later runs use the
 npm cache). If it fails, the script says so; you can build a `.vsix` yourself and pass its path.
-`test/host/review_test.js` checks the `--dry-run` output, the menu and the PowerShell wrapper.
+`test/host/review_test.js` checks the `--dry-run` output, the menu, the PowerShell wrapper and that `npm run package`
+is the only `vsce package` call; `--package-only` in CI runs the real build path.

@@ -9,7 +9,7 @@ const { launch } = require('./review/launch');
 const { MEDIA_PLAN, loadLocalConfig, collectAllTestMedia, buildWorkspaceJson } = require('./review/media');
 const { createUiState, applyKey, renderUi, stateToArgs, parseKeys, runUi } = require('./review/menu');
 const { ReviewError, fail, say, git, cleanEnv, makeWorkDir, stopVsCode } = require('./review/shell');
-const { readVsixVersion, findMain, checkBuild } = require('./review/target');
+const { readVsixVersion, inspectVsix, findMain, checkBuild } = require('./review/target');
 
 async function cli(argv) {
   let o = parseArgs(argv);
@@ -40,7 +40,7 @@ if (require.main === module) {
 
 module.exports = {
   LINK_SPECS, MEDIA_PLAN, parseArgs, linkEnv, createUiState, applyKey, renderUi, stateToArgs, parseKeys,
-  readVsixVersion, LINKS, mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode, loadLocalConfig,
+  readVsixVersion, inspectVsix, LINKS, mergeMenuArgs, cleanEnv, makeWorkDir, stopVsCode, loadLocalConfig,
   collectAllTestMedia, buildWorkspaceJson, defaultChecklist, checkBuild,
   hasBuildScript, ensurePackageDeps, ensureWorktreeDeps, unlinkLinkedDirs,
 };

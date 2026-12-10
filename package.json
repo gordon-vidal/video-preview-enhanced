@@ -880,7 +880,7 @@
     "test:perf": "node test/run.js perf",
     "test:twin": "node test/twin/run.js",
     "test:vitest": "vitest run --config config/vitest.config.mts",
-    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies",
+    "package": "npx --yes --prefer-offline @vscode/vsce@4.1.1 package --no-dependencies",
     "vscode:prepublish": "npm run build",
     "build": "node tools/build-all.js",
     "build:ui": "node tools/build-ui.js",
