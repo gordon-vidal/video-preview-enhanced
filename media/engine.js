@@ -1643,7 +1643,7 @@ function createEngine(env) {
       if (!this.followerClock && this.playing && this.vmode !== 'none'
         && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
         if (pipe.holdForPicture(performance.now(), remoteDry ? now : undefined) && !this.slowWarned) {
-          log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? 'remote stream buffering' : 'no sound drives the clock'})`);
+          log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? `remote stream buffering to ${pipe.rebufferTarget} s` : 'no sound drives the clock'})`);
         }
         if (!remoteStarved) this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
