@@ -236,6 +236,7 @@ const unit = [
   { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js', 'media/timestretch.js'] },
   { file: 'test/unit/audio_transport_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/audio_underrun_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/membudget.js', 'media/timestretch.js', 'test/lib/indexed_pcm.js'] },
+  { file: 'test/unit/audio_crackle_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/membudget.js', 'test/unit/audio_underrun_test.js', 'test/lib/indexed_pcm.js', 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/media_clock_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
