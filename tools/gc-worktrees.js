@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// Only the safe forms (`git worktree remove`, `git branch -d`); never force-delete.
+// Only the safe forms (`git worktree remove`, `git branch -d`); never force-delete. A squash-merged branch, which
+// `git branch -d` refuses, goes through a compare-and-delete `git update-ref -d` once its tip is inside its merged PR's head.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,16 +15,19 @@ const HOUR_MS = 3600 * 1000;
  * @typedef {{path: string, head: string, branch: string|null, detached: boolean, bare: boolean,
  *   locked: boolean, prunable: boolean, gitDir?: string|null, operation?: string,
  *   lastActivityMs?: number|null}} Worktree
- * @typedef {{action: 'remove'|'skip', reason: string}} Decision
+ * @typedef {{action: 'remove'|'skip', reason: string, prHead?: string}} Decision
+ * @typedef {(branch: string, commit: string) => string|null} PrMerged the merged PR head that contains commit, or null
+ * @typedef {(branch: string) => string[]|null} PrHeads head commits of the merged PRs from branch; null when unknown
  * @typedef {{primary: string, cwd: string, cwdGitDir?: string|null, base: string, baseBranch: string|null,
- *   merged: (commit: string) => boolean, dirty: (wtPath: string) => boolean,
+ *   merged: (commit: string) => boolean, prMerged?: PrMerged, dirty: (wtPath: string) => boolean,
  *   hasSubmodule?: (wtPath: string) => boolean, exists: (wtPath: string) => boolean,
  *   platform?: string, graceMs?: number, now?: number}} WorktreeCtx
- * @typedef {{base: string, baseBranch: string|null, merged: (commit: string) => boolean,
- *   keptBranches: Set<string>, safeDeleteBlocked?: (name: string, commit: string) => string|null}} BranchCtx
+ * @typedef {{base: string, baseBranch: string|null, merged: (commit: string) => boolean, prMerged?: PrMerged,
+ *   keptBranches: Set<string>, graceMs?: number, now?: number, lastActivity?: (name: string) => number|null,
+ *   safeDeleteBlocked?: (name: string, commit: string, viaPr: boolean) => string|null}} BranchCtx
  * @typedef {{kind: string, label: string, error: string}} InspectionError
  * @typedef {{path: string, branch: string|null, head: string, action: 'remove'|'skip', reason: string}} PlannedWorktree
- * @typedef {{name: string, commit: string, action: 'remove'|'skip', reason: string}} PlannedBranch
+ * @typedef {{name: string, commit: string, action: 'remove'|'skip', reason: string, prHead?: string}} PlannedBranch
  * @typedef {{path: string, action: 'remove'|'skip', reason: string}} PlannedOrphan
  * @typedef {{primary: string, base: string, baseCommit: string, worktrees: PlannedWorktree[],
  *   branches: PlannedBranch[], orphans: PlannedOrphan[], errors: InspectionError[]}} Plan
@@ -99,6 +103,26 @@ function isInside(dir, root, platform) {
   return d === r || d.startsWith(`${r}/`);
 }
 
+/** @param {number|null|undefined} lastMs @param {{graceMs?: number, now?: number}} ctx @returns {string|null} */
+function graceReason(lastMs, ctx) {
+  if (!ctx.graceMs || typeof lastMs !== 'number' || (ctx.now ?? Date.now()) - lastMs >= ctx.graceMs) return null;
+  return `created or checked out in the last ${ctx.graceMs / HOUR_MS} h (grace period)`;
+}
+
+/**
+ * How a branch tip reached the base: as an ancestor, or inside the head of a merged (squash or rebase) PR.
+ * @param {string|null} branch @param {string} commit @param {{merged: (commit: string) => boolean, prMerged?: PrMerged}} ctx
+ * @returns {{prHead?: string}|null}
+ */
+function mergedVia(branch, commit, ctx) {
+  if (ctx.merged(commit)) return {};
+  const prHead = branch && ctx.prMerged ? ctx.prMerged(branch, commit) : null;
+  return prHead ? { prHead } : null;
+}
+
+/** @param {{prHead?: string}} via @param {string} base */
+const mergedReason = (via, base) => (via.prHead ? `merged as a pull request (head ${via.prHead.slice(0, 7)})` : `merged into ${base}`);
+
 /**
  * Cheap, absolute protections come first so git calls run only for candidates.
  * @param {Worktree} wt
@@ -120,14 +144,13 @@ function classifyWorktree(wt, ctx) {
   if (wt.prunable || !ctx.exists(wt.path)) return skip('missing or prunable (run git worktree prune)');
   if (wt.detached || !wt.branch) return skip('detached HEAD');
   if (wt.operation) return skip(`Git operation in progress (${wt.operation})`);
-  if (ctx.graceMs && typeof wt.lastActivityMs === 'number'
-    && (ctx.now ?? Date.now()) - wt.lastActivityMs < ctx.graceMs) {
-    return skip(`created or checked out in the last ${ctx.graceMs / HOUR_MS} h (grace period)`);
-  }
-  if (!ctx.merged(wt.head)) return skip(`not merged into ${ctx.base}`);
+  const grace = graceReason(wt.lastActivityMs, ctx);
+  if (grace) return skip(grace);
+  const via = mergedVia(wt.branch, wt.head, ctx);
+  if (!via) return skip(`not merged into ${ctx.base}`);
   if (ctx.hasSubmodule && ctx.hasSubmodule(wt.path)) return skip('contains initialized submodule');
   if (ctx.dirty(wt.path)) return skip('has staged, unstaged or untracked changes');
-  return { action: 'remove', reason: `merged into ${ctx.base}` };
+  return { action: 'remove', reason: mergedReason(via, ctx.base) };
 }
 
 /**
@@ -141,10 +164,13 @@ function classifyBranch(name, commit, ctx) {
   const skip = (reason) => ({ action: 'skip', reason });
   if (ctx.baseBranch && name === ctx.baseBranch) return skip('base branch');
   if (ctx.keptBranches.has(name)) return skip('checked out in a worktree that stays');
-  if (!ctx.merged(commit)) return skip(`not merged into ${ctx.base}`);
-  const blocked = ctx.safeDeleteBlocked ? ctx.safeDeleteBlocked(name, commit) : null;
+  const grace = graceReason(ctx.lastActivity ? ctx.lastActivity(name) : null, ctx);
+  if (grace) return skip(grace);
+  const via = mergedVia(name, commit, ctx);
+  if (!via) return skip(`not merged into ${ctx.base}`);
+  const blocked = ctx.safeDeleteBlocked ? ctx.safeDeleteBlocked(name, commit, Boolean(via.prHead)) : null;
   if (blocked) return skip(blocked);
-  return { action: 'remove', reason: `merged into ${ctx.base}` };
+  return { action: 'remove', reason: mergedReason(via, ctx.base), ...via };
 }
 
 /** @param {string[]} argv */
@@ -170,12 +196,14 @@ function parseArgs(argv) {
 
 const HELP = `Usage: node tools/gc-worktrees.js [--base <ref>] [--grace-hours <n>] [--apply] [--json]
 
-Removes worktrees and local branches already merged into <ref> (default: main).
+Removes worktrees and local branches already merged into <ref> (default: main): an
+ancestor of <ref>, or a tip inside the head of a merged pull request from that branch
+(squash or rebase merges, looked up with gh; without gh only ancestors count).
 Dry run unless --apply. Never touches the primary or the current worktree, the base
 branch, or worktrees that are dirty, locked, detached, missing, have a Git operation
 in progress or contain initialized submodules; never force-deletes.
-Worktrees created or checked out in the last <n> hours (default ${DEFAULT_GRACE_HOURS}; 0 turns it
-off) are kept with their branches: a fresh worktree another agent just made still equals <ref>.
+Worktrees and branches created, checked out or moved in the last <n> hours (default ${DEFAULT_GRACE_HOURS};
+0 turns it off) are kept: a fresh branch another agent just made still equals <ref>.
 `;
 
 /**
@@ -335,6 +363,76 @@ function lastActivity(gitDir) {
 }
 
 /**
+ * A branch's reflog (or loose ref) changes when it is created or moved.
+ * @param {string} commonDir @param {string} name @returns {number|null}
+ */
+function branchActivity(commonDir, name) {
+  let latest = null;
+  for (const rel of [path.join('logs', 'refs', 'heads', ...name.split('/')), path.join('refs', 'heads', ...name.split('/'))]) {
+    const st = fs.statSync(path.join(commonDir, rel), { throwIfNoEntry: false });
+    if (st && st.isFile() && (latest === null || st.mtimeMs > latest)) latest = st.mtimeMs;
+  }
+  return latest;
+}
+
+/**
+ * Runs gh and parses its JSON list; null when gh is missing, signed out, has no GitHub remote or prints no list.
+ * @param {string} cwd @param {string[]} args @returns {{headRefName?: string, headRefOid?: string}[]|null}
+ */
+function ghJsonList(cwd, args) {
+  const r = spawnSync('gh', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error || r.status !== 0) return null;
+  try {
+    const list = JSON.parse(r.stdout || '[]');
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Head commits of the merged PRs whose head branch is `branch`. One bulk list answers every branch (one gh call per
+ * branch took minutes on a checkout with 170 branches); a list cut off at `limit` falls back to the per-branch query
+ * for names it does not hold.
+ * @param {string} cwd @param {(args: string[]) => {headRefName?: string, headRefOid?: string}[]|null} [list]
+ * @param {number} [limit] @returns {PrHeads}
+ */
+function ghMergedPrHeads(cwd, list = (args) => ghJsonList(cwd, args), limit = 1000) {
+  const fields = (/** @type {{headRefOid?: string}[]} */ prs) => prs.map((pr) => String((pr && pr.headRefOid) || '')).filter(Boolean);
+  /** @type {Map<string, string[]>|null|undefined} */
+  let byName;
+  let complete = false;
+  return (branch) => {
+    if (byName === undefined) {
+      const all = list(['pr', 'list', '--state', 'merged', '--json', 'headRefName,headRefOid', '--limit', String(limit)]);
+      byName = all && new Map();
+      complete = Boolean(all) && all.length < limit;
+      for (const pr of all || []) {
+        const name = String((pr && pr.headRefName) || '');
+        if (byName && name) byName.set(name, [...(byName.get(name) || []), ...fields([pr])]);
+      }
+    }
+    if (!byName) return null;
+    if (byName.has(branch) || complete) return byName.get(branch) || [];
+    const one = list(['pr', 'list', '--state', 'merged', '--head', branch, '--json', 'headRefOid', '--limit', '100']);
+    return one && fields(one);
+  };
+}
+
+/**
+ * The merged PR head that equals or contains `commit`; a head missing locally never matches.
+ * @param {string} cwd @param {string} commit @param {string[]} heads @returns {string|null}
+ */
+function containingHead(cwd, commit, heads) {
+  for (const head of heads) {
+    if (head === commit) return head;
+    if (gitRun(cwd, ['cat-file', '-e', `${head}^{commit}`]).status !== 0) continue;
+    if (isAncestor(cwd, commit, head)) return head;
+  }
+  return null;
+}
+
+/**
  * `git worktree remove` refuses a worktree with an initialized submodule unless forced.
  * @param {string} wtPath
  * @returns {boolean}
@@ -364,10 +462,10 @@ function isDirtyWorktree(wtPath) {
 
 /**
  * Reads only.
- * @param {{cwd: string, base: string, baseExplicit?: boolean, graceMs?: number, now?: number}} opts
+ * @param {{cwd: string, base: string, baseExplicit?: boolean, graceMs?: number, now?: number, prHeads?: PrHeads}} opts
  * @returns {Plan}
  */
-function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRACE_HOURS * HOUR_MS, now = Date.now() }) {
+function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRACE_HOURS * HOUR_MS, now = Date.now(), prHeads }) {
   const wtOut = gitRun(cwd, ['worktree', 'list', '--porcelain', '-z']);
   if (wtOut.status !== 0) throw new Error('not a git repository');
   const worktrees = parseWorktrees(wtOut.stdout);
@@ -385,6 +483,15 @@ function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRA
   const errors = [];
   /** @type {(commit: string) => boolean} */
   const merged = (commit) => isAncestor(primary, commit, baseInfo.commit);
+  const lookupPrHeads = prHeads || ghMergedPrHeads(primary);
+  /** @type {Map<string, string[]|null>} */
+  const prHeadCache = new Map();
+  /** @type {PrMerged} */
+  const prMerged = (branch, commit) => {
+    if (!prHeadCache.has(branch)) prHeadCache.set(branch, lookupPrHeads(branch));
+    const heads = prHeadCache.get(branch);
+    return heads ? containingHead(primary, commit, heads) : null;
+  };
 
   /** @type {WorktreeCtx} */
   const ctx = {
@@ -394,6 +501,7 @@ function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRA
     base: baseInfo.ref,
     baseBranch: baseInfo.branch,
     merged,
+    prMerged,
     dirty: isDirtyWorktree,
     hasSubmodule: hasInitializedSubmodule,
     exists: (p) => fs.existsSync(p),
@@ -429,9 +537,11 @@ function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRA
 
   // Scan admin dirs too: locked/offline worktrees still reserve rebase branches; any read error blocks branch deletion.
   let reservationScanIncomplete = false;
+  /** @type {string|null} */
+  let commonDir = null;
   try {
     const commonRaw = git(primary, ['rev-parse', '--git-common-dir']);
-    const commonDir = path.isAbsolute(commonRaw) ? commonRaw : path.resolve(primary, commonRaw);
+    commonDir = path.isAbsolute(commonRaw) ? commonRaw : path.resolve(primary, commonRaw);
     const adminRoot = path.join(commonDir, 'worktrees');
     let entries = [];
     try {
@@ -467,9 +577,14 @@ function plan({ cwd, base, baseExplicit = base !== 'main', graceMs = DEFAULT_GRA
         base: baseInfo.ref,
         baseBranch: baseInfo.branch,
         merged,
+        prMerged,
         keptBranches,
-        safeDeleteBlocked: (_name, tip) => {
+        graceMs,
+        now,
+        lastActivity: (branch) => (commonDir ? branchActivity(commonDir, branch) : null),
+        safeDeleteBlocked: (_name, tip, viaPr) => {
           if (reservationScanIncomplete) return 'incomplete worktree reservation scan';
+          if (viaPr) return null;
           // Match git branch -d's check so a dry run does not advertise deletions git will refuse.
           if (upstreamRef) {
             const up = gitRun(primary, ['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`]);
@@ -572,6 +687,12 @@ function apply(p) {
       if (tip.status !== 0 || tip.stdout.trim() !== b.commit) {
         throw new Error('branch tip changed since planning');
       }
+      if (b.prHead) {
+        if (containingHead(p.primary, b.commit, [b.prHead]) !== b.prHead) throw new Error('branch is no longer inside its merged pull request');
+        git(p.primary, ['update-ref', '-d', `refs/heads/${b.name}`, b.commit]);
+        results.push({ kind: 'branch', label: b.name, ok: true });
+        continue;
+      }
       if (!isAncestor(p.primary, b.commit, p.baseCommit)) {
         throw new Error(`branch is no longer merged into ${p.base}`);
       }
@@ -621,7 +742,7 @@ function format(p, results) {
 
 /**
  * @param {string[]} argv
- * @param {{cwd: string, out: (text: string) => void, err: (text: string) => void}} io
+ * @param {{cwd: string, out: (text: string) => void, err: (text: string) => void, prHeads?: PrHeads}} io
  * @returns {number}
  */
 function main(argv, io) {
@@ -629,7 +750,7 @@ function main(argv, io) {
   if (o.error) { io.err(`${o.error}\n${HELP}`); return 2; }
   if (o.help) { io.out(HELP); return 0; }
   try {
-    const p = plan({ cwd: io.cwd, base: o.base, baseExplicit: o.baseExplicit, graceMs: o.graceHours * HOUR_MS });
+    const p = plan({ cwd: io.cwd, base: o.base, baseExplicit: o.baseExplicit, graceMs: o.graceHours * HOUR_MS, prHeads: io.prHeads });
     const results = o.apply ? apply(p) : null;
     io.out(o.json ? JSON.stringify({ ...p, applied: !!results, results: results || [] }, null, 2) : format(p, results));
     const failed = p.errors.length > 0 || (!!results && results.some((r) => !r.ok));
@@ -641,7 +762,7 @@ function main(argv, io) {
 }
 // checkJs: end
 
-module.exports = { parseWorktrees, classifyWorktree, classifyBranch, parseArgs, isInside, isAncestor, plan, apply, main };
+module.exports = { parseWorktrees, classifyWorktree, classifyBranch, ghMergedPrHeads, parseArgs, isInside, isAncestor, plan, apply, main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2), {

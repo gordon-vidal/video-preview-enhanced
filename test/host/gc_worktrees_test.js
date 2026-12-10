@@ -72,6 +72,32 @@ function pure() {
   assert.strictEqual(gc.classifyBranch('solo', 'x', bctx).action, 'remove');
   assert.match(gc.classifyBranch('solo', 'x', { ...bctx, merged: () => false }).reason, /not merged/);
   assert.match(gc.classifyBranch('solo', 'x', { ...bctx, safeDeleteBlocked: () => 'not merged into upstream' }).reason, /upstream/);
+  // Worktree-less branches get the same grace period as worktrees.
+  const bgrace = { ...bctx, graceMs: 2 * H, now, lastActivity: () => now - H };
+  assert.match(gc.classifyBranch('solo', 'x', bgrace).reason, /in the last 2 h \(grace period\)/);
+  assert.strictEqual(gc.classifyBranch('solo', 'x', { ...bgrace, lastActivity: () => now - 3 * H }).action, 'remove');
+  assert.strictEqual(gc.classifyBranch('solo', 'x', { ...bgrace, lastActivity: () => null }).action, 'remove');
+  assert.strictEqual(gc.classifyBranch('solo', 'x', { ...bgrace, graceMs: 0 }).action, 'remove');
+  // A squash-merged branch is merged when its merged PR's head contains the local tip.
+  const prMerged = (name) => (name === 'squashed' ? 'abcdef1234' : null);
+  assert.deepStrictEqual(gc.classifyBranch('squashed', 'x', { ...bctx, merged: () => false, prMerged }),
+    { action: 'remove', reason: 'merged as a pull request (head abcdef1)', prHead: 'abcdef1234' });
+  assert.match(gc.classifyBranch('other', 'x', { ...bctx, merged: () => false, prMerged }).reason, /not merged/);
+  assert.deepStrictEqual(why({ branch: 'squashed' }, { merged: () => false, prMerged }), { action: 'remove', reason: 'merged as a pull request (head abcdef1)' });
+  assert.match(why({}, { merged: () => false, prMerged }).reason, /not merged/);
+
+  // gh: one bulk list of merged PRs; per-branch queries only for names a truncated list may have missed.
+  const ghCalls = [];
+  const fakeGh = (pages) => (args) => { ghCalls.push(args.join(' ')); return pages(args); };
+  const full = gc.ghMergedPrHeads('/r', fakeGh(() => [{ headRefName: 'fix/a', headRefOid: 'a1' }, { headRefName: 'fix/a', headRefOid: 'a2' }]), 3);
+  assert.deepStrictEqual([full('fix/a'), full('fix/none'), full('fix/a')], [['a1', 'a2'], [], ['a1', 'a2']]);
+  assert.deepStrictEqual(ghCalls, ['pr list --state merged --json headRefName,headRefOid --limit 3']);
+  ghCalls.length = 0;
+  const cut = gc.ghMergedPrHeads('/r', fakeGh((args) => (args.includes('--head') ? [{ headRefOid: 'old1' }] : [{ headRefName: 'fix/a', headRefOid: 'a1' }])), 1);
+  assert.deepStrictEqual([cut('fix/a'), cut('fix/old')], [['a1'], ['old1']]);
+  assert.deepStrictEqual(ghCalls.slice(1), ['pr list --state merged --head fix/old --json headRefOid --limit 100']);
+  const down = gc.ghMergedPrHeads('/r', () => null);
+  assert.strictEqual(down('fix/a'), null);
 
   assert.deepStrictEqual(gc.parseArgs(['--apply', '--base', 'dev', '--json', '--grace-hours', '0.5']), {
     apply: true, base: 'dev', baseExplicit: true, json: true, help: false, graceHours: 0.5, error: '',
@@ -92,10 +118,11 @@ function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-function run(cwd, argv) {
+// No fixture has a GitHub remote: a fake answers the merged-PR lookup instead of gh.
+function run(cwd, argv, prHeads = () => []) {
   if (!argv.includes('--grace-hours')) argv = [...argv, '--grace-hours', '0'];
   const io = { cwd, out: [], err: [] };
-  const code = gc.main(argv, { cwd, out: (t) => io.out.push(t), err: (t) => io.err.push(t) });
+  const code = gc.main(argv, { cwd, out: (t) => io.out.push(t), err: (t) => io.err.push(t), prHeads });
   return { code, text: io.out.join('\n'), err: io.err.join('\n') };
 }
 
@@ -231,7 +258,7 @@ function edgeCases() {
     // apply() refuses to delete them and returns partial failure (exit code 1 equivalent via results).
     git(repo, 'worktree', 'add', '-q', '-b', 'race-wt', path.join(root, 'w-race'), mainTip);
     git(repo, 'branch', 'race-br', mainTip);
-    const p = gc.plan({ cwd: repo, base: 'main', baseExplicit: false, graceMs: 0 });
+    const p = gc.plan({ cwd: repo, base: 'main', baseExplicit: false, graceMs: 0, prHeads: () => [] });
     assert.strictEqual(p.worktrees.find((w) => w.branch === 'race-wt').action, 'remove');
     assert.strictEqual(p.branches.find((b) => b.name === 'race-br').action, 'remove');
     // Mutate after plan: dirty the worktree and advance the branch tip.
@@ -272,7 +299,7 @@ function edgeCases() {
     for (const branch of queued) git(repo, 'branch', branch, mainTip);
     fs.writeFileSync(path.join(rebaseGitDir, 'rebase-merge', 'update-refs'),
       queued.map((branch) => `refs/heads/${branch}\n${mainTip}\n${'0'.repeat(mainTip.length)}\n`).join(''));
-    const rebPlan = gc.plan({ cwd: repo, base: 'main', graceMs: 0 });
+    const rebPlan = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
     assert.deepStrictEqual(rebPlan.errors, []);
     for (const branch of ['rebasing', ...queued]) {
       assert.strictEqual(rebPlan.branches.find((b) => b.name === branch).action, 'skip', branch);
@@ -287,7 +314,7 @@ function edgeCases() {
     git(repo, 'worktree', 'lock', rebaseDir);
     fs.rmSync(rebaseDir, { recursive: true, force: true, maxRetries: 3 });
     assert.strictEqual(fs.existsSync(rebaseDir), false);
-    const offlinePlan = gc.plan({ cwd: repo, base: 'main', graceMs: 0 });
+    const offlinePlan = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
     assert.deepStrictEqual(offlinePlan.errors, []);
     for (const branch of ['rebasing', ...queued]) {
       assert.strictEqual(offlinePlan.branches.find((b) => b.name === branch).action, 'skip', `offline ${branch}`);
@@ -304,7 +331,7 @@ function activeBisect() {
     commit(repo, 'a.txt', 'a');
     const checkout = path.join(root, 'w-bisect');
     git(repo, 'worktree', 'add', '-q', '-b', 'bisecting', checkout);
-    const before = gc.plan({ cwd: repo, base: 'main', graceMs: 0 });
+    const before = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
     assert.strictEqual(before.worktrees.find((w) => w.branch === 'bisecting').action, 'remove');
     assert.strictEqual(before.branches.find((b) => b.name === 'bisecting').action, 'remove');
 
@@ -312,7 +339,7 @@ function activeBisect() {
     assert.strictEqual(git(checkout, 'symbolic-ref', 'HEAD'), 'refs/heads/bisecting');
     assert.strictEqual(git(checkout, 'status', '--porcelain'), '');
 
-    const during = gc.plan({ cwd: repo, base: 'main', graceMs: 0 });
+    const during = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => [] });
     assert.deepStrictEqual(during.errors, []);
     const worktree = during.worktrees.find((w) => w.branch === 'bisecting');
     assert.strictEqual(worktree.action, 'skip');
@@ -346,10 +373,10 @@ function freshWorktree() {
     assert.strictEqual(applied.code, 0, applied.err);
     assert.ok(fs.existsSync(fresh), 'a fresh worktree whose branch still equals main survives --apply');
     assert.strictEqual(git(repo, 'rev-parse', 'refs/heads/feat/fresh'), git(repo, 'rev-parse', 'main'));
-    assert.strictEqual(gc.plan({ cwd: repo, base: 'main' }).worktrees.find((w) => w.branch === 'feat/fresh').action, 'skip',
+    assert.strictEqual(gc.plan({ cwd: repo, base: 'main', prHeads: () => [] }).worktrees.find((w) => w.branch === 'feat/fresh').action, 'skip',
       'plan() defaults to the grace period');
 
-    const later = gc.plan({ cwd: repo, base: 'main', now: Date.now() + 3 * 3600 * 1000 });
+    const later = gc.plan({ cwd: repo, base: 'main', prHeads: () => [], now: Date.now() + 3 * 3600 * 1000 });
     assert.strictEqual(later.worktrees.find((w) => w.branch === 'feat/fresh').action, 'remove');
     assert.strictEqual(later.branches.find((b) => b.name === 'feat/fresh').action, 'remove');
   } finally {
@@ -357,8 +384,85 @@ function freshWorktree() {
   }
 }
 
+function squashMerged() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-squash-'));
+  try {
+    const repo = makeRepo(root);
+    commit(repo, 'a.txt', 'a');
+    const wt = path.join(root, 'w-squashed');
+    git(repo, 'worktree', 'add', '-q', '-b', 'fix/squashed', wt);
+    commit(wt, 's.txt', 's1');
+    commit(wt, 's.txt', 's2');
+    const prHead = git(wt, 'rev-parse', 'HEAD');
+    git(repo, 'branch', 'fix/solo-squashed', prHead);
+    git(repo, 'branch', 'fix/behind-pr', `${prHead}~1`);
+    git(repo, 'branch', 'fix/ahead-of-pr', prHead);
+    git(repo, 'checkout', '-q', 'fix/ahead-of-pr');
+    commit(repo, 'late.txt', 'not in the PR');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'branch', 'fix/unknown-head', prHead);
+    git(repo, 'merge', '-q', '--squash', 'fix/squashed');
+    git(repo, 'commit', '-q', '-m', 'fix: squashed (#1)');
+    const heads = {
+      'fix/squashed': [prHead], 'fix/solo-squashed': ['1'.repeat(40), prHead], 'fix/behind-pr': [prHead],
+      'fix/ahead-of-pr': [prHead], 'fix/unknown-head': ['2'.repeat(40)],
+    };
+    const lookups = [];
+    const prHeads = (branch) => { lookups.push(branch); return heads[branch] || []; };
+
+    const dry = JSON.parse(run(repo, ['--json'], prHeads).text);
+    assert.deepStrictEqual(dry.errors, []);
+    assert.deepStrictEqual(dry.worktrees.find((w) => w.branch === 'fix/squashed').reason, `merged as a pull request (head ${prHead.slice(0, 7)})`);
+    assert.deepStrictEqual(dry.branches.map((b) => `${b.name}:${b.action}`).sort(), [
+      'fix/ahead-of-pr:skip', 'fix/behind-pr:remove', 'fix/solo-squashed:remove', 'fix/squashed:remove', 'fix/unknown-head:skip', 'main:skip',
+    ]);
+    assert.ok(!lookups.includes('main'), 'the base branch is never looked up');
+
+    const applied = run(repo, ['--apply', '--json'], prHeads);
+    assert.strictEqual(applied.code, 0, applied.err || applied.text);
+    assert.ok(!fs.existsSync(wt), 'squash-merged worktree removed');
+    const left = git(repo, 'for-each-ref', '--format=%(refname:strip=2)', 'refs/heads').split(/\r?\n/).sort();
+    assert.deepStrictEqual(left, ['fix/ahead-of-pr', 'fix/unknown-head', 'main']);
+
+    // A branch that moved after planning is kept: the delete compares against the planned tip.
+    git(repo, 'branch', 'fix/raced', prHead);
+    const p = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: (b) => (b === 'fix/raced' ? [prHead] : []) });
+    assert.strictEqual(p.branches.find((b) => b.name === 'fix/raced').action, 'remove');
+    git(repo, 'branch', '-f', 'fix/raced', 'fix/ahead-of-pr');
+    const res = gc.apply(p);
+    assert.match(res.find((r) => r.label === 'fix/raced').error, /tip changed/);
+    assert.strictEqual(git(repo, 'rev-parse', 'fix/raced'), git(repo, 'rev-parse', 'fix/ahead-of-pr'));
+
+    // A failed lookup (gh missing, signed out, no GitHub remote) only means "not merged".
+    const offline = gc.plan({ cwd: repo, base: 'main', graceMs: 0, prHeads: () => null });
+    assert.deepStrictEqual(offline.errors, []);
+    assert.match(offline.branches.find((b) => b.name === 'fix/raced').reason, /not merged into main/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+function freshBranch() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-gcwt-freshbr-'));
+  try {
+    const repo = makeRepo(root);
+    commit(repo, 'a.txt', 'a');
+    git(repo, 'branch', 'feat/just-made', 'main');
+    const p = gc.plan({ cwd: repo, base: 'main', prHeads: () => [] });
+    const b = p.branches.find((x) => x.name === 'feat/just-made');
+    assert.strictEqual(b.action, 'skip', 'a worktree-less branch made seconds ago still equals main and survives');
+    assert.match(b.reason, /grace period/);
+    const later = gc.plan({ cwd: repo, base: 'main', prHeads: () => [], now: Date.now() + 3 * 3600 * 1000 });
+    assert.strictEqual(later.branches.find((x) => x.name === 'feat/just-made').action, 'remove');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
 pure();
 real();
+squashMerged();
+freshBranch();
 freshWorktree();
 edgeCases();
 activeBisect();
