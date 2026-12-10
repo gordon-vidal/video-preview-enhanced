@@ -82,7 +82,8 @@ async function inlineOverridesRejected() {
   const rejected = async (code) => (await lint(code, file)).filter((m) => m.ruleId === TEST_SHAPE_ID && m.severity === 2);
   const [silenced] = await rejected(`// eslint-disable-next-line @vitest/no-disabled-tests -- parked until the fix lands${NL}${skipped}`);
   assert.ok(silenced, 'an inline @vitest/no-disabled-tests disable must be rejected');
-  assert.match(silenced.message, new RegExp(`^@vitest/no-disabled-tests cannot be configured or disabled inline.*${SUPPRESSIONS_FILE.replace(/[./]/g, '\\$&')}`));
+  assert.ok(silenced.message.startsWith('@vitest/no-disabled-tests cannot be configured or disabled inline'), silenced.message);
+  assert.ok(silenced.message.includes(SUPPRESSIONS_FILE), `the rejection must name ${SUPPRESSIONS_FILE}: ${silenced.message}`);
   for (const rule of TEST_SHAPE_RULES) {
     for (const directive of [`// eslint-disable-next-line ${rule}`, `/* eslint-disable ${rule} */`, `/* eslint ${rule}: off */`, `/* eslint-disable no-console, ${rule} -- why */`]) {
       const [error] = await rejected(`${directive}${NL}${skipped}`);
