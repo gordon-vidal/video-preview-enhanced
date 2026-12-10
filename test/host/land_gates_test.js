@@ -378,4 +378,22 @@ const dryReview = land.dryRunReport({ branch: 'fix/x', plan: pp({ remoteSha: A }
 assert.doesNotMatch(dryReview, /git push|--auto/, 'nothing to push and no auto-merge for a human-merged PR');
 assert.match(dryReview, /no auto-merge: a human reviews and merges/);
 
+// the premerge log outlives the temp worktree: it sits in the git common dir, one file per run, newest kept
+const common = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-land-logs-'));
+try {
+  const logAt = (iso) => land.landLogFile(common, 'fix/flaky-thing', new Date(iso));
+  assert.equal(logAt('2026-12-10T08:09:10.123Z'), path.join(common, 'vpe-land-logs', '2026-12-10T08-09-10-123Z-fix-flaky-thing.log'));
+  const made = Array.from({ length: 23 }, (_, i) => logAt(new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()));
+  for (const file of made) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'log');
+  }
+  fs.writeFileSync(path.join(common, 'vpe-land-logs', 'notes.txt'), 'kept');
+  assert.deepEqual(land.pruneLandLogs(path.join(common, 'vpe-land-logs'), 20), made.slice(0, 3).map((p) => path.basename(p)));
+  assert.deepEqual(fs.readdirSync(path.join(common, 'vpe-land-logs')).sort(), [...made.slice(3).map((p) => path.basename(p)), 'notes.txt'].sort());
+  assert.deepEqual(land.pruneLandLogs(path.join(common, 'no-such-dir'), 20), []);
+} finally {
+  fs.rmSync(common, { recursive: true, force: true });
+}
+
 finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');

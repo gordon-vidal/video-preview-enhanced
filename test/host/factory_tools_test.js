@@ -189,6 +189,29 @@ try {
   assert.ok(summary.indexOf('FAILED: b') < summary.indexOf('step '), 'failures first');
   assert.match(summary, /rerun: CI=true b/);
   assert.match(summary, /PREMERGE FAILED/);
+
+  // A failing step names its failing tests even when they scrolled out of the tail, and its full output is kept.
+  const noisy = path.join(tmp, 'noisy.js');
+  fs.writeFileSync(noisy, [
+    "console.log(' FAIL  test/vitest/flaky.test.ts > Flaky > loses the race');",
+    "console.log('FAIL     2.0 s  test/host/old_test.js: exit 1');",
+    "console.log(' FAIL  test/vitest/flaky.test.ts > Flaky > loses the race');",
+    "for (let i = 0; i < 60; i++) console.log('noise ' + i);",
+    'process.exit(1);',
+  ].join('\n'));
+  const logFile = path.join(tmp, 'logs', 'premerge.log');
+  const printed = [];
+  const code = premerge.runPremerge({
+    plan: [{ id: 'tests', label: 'tests', cmd: `node ${JSON.stringify(noisy)}` }], root: tmp, logFile, write: (t) => printed.push(t),
+  });
+  const shown = printed.join('\n');
+  assert.strictEqual(code, 1);
+  assert.match(shown, /failing tests:\n {4}FAIL {2}test\/vitest\/flaky\.test\.ts > Flaky > loses the race\n {4}FAIL {5}2\.0 s {2}test\/host\/old_test\.js: exit 1\n/);
+  assert.strictEqual(shown.match(/loses the race/g).length, 1, 'each failing test is named once');
+  assert.ok(!/noise 10\b/.test(shown), 'the tail stays short');
+  assert.ok(shown.includes(`full log: ${logFile}`));
+  assert.match(fs.readFileSync(logFile, 'utf8'), /==== tests \(exit 1, [\d.]+ s\) ====\n FAIL {2}test\/vitest\/flaky[\s\S]*noise 0\n[\s\S]*noise 59\n/);
+
   write('lfs/a.mp4', 'version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 5\n');
   write('lfs/b.mp4', 'real bytes');
   assert.deepStrictEqual(wtReady.unhydratedLfs(path.join(tmp, 'lfs')).map((x) => path.basename(x)), ['a.mp4']);
