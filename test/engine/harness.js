@@ -290,6 +290,24 @@ async function open(file, o = {}) {
     };
   };
 
+  /**
+   * Holds the decoder worker's `type` replies until release() hands them on in order: a reply that is slow on a busy
+   * machine (the software decoder's 'configured' after WebCodecs failed) arrives exactly when the test says.
+   */
+  P.holdReplies = (type) => {
+    const w = p.worker;
+    const deliver = w.onmessage;
+    const held = [];
+    w.onmessage = (e) => { if (e?.data?.type === type) held.push(e); else deliver.call(w, e); };
+    return {
+      held,
+      release() {
+        w.onmessage = deliver;
+        for (const e of held.splice(0)) if (!P.closed) deliver.call(w, e);
+      },
+    };
+  };
+
   /** ffmpeg's pictures of this file and their slots (frame numbers at the file's rate). */
   P.refs = async () => {
     if (!P.refList) P.refList = await frames.refFrames(file, o.ffmpeg, { raw: true }); // the luma plane before the GPU turns it

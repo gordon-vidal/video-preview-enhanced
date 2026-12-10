@@ -179,6 +179,28 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(pipe.configured(), false);
   });
 
+  await test('a flush that ends while WebCodecs is being reconfigured is not the end: reads reopen for the seek after', () => {
+    const { pipe } = make();
+    const token = pipe.beginFlush();
+    assert.ok(pipe.reconfigure());
+    assert.equal(pipe.flushed(token), 'held', 'the failed decoder\'s flush is not the end of the file');
+    assert.ok(!pipe.eof && read(pipe) === 'idle');
+    assert.equal(pipe.flushed(pipe.beginFlush()), 'held', 'a last batch read before the reconfigure is not the end either');
+    assert.ok(!pipe.eof);
+    pipe.configured();
+    assert.equal(pipe.flushed(pipe.beginFlush()), 'eof', 'the software decoder reaches the end');
+  });
+
+  await test('a flush that ends during the open-GOP switch is not the end: reads stay closed until videoMode', () => {
+    const { pipe } = make();
+    pipe.switchToSoftware();
+    const token = pipe.beginFlush();
+    assert.equal(pipe.flushed(token), 'held');
+    assert.ok(!pipe.eof && pipe.requesting && !pipe.canRead, 'no read until the worker answers');
+    assert.ok(pipe.videoMode(true));
+    assert.equal(pipe.flushed(pipe.beginFlush()), 'eof');
+  });
+
   await test('open-GOP fallback: reads stop until videoMode; it happens once per player', () => {
     const { pipe } = make();
     assert.ok(pipe.switchToSoftware());
