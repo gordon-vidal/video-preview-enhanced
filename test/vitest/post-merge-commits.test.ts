@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 interface PullRequest {
   number: number;
@@ -31,6 +31,7 @@ interface Io {
   readStdin?: () => string;
   log?: (s: string) => void;
   error?: (s: string) => void;
+  env?: Record<string, string | undefined>;
 }
 interface PostMergeCommits {
   checkPushRefs(stdin: string, exec: Exec): { refusals: string[]; warnings: string[] };
@@ -42,8 +43,9 @@ const tool = createRequire(import.meta.url)('../../tools/post-merge-commits.js')
 
 const ZERO = '0'.repeat(40);
 const URL7 = 'https://github.com/o/r/pull/7';
+const MISSING = 'f'.repeat(40);
 
-/** The `gh pr list` GitHub would answer, filtered by `--head` like the real CLI; every other command fails. */
+/** The `gh pr list` GitHub would answer, filtered by `--head` like the real CLI; git goes to `git`, everything else fails. */
 function fakeGh(prs: PullRequest[], git?: Exec): Exec & { calls: string[][] } {
   const calls: string[][] = [];
   const exec = (cmd: string, args: string[]): ExecResult => {
@@ -68,35 +70,159 @@ const merged = (branch: string, headRefOid: string, number = 7): PullRequest => 
 const pushLine = (branch: string, sha: string, remoteSha = 'a'.repeat(40)): string =>
   `refs/heads/${branch} ${sha} refs/heads/${branch} ${remoteSha}\n`;
 
+const gitEnv = (config: string): NodeJS.ProcessEnv => ({
+  ...process.env,
+  GIT_CONFIG_GLOBAL: config,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 'you@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 'you@example.com',
+});
+
+interface Repo {
+  dir: string;
+  git: (...args: string[]) => string;
+  exec: Exec;
+  commitFile: (name: string, text: string, message: string) => string;
+}
+
+function openRepo(dir: string, config: string): Repo {
+  const env = gitEnv(config);
+  const git = (...args: string[]): string =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, env }).trim();
+  const exec: Exec = (cmd, args) => {
+    const r = spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', windowsHide: true, env });
+    return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };
+  };
+  const commitFile = (name: string, text: string, message: string): string => {
+    fs.writeFileSync(path.join(dir, name), text);
+    git('add', name);
+    git('commit', '--quiet', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  return { dir, git, exec, commitFile };
+}
+
+/**
+ * The ci/policy-gate shape: the branch was squash-merged into main as PR #7, then gained one more commit; feat/done
+ * sits on main. Built once, copied per test so no test sees another's edits.
+ */
+function useRepo(): { repo: () => Repo; sha: Record<string, string> } {
+  const sha: Record<string, string> = {};
+  let tmp = '';
+  let template = '';
+  let config = '';
+  let current: Repo | undefined;
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-post-merge-'));
+    config = path.join(tmp, 'empty.gitconfig');
+    fs.writeFileSync(config, '');
+    template = path.join(tmp, 'template');
+    fs.mkdirSync(template);
+    const t = openRepo(template, config);
+    t.git('init', '--quiet', '-b', 'main');
+    t.commitFile('base.txt', 'base\n', 'base');
+    t.git('switch', '--quiet', '-c', 'ci/policy-gate');
+    sha['head'] = t.commitFile('gate.txt', 'gate\n', 'ci: policy gate');
+    t.git('switch', '--quiet', 'main');
+    t.git('merge', '--quiet', '--squash', 'ci/policy-gate');
+    t.git('commit', '--quiet', '-m', 'ci: policy gate (#7)');
+    sha['main'] = t.git('rev-parse', 'HEAD');
+    t.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    t.git('switch', '--quiet', 'ci/policy-gate');
+    sha['after'] = t.commitFile('ruleset.json', '{"strict":false}\n', 'chore(ci): keep strict false');
+    t.git('update-ref', 'refs/remotes/origin/ci/policy-gate', 'HEAD');
+    t.git('switch', '--quiet', '-c', 'feat/done', 'main');
+    t.git('update-ref', 'refs/remotes/origin/feat/done', 'HEAD');
+    sha['done'] = t.git('rev-parse', 'HEAD');
+  });
+  let n = 0;
+  beforeEach(() => {
+    const dir = path.join(tmp, `repo-${++n}`);
+    fs.cpSync(template, dir, { recursive: true });
+    current = openRepo(dir, config);
+  });
+  afterEach(() => {
+    if (current) fs.rmSync(current.dir, { recursive: true, force: true, maxRetries: 5 });
+    current = undefined;
+  });
+  afterAll(() => {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return {
+    repo: () => {
+      if (!current) throw new Error('no repo outside a test');
+      return current;
+    },
+    sha,
+  };
+}
+
 describe('pre-push check', () => {
-  const head = '1'.repeat(40);
-  const after = '2'.repeat(40);
+  const { repo, sha } = useRepo();
+  const s = (k: string): string => sha[k] ?? '';
 
   it('refuses a push that adds a commit to a branch whose PR already merged', () => {
-    const r = tool.checkPushRefs(pushLine('ci/policy-gate', after, head), fakeGh([merged('ci/policy-gate', head)]));
+    const r = tool.checkPushRefs(
+      pushLine('ci/policy-gate', s('after'), s('head')),
+      fakeGh([merged('ci/policy-gate', s('head'))], repo().exec),
+    );
     expect(r.refusals).toHaveLength(1);
-    expect(r.refusals[0]).toContain('ci/policy-gate: PR #7 merged at 2026-12-10T01:27:10Z with head 111111111');
-    expect(r.refusals[0]).toContain('git cherry-pick 111111111..222222222');
+    expect(r.refusals[0]).toContain(
+      `ci/policy-gate: PR #7 merged at 2026-12-10T01:27:10Z with head ${s('head').slice(0, 9)}`,
+    );
+    expect(r.refusals[0]).toContain(`git cherry-pick ${s('head').slice(0, 9)}..${s('after').slice(0, 9)}`);
+  });
+
+  it('refuses re-creating a branch GitHub deleted after the merge when the push still carries the merged head', () => {
+    const r = tool.checkPushRefs(
+      pushLine('ci/policy-gate', s('after'), ZERO),
+      fakeGh([merged('ci/policy-gate', s('head'))], repo().exec),
+    );
+    expect(r.refusals).toHaveLength(1);
+  });
+
+  it('allows a new branch from main that reuses the name of a merged PR', () => {
+    const { git, commitFile, exec } = repo();
+    git('switch', '--quiet', '-c', 'fix/flaky-tests', 'main');
+    const fresh = commitFile('flaky.txt', 'retry\n', 'fix: flaky tests');
+    const gh = fakeGh([merged('fix/flaky-tests', s('head'))], exec);
+    expect(tool.checkPushRefs(pushLine('fix/flaky-tests', fresh, ZERO), gh)).toEqual({ refusals: [], warnings: [] });
+  });
+
+  it('allows a push that does not contain the head of a same-named merged PR from another fork', () => {
+    const gh = fakeGh([merged('ci/policy-gate', MISSING)], repo().exec);
+    expect(tool.checkPushRefs(pushLine('ci/policy-gate', s('after'), ZERO), gh)).toEqual({
+      refusals: [],
+      warnings: [],
+    });
   });
 
   it('allows the push when the branch has an open PR again', () => {
-    const open: PullRequest = { ...merged('feat/x', after, 9), state: 'OPEN', mergedAt: null };
-    const r = tool.checkPushRefs(pushLine('feat/x', after), fakeGh([merged('feat/x', head), open]));
-    expect(r).toEqual({ refusals: [], warnings: [] });
+    const open: PullRequest = { ...merged('ci/policy-gate', s('after'), 9), state: 'OPEN', mergedAt: null };
+    const gh = fakeGh([merged('ci/policy-gate', s('head')), open], repo().exec);
+    expect(tool.checkPushRefs(pushLine('ci/policy-gate', s('after')), gh)).toEqual({ refusals: [], warnings: [] });
   });
 
   it('allows a branch that never had a PR, and one closed without merging', () => {
-    const closed: PullRequest = { ...merged('feat/y', head), state: 'CLOSED', mergedAt: null };
-    const r = tool.checkPushRefs(pushLine('feat/new', after) + pushLine('feat/y', after), fakeGh([closed]));
-    expect(r).toEqual({ refusals: [], warnings: [] });
+    const closed: PullRequest = { ...merged('ci/policy-gate', s('head')), state: 'CLOSED', mergedAt: null };
+    const gh = fakeGh([closed], repo().exec);
+    const stdin = pushLine('feat/new', s('after')) + pushLine('ci/policy-gate', s('after'));
+    expect(tool.checkPushRefs(stdin, gh)).toEqual({ refusals: [], warnings: [] });
   });
 
   it('allows pushing exactly the head GitHub merged', () => {
-    const r = tool.checkPushRefs(pushLine('feat/x', head), fakeGh([merged('feat/x', head)]));
-    expect(r).toEqual({ refusals: [], warnings: [] });
+    const gh = fakeGh([merged('ci/policy-gate', s('head'))], repo().exec);
+    expect(tool.checkPushRefs(pushLine('ci/policy-gate', s('head'), ZERO), gh)).toEqual({
+      refusals: [],
+      warnings: [],
+    });
   });
 
   it('never asks GitHub about tags, deletions, main or a push that moves nothing', () => {
+    const head = '1'.repeat(40);
+    const after = '2'.repeat(40);
     const gh = fakeGh([merged('feat/x', head)]);
     const stdin = [
       `refs/tags/v1 ${after} refs/tags/v1 ${ZERO}`,
@@ -110,131 +236,109 @@ describe('pre-push check', () => {
 
   it('warns and allows the push when gh is missing or offline', () => {
     const offline: Exec = () => ({ ok: false, out: '', err: 'gh: command not found' });
-    const r = tool.checkPushRefs(pushLine('feat/x', after), offline);
+    const r = tool.checkPushRefs(pushLine('feat/x', '2'.repeat(40)), offline);
     expect(r.refusals).toEqual([]);
     expect(r.warnings).toEqual([
       'feat/x: could not ask GitHub whether its PR already merged (gh: command not found); pushing anyway. Check later: node tools/post-merge-commits.js',
     ]);
   });
 
-  it('exits 1 from the hook entry point and names the override', () => {
+  it('exits 1 from the hook entry point and names an override that keeps the other pre-push checks', () => {
     const errors: string[] = [];
     const code = tool.main(['--check-push-refs'], {
-      exec: fakeGh([merged('feat/x', head)]),
-      readStdin: () => pushLine('feat/x', after),
-      error: (s) => errors.push(s),
+      exec: fakeGh([merged('ci/policy-gate', s('head'))], repo().exec),
+      readStdin: () => pushLine('ci/policy-gate', s('after')),
+      error: (e) => errors.push(e),
+      env: {},
     });
     expect(code).toBe(1);
     expect(errors.at(-1)).toBe(
-      'pre-push: refused. Override only if you know the commits are meant to be orphaned: git push --no-verify',
+      'pre-push: refused. If the commits are meant to be orphaned, push once with VPE_ALLOW_POST_MERGE_PUSH=1 set (bash: VPE_ALLOW_POST_MERGE_PUSH=1 git push); Git LFS and the branch-name check still run.',
+    );
+  });
+
+  it('lets VPE_ALLOW_POST_MERGE_PUSH=1 through with a warning naming the commits', () => {
+    const errors: string[] = [];
+    const code = tool.main(['--check-push-refs'], {
+      exec: fakeGh([merged('ci/policy-gate', s('head'))], repo().exec),
+      readStdin: () => pushLine('ci/policy-gate', s('after')),
+      error: (e) => errors.push(e),
+      env: { VPE_ALLOW_POST_MERGE_PUSH: '1' },
+    });
+    expect(code).toBe(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(
+      /^pre-push: WARNING \(allowed by VPE_ALLOW_POST_MERGE_PUSH=1\) ci\/policy-gate: PR #7 merged/,
     );
   });
 });
 
 describe('scan of branches after a squash or rebase merge', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-post-merge-'));
-  const emptyConfig = path.join(tmp, 'empty.gitconfig');
-  const env = {
-    ...process.env,
-    GIT_CONFIG_GLOBAL: emptyConfig,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_AUTHOR_NAME: 't',
-    GIT_AUTHOR_EMAIL: 'you@example.com',
-    GIT_COMMITTER_NAME: 't',
-    GIT_COMMITTER_EMAIL: 'you@example.com',
+  const { repo, sha } = useRepo();
+  const s = (k: string): string => sha[k] ?? '';
+  const gate = (): Exec => fakeGh([merged('ci/policy-gate', s('head'))], repo().exec);
+  const publishMain = (): void => {
+    repo().git('update-ref', 'refs/remotes/origin/main', 'main');
   };
-  const repo = path.join(tmp, 'repo');
-  const git = (...args: string[]): string =>
-    execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true, env }).trim();
-  const realGit: Exec = (cmd, args) => {
-    const r = spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', windowsHide: true, env });
-    return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };
-  };
-  const commitFile = (name: string, text: string, message: string): string => {
-    fs.writeFileSync(path.join(repo, name), text);
-    git('add', name);
-    git('commit', '--quiet', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  const sha: Record<string, string> = {};
-
-  beforeAll(() => {
-    fs.writeFileSync(emptyConfig, '');
-    fs.mkdirSync(repo);
-    git('init', '--quiet', '-b', 'main');
-    commitFile('base.txt', 'base\n', 'base');
-    git('switch', '--quiet', '-c', 'ci/policy-gate');
-    sha['head'] = commitFile('gate.txt', 'gate\n', 'ci: policy gate');
-    git('switch', '--quiet', 'main');
-    git('merge', '--quiet', '--squash', 'ci/policy-gate');
-    git('commit', '--quiet', '-m', 'ci: policy gate (#7)');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    git('switch', '--quiet', 'ci/policy-gate');
-    sha['after'] = commitFile('ruleset.json', '{"strict":false}\n', 'chore(ci): keep strict false');
-    git('update-ref', 'refs/remotes/origin/ci/policy-gate', 'HEAD');
-    git('switch', '--quiet', '-c', 'feat/done', 'main');
-    git('update-ref', 'refs/remotes/origin/feat/done', 'HEAD');
-    sha['done'] = git('rev-parse', 'HEAD');
-  });
-  afterAll(() => {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  });
 
   it('lists the commit a branch gained after its PR merged, on the local and the origin ref once each', () => {
-    const findings = tool.scan({ exec: fakeGh([merged('ci/policy-gate', sha['head'] ?? '')], realGit) });
+    const findings = tool.scan({ exec: gate() });
     expect(findings.map((f) => [f.ref, f.tip, f.commits])).toEqual([
-      ['refs/heads/ci/policy-gate', sha['after'], [{ sha: sha['after'], subject: 'chore(ci): keep strict false' }]],
+      ['refs/heads/ci/policy-gate', s('after'), [{ sha: s('after'), subject: 'chore(ci): keep strict false' }]],
     ]);
   });
 
   it('stays quiet for a branch whose tip is the merged head', () => {
-    const findings = tool.scan({ exec: fakeGh([merged('feat/done', sha['done'] ?? '', 8)], realGit) });
+    const findings = tool.scan({ exec: fakeGh([merged('feat/done', s('done'), 8)], repo().exec) });
     expect(findings).toEqual([]);
+  });
+
+  it('stays quiet for a branch that reuses a merged name but does not contain its head', () => {
+    const { git, commitFile, exec } = repo();
+    git('switch', '--quiet', '-c', 'fix/flaky-tests', 'main');
+    commitFile('flaky.txt', 'retry\n', 'fix: flaky tests');
+    const prs = [merged('fix/flaky-tests', s('head')), merged('feat/done', MISSING, 8)];
+    expect(tool.scan({ exec: fakeGh(prs, exec) })).toEqual([]);
   });
 
   it('stays quiet once main holds the same change under another commit', () => {
+    const { git } = repo();
     git('switch', '--quiet', 'main');
-    git('cherry-pick', sha['after'] ?? '');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    const findings = tool.scan({ exec: fakeGh([merged('ci/policy-gate', sha['head'] ?? '')], realGit) });
-    git('reset', '--quiet', '--hard', 'HEAD~1');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    expect(findings).toEqual([]);
+    git('cherry-pick', s('after'));
+    publishMain();
+    expect(tool.scan({ exec: gate() })).toEqual([]);
   });
 
   it('stays quiet once main holds the same change squashed together with other edits', () => {
+    const { git, dir } = repo();
     git('switch', '--quiet', 'main');
-    fs.writeFileSync(path.join(repo, 'ruleset.json'), '{"strict":false}\n');
-    fs.writeFileSync(path.join(repo, 'docs.txt'), 'ruleset is not strict\n');
+    fs.writeFileSync(path.join(dir, 'ruleset.json'), '{"strict":false}\n');
+    fs.writeFileSync(path.join(dir, 'docs.txt'), 'ruleset is not strict\n');
     git('add', 'ruleset.json', 'docs.txt');
     git('commit', '--quiet', '-m', 'fix: ruleset not strict (#8)');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    const findings = tool.scan({ exec: fakeGh([merged('ci/policy-gate', sha['head'] ?? '')], realGit) });
-    git('reset', '--quiet', '--hard', 'HEAD~1');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    expect(findings).toEqual([]);
+    publishMain();
+    expect(tool.scan({ exec: gate() })).toEqual([]);
   });
 
-  it('reports the tip when the merged head is not in the clone, instead of passing silently', () => {
-    const missing = 'f'.repeat(40);
-    const findings = tool.scan({ exec: fakeGh([merged('feat/done', missing, 8)], realGit) });
+  it('leaves out a post-merge commit main already picked while listing the one it did not', () => {
+    const { git, commitFile } = repo();
+    git('switch', '--quiet', 'ci/policy-gate');
+    const second = commitFile('notes.txt', 'notes\n', 'docs: gate notes');
+    git('switch', '--quiet', 'main');
+    git('cherry-pick', s('after'));
+    publishMain();
+    const findings = tool.scan({ exec: gate() });
     expect(findings.map((f) => [f.ref, f.commits])).toEqual([
-      [
-        'refs/heads/feat/done',
-        [{ sha: sha['done'], subject: '(merged head fffffffff is not in this clone; fetch it to list the commits)' }],
-      ],
+      ['refs/heads/ci/policy-gate', [{ sha: second, subject: 'docs: gate notes' }]],
     ]);
   });
 
   it('exits 1 from the command line and prints how to land the commits', () => {
     const lines: string[] = [];
-    const code = tool.main(['--no-fetch'], {
-      exec: fakeGh([merged('ci/policy-gate', sha['head'] ?? '')], realGit),
-      log: (s) => lines.push(s),
-    });
+    const code = tool.main(['--no-fetch'], { exec: gate(), log: (l) => lines.push(l) });
     expect(code).toBe(1);
     expect(lines.join('\n')).toContain(
-      `refs/heads/ci/policy-gate: 1 commit after PR #7 merged at 2026-12-10T01:27:10Z (merged head ${sha['head']?.slice(0, 9)}, tip ${sha['after']?.slice(0, 9)}; ${URL7})`,
+      `refs/heads/ci/policy-gate: 1 commit after PR #7 merged at 2026-12-10T01:27:10Z (merged head ${s('head').slice(0, 9)}, tip ${s('after').slice(0, 9)}; ${URL7})`,
     );
   });
 });

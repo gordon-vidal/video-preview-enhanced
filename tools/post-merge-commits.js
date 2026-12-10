@@ -4,13 +4,15 @@
 // and squash or rebase merges copy commits, so nothing points at the later ones. This makes them loud.
 //   node tools/post-merge-commits.js                    fetch, then list local and origin branches with commits after their PR merged (exit 1 when any)
 //   node tools/post-merge-commits.js --no-fetch         the same scan against the refs as they are
-//   node tools/post-merge-commits.js --check-push-refs  pre-push: refuse new commits to a branch whose PR merged and none is open (gh missing: warn, allow)
+//   node tools/post-merge-commits.js --check-push-refs  pre-push: refuse a push that continues the merged head of a branch's PR when none is open (gh missing: warn, allow)
+// A same-named branch that does not contain the merged head (a new branch reusing the name, another fork's PR) is not "after the merge".
 
 const { spawnSync } = require('node:child_process');
 
 const PR_FIELDS = 'number,state,headRefName,headRefOid,mergedAt,url';
 const SCAN_LIMIT = 200;
 const GH_TIMEOUT_MS = 15000;
+const OVERRIDE_ENV = 'VPE_ALLOW_POST_MERGE_PUSH';
 
 // checkJs: start
 /**
@@ -54,12 +56,21 @@ function mergedWithoutOpen(prs, branch) {
 const short = (sha) => sha.slice(0, 9);
 
 /**
- * @param {PushedBranch} push @param {PullRequest[]} prs every PR whose head is push.branch
+ * True only when `git merge-base --is-ancestor` exits 0; 1 (unrelated) and 128 (merged head not in this clone) are false.
+ * @param {Exec} exec @param {string} mergedHead @param {string} tip
+ */
+function continuesMergedHead(exec, mergedHead, tip) {
+  return mergedHead !== tip && exec('git', ['merge-base', '--is-ancestor', mergedHead, tip]).ok;
+}
+
+/**
+ * @param {PushedBranch} push @param {PullRequest[]} prs every PR whose head is named push.branch
+ * @param {Exec} exec
  * @returns {string|null} why the push is refused (null = allowed)
  */
-function pushRefusal(push, prs) {
+function pushRefusal(push, prs, exec) {
   const pr = mergedWithoutOpen(prs, push.branch);
-  if (!pr || pr.headRefOid === push.sha) return null;
+  if (!pr || !continuesMergedHead(exec, pr.headRefOid, push.sha)) return null;
   return [
     `${push.branch}: PR #${pr.number} merged at ${pr.mergedAt} with head ${short(pr.headRefOid)}; pushing ${short(push.sha)} adds commits no pull request will ever merge (${pr.url}).`,
     `  Move them to a new branch from main and land that: git switch -c fix/<topic> origin/main && git cherry-pick ${short(pr.headRefOid)}..${short(push.sha)}`,
@@ -93,7 +104,7 @@ function checkPushRefs(stdin, exec) {
       warnings.push(`${push.branch}: could not ask GitHub whether its PR already merged (${e instanceof Error ? e.message : e}); pushing anyway. Check later: node tools/post-merge-commits.js`);
       continue;
     }
-    const why = pushRefusal(push, prs);
+    const why = pushRefusal(push, prs, exec);
     if (why) refusals.push(why);
   }
   return { refusals, warnings };
@@ -104,8 +115,8 @@ function checkPushRefs(stdin, exec) {
  * @returns {Commit[]} commits on tip after the merged head whose change main does not already hold
  */
 function commitsAfterMerge(exec, tip, pr, base) {
-  const known = exec('git', ['cat-file', '-e', `${pr.headRefOid}^{commit}`]).ok;
-  if (!known) return [{ sha: tip, subject: `(merged head ${short(pr.headRefOid)} is not in this clone; fetch it to list the commits)` }];
+  if (!continuesMergedHead(exec, pr.headRefOid, tip)) return [];
+  // --cherry-pick drops single commits main already picked; the merge-tree check below only clears the branch as a whole.
   const log = exec('git', ['log', '--no-merges', '--cherry-pick', '--right-only', '--format=%H%x09%s', `${base}...${tip}`, `^${pr.headRefOid}`]);
   if (!log.ok) throw new Error(`git log ${base}...${short(tip)}: ${log.err}`);
   if (!log.out) return [];
@@ -137,7 +148,7 @@ function scan({ exec, remote = 'origin', base = 'main', limit = SCAN_LIMIT }) {
     const seen = new Set();
     for (const ref of [`refs/heads/${branch}`, `refs/remotes/${remote}/${branch}`]) {
       const tip = exec('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-      if (!tip.ok || tip.out === pr.headRefOid || seen.has(tip.out)) continue;
+      if (!tip.ok || seen.has(tip.out)) continue;
       seen.add(tip.out);
       const commits = commitsAfterMerge(exec, tip.out, pr, `refs/remotes/${remote}/${base}`);
       if (commits.length) findings.push({ branch, ref, tip: tip.out, pr, commits });
@@ -167,7 +178,7 @@ function createExec(cwd = process.cwd()) {
 
 /**
  * @param {string[]} argv
- * @param {{exec?: Exec, readStdin?: () => string, log?: (s: string) => void, error?: (s: string) => void}} [io]
+ * @param {{exec?: Exec, readStdin?: () => string, log?: (s: string) => void, error?: (s: string) => void, env?: Record<string, string|undefined>}} [io]
  * @returns {number} exit code
  */
 function main(argv, io = {}) {
@@ -177,10 +188,12 @@ function main(argv, io = {}) {
   if (argv[0] === '--check-push-refs') {
     const read = io.readStdin || (() => require('node:fs').readFileSync(0, 'utf8'));
     const { refusals, warnings } = checkPushRefs(read(), exec);
+    const allowed = (io.env || process.env)[OVERRIDE_ENV] === '1';
     for (const w of warnings) error(`pre-push: WARNING ${w}`);
-    for (const r of refusals) error(`pre-push: ${r}`);
-    if (refusals.length) error('pre-push: refused. Override only if you know the commits are meant to be orphaned: git push --no-verify');
-    return refusals.length ? 1 : 0;
+    for (const r of refusals) error(allowed ? `pre-push: WARNING (allowed by ${OVERRIDE_ENV}=1) ${r}` : `pre-push: ${r}`);
+    if (!refusals.length || allowed) return 0;
+    error(`pre-push: refused. If the commits are meant to be orphaned, push once with ${OVERRIDE_ENV}=1 set (bash: ${OVERRIDE_ENV}=1 git push); Git LFS and the branch-name check still run.`);
+    return 1;
   }
   if (!argv.includes('--no-fetch')) {
     const f = exec('git', ['fetch', 'origin', '--prune', '--quiet']);
@@ -195,4 +208,4 @@ function main(argv, io = {}) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { pushedBranches, mergedWithoutOpen, pushRefusal, checkPushRefs, commitsAfterMerge, scan, formatFinding, main, createExec };
+module.exports = { pushedBranches, mergedWithoutOpen, continuesMergedHead, pushRefusal, checkPushRefs, commitsAfterMerge, scan, formatFinding, main, createExec };
