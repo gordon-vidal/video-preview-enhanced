@@ -3,6 +3,22 @@
 const { builtinModules } = require('node:module');
 const path = require('node:path');
 const tseslint = require('typescript-eslint');
+const { maxFileStatements, statementBudgetProcessor } = require('./eslint-statement-budget.cjs');
+const statementCeilings = require('../tools/statement-ratchet.json');
+
+const ROOT = path.resolve(__dirname, '..');
+const STRICT_TS = [
+  'src/ts/**/*.ts',
+  'media/page/**/*.ts',
+  'media/session/**/*.ts',
+  'media/platform/**/*.ts',
+  'media/playback/**/*.ts',
+  'media/engine/**/*.ts',
+  'media/ui/**/*.ts',
+  'media/wire/**/*.ts',
+  'ui/src/**/*.ts',
+  'apps/web/src/**/*.ts',
+];
 
 const DISPATCH_LOOKUP = {
   selector:
@@ -51,7 +67,9 @@ function isAbortListener(node) {
 
 /** Error-level: verify:fast runs eslint --quiet, so a warning here would never be seen. */
 const vpePlugin = {
+  processors: { 'statement-budget': statementBudgetProcessor },
   rules: {
+    'max-file-statements': maxFileStatements,
     'no-unscoped-lifecycle': {
       meta: {
         type: 'problem',
@@ -107,7 +125,7 @@ module.exports = [
           './config/tsconfig.ui.json',
           './config/tsconfig.vitest.json',
         ],
-        tsconfigRootDir: path.resolve(__dirname, '..'),
+        tsconfigRootDir: ROOT,
       },
     },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
@@ -137,10 +155,8 @@ module.exports = [
     },
   },
   {
-    // Hard ceiling 1000 code lines; the soft review threshold is 500 (files over 500 need a clear reason).
     files: ['src/ts/**/*.ts'],
     rules: {
-      'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
       'no-console': 'error',
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       '@typescript-eslint/no-non-null-assertion': 'error',
@@ -157,6 +173,15 @@ module.exports = [
         },
       ],
     },
+  },
+  {
+    // Size as logical statements, not lines, so formatting never trips it; files over the budget sit in tools/statement-ratchet.json.
+    files: STRICT_TS,
+    languageOptions: { parser: tseslint.parser },
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+    plugins: { vpe: vpePlugin },
+    processor: 'vpe/statement-budget',
+    rules: { 'vpe/max-file-statements': ['error', { root: ROOT, ceilings: statementCeilings }] },
   },
   {
     // Intentional fire-and-forget goes through fireAndLog, teardown through bestEffort: `void p` and `catch {}` hide failures.
