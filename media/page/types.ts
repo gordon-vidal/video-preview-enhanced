@@ -60,9 +60,37 @@ export interface EndInfo {
   stopped?: boolean;
 }
 
+/** What the test probes (media/player-probe.js) drive: the open panel, the shortcuts sheet and the stage context menu (opened at a page point held inside the stage). */
+export interface ProbeControls {
+  view(): string | null;
+  sheetOpen(): boolean;
+  show(view: string): void;
+  closeAll(): void;
+}
+
+export interface ProbeMenuItem {
+  readonly label: string;
+  readonly key: string;
+  readonly role: string | null;
+  readonly checked: string | null;
+}
+
+export interface ProbeMenuSnapshot {
+  readonly label: string | null; readonly items: readonly ProbeMenuItem[]; readonly seps: number;
+  readonly left: number; readonly top: number; readonly width: number; readonly height: number;
+}
+
+export interface ProbeContextMenu {
+  open(x: number, y: number): void;
+  close(): void;
+  snapshot(): ProbeMenuSnapshot | null;
+}
+
 /** The page's view (SveltePageView), as the root drives it. */
 export interface PageViewApi {
   readonly parts?: ViewParts;
+  readonly probeControls: ProbeControls;
+  readonly probeMenu: ProbeContextMenu;
   render(): void;
   getState(): WorkspaceState;
   setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void;

@@ -34,6 +34,26 @@ function rates(history, limit = Infinity) {
   return counts;
 }
 
+/**
+ * The label for a check that failed now, from its outcomes in `history` (newest run first, this run included): failing every
+ * recent run or the last three in a row is a regression; failures mixed with passes are flaky; one failure is neither.
+ * @returns {string | null}
+ */
+function failLabel(history, name, limit = 10) {
+  const failedRuns = [];
+  for (const { tests } of history) {
+    if (failedRuns.length >= limit) break;
+    const mine = tests.filter((test) => test.name === name && !test.skipped);
+    if (mine.length) failedRuns.push(mine.some((test) => !test.ok));
+  }
+  let streak = 0;
+  while (streak < failedRuns.length && failedRuns[streak]) streak++;
+  const failed = failedRuns.filter(Boolean).length;
+  if (streak >= 2 && (streak === failedRuns.length || streak >= 3)) return `regression (failed the last ${streak} of ${failedRuns.length} recent runs)`;
+  if (failed >= 2) return `flaky (${failed}/${failedRuns.length} recent runs)`;
+  return null;
+}
+
 function printReport(history) {
   const rows = [...rates(history)].sort(([a, x], [b, y]) =>
     y.failed / y.total - x.failed / x.total || y.total - x.total || a.localeCompare(b));
@@ -44,4 +64,4 @@ function printReport(history) {
 }
 
 if (require.main === module) printReport(readHistory(path.join(__dirname, '../test/vscode/out')));
-module.exports = { readHistory, rates, printReport };
+module.exports = { readHistory, rates, failLabel, printReport };

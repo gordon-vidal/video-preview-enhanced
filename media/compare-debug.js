@@ -19,7 +19,7 @@
    *   stage: HTMLElement,
    *   cellsEl: HTMLElement,
    *   ui: Record<string, any>,
-   *   controls: { show: (view: string, anchor: HTMLElement) => void, closeAll: (restoreFocus: boolean) => void,
+   *   controls: { show: (view: string) => void, closeAll: () => void,
    *     view: () => string | null },
    *   scanner: {start: () => void, running: boolean, found: {frame: number} | null},
    *   $: (id: string) => HTMLElement | null,
@@ -101,6 +101,10 @@
       setSplit, tileOr0, leave,
     } = deps;
     if (!cfg.debug) return;
+    const ctl = (id) => { const e = ui[id]; return e && !e.standIn ? e : null; };
+    let domPressed = false;
+    const label = (e) => (e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '');
+    const toastText = (e) => label(e && e.querySelector('[data-toast] > span, :scope > span') || e);
 
     function playbackState() {
       return {
@@ -129,8 +133,8 @@
         + ` widths=${per((p) => p.cv.width || 0)} stage=${tileSize().w}x${tileSize().h}`
         + ` transport=${per((p) => p.frameStream ? 'stream' : p.cfg.native ? 'message' : '-')}`
         + ` gains=${per((p) => (p.gain ? p.gain.gain.value.toFixed(2) : 'x'))} audio=${per((p) => (p.info && p.info.audio ? 1 : 0))}`
-        + ` offsets=${st.offsets.map((o) => `${o.v}${o.unit === 'ms' ? 'ms' : 'f'}`).join(',')} seekMax=${ui.seek.max}`
-        + ` picture=${st.pic.mode} zoom=${st.pic.zoom.toFixed(3)} cx=${st.pic.cx.toFixed(3)} cy=${st.pic.cy.toFixed(3)} factor=${frameFactor()} fulls=${cells.filter((c) => !c.add).map((c) => [c.full.x, c.full.y, c.full.w, c.full.h].map(Math.round).join('/')).join(';')} cells=${cells.filter((c) => !c.add).length} add=${cells.some((c) => c.add)} divider=${!!($('divider') && !$('divider').hidden)} panel=${controls.view() || '-'} menu=${!ui.menu.hidden}`
+        + ` offsets=${st.offsets.map((o) => `${o.v}${o.unit === 'ms' ? 'ms' : 'f'}`).join(',')} seekMax=${ui.seek.getAttribute('aria-valuemax')}`
+        + ` picture=${st.pic.mode} zoom=${st.pic.zoom.toFixed(3)} cx=${st.pic.cx.toFixed(3)} cy=${st.pic.cy.toFixed(3)} factor=${frameFactor()} fulls=${cells.filter((c) => !c.add).map((c) => [c.full.x, c.full.y, c.full.w, c.full.h].map(Math.round).join('/')).join(';')} cells=${cells.filter((c) => !c.add).length} add=${cells.some((c) => c.add)} divider=${!!($('divider') && !$('divider').hidden)} panel=${controls.view() || '-'} menu=${!!ctl('menu')}`
         + ` rate=${st.rate} loop=${st.loop} scan=${scanner.running ? 'running' : scanner.found ? `found:${scanner.found.frame + 1}` : '-'}`);
     }
     function uiState() {
@@ -169,19 +173,19 @@
         fullscreen: document.body.classList.contains('maxi'),
         notice: shown($('notice')) ? text($('noticeText')) : '',
         bar: {
-          ids: [...ui.bar.querySelectorAll('button, input')].filter(shown).map((b) => b.id),
-          time: text(ui.time), play: ui.play.getAttribute('aria-label'), mute: ui.mute.title, rate: ui.rate.textContent,
-          cmpExpanded: ui.cmpBtn.getAttribute('aria-expanded'), cogExpanded: ui.cog.getAttribute('aria-expanded'),
+          buttons: [...ui.bar.querySelectorAll('button')].filter(shown).map((b) => b.getAttribute('aria-label') || text(b)),
+          time: text(ui.time), play: ui.play.getAttribute('aria-label'), mute: ctl('mute') ? ui.mute.title : null, rate: ctl('rate') ? text(ui.rate) : null,
+          settingsPressed: ui.cog.getAttribute('aria-pressed'),
         },
-        panel: ui.panel.hidden ? null : {
+        panel: !ctl('panel') ? null : {
           view: controls.view(), label: ui.panel.getAttribute('aria-label'), text: text(ui.panel),
           sliderRect: $('speedSlider') ? rect($('speedSlider')) : null,
           rows: [...ui.panel.querySelectorAll('button')].map((b) => ({ label: b.getAttribute('aria-label') || text(b), pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked') })),
         },
-        sheet: ui.sheet.hidden ? null : text(ui.sheet),
+        sheet: ctl('sheet') ? text(ui.sheet) : null,
         rail: /** @type {any} */ (window).vpeCompare?.railState?.() ?? null,
         active: document.activeElement?.id || document.activeElement?.getAttribute('aria-label'),
-        menu: ui.menu.hidden ? null : { tile: Number(ui.menu.dataset.tile), items: [...ui.menu.querySelectorAll('.vpe-mi')].map((b) => text(b)) },
+        menu: !ctl('menu') ? null : { label: ui.menu.getAttribute('aria-label'), tile: ui.menu.dataset.tileMenu || null, items: [...ui.menu.querySelectorAll('button')].map((b) => text(b.querySelector('span') || b)) },
         addPop: addPop && !addPop.hidden ? text(addPop) : null,
         cells: svelteEls.length ? svelteCells() : groups.map((g, gi) => {
           const d = g[0];
@@ -207,12 +211,13 @@
         }),
         divider: divider && !divider.hidden ? { rect: rect(divider), value: divider.getAttribute('aria-valuenow') } : null,
         splitter: splitter && !splitter.hidden ? { rect: rect(splitter), value: splitter.getAttribute('aria-valuenow'), dir: splitter.classList.contains('v') ? 'v' : 'h' } : null,
-        stage: rect(stage), toast: ui.toast.hidden ? '' : ui.toast.textContent,
-        toastRect: ui.toast.hidden ? null : rect(ui.toast), live: ui.live.textContent, hover,
+        stage: rect(stage), toast: ctl('toast') ? toastText(ui.toast) : '',
+        toastRect: ctl('toast') ? rect(ui.toast) : null, live: ctl('live') ? toastText(ui.live) : '', hover,
         syncMode, stats: [...statsIds],
         spotlight: { mode: st.mode, dock: st.dock, heroRatio: st.heroRatio },
         picture: {
-          ...st.pic, factor: frameFactor(), pct: picState().pct, btnMode: ui.picBtn.dataset.mode, btnLabel: ui.picBtn.getAttribute('aria-label'), pannable: stage.classList.contains('pannable'),
+          ...st.pic, factor: frameFactor(), pct: picState().pct, chip: ctl('picBtn') ? text(ui.picBtn) : null,
+          pannable: !!stage.querySelector('[data-stage][data-zoomed]'),
           tiles: cells.filter((c) => !c.add).map((c) => ({ tiles: c.tiles, box: [c.x, c.y, c.w, c.h], full: [c.full.x, c.full.y, c.full.w, c.full.h], pic: [c.pic.x, c.pic.y, c.pic.w, c.pic.h] })),
         },
       };
@@ -242,7 +247,7 @@
         }
         case 'rate': setRate(m.rate); break;
         case 'split': setSplit(Number(m.x)); break;
-        case 'panel': if (m.view) controls.show(m.view, m.view === 'main' ? ui.cog : ui.cmpBtn); else controls.closeAll(false); break;
+        case 'panel': if (m.view) controls.show(m.view); else controls.closeAll(); break;
         case 'select': st.sel = tileOr0(m.tile); break;
         case 'hover': setHover(m.tile === null || m.tile === undefined ? null : tileOr0(m.tile)); break;
         case 'menu': {
@@ -254,15 +259,15 @@
           break;
         }
         case 'menuPick': {
-          const b = [...ui.menu.querySelectorAll('.vpe-mi')].find((x) => (x.querySelector('.vpe-mi-label')?.textContent || '').trim().startsWith(m.label));
+          const b = ctl('menu') && [...ui.menu.querySelectorAll('button')].find((x) => label(x.querySelector('span') || x).replace(/^✓ /, '').startsWith(m.label));
           if (b) /** @type {any} */ (b).click(); else log(`menuPick: no item ${m.label}`);
           break;
         }
         case 'click': {
-          let el = m.sel ? document.querySelector(m.sel) : null;
+          let el = m.sel ? document.querySelector(m.sel) : m.target ? ctl(m.target) : null;
           const name = (b) => (b.getAttribute('aria-label') || b.textContent || '').replace(/\s+/g, ' ').trim();
-          for (const where of ['#panel', '#menu', '#cells', '#bar']) if (!el && m.text) el = [...document.querySelectorAll(`${where} button`)].find((b) => name(b).startsWith(m.text)) || null;
-          if (el) /** @type {any} */ (el).click(); else log(`click: nothing for ${m.sel || m.text}`);
+          for (const where of ['panel', 'menu', 'cells', 'bar']) if (!el && m.text && ctl(where)) el = [...ui[where].querySelectorAll('button')].find((b) => name(b).startsWith(m.text)) || null;
+          if (el) /** @type {any} */ (el).click(); else log(`click: nothing for ${m.sel || m.target || m.text}`);
           break;
         }
         case 'drag': {
@@ -283,13 +288,14 @@
           break;
         }
         case 'dom': {
-          const target = m.target === 'document' ? document : m.target ? $(m.target) : document.elementFromPoint(m.x, m.y);
+          const target = m.target === 'document' ? document : m.target ? $(m.target) || ctl(m.target) : document.elementFromPoint(m.x, m.y);
           if (!target) { log(`dom: nothing at ${m.x},${m.y}`); break; }
           if (m.ev === 'pointerdown') {
             const el = /** @type {Partial<Element>} */ (target);
             log(`dom target ${el.tagName}.${el.className} #${el.id}`);
           }
-          const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, deltaY: m.deltaY || 0, pointerId: 1, isPrimary: true };
+          const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, deltaY: m.deltaY || 0, buttons: m.buttons ?? (m.ev === 'pointerdown' || (domPressed && m.ev === 'pointermove') ? 1 : 0), pointerId: 1, isPrimary: true };
+          if (m.ev === 'pointerdown' || m.ev === 'pointerup') domPressed = m.ev === 'pointerdown';
           target.dispatchEvent(new (/^wheel/.test(m.ev) ? WheelEvent : /^pointer/.test(m.ev) ? PointerEvent : MouseEvent)(m.ev, init));
           break;
         }
@@ -310,12 +316,12 @@
           if (m.click) { const c = document.querySelector(m.click); if (c) /** @type {any} */ (c).click(); }
           const { clock, tiles } = getState();
           const at = (el, n) => (el ? el.getAttribute(n) : null);
-          const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'cmpBtn', 'infoBtn', 'rate', 'cog', 'full', 'divider'];
+          const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'cmpBtn', 'rate', 'cog', 'full'];
           const a = /** @type {any} */ (document.activeElement);
           log(`compare a11y ${JSON.stringify({
-            controls: Object.fromEntries(ids.map((k) => { const el = $(k); return [k, el ? { label: at(el, 'aria-label'), pressed: at(el, 'aria-pressed'), expanded: at(el, 'aria-expanded'), valuetext: at(el, 'aria-valuetext'), role: at(el, 'role') } : null]; })),
+            controls: Object.fromEntries(ids.map((k) => { const el = ctl(k); return [k, el ? { label: at(el, 'aria-label'), pressed: at(el, 'aria-pressed'), expanded: at(el, 'aria-expanded'), valuetext: at(el, 'aria-valuetext'), role: at(el, 'role') } : null]; })),
             unnamed: [...document.querySelectorAll('button')].filter((b) => !(b.getAttribute('aria-label') || '').trim() && !/[A-Za-z]/.test(b.textContent || '')).map((b) => b.id || b.className),
-            live: ui.live ? ui.live.textContent : null, active: a ? a.id || a.className || a.tagName : '', panel: controls.view(),
+            live: ctl('live') ? toastText(ui.live) : null, active: a ? a.getAttribute('aria-label') || a.id || a.tagName : '', panel: controls.view(),
             muted: st.muted, loop: st.loop, playing: !!(clock && clock.playing),
             ready: tiles.length === N && tiles.every((p) => p.shownT !== null) && ui.overlay.hidden,
           })}`);

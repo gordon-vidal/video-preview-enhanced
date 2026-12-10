@@ -46,7 +46,6 @@
    *   loopBusy: string,
    *   picturePct: number | null,
    *   seekDragging: boolean,
-   *   volumeDragging: boolean,
    * }} PlayerUiSnapshot
    */
 
@@ -67,12 +66,12 @@
    *   controls: {
    *     view: () => string | null,
    *     sheetOpen: () => boolean,
-   *     show: (view: string, anchor?: any) => void,
-   *     closeAll: (restoreFocus?: boolean) => void,
+   *     show: (view: string) => void,
+   *     closeAll: () => void,
    *   },
    *   ctxMenu: {
-   *     open: (x: number, y: number, keyboard?: boolean) => void,
-   *     close: (restoreFocus?: boolean) => void,
+   *     open: (x: number, y: number) => void,
+   *     close: () => void,
    *     snapshot: () => any,
    *   },
    *   insp: {
@@ -414,11 +413,35 @@
       noteError(`unhandled rejection: ${r && r.stack || r}`);
     }
 
-    const byId = (/** @type {string} */ id) => (doc && doc.getElementById ? doc.getElementById(id) : null);
+    let domPressed = false;
+    const ctl = (/** @type {string} */ id) => { const e = ui[id]; return e && !e.standIn ? e : null; };
+    const byId = (/** @type {string} */ id) => (doc && doc.getElementById ? doc.getElementById(id) : null) || ctl(id);
     const rect = (/** @type {any} */ e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-    // A missing legacy control comes as a stand-in (player-tool-hosts.js elOf), not a node: it is hidden.
+    const text = (/** @type {any} */ e) => (e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '');
+    const REQUIRED = ['seek', 'play', 'prev', 'next', 'time', 'cog', 'live'];
+    const missingControls = () => [...(!stage || stage.standIn ? ['stage'] : []), ...REQUIRED.filter((id) => !ctl(id))];
     const getComputedStyleFn = (/** @type {any} */ el) => (!el || typeof el.nodeType !== 'number' ? { display: 'none', visibility: 'hidden', outlineStyle: '', outlineWidth: '' }
       : typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : typeof getComputedStyle === 'function' ? getComputedStyle(el) : { display: '', visibility: '', outlineStyle: '', outlineWidth: '' });
+    const valueOf = (/** @type {any} */ e, /** @type {string} */ k) => Number(e && (e[k] !== undefined ? e[k] : e.getAttribute && e.getAttribute(`aria-value${k === 'value' ? 'now' : k}`)));
+    const toastText = (/** @type {any} */ e) => text(e && (e.querySelector && e.querySelector(':scope > span')) || e);
+    function panelOf() {
+      const pn = ctl('panel');
+      if (!pn || pn.hidden) return null;
+      const slider = pn.querySelector('[role=slider]');
+      return {
+        view: controls.view() || pn.getAttribute('aria-label'), popover: pn.hasAttribute('data-popover-content'), rect: rect(pn),
+        label: pn.getAttribute('aria-label'), text: text(pn),
+        rows: Array.from(pn.querySelectorAll('button')).map((/** @type {any} */ b) => ({ label: b.getAttribute('aria-label') || text(b), disabled: b.disabled, pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked'), state: b.getAttribute('data-state') })),
+        sliderRect: slider ? rect(slider) : null,
+        slider: slider ? [slider.getAttribute('aria-valuemin'), slider.getAttribute('aria-valuemax')] : null,
+      };
+    }
+    function mediaInfo() {
+      const sec = doc && doc.querySelector ? doc.querySelector('section[data-media-info]') : null;
+      const body = sec && sec.querySelector('[data-media-info-body]');
+      if (!body) return null;
+      return { text: text(body), facts: Array.from(body.querySelectorAll('dt')).map((/** @type {any} */ dt) => [text(dt), text(dt.nextElementSibling)]) };
+    }
 
     /**
      * Test hook for test/vscode/lib.js: reads state and dispatches user-like DOM events; changes nothing else.
@@ -453,47 +476,51 @@
           const gotoEl = byId('goto');
           const statsEl = byId('stats');
           const subsEl = byId('subs');
+          const seek = ctl('seek');
+          const toast = ctl('toast');
+          const tip = ctl('tip');
+          const rate = ctl('rate');
+          const tracks = ctl('tracks');
+          const cog = ctl('cog');
+          const volume = ctl('volume');
+          const chip = ctl('picBtn');
+          const sheet = ctl('sheet');
+          const panel = panelOf();
           /** @type {Record<string, any>} */
           const s = {
-            id: m.id,
+            id: m.id, missing: missingControls(),
             playback: uiState.playback || null,
             fullscreen: !!doc.body?.classList.contains('maxi'),
-            toast: ui.toast.hidden ? '' : ui.toast.textContent, toastRect: ui.toast.hidden ? null : rect(ui.toast),
+            toast: toast ? toastText(toast) : '', toastRect: toast ? rect(toast) : null,
             status: p && p.status ? ((p.status() || {}).text || '') : '',
-            loading: doc && doc.querySelectorAll ? doc.querySelectorAll('.cell.loading').length : 0,
-            seekPulse: !!(ui.seek && ui.seek.parentElement && ui.seek.parentElement.classList.contains('seeking')),
+            loading: doc && doc.querySelectorAll ? doc.querySelectorAll('[data-tile-loading]').length : 0,
             notice: !noticeEl || noticeEl.hidden ? '' : (noticeTextEl ? noticeTextEl.textContent : ''),
             message: overlay.hidden ? '' : messageEl.textContent, hint: overlay.hidden ? '' : hintEl.textContent,
-            action: overlay.hidden || actionEl.hidden ? '' : actionEl.textContent, seekDisabled: ui.seek.disabled,
-            frameText: p ? frameText(p.currentFrame(), p.n) : '', timeText: (ui.time.textContent || '').replace(/\s+/g, ' ').trim(),
-            panel: (() => {
-              const pn = ui.panel;
-              if (pn.hidden) return null;
-              const text = (/** @type {any} */ e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
-              const slider = pn.querySelector ? pn.querySelector('#speedSlider') : null;
-              return {
-                view: controls.view(), popover: pn.classList.contains('popover'), rect: rect(pn), label: pn.getAttribute('aria-label'), text: text(pn),
-                rows: Array.from(pn.querySelectorAll('button')).map((/** @type {any} */ b) => ({ label: b.getAttribute('aria-label') || text(b), disabled: b.disabled, pressed: b.getAttribute('aria-pressed'), checked: b.getAttribute('aria-checked') })),
-                facts: Array.from(pn.querySelectorAll('.igrid dt')).map((/** @type {any} */ dt) => [text(dt), text(dt.nextElementSibling)]),
-                sliderRect: slider ? rect(slider) : null,
-                slider: slider ? [slider.min, slider.max] : null,
-              };
-            })(),
-            sheet: ui.sheet.hidden ? null : (ui.sheet.textContent || '').replace(/\s+/g, ' ').trim(),
-            bar: { rate: ui.rate.textContent, rateReset: !!byId('rateReset') && !byId('rateReset').hidden, cc: ui.tracks.getAttribute('aria-label'), ccHidden: getComputedStyleFn(ui.tracks).display === 'none', cogExpanded: ui.cog.getAttribute('aria-expanded'), infoExpanded: ui.infoBtn.getAttribute('aria-expanded'), rateExpanded: ui.rate.getAttribute('aria-expanded'), ccExpanded: ui.tracks.getAttribute('aria-expanded') },
-            prefs: uiState.prefs, volume: uiState.volume, drag: { seek: uiState.seekDragging, volume: uiState.volumeDragging }, volumeRect: rect(ui.volume),
+            action: overlay.hidden || actionEl.hidden ? '' : actionEl.textContent,
+            seekDisabled: !!seek && (seek.disabled === true || seek.getAttribute('aria-disabled') === 'true'),
+            frameText: p ? frameText(p.currentFrame(), p.n) : '', timeText: text(ctl('time')),
+            panel, info: mediaInfo(),
+            sheet: sheet ? text(sheet) : null,
+            bar: {
+              rate: rate ? text(rate) : null, rateReset: !!ctl('rateReset'), cc: tracks ? tracks.getAttribute('aria-label') : null, ccHidden: !tracks,
+              settingsPressed: cog ? cog.getAttribute('aria-pressed') : null, rateExpanded: rate ? rate.getAttribute('aria-expanded') : null,
+              ccExpanded: tracks ? tracks.getAttribute('aria-expanded') : null,
+            },
+            prefs: uiState.prefs, volume: uiState.volume, drag: { seek: uiState.seekDragging }, volumeRect: volume ? rect(volume) : null,
             canvas: [canvas.width, canvas.height], canvasHidden: canvas.hidden, canvasRect: rect(canvas), video: vw,
-            stageClass: stage.className, stageRect: rect(stage), picture: { ...insp.picture(), pct: uiState.picturePct, btnMode: ui.picBtn.dataset.mode, btnLabel: ui.picBtn.getAttribute('aria-label'), btnTitle: ui.picBtn.title, need: insp.zoomedSize() }, imageRendering: canvas.style.imageRendering,
+            stageClass: stage.className, stageRect: rect(stage),
+            picture: { ...insp.picture(), pct: uiState.picturePct, chip: chip ? text(chip) : null, chipLabel: chip ? chip.getAttribute('aria-label') : null, need: insp.zoomedSize() },
+            imageRendering: canvas.style.imageRendering,
             pxgrid: !!pxgridEl && !pxgridEl.hidden, pxread: pxgridEl && pxreadEl && !pxreadEl.hidden ? pxreadEl.innerText : (pxreadEl && !pxreadEl.hidden ? pxreadEl.innerText : ''),
             goto: !!gotoEl && !gotoEl.hidden, stats: statsEl && !statsEl.hidden ? statsEl.textContent : '',
-            infoShown: controls.view() === 'info', abRange: ab.presentationRange(), abMarks: { hidden: ui.abMarks.hidden, left: ui.abMarks.style.left, width: ui.abMarks.style.width },
-            subsText: subsEl && !subsEl.hidden ? Array.from(subsEl.querySelectorAll('.subs-cue')).map((cue) => cue.textContent).join('\n') : '', muted: ui.mute.classList.contains('on'),
+            abRange: ab.presentationRange(), abMarks: { hidden: !ctl('abMarks') },
+            subsText: subsEl && !subsEl.hidden ? Array.from(subsEl.querySelectorAll('.subs-cue')).map((cue) => cue.textContent).join('\n') : '', muted: !!uiState.muted,
             dpr: win.devicePixelRatio || globalThis.devicePixelRatio || 1, engine: !!(p && p.queue), loop: { ...uiState.loopStats, busy: uiState.loopBusy }, ctxMenu: ctxMenu.snapshot(), viewport: { w: doc && doc.documentElement ? doc.documentElement.clientWidth : 0, h: doc && doc.documentElement ? doc.documentElement.clientHeight : 0 }, playing: !!(p && p.isPlaying()),
-            seekRect: rect(ui.seek), quality: uiState.streamQ, onEnd: uiState.onEnd, rail: uiState.rail || null,
+            seekRect: seek ? rect(seek) : null, quality: uiState.streamQ, onEnd: uiState.onEnd, rail: uiState.rail || null,
             thumb: (() => { const b = byId('thumb'); const c = b && b.querySelector ? b.querySelector('canvas') : null; let sig = ''; if (c && c.width) { const u = c.toDataURL(); let x = 0; for (let i = 0; i < u.length; i += 7) x = (x * 31 + u.charCodeAt(i)) | 0; sig = `${u.length}:${x}`; } return { hidden: !b || b.hidden, w: c ? c.width : 0, sig, rect: b ? rect(b) : null }; })(),
-            tip: { hidden: ui.tip.hidden, rect: rect(ui.tip), text: ui.tip.textContent },
-            strip: p && p.thumbStrip ? p.thumbStrip() : null, engineHidden: !!(p && p.hidden), seekValue: Number(ui.seek.value), seekMax: Number(ui.seek.max),
-            tracksMenu: (() => { const pn = ui.panel; const on = !pn.hidden && (controls.view() === 'subs' || controls.view() === 'audio' || controls.view() === 'quality'); return { hidden: !on, items: on ? Array.from(pn.querySelectorAll('[role=radio], button.row:not(.head)')).map((/** @type {any} */ x) => `${x.getAttribute('aria-checked') === 'true' ? '*' : ''}${(x.querySelector('.grow') || x).textContent.trim()}`) : [] }; })(),
+            tip: { hidden: !tip, rect: tip ? rect(tip) : null, text: text(tip) },
+            strip: p && p.thumbStrip ? p.thumbStrip() : null, engineHidden: !!(p && p.hidden), seekValue: valueOf(seek, 'value'), seekMax: valueOf(seek, 'max'),
+            tracksMenu: (() => { const on = !!panel && /^(Subtitles|Audio track)$/.test(panel.label || ''); const pn = ctl('panel'); return { hidden: !on, items: on ? Array.from(pn.querySelectorAll('[role=radio]')).map((/** @type {any} */ x) => `${x.getAttribute('aria-checked') === 'true' ? '*' : ''}${text(x)}`) : [] }; })(),
             xray: (() => { const x = byId('xray'); const lg = byId('xrayLegend'); const tp = byId('xrayTip'); const ch = byId('xrayChapters'); return { shown: !!x && !x.hidden, legend: lg ? lg.textContent : '', tip: tp && !tp.hidden ? tp.textContent : '', ticks: ch ? ch.children.length : -1 }; })(),
             telemetry: snapshotTelemetry(),
           };
@@ -581,7 +608,8 @@
             const block = notActionable(/** @type {any} */ (target));
             if (block) { log(`dom ${JSON.stringify({ id: m.id, found: false, reason: block })}`); break; }
           }
-          const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, deltaY: m.deltaY || 0, pointerId: 1, isPrimary: true };
+          const init = { bubbles: true, cancelable: true, clientX: m.x, clientY: m.y, button: m.button || 0, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, deltaY: m.deltaY || 0, buttons: m.buttons ?? (m.ev === 'pointerdown' || (domPressed && m.ev === 'pointermove') ? 1 : 0), pointerId: 1, isPrimary: true };
+          if (m.ev === 'pointerdown' || m.ev === 'pointerup') domPressed = m.ev === 'pointerdown';
           const Ctor = /^wheel/.test(m.ev) ? WheelEvent : /^pointer/.test(m.ev) ? PointerEvent : MouseEvent;
           target.dispatchEvent(new Ctor(m.ev, init));
           break;
@@ -628,34 +656,33 @@
           break;
         }
         case 'a11y': {
-          if (m.focus) { const f = doc.querySelector(m.focus); if (f) f.focus(); }
+          if (m.focus) { const f = m.focus.startsWith('#') ? byId(m.focus.slice(1)) || doc.querySelector(m.focus) : doc.querySelector(m.focus); if (f) f.focus(); }
           const uiState = getState();
           const ATTRS = ['role', 'aria-label', 'aria-pressed', 'aria-expanded', 'aria-haspopup', 'aria-checked', 'aria-valuetext', 'aria-keyshortcuts', 'tabindex'];
           const attrs = (/** @type {any} */ e) => (e ? Object.fromEntries(ATTRS.filter((a) => e.hasAttribute(a)).map((a) => [a, e.getAttribute(a)])) : null);
           const a = doc.activeElement;
-          const menuInfo = (/** @type {any} */ mm) => ({
-            hidden: mm.hidden, role: mm.getAttribute('role'), label: mm.getAttribute('aria-label'),
-            items: Array.from(mm.querySelectorAll('button')).map((/** @type {any} */ b) => ({ role: b.getAttribute('role'), label: b.getAttribute('aria-label') || b.textContent.trim(), checked: b.getAttribute('aria-checked'), tabindex: b.getAttribute('tabindex') })),
-            groups: Array.from(mm.querySelectorAll('[role=group]')).map((/** @type {any} */ g) => g.getAttribute('aria-label')),
-            separators: mm.querySelectorAll('[role=separator]').length,
-            stray: Array.from(mm.querySelectorAll('*')).filter((/** @type {any} */ x) => !x.closest('[aria-hidden=true]') && x.parentElement && (x.parentElement === mm || x.parentElement.getAttribute('role') === 'group')
-              && !/^(menuitem|menuitemradio|menuitemcheckbox|group|separator)$/.test(x.getAttribute('role') || '') && x.getAttribute('aria-hidden') !== 'true').map((/** @type {any} */ x) => x.className || x.tagName),
-          });
+          const pn = ctl('panel');
+          const sheet = ctl('sheet');
+          const dialog = sheet && (sheet.matches('[role=dialog]') ? sheet : sheet.querySelector('[role=dialog]'));
           // Empty buttons are unused placeholders, not unnamed ones.
           const unnamed = Array.from(doc.querySelectorAll('button')).filter((/** @type {any} */ b) => (b.textContent || b.getAttribute('aria-label')) && !/[A-Za-z]/.test(b.getAttribute('aria-label') || b.textContent || '')).map((/** @type {any} */ b) => b.id || b.className || b.textContent);
           const cs = a && a !== doc.body ? getComputedStyleFn(a) : null;
           let fv = false; try { fv = !!a && a.matches(':focus-visible'); } catch {}
-          const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'tracks', 'startCompareBtn', 'infoBtn', 'rate', 'cog', 'picBtn', 'full', 'noticeClose', 'canvas'];
+          const ids = ['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'tracks', 'rate', 'rateReset', 'cog', 'full', 'picBtn', 'stage'];
+          const live = ctl('live');
           log(`a11y ${JSON.stringify({
-            id: m.id,
-            controls: Object.fromEntries(ids.map((k) => [k, attrs(byId(k))])),
-            live: (() => { const l = byId('live'); return l ? { text: l.textContent, role: l.getAttribute('role'), polite: l.getAttribute('aria-live') } : null; })(),
-            active: a ? (a.id || (a.dataset && a.dataset.tool) || a.getAttribute('aria-label') || (a.textContent || '').trim().slice(0, 40) || a.tagName) : '',
+            id: m.id, missing: missingControls(),
+            controls: Object.fromEntries(ids.map((k) => [k, attrs(ctl(k))])),
+            live: live ? { text: toastText(live.querySelector('[data-toast]')), role: live.getAttribute('role'), polite: live.getAttribute('aria-live') } : null,
+            active: a ? (a.getAttribute('aria-label') || a.id || (a.textContent || '').trim().slice(0, 40) || a.tagName) : '',
             activeRole: a ? a.getAttribute('role') || a.tagName.toLowerCase() : '',
             focusVisible: fv, outline: cs ? `${cs.outlineStyle} ${cs.outlineWidth}` : '',
-            startCompare: { hidden: compareBackdrop.hidden },
-            panel: Object.assign(menuInfo(ui.panel), { view: controls.view(), radios: Array.from(ui.panel.querySelectorAll('[role=radio], [role=switch]')).map((/** @type {any} */ b) => ({ role: b.getAttribute('role'), checked: b.getAttribute('aria-checked') })) }),
-            sheet: { hidden: ui.sheet.hidden, dialog: (() => { const d = ui.sheet.querySelector ? ui.sheet.querySelector('[role=dialog]') : null; return d ? { label: d.getAttribute('aria-label'), modal: d.getAttribute('aria-modal'), groups: Array.from(d.querySelectorAll('[role=group]')).map((/** @type {any} */ g) => g.getAttribute('aria-label')) } : null; })() },
+            panel: pn ? {
+              hidden: false, view: controls.view(), role: pn.getAttribute('role'), label: pn.getAttribute('aria-label'),
+              items: Array.from(pn.querySelectorAll('button')).map((/** @type {any} */ b) => ({ role: b.getAttribute('role'), label: b.getAttribute('aria-label') || text(b), checked: b.getAttribute('aria-checked') })),
+              radios: Array.from(pn.querySelectorAll('[role=radio], [role=switch]')).map((/** @type {any} */ b) => ({ role: b.getAttribute('role'), checked: b.getAttribute('aria-checked') })),
+            } : { hidden: true, view: controls.view() },
+            sheet: { hidden: !sheet, dialog: dialog ? { label: dialog.getAttribute('aria-label'), modal: dialog.getAttribute('aria-modal'), groups: Array.from(dialog.querySelectorAll('[role=group], section[aria-label]')).map((/** @type {any} */ g) => g.getAttribute('aria-label')) } : null },
             unnamed, playing: player ? player.isPlaying() : null, muted: uiState.muted, loop: uiState.loop,
           })}`);
           break;
@@ -692,9 +719,10 @@
           break;
         }
         case 'click': {
-          const e = Array.from(doc.querySelectorAll(m.sel)).find((/** @type {any} */ x) => !m.text || (x.textContent || '').includes(m.text));
+          const pool = m.target ? [ctl(m.target)].filter(Boolean) : Array.from(doc.querySelectorAll(m.sel));
+          const e = pool.find((/** @type {any} */ x) => !m.text || (x.textContent || '').includes(m.text) || (x.getAttribute('aria-label') || '').includes(m.text));
           const block = e && !m.allowHidden ? notActionable(e) : null;
-          log(`click ${JSON.stringify(block ? { id: m.id, found: false, reason: block, sel: m.sel } : { id: m.id, found: !!e, disabled: !!(e && e.disabled) })}`);
+          log(`click ${JSON.stringify(block ? { id: m.id, found: false, reason: block, sel: m.sel || m.target } : { id: m.id, found: !!e, disabled: !!(e && e.disabled) })}`);
           if (e && !block) e.click();
           break;
         }
@@ -782,15 +810,19 @@
         log(`debug dropHint ${!dropHint.hidden}`);
         doc.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
       }
-      if (m.action === 'key') (m.target ? doc.querySelector(m.target) : doc).dispatchEvent(new KeyboardEvent('keydown', { key: m.key, shiftKey: !!m.shift, ctrlKey: !!m.ctrl, bubbles: true }));
-      if (m.action === 'ctxOpen') ctxMenu.open(m.x ?? 40, m.y ?? 40, !!m.keyboard);
-      if (m.action === 'stageClick') { const o = { bubbles: true, cancelable: true, button: 0 }; stage.dispatchEvent(new PointerEvent('pointerdown', o)); stage.dispatchEvent(new PointerEvent('pointerup', o)); stage.dispatchEvent(new MouseEvent('click', o)); }
-      if (m.action === 'ctxClose') ctxMenu.close(true);
-      if (m.action === 'ctxPick') { const b = doc.querySelector(`#ctxmenu [data-id="${m.id}"]`); if (b) b.click(); else log(`ctxmenu item not found: ${m.id}`); }
+      if (m.action === 'key') ((m.target && (ctl(m.target) || doc.querySelector(m.target))) || doc).dispatchEvent(new KeyboardEvent('keydown', { key: m.key, shiftKey: !!m.shift, ctrlKey: !!m.ctrl, bubbles: true }));
+      if (m.action === 'ctxOpen') ctxMenu.open(m.x ?? 40, m.y ?? 40);
+      if (m.action === 'stageClick') { const o = { bubbles: true, cancelable: true, button: 0 }; const on = ctl('cells') || stage; on.dispatchEvent(new PointerEvent('pointerdown', o)); on.dispatchEvent(new PointerEvent('pointerup', o)); on.dispatchEvent(new MouseEvent('click', o)); }
+      if (m.action === 'ctxClose') ctxMenu.close();
+      if (m.action === 'ctxPick') {
+        const menu = ctl('ctxmenu');
+        const b = menu && Array.from(menu.querySelectorAll('button')).find((/** @type {any} */ x) => text(x.querySelector('span') || x).replace(/^✓ /, '') === m.label);
+        if (b) b.click(); else log(`ctxmenu item not found: ${m.label}`);
+      }
       if (m.action === 'play') { if (deps.play) deps.play(); else player.play(); wake(); }
       if (m.action === 'rate') setRate(m.r);
-      if (m.action === 'panel') { if (m.view) controls.show(m.view, m.view === 'info' ? ui.infoBtn : m.view === 'speed' ? ui.rate : ui.cog); else controls.closeAll(false); }
-      if (m.action === 'tool') { if (m.open) controls.show('main', ui.cog); else if (!runTool(m.label)) log(`tool not found: ${m.label}`); }
+      if (m.action === 'panel') { if (m.view) controls.show(m.view); else controls.closeAll(); }
+      if (m.action === 'tool') { if (m.open) controls.show('settings'); else if (!runTool(m.label)) log(`tool not found: ${m.label}`); }
       if (m.action === 'modesReport') {
         scheduleTimeout(() => {
           const p = getPlayer();
@@ -799,7 +831,7 @@
           const sc = byId('scopes');
           const xr = byId('xray');
           log(`modes report panel=${controls.view() || 'none'} sheet=${controls.sheetOpen()} tools=${getToolCount()} ` +
-            `bar=${['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'tracks', 'startCompareBtn', 'infoBtn', 'rate', 'cog', 'picBtn', 'full'].map((k) => `${k}:${vis(ui[k] || byId(k)) ? 1 : 0}`).join(',')} ` +
+            `bar=${['play', 'prev', 'next', 'seek', 'mute', 'volume', 'time', 'tracks', 'rate', 'cog', 'picBtn', 'full'].map((k) => `${k}:${vis(ctl(k)) ? 1 : 0}`).join(',')} ` +
             `scopes=${scopes.mode() || 'off'} scopesVisible=${vis(sc)} info=${controls.view() === 'info'} xray=${vis(xr)} zoomed=${stage.classList.contains('zoom')} picture=${insp.picture().mode} ` +
             `frame=${p.currentFrame() + 1} t=${p.currentTime().toFixed(3)} playing=${p.isPlaying()}`);
         }, m.delay || 300);

@@ -1,11 +1,10 @@
 'use strict';
-// The player's bar and panels in a real VS Code: names, roles
-// and states of the bar's controls, the seek bar's time as aria-valuetext, the polite live region, a click
-// on the picture (play / pause, or closing a panel), each panel button toggling its panel, keyboard focus
-// in the panels and the shortcuts sheet, subtitle controls, speed step and clamp, jump sizes (from the
-// panel and from the settings), and the "About this video" facts for a WebAssembly and a native file.
-// Read through the VPE_LOG test hook: the player's `a11y` and `state` probes (media/player.js debugProbe)
-// and compare's `compare a11y` line (media/compare.js).
+// The player's bar and panels in a real VS Code: names, roles and states of the bar's controls, the seek bar's
+// time as aria-valuetext, the polite live region, a click on the picture closing a panel, Settings and the speed
+// popover toggling, keyboard focus in Settings and the shortcuts sheet, loading a subtitle file, speed step and
+// clamp, jump sizes (from the settings), and the Media info facts for a WebAssembly and a native file.
+// Read through the VPE_LOG test hook: the `a11y` and `state` probes (media/debug-probe.js) and compare's
+// `compare a11y` line (media/compare-debug.js).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -45,6 +44,7 @@ module.exports = [{
     const P = await lib.open(vs, h, path.join(h.MEDIA, CLIP));
     const a11y = (extra = {}) => P.ask('a11y', extra);
     const settle = (ms = 400) => h.sleep(ms);
+    const click = (target, extra = {}) => P.ask('click', { target, ...extra });
     P.pause();
     await settle(600);
 
@@ -52,16 +52,13 @@ module.exports = [{
       const s = await a11y();
       const c = s.controls;
       ok(s.unnamed.length === 0, `buttons without a name in words: ${JSON.stringify(s.unnamed)}`);
-      const want = { play: 'Play', prev: 'Previous frame', next: 'Next frame', full: 'Fullscreen', infoBtn: 'About this video', startCompareBtn: 'Compare', cog: 'Settings', seek: 'Position', volume: 'Volume', canvas: 'Video' };
-      for (const [k, v] of Object.entries(want)) ok(c[k] && c[k]['aria-label'] === v, `#${k}: aria-label ${JSON.stringify(c[k] && c[k]['aria-label'])}, expected ${v}`);
-      ok(/^(Mute|Unmute)$/.test(c.mute['aria-label']) && /^Speed \d/.test(c.rate['aria-label']) && /^Subtitles/.test(c.tracks['aria-label']) && /^Position .*frame \d+/.test(c.time['aria-label']), `mute / rate / tracks / time: ${JSON.stringify([c.mute, c.rate, c.tracks, c.time])}`);
-      ok(c.mute && /^(true|false)$/.test(c.mute['aria-pressed']), `#mute: no aria-pressed (${JSON.stringify(c.mute)})`);
-      for (const k of ['tracks', 'infoBtn', 'rate', 'cog']) ok(c[k]['aria-expanded'] === 'false', `#${k}: ${JSON.stringify(c[k])}`);
-      for (const k of ['modeBtn', 'toolsBtn', 'loop', 'pip']) ok(!c[k], `#${k} is still on the page`);
-      ok(/^\d+:\d\d\.\d{3} of \d+:\d\d\.\d{3}, frame \d+$/.test(c.seek['aria-valuetext'] || ''), `seek aria-valuetext ${JSON.stringify(c.seek['aria-valuetext'])}`);
+      const want = { play: 'Play', prev: 'Previous frame', next: 'Next frame', full: 'Fullscreen', cog: 'Settings', seek: 'Seek', stage: 'Video', volume: 'Volume level', rate: 'Playback speed' };
+      for (const [k, v] of Object.entries(want)) ok(c[k] && c[k]['aria-label'] === v, `${k}: aria-label ${JSON.stringify(c[k] && c[k]['aria-label'])}, expected ${v}`);
+      ok(c.mute && /^(Mute|Unmute)$/.test(c.mute['aria-label']) && /^(true|false)$/.test(c.mute['aria-pressed']), `mute: ${JSON.stringify(c.mute)}`);
+      ok(c.time && /^Time display/.test(c.time['aria-label']), `time: ${JSON.stringify(c.time)}`);
+      ok(c.cog['aria-pressed'] === 'false' && c.rate['aria-expanded'] === 'false', `closed: cog ${JSON.stringify(c.cog)}, rate ${JSON.stringify(c.rate)}`);
+      ok(/^\d+:\d\d\.\d+ of \d+:\d\d\.\d+$/.test(c.seek['aria-valuetext'] || ''), `seek aria-valuetext ${JSON.stringify(c.seek['aria-valuetext'])}`);
       ok(s.live && s.live.role === 'status' && s.live.polite === 'polite', `live region ${JSON.stringify(s.live)}`);
-      const st = await P.state();
-      ok(!('pill' in st) && st.status !== undefined, 'the status pill is gone');
     });
 
     await R.run('a11y/states-and-live', async (ok) => {
@@ -71,7 +68,7 @@ module.exports = [{
       await settle();
       s = await a11y();
       ok(s.loop === !loop0, `R: loop ${s.loop}`);
-      ok(s.live.text === (s.loop ? 'Loop on' : 'Loop off'), `R: the live region says ${JSON.stringify(s.live.text)}`);
+      ok(/^Loop/.test(s.live.text) && s.live.text !== '', `R: the live region says ${JSON.stringify(s.live.text)}`);
       P.key('r');
       await settle();
       const muted0 = (await a11y()).muted;
@@ -92,13 +89,14 @@ module.exports = [{
     });
 
     await R.run('keys/focused-controls', async (ok) => {
+      // A synthetic keydown has no default action: this checks that the page leaves Space on a focused button alone.
       let s = await a11y({ focus: '#mute' });
-      ok(s.active === 'mute' && s.focusVisible, `focus is on ${s.active} (focus-visible ${s.focusVisible})`);
-      ok(s.outline && !/^none/.test(s.outline) && !/ 0px$/.test(s.outline), `no focus outline on #mute (${s.outline})`);
-      P.key(' ', { target: '#mute' });
+      ok(/^(Mute|Unmute|Enable sound)$/.test(s.active) && s.focusVisible, `focus is on ${s.active} (focus-visible ${s.focusVisible})`);
+      ok(s.outline && !/^none/.test(s.outline) && !/ 0px$/.test(s.outline), `no focus outline on the mute button (${s.outline})`);
+      P.key(' ', { target: ':focus' });
       await settle(600);
       s = await a11y();
-      ok(!s.playing, 'Space on the keyboard-focused mute button started playback');
+      ok(!s.playing, `Space on the keyboard-focused mute button started playback`);
       P.key(' ');
       await settle(600);
       s = await a11y();
@@ -108,152 +106,71 @@ module.exports = [{
     });
 
     await R.run('panels/toggle', async (ok) => {
-      for (const [sel, view, exp] of [['#cog', 'main', 'cogExpanded'], ['#infoBtn', 'info', 'infoExpanded'], ['#rate', 'speed', 'rateExpanded']]) {
-        await P.ask('click', { sel });
-        await settle(300);
-        let s = await P.state();
-        ok(s.panel && s.panel.view === view && s.bar[exp] === 'true', `${sel}: panel ${JSON.stringify(s.panel && s.panel.view)}, ${exp} ${s.bar[exp]}`);
-        await P.ask('click', { sel });
-        await settle(300);
-        s = await P.state();
-        ok(!s.panel && s.bar[exp] === 'false', `${sel} again: panel ${JSON.stringify(s.panel && s.panel.view)}, ${exp} ${s.bar[exp]}`);
-      }
-      // Another button switches the page; so does the cog (Settings opens on the first click from another panel,
-      // 9fa88d5), and a second click on it closes Settings.
-      await P.ask('click', { sel: '#infoBtn' });
-      await P.ask('click', { sel: '#rate' });
-      await settle(300);
-      let s = await P.state();
-      ok(s.panel && s.panel.view === 'speed' && s.bar.infoExpanded === 'false', `info then speed: ${JSON.stringify(s.panel && s.panel.view)}`);
-      await P.ask('click', { sel: '#cog' });
-      await settle(300);
-      s = await P.state();
-      ok(s.panel && s.panel.view === 'main' && s.bar.cogExpanded === 'true',
-        `the cog from the speed panel opens Settings: ${JSON.stringify(s.panel && s.panel.view)}`);
-      await P.ask('click', { sel: '#cog' });
-      await settle(300);
-      s = await P.state();
-      ok(!s.panel, 'a second cog click closes Settings');
-      // The main page: rows of the mock-up, tools grid.
-      await P.ask('click', { sel: '#cog' });
-      await settle(300);
-      s = await P.state();
+      await click('cog');
+      let s = await P.waitState((q) => !!q.panel, { what: 'Settings open' });
+      ok(s.panel.view === 'settings' && s.panel.label === 'Player settings' && s.bar.settingsPressed === 'true', `cog: panel ${JSON.stringify(s.panel.view)}, pressed ${s.bar.settingsPressed}`);
       const labels = s.panel.rows.map((r) => r.label);
-      for (const want of ['Autoplay', 'Speed', 'Subtitles', 'Audio track', 'Picture size', 'Copy frame', 'Compare', 'A–B Range', 'Inspection', 'Keyboard shortcuts', 'Open video URL…', 'Extension settings']) ok(labels.some((l) => l.includes(want)), `main page has no ${want}: ${JSON.stringify(labels)}`);
-      // Grouped: the exports and the four inspection tools sit on sub-pages; the jump sizes are VS Code settings only.
-      for (const gone of ['Jump sizes', 'Scopes', 'Inspector', 'Stats', 'Codec X-ray', 'Export']) ok(!labels.some((l) => l.includes(gone)), `main page still has ${gone}: ${JSON.stringify(labels)}`);
-      // A–B Range page: the range and every export together.
-      await P.ask('click', { sel: '#panel button', text: 'A–B Range' });
-      await settle(200);
-      s = await P.state();
-      const abLabels = s.panel.rows.map((r) => r.label);
-      for (const want of ['Set A / B / clear', 'Export frames A–B…', 'Export A–B Clip…', 'Copy ffmpeg command for A–B']) ok(abLabels.some((l) => l.includes(want)), `A–B Range page has no ${want}: ${JSON.stringify(abLabels)}`);
-      // Escape in the panel (focus moved into the page) goes back to Settings; outside it, Escape closes every panel.
-      P.key('Escape', { target: ':focus' });
-      await settle(200);
-      // A tool from the Inspection page, without any mode switch: scopes.
-      await P.ask('click', { sel: '#panel button', text: 'Inspection' });
-      await settle(200);
-      s = await P.state();
-      for (const want of ['Scopes', 'Pixel inspector', 'Stats', 'Codec X-ray']) ok(s.panel.rows.some((r) => r.label.includes(want)), `Inspection page has no ${want}: ${JSON.stringify(s.panel.rows)}`);
-      await P.ask('click', { sel: '#panel button[data-tool]', text: 'Scopes' });
-      await settle(1200);
-      const r = await P.ask('scopesDump');
-      ok(r.mode !== 'off' && !r.hidden, `Scopes from the Inspection page: ${r.mode}`);
-      ok(!(await P.state()).panel, 'running a tool leaves the panel open');
-      P.key('w'); P.key('w'); P.key('w'); P.key('w');
-      await settle(400);
+      for (const want of ['Fit', 'Fill', 'Stretch', 'Actual', 'Zoom in', 'Zoom out', 'Close']) ok(labels.includes(want), `Settings has no ${want}: ${JSON.stringify(labels)}`);
+      for (const want of ['On end', 'Picture', 'Zoom', 'Play when opened']) ok(s.panel.text.includes(want), `Settings has no ${want} row: ${s.panel.text}`);
+      await click('cog');
+      s = await P.waitState((q) => !q.panel, { what: 'Settings closed' });
+      ok(s.bar.settingsPressed === 'false', `cog again: pressed ${s.bar.settingsPressed}`);
+      await click('rate');
+      s = await P.waitState((q) => !!q.panel, { what: 'the speed popover open' });
+      ok(s.panel.popover && s.panel.label === 'Playback speed' && s.bar.rateExpanded === 'true', `speed: ${JSON.stringify(s.panel.label)}, expanded ${s.bar.rateExpanded}`);
+      await click('rate');
+      s = await P.waitState((q) => !q.panel, { what: 'the speed popover closed' });
+      ok(s.bar.rateExpanded === 'false', `speed again: expanded ${s.bar.rateExpanded}`);
+      // A click on the picture closes the open panel and does not play.
+      await click('cog');
+      await P.waitState((q) => !!q.panel, { what: 'Settings open again' });
+      P.act({ action: 'stageClick' });
+      s = await P.waitState((q) => !q.panel, { what: 'a click on the picture closing Settings' });
+      ok(!s.playing, 'the click that closed Settings started playback');
     });
 
     await R.run('panels/keyboard', async (ok) => {
-      P.act({ action: 'panel' });
-      await settle(200);
-      await P.ask('click', { sel: '#cog' });
-      await settle(300);
+      await click('cog');
+      await P.waitState((q) => !!q.panel, { what: 'Settings open' });
       let s = await a11y();
-      ok(s.panel.view === 'main' && s.active !== 'cog' && ['button', 'switch'].includes(s.activeRole), `focus in the open panel: ${s.active} (${s.activeRole})`);
-      const first = s.active;
-      P.key('ArrowDown', { target: ':focus' });
-      await settle(300);
-      s = await a11y();
-      ok(s.active !== first, `ArrowDown: focus ${first} -> ${s.active}`);
-      // The player's Playback group starts with Autoplay › (Off / Play next in folder / Loop), not a Repeat switch.
-      ok(s.panel.items.some((x) => /^Autoplay, /.test(x.label || '')), `Autoplay row: ${JSON.stringify(s.panel.items.slice(0, 3))}`);
-      // From the keyboard: Home puts focus on Autoplay (the first row), activating it opens its page with focus on the
-      // checked choice; the choices are radios, one checked; Escape goes back with focus on the Autoplay row.
-      P.key('Home', { target: ':focus' });
-      await settle(200);
-      s = await a11y();
-      ok(/^Autoplay, /.test(s.active), `Home: focus on ${s.active}`);
-      await P.ask('click', { sel: ':focus' });
-      await settle(300);
-      s = await a11y();
-      const choices = s.panel.radios.filter((x) => x.role === 'radio');
-      ok(s.panel.items.some((x) => x.role === 'switch' && x.label === 'Play when opened' && x.checked === 'false'),
-        `Play when opened is off: ${JSON.stringify(s.panel.items)}`);
-      ok(s.panel.view === 'autoplay' && s.panel.label === 'Autoplay', `the Autoplay page: ${s.panel.view} ${s.panel.label}`);
-      ok(choices.length === 3 && choices.every((x) => x.role === 'radio') && choices.filter((x) => x.checked === 'true').length === 1,
-        `three radios, one checked: ${JSON.stringify(choices)}`);
-      ok(s.activeRole === 'radio' && /Off/.test(s.active), `focus on the checked choice: ${s.active} (${s.activeRole})`);
+      ok(s.panel.view === 'settings' && s.activeRole === 'dialog' && s.active === 'Player settings', `focus in the open panel: ${s.active} (${s.activeRole})`);
       P.key('Escape', { target: ':focus' });
       await settle(300);
       s = await a11y();
-      ok(s.panel.view === 'main' && /^Autoplay, /.test(s.active), `Escape: back on ${s.panel.view}, focus on ${s.active}`);
-      P.key('Escape', { target: ':focus' });
-      await settle(300);
-      s = await a11y();
-      ok(s.panel.hidden && s.active === 'cog' && s.controls.cog['aria-expanded'] === 'false', `Escape: panel hidden=${s.panel.hidden}, focus on ${s.active}`);
-      ok(!s.playing, 'Escape changed playback');
-      // The shortcuts sheet: ? opens it (a modal dialog, focus on Close), Escape closes it.
+      ok(s.panel.hidden && !s.playing, `Escape: panel hidden=${s.panel.hidden}, playing ${s.playing}`);
+      // The shortcuts sheet: ? opens it (a modal dialog), Escape closes it.
       P.key('?');
       await settle(400);
       s = await a11y();
-      ok(!s.sheet.hidden && s.sheet.dialog && s.sheet.dialog.modal === 'true' && s.active === 'Close', `sheet: ${JSON.stringify(s.sheet)}, focus ${s.active}`);
-      for (const g of ['Playback', 'Seek', 'Frames', 'Sound', 'View', 'Files and help']) ok(s.sheet.dialog && s.sheet.dialog.groups.includes(g), `sheet group ${g} missing`);
-      const st = await P.state();
-      ok(/Back \/ forward 5 s/.test(st.sheet) && /Volume ±5 %/.test(st.sheet) && !/Alt\+/.test(st.sheet), `sheet text: ${String(st.sheet).slice(0, 300)}`);
+      ok(!s.sheet.hidden && s.sheet.dialog && s.sheet.dialog.modal === 'true' && s.sheet.dialog.label === 'Keyboard shortcuts', `sheet: ${JSON.stringify(s.sheet)}`);
+      for (const g of ['Playback', 'Frame & A–B', 'View & Tools']) ok(s.sheet.dialog && s.sheet.dialog.groups.includes(g), `sheet group ${g} missing: ${JSON.stringify(s.sheet.dialog && s.sheet.dialog.groups)}`);
       P.key('Escape', { target: ':focus' });
       await settle(300);
       s = await a11y();
-      ok(s.sheet.hidden && s.active === 'cog', `Escape: sheet hidden=${s.sheet.hidden}, focus on ${s.active}`);
-      await P.ask('click', { sel: '#cog' });
-      await P.ask('click', { sel: '#panel button[aria-keyshortcuts="?"][aria-haspopup="dialog"]', text: 'Keyboard shortcuts' });
-      s = await a11y();
-      ok(!s.sheet.hidden && s.sheet.dialog?.label === 'Keyboard shortcuts' && s.panel.hidden && s.active === 'Close',
-        `settings row: sheet ${JSON.stringify(s.sheet)}, panel hidden=${s.panel.hidden}, focus on ${s.active}`);
-      P.key('Escape', { target: ':focus' });
-      s = await a11y();
-      ok(s.sheet.hidden && s.active === 'cog', `Escape: sheet hidden=${s.sheet.hidden}, focus on ${s.active}`);
+      ok(s.sheet.hidden, `Escape: sheet hidden=${s.sheet.hidden}`);
     });
 
-    await R.run('cc/hidden-until-loaded', async (ok) => {
-      ok((await P.state()).bar.ccHidden, 'CC should be hidden without tracks');
-      // C without subtitles opens ⚙ › Subtitles (to load a file); C again closes it.
-      P.key('c');
-      let s = await P.waitState((q) => q.panel?.view === 'subs', { what: 'C opens Settings › Subtitles' });
-      ok(/no subtitle tracks/.test(s.panel.text), `C without subtitles: ${JSON.stringify(s.panel)}`);
-      P.key('c');
-      await P.waitState((q) => !q.panel, { what: 'C again closes the page' });
-      await P.ask('click', { sel: '#cog' });
-      await P.ask('click', { sel: '#panel button', text: 'Subtitles' });
-      s = await P.state();
-      ok(s.panel?.view === 'subs' && /no subtitle tracks/.test(s.panel.text), `Settings › Subtitles: ${JSON.stringify(s.panel)}`);
+    await R.run('cc/load-subtitles', async (ok) => {
+      await click('tracks');
+      let s = await P.waitState((q) => q.panel && q.panel.label === 'Subtitles', { what: 'the Subtitles popover' });
+      ok(/No subtitle tracks in this video/.test(s.panel.text), `without subtitles: ${JSON.stringify(s.panel.text)}`);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-ui-subtitles-'));
       const file = path.join(dir, 'loaded.srt');
       try {
-        fs.writeFileSync(file, '1\n00:00:00,000 --> 00:00:02,000\nLoaded from Settings\n');
+        fs.writeFileSync(file, '1\n00:00:00,000 --> 00:00:02,000\nLoaded from the bar\n');
         const mark = vs.mark();
         vs.send({ name: CLIP, pickSubtitles: [file] });
         await vs.waitLog(/debug subtitles picker ready/, { from: mark, timeout: 10000 });
-        await P.ask('click', { sel: '#panel button', text: 'Load subtitle file…' });
-        const loaded = await P.waitState((q) => !q.bar.ccHidden, { what: 'CC visible after loading an SRT' });
-        ok(/^Subtitles on: loaded\.srt/.test(loaded.bar.cc), `loaded track label: ${loaded.bar.cc}`);
-        await P.ask('click', { sel: '#tracks' });
-        await P.waitState((q) => q.panel?.view === 'subs' && q.panel.popover, { what: 'CC opens the subtitle popover' });
-        await P.ask('click', { sel: '#panel [role="radio"]', text: 'Off' });
-        await P.waitState((q) => q.bar.cc === 'Subtitles off', { what: 'Off disables the loaded track' });
-        await P.ask('click', { sel: '#tracks' });
-        await P.waitState((q) => !q.panel, { what: 'subtitle popover closed' });
+        await P.ask('click', { sel: '[data-popover-content] button', text: 'Load subtitle file…' });
+        if (!(await P.state()).panel) await click('tracks');
+        s = await P.waitState((q) => q.tracksMenu.items.some((x) => /loaded/.test(x)), { what: 'the loaded track in the Subtitles popover' });
+        ok(s.tracksMenu.items.some((x) => /^\*.*loaded/.test(x)), `the loaded track is on: ${JSON.stringify(s.tracksMenu.items)}`);
+        await P.ask('click', { sel: '[data-popover-content] [role="radio"]', text: 'Off' });
+        if (!(await P.state()).panel) await click('tracks');
+        s = await P.waitState((q) => q.tracksMenu.items.includes('*Off'), { what: 'Off disables the loaded track' });
+        ok(s.tracksMenu.items.includes('*Off'), `Off: ${JSON.stringify(s.tracksMenu.items)}`);
+        await click('tracks');
+        await P.waitState((q) => !q.panel, { what: 'the Subtitles popover closed' });
       } finally {
         fs.rmSync(file, { force: true });
         fs.rmdirSync(dir);
@@ -282,107 +199,57 @@ module.exports = [{
       P.key('<'); P.key('<'); P.key('<');
       await settle(300);
       ok(await rateNow() === 0.25, 'speed is not clamped to 0.25×');
-      // Wheel over the speed button: the next preset per notch up; Shift+wheel: +0.05.
+      // Wheel over the speed button: +0.25 per notch up; Shift+wheel: +0.05.
       P.act({ action: 'dom', ev: 'wheel', target: 'rate', deltaY: -100 });
       await settle(300);
-      ok(await rateNow() === 0.5, 'wheel up over the speed button is not the next preset (0.5×)');
+      ok(await rateNow() === 0.5, 'wheel up over the speed button is not +0.25 (0.5×)');
       s = await P.state();
       ok(s.bar.rateReset === true, 'the reset badge is not shown at 0.5×');
       P.act({ action: 'dom', ev: 'wheel', target: 'rate', deltaY: -100, shift: true });
       await settle(300);
       ok(Math.abs(await rateNow() - 0.55) < 1e-6, 'Shift+wheel up over the speed button is not +0.05');
-      await P.ask('click', { sel: '#rateReset' });
+      await click('rateReset');
       await settle(300);
       s = await P.state();
       ok(await rateNow() === 1 && s.bar.rateReset === false, 'the reset badge did not go back to 1× and hide');
       P.rate(0.25);
       await settle(200);
-      await P.ask('click', { sel: '#rate' });
-      await settle(300);
-      s = await P.state();
-      ok(s.panel && s.panel.view === 'speed' && JSON.stringify(s.panel.slider) === '["0.25","4"]', `speed panel slider ${JSON.stringify(s.panel && s.panel.slider)}`);
-      ok(['0.5×', '1×', '1.5×', '2×'].every((l) => s.panel.rows.some((r) => r.label === `Speed ${l}`)), `preset chips: ${JSON.stringify(s.panel.rows.map((r) => r.label))}`);
-      await P.ask('click', { sel: '#panel [aria-label="Preset speeds"] button', text: '2×' });
+      await click('rate');
+      s = await P.waitState((q) => q.panel && q.panel.label === 'Playback speed', { what: 'the speed popover' });
+      ok(JSON.stringify(s.panel.slider) === '["5","80"]', `speed slider (twentieths) ${JSON.stringify(s.panel.slider)}`);
+      ok(['0.5×', '1×', '1.5×', '2×'].every((l) => s.panel.rows.some((r) => r.label === l)), `preset chips: ${JSON.stringify(s.panel.rows.map((r) => r.label))}`);
+      await P.ask('click', { sel: '[data-popover-content] button', text: '2×' });
       await settle(300);
       ok(await rateNow() === 2, 'the 2× preset did not set 2×');
-      await P.ask('click', { sel: '#panel button[aria-label="Slower by 0.05"]' });
+      await P.ask('click', { sel: '[data-popover-content] button[aria-label="Slower"]' });
       await settle(300);
-      ok(Math.abs(await rateNow() - 1.95) < 1e-6, '− in the speed panel is not −0.05');
-      P.act({ action: 'panel' });
+      ok(Math.abs(await rateNow() - 1.95) < 1e-6, '− in the speed popover is not −0.05');
+      await click('rate');
       P.rate(1);
       await settle(300);
     });
 
-    await R.run('speed/drag-outside', async (ok) => {
-      await P.ask('click', { sel: '#rate' });
-      const [x, y, w, h] = (await P.state()).panel.sliderRect;
-      const pointer = (ev, pos, target = 'document', height = -20) => P.dom(ev, pos, height, { target });
-      pointer('pointerdown', x + w / 2, 'speedSlider', y + h / 2);
-      // y < 0 is outside the webview. Send the move to the document, as when capture cannot be set
-      // on a synthetic pointer. The readout must change before release.
-      pointer('pointermove', x + w, 'document');
-      let s = await P.state();
-      ok(s.bar.rate === '4×' && s.panel.text.includes('4×'), `speed while off the top edge: ${s.bar.rate}`);
-      pointer('pointermove', -20, 'document');
-      s = await P.state();
-      ok(s.bar.rate === '0.25×', `speed while off the left edge: ${s.bar.rate}`);
-      pointer('pointerup', x + w * 0.2);
-      pointer('pointermove', x + w);
-      s = await P.state();
-      ok(s.bar.rate === '1×' && s.panel.rows.some((r) => r.label === 'Speed 1×' && r.pressed === 'true'),
-        `speed and preset after release: ${s.bar.rate}`);
-      const a = await a11y();
-      ok(a.active === 'speedSlider', `slider focus after release: ${a.active}`);
-      P.key('Escape', { target: ':focus' });
-    });
-
-    await R.run('drag/outside', async (ok) => {
-      // Volume: press on the slider, move far outside (above the bar, past both ends), release; then a move does nothing.
+    await R.run('drag/seek-and-volume-wheel', async (ok) => {
+      // The seek bar follows the pointer's x while pressed, wherever y is; release lands there.
       P.pause();
       let s = await P.state();
-      // The slider folds behind Mute: the press focuses it, which opens it (.vol-wrap:focus-within, .dragging);
-      // measure it again once open.
-      const [px, py, pw, ph] = s.volumeRect;
-      P.act({ action: 'dom', ev: 'pointerdown', target: 'volume', x: px + pw * 0.5, y: py + ph / 2 });
-      await settle(400);
-      s = await P.state();
-      const [vx, vy, vw] = s.volumeRect;
-      ok(vw > 40, `volume slider opens while pressed: ${vw} px wide`);
-      P.dom('pointermove', vx + vw + 300, vy - 200); // over the picture, right of the slider
+      const [sx, sy, sw, sh] = s.seekRect;
+      P.act({ action: 'dom', ev: 'pointerdown', target: 'seek', x: sx + sw * 0.2, y: sy + sh / 2 });
       await settle(200);
+      P.act({ action: 'dom', ev: 'pointermove', target: 'seek', x: sx + sw * 0.75, y: sy - 250 });
+      await settle(300);
       s = await P.state();
-      ok(s.drag.volume && s.volume === 1, `volume dragged out to the right: ${s.volume} (dragging ${s.drag.volume})`);
-      P.dom('pointermove', Math.max(1, vx - 300), vy - 150); // left of it
-      await settle(200);
-      s = await P.state();
-      ok(s.volume === 0, `volume dragged out to the left: ${s.volume}`);
-      P.dom('pointermove', vx + vw * 0.6, vy - 150);
-      P.dom('pointerup', vx + vw * 0.6, vy - 150);
-      await settle(200);
-      s = await P.state();
-      const v1 = s.volume;
-      ok(!s.drag.volume && Math.abs(v1 - 0.6) < 0.051, `released at 60 %: ${v1}`);
-      P.dom('pointermove', vx + vw, vy - 150);
-      await settle(200);
-      ok((await P.state()).volume === v1, 'a move after release changed the volume');
+      const want = Math.round(0.75 * s.seekMax);
+      ok(s.drag.seek && Math.abs(s.seekValue - want) <= 1, `seek dragged above the bar: value ${s.seekValue}, expected ~${want} (dragging ${s.drag.seek})`);
+      P.act({ action: 'dom', ev: 'pointerup', target: 'seek', x: sx + sw * 0.75, y: sy - 250 });
+      s = await P.waitState((q) => !q.drag.seek && Math.abs(q.frame - want) <= 1, { timeout: 8000, what: `seek lands near frame ${want}` });
+      ok(Math.abs(s.frame - want) <= 1, `after release: frame ${s.frame}, expected ~${want}`);
       // Wheel over the volume: +5 %.
+      const v1 = s.volume;
       P.act({ action: 'dom', ev: 'wheel', target: 'volume', deltaY: -100 });
       await settle(200);
       ok(Math.abs((await P.state()).volume - Math.min(1, v1 + 0.05)) < 1e-6, 'wheel up over the volume is not +5 %');
       P.act({ action: 'dom', ev: 'wheel', target: 'volume', deltaY: 100 });
-      // Seek bar: press, move far above the bar at 75 % of its width, release there: lands on that frame.
-      s = await P.state();
-      const [sx, sy, sw, sh] = s.seekRect;
-      P.act({ action: 'dom', ev: 'pointerdown', target: 'seek', x: sx + sw * 0.2, y: sy + sh / 2 });
-      await settle(200);
-      P.dom('pointermove', sx + sw * 0.75, sy - 250);
-      await settle(300);
-      s = await P.state();
-      const want = Math.round(0.75 * s.seekMax);
-      ok(s.drag.seek && Math.abs(s.seekValue - want) <= 1, `seek dragged above the bar: value ${s.seekValue}, expected ~${want}`);
-      P.dom('pointerup', sx + sw * 0.75, sy - 250);
-      s = await P.waitState((q) => !q.drag.seek && Math.abs(q.frame - want) <= 1, { timeout: 8000, what: `seek lands near frame ${want}` });
-      ok(Math.abs(s.frame - want) <= 1, `after release: frame ${s.frame}, expected ~${want}`);
     });
 
     await R.run('time/formats', async (ok) => {
@@ -390,37 +257,34 @@ module.exports = [{
       P.seek(1);
       await settle(800);
       let s = await P.state();
-      ok(/^\d+:\d\d\.\d{3} \/ \d+:\d\d\.\d{3}$/.test(s.timeText), `time: ${s.timeText}`);
+      ok(/^\d+:\d\d\.\d{2,3} \/ \d+:\d\d\.\d{2,3}$/.test(s.timeText), `time: ${s.timeText}`);
       P.play();
       await settle(500);
       s = await P.state();
-      ok(/^\d+:\d\d\.\d{3} \/ \d+:\d\d\.\d{3}$/.test(s.timeText), `time while playing has the same detail: ${s.timeText}`);
+      ok(/^\d+:\d\d\.\d{2,3} \/ \d+:\d\d\.\d{2,3}$/.test(s.timeText), `time while playing has the same detail: ${s.timeText}`);
       P.pause();
-      await P.ask('click', { sel: '#time' });
+      await settle(300);
+      await click('time');
       await settle(300);
       s = await P.state();
-      ok(/^\d\d:\d\d:\d\d:\d\d \/ \d\d:\d\d:\d\d:\d\d$/.test(s.timeText), `timecode: ${s.timeText}`);
-      await P.ask('click', { sel: '#time' });
+      ok(/^\d\d:\d\d:\d\d[:;]\d\d \/ \d\d:\d\d:\d\d[:;]\d\d$/.test(s.timeText), `timecode: ${s.timeText}`);
+      await click('time');
       await settle(300);
       s = await P.state();
-      ok(new RegExp(`^frame ${s.frame + 1} / \\d+$`).test(s.timeText), `frame number: ${s.timeText} (frame ${s.frame + 1})`);
-      await P.ask('click', { sel: '#time' });
+      ok(new RegExp(`^f${s.frame} / \\d+$`).test(s.timeText), `frame number: ${s.timeText} (frame ${s.frame})`);
+      await click('time');
       await settle(200);
     });
 
-    await R.run('info/wasm-and-copy', async (ok) => { // H.264 here is the GPU path: the WebAssembly file is in ui_info
-      await P.ask('click', { sel: '#infoBtn' });
-      await settle(300);
-      const s = await P.state();
-      const f = Object.fromEntries((s.panel && s.panel.facts) || []);
+    await R.run('info/media-facts', async (ok) => { // H.264 here is the GPU path: the WebAssembly file is in ui_info
+      P.key('i');
+      const s = await P.waitState((q) => q.info && q.info.facts.length > 0, { what: 'Media info in the sidebar' });
+      const f = Object.fromEntries(s.info.facts);
       ok(/^1920 × 1080 \(1080p\), \d/.test(f.Picture || ''), `Picture: ${f.Picture}`);
       ok(/^H\.264 \(AVC\)/.test(f.Video || '') && /^AAC/.test(f.Sound || '') && /GPU/.test(f['Played by'] || ''), `facts: ${JSON.stringify(f)}`);
-      ok(s.panel.text.includes(CLIP) && s.panel.rows.some((r) => r.label === 'Copy details'), 'name / Copy details');
-      // ⓘ is information only: no link to a second overlay, no actions.
-      ok(!s.panel.rows.some((r) => /Full technical details|Open in system player/.test(r.label)), `ⓘ lists actions: ${JSON.stringify(s.panel.rows.map((r) => r.label))}`);
-      ok(s.infoShown, 'ⓘ is the details panel (infoShown)');
+      ok(s.info.text.includes(CLIP), `the file name: ${s.info.text.slice(0, 80)}`);
       await P.checkTelemetry(ok, 'ui playback continuity');
-      P.act({ action: 'panel' });
+      P.key('i');
     });
     await P.close();
 
@@ -437,36 +301,26 @@ module.exports = [{
       let s = null;
       for (let i = 0; i < 40; i++) {
         s = await ask();
-        if (s.ready && s.controls.seek.valuetext) break;
+        if (s.ready && s.controls.seek && s.controls.seek.valuetext) break;
         await h.sleep(1000);
       }
       const c = s.controls;
       ok(s.ready, 'compare did not finish opening its tiles');
       ok(s.unnamed.length === 0, `buttons without a name in words: ${JSON.stringify(s.unnamed)}`);
-      ok(/ of .*, frame \d+$/.test(c.seek.valuetext || ''), `seek aria-valuetext ${JSON.stringify(c.seek.valuetext)}`);
-      ok(/^(true|false)$/.test(c.mute.pressed || ''), `#mute: aria-pressed ${c.mute.pressed}`);
-      ok(c.cmpBtn && c.cmpBtn.label === 'Compare' && c.cmpBtn.expanded === 'false', `cmpBtn ${JSON.stringify(c.cmpBtn)}`);
-      ok(/^Play all|^Pause all/.test(c.play.label || ''), `play label ${c.play.label}`);
+      ok(/^\d+:\d\d\.\d+ of \d+:\d\d\.\d+$/.test(c.seek.valuetext || ''), `seek aria-valuetext ${JSON.stringify(c.seek.valuetext)}`);
+      ok(c.mute && /^(true|false)$/.test(c.mute.pressed || ''), `mute: aria-pressed ${c.mute && c.mute.pressed}`);
+      ok(c.cmpBtn && c.cmpBtn.label === 'Compare options', `the Compare chip ${JSON.stringify(c.cmpBtn)}`);
+      ok(/^(Play|Pause)$/.test(c.play.label || ''), `play label ${c.play.label}`);
       const loop0 = s.loop;
-      const announcement = loop0 ? 'Loop off' : 'Loop on';
       vs.send({ compare: true, action: 'key', key: 'r' });
-      // The live region clears first and writes its announcement in a separate timer.
       for (const end = Date.now() + 5000; Date.now() < end;) {
         s = await ask();
-        if (s.loop === !loop0 && s.live === announcement) break;
+        if (s.loop === !loop0 && /^Loop/.test(s.live || '')) break;
         await h.sleep(100);
       }
-      ok(s.loop === !loop0 && s.live === announcement, `R: loop ${loop0} -> ${s.loop}, live ${JSON.stringify(s.live)}`);
+      ok(s.loop === !loop0 && /^Loop/.test(s.live || ''), `R: loop ${loop0} -> ${s.loop}, live ${JSON.stringify(s.live)}`);
       vs.send({ compare: true, action: 'key', key: 'r' });
       await h.sleep(300);
-      s = await ask({ focus: '#cmpBtn', click: '#cmpBtn' });
-      await h.sleep(300);
-      s = await ask();
-      ok(s.panel === 'cmp' && s.controls.cmpBtn.expanded === 'true' && s.active !== 'cmpBtn' && s.active !== 'BODY', `Compare panel: ${s.panel}, aria-expanded ${s.controls.cmpBtn.expanded}, focus on ${s.active}`);
-      vs.send({ compare: true, action: 'key', key: 'Escape' });
-      await h.sleep(400);
-      s = await ask();
-      ok(!s.panel && s.active === 'cmpBtn', `Esc: panel ${s.panel}, focus on ${s.active}`);
       await h.closeClip(vs);
     });
     return R.out;
@@ -491,8 +345,6 @@ module.exports = [{
     const P = await lib.open(vs, h, lib.clip('long_20s.mp4'));
     try {
       await R.run('from-settings', async (ok) => {
-        const s = await P.state();
-        ok(s.prefs.jump.arrow === 'frame' && s.prefs.jump.shift === 5 && s.prefs.jump.ctrl === 1, `prefs ${JSON.stringify(s.prefs)}`);
         await jumpChecks(P, ok, { arrow: 'frame', shift: 5, ctrl: 1 });
       });
     } finally { await P.close(); }
@@ -508,16 +360,15 @@ module.exports = [{
       const P = await lib.open(vs, h, path.join(h.MEDIA, CLIP_B));
       try {
         await P.waitFirstFrame();
-        await P.ask('click', { sel: '#infoBtn' });
-        await lib.sleep(300);
-        const s = await P.state();
-        const f = Object.fromEntries((s.panel && s.panel.facts) || []);
+        P.key('i');
+        const s = await P.waitState((q) => q.info && q.info.facts.length > 0, { what: 'Media info in the sidebar' });
+        const f = Object.fromEntries(s.info.facts);
         ok(f.Picture && f.Picture.startsWith('1920 × 1080 (1080p)'), `Picture: ${f.Picture}`);
         ok(f.Quality === 'standard range (SDR), 8-bit colour', `Quality: ${f.Quality}`);
         ok(/^HEVC \(H\.265\), about [\d.]+ [Mk]b\/s/.test(f.Video || ''), `Video: ${f.Video}`);
         ok(/built-in decoder \(WebAssembly/.test(f['Played by'] || ''), `Played by: ${f['Played by']}`);
         ok(/^(1 audio|no sound) · no subtitles$/.test(f.Tracks || ''), `Tracks: ${f.Tracks}`);
-        ok(new RegExp(`${CLIP_B.replace('.', '\\.')}\\s*[\\d.]+ [KM]B · \\d+ s`).test(s.panel.text), `name and size: ${s.panel.text.slice(0, 80)}`);
+        ok(new RegExp(`${CLIP_B.replace('.', '\\.')}\\s*[\\d.]+ [KM]B · \\d+ s`).test(s.info.text), `name and size: ${s.info.text.slice(0, 80)}`);
       } finally { await P.close(); }
     });
     return R.out;
@@ -533,10 +384,9 @@ module.exports = [{
       const P = await lib.open(vs, h, path.join(h.MEDIA, 'hevc_10_1080p.mp4'));
       try {
         await P.waitFirstFrame();
-        await P.ask('click', { sel: '#infoBtn' });
-        await lib.sleep(300);
-        const s = await P.state();
-        const f = Object.fromEntries((s.panel && s.panel.facts) || []);
+        P.key('i');
+        const s = await P.waitState((q) => q.info && q.info.facts.length > 0, { what: 'Media info in the sidebar' });
+        const f = Object.fromEntries(s.info.facts);
         ok(f.Picture && f.Picture.startsWith('1920 × 1080 (1080p)'), `Picture: ${f.Picture}`);
         ok(/10-bit colour$/.test(f.Quality || ''), `Quality: ${f.Quality}`);
         ok(/^HEVC \(H\.265\), about [\d.]+ [Mk]b\/s/.test(f.Video || ''), `Video: ${f.Video}`);

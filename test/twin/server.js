@@ -241,7 +241,8 @@ function persistConfiguration(vscode, settings) {
 
 class TwinServer {
   /**
-   * @param {{ settings?: Record<string, unknown> }} [o]
+   * `debug`: the host runs with VPE_LOG (a log file of its own), so its pages load the test probes (media/debug-probe.js).
+   * @param {{ settings?: Record<string, unknown>, debug?: boolean }} [o]
    */
   static async start(o = {}) {
     const s = new TwinServer(o);
@@ -249,7 +250,8 @@ class TwinServer {
     return s;
   }
 
-  constructor({ settings = {} } = {}) {
+  constructor({ settings = {}, debug = false } = {}) {
+    this.logFile = debug ? path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'vpe-twin-')), 'vpe.log') : null;
     // No "Open Together" bursts: specs open their own panels concurrently and must never be grouped into one Compare.
     this.settings = { 'videoPreviewEnhanced.compare.openTogether': false, ...settings };
     this.opening = Promise.resolve();
@@ -271,6 +273,7 @@ class TwinServer {
     const lines = this.logLines;
     this.ext = load({
       settings: this.settings,
+      ...(this.logFile ? { env: { VPE_LOG: this.logFile } } : {}),
       setup: (vscode) => {
         vscode.window.createOutputChannel = () => ({ appendLine(l) { lines.push(String(l)); }, append(l) { lines.push(String(l)); }, show() {}, dispose() {} });
         persistConfiguration(vscode, this.settings);
@@ -398,6 +401,10 @@ class TwinServer {
       this.http.close(() => resolve());
       this.http.closeAllConnections();
     });
+    if (this.logFile) {
+      fs.unwatchFile(`${this.logFile}.cmd`);
+      fs.rmSync(path.dirname(this.logFile), { recursive: true, force: true });
+    }
   }
 }
 

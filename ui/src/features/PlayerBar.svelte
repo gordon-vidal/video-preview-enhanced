@@ -311,19 +311,19 @@
   <SeekBar {session} {clock} {preview} {leavePreview} chapters={xrayOn ? (chapterList?.current ?? []) : []} />
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
     <span class="group/prev relative inline-flex shrink-0">
-      <IconButton label={!stepIsFrame ? `Back ${step.name}` : 'Previous frame'}
+      <IconButton data-testid="prev" label={!stepIsFrame ? `Back ${step.name}` : 'Previous frame'}
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(-1); }}
         onclick={() => { stepBy(-1); onFeedback?.(`Back ${step.name}`, ','); }}>
         <StepBack size={ICON_SIZE} />
       </IconButton>
       {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
     </span>
-    <IconButton label={snap.playing ? 'Pause' : 'Play'}
+    <IconButton data-testid="play" label={snap.playing ? 'Pause' : 'Play'}
       onclick={() => { session.execute({ type: 'togglePlay' }); onFeedback?.(snap.playing ? 'Paused' : 'Playing', 'Space'); }}>
       {#if snap.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
     <span class="group/next relative inline-flex shrink-0">
-      <IconButton label={!stepIsFrame ? `Forward ${step.name}` : 'Next frame'}
+      <IconButton data-testid="next" label={!stepIsFrame ? `Forward ${step.name}` : 'Next frame'}
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(1); }}
         onclick={() => { stepBy(1); onFeedback?.(`Forward ${step.name}`, '.'); }}>
         <StepForward size={ICON_SIZE} />
@@ -333,7 +333,7 @@
 
     {#if inlineVolume}
       <div class="group/vol flex shrink-0 items-center" onwheel={onVolumeWheel}>
-        <IconButton label={muteLabel} pressed={t.muted}
+        <IconButton data-testid="mute" label={muteLabel} pressed={t.muted}
           onclick={() => { session.execute({ type: 'toggleMute' }); onFeedback?.(t.muted ? 'Unmuted' : 'Muted', 'M'); }}>
           {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
         </IconButton>

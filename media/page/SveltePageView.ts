@@ -18,10 +18,11 @@ import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, ViewParts,
-  VisibilityApi, WorkspaceState,
+  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, ProbeContextMenu, ProbeControls,
+  Session, ViewParts, VisibilityApi, WorkspaceState,
 } from './types';
 import type { PageToHost } from '../wire/pageToHost';
+import { SessionProbeControls, StageProbeContextMenu } from './ProbeAdapters';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
 import { WorkspaceModel } from './WorkspaceModel';
@@ -147,6 +148,8 @@ export class SveltePageView implements PageViewApi {
 
   constructor(private readonly d: SveltePageViewDeps) {
     const { doc, platform, session, sessionApi: Sess, ui: UI, cfg } = d;
+    this.probeControls = new SessionProbeControls(session);
+    this.probeMenu = new StageProbeContextMenu(doc, d.win);
     const saved = platform.state.load();
     const shared = Sess.sharedPrefsOf(saved);
     const init = (cfg.prefs || {}) as { [k: string]: unknown };
@@ -351,6 +354,10 @@ export class SveltePageView implements PageViewApi {
     if (typeof fn !== 'function') throw new Error(`svelte page: unknown action ${name}`);
     return fn(...args);
   }
+
+  readonly probeControls: ProbeControls;
+
+  readonly probeMenu: ProbeContextMenu;
 
   /** The Svelte player's controls: built once, on the first ask, and refreshed with each landing. */
   svelteSources(lend: { readonly audio?: AudioTrackSource | null } = {}): SvelteSources {

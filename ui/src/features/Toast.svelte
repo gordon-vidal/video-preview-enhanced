@@ -23,7 +23,7 @@
 </script>
 
 <!-- The live region stays mounted so screen readers hear each new text. -->
-<div role="status" aria-live="polite" {@attach intoMessageStack(host)} class="pointer-events-none order-2 max-w-full">
+<div role="status" aria-live="polite" data-testid="toast-live" {@attach intoMessageStack(host)} class="pointer-events-none order-2 max-w-full">
   {#if parts}
     <div data-toast class="vpe-card box-border inline-flex items-center gap-1.5 px-2.5 py-[5px] font-sans text-[12px] leading-[1.45] shadow-low [overflow-wrap:anywhere]">
       <span>{parts.label}</span>

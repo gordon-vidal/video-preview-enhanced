@@ -127,6 +127,9 @@ class Player {
     const line = await this.vs.waitLog(re, { from, timeout, what: `${this.name}: ${action}` });
     const r = JSON.parse(line.slice(line.indexOf(`${action} {`) + action.length + 1));
     if (r.error) throw new Error(`${this.name}: ${action}: ${r.error}`);
+    if (Array.isArray(r.missing) && r.missing.length) {
+      throw new Error(`${this.name}: ${action} read stand-ins for ${r.missing.join(', ')}: the page shows no such control (map it in media/player-tool-hosts.js SVELTE_CONTROLS)`);
+    }
     return r;
   }
 
