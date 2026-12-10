@@ -94,7 +94,7 @@ export class AudioOutput implements TimeSource {
   /** The queued sound's end when it last changed, and when (clock ms): a hold without new sound ends after DRY_MS. */
   private queuedEnd: number | null = null;
   private progressAt = 0;
-  private readonly unheld = new UnheldStart();
+  private readonly unheld = new UnheldStart(() => this.stopSources(true));
   private lease: AudioLease | null = null;
   private sink: AudioSink | null = null;
   private nextSink: AudioSink | null = null;
@@ -370,7 +370,7 @@ export class AudioOutput implements TimeSource {
       this.queuedEnd = queuedEnd;
       this.progressAt = this.clock.now();
     }
-    let from = Math.max(now, this.heard);
+    let from: number | null = Math.max(now, this.heard);
     if (this.heldAt !== null) {
       const need = this.need(this.heldForStart, this.heldAt);
       const step = bufferStep({
@@ -386,11 +386,21 @@ export class AudioOutput implements TimeSource {
       this.endHold();
       if (step === 'give-up') return;
     }
-    if (this.sources.size === 0) {
-      const need = (at: number) => this.need(this.nextWhen === null, at);
-      if (!this.mayHold() && !this.unheld.mayStart(chunks, from, need, this.clock.now())) return;
-      this.swapSink();
+    if (!this.mayHold()) {
+      from = this.unheld.step(
+        chunks,
+        {
+          now,
+          heard: this.heard,
+          sounding: this.sources.size > 0,
+          need: (at) => this.need(this.nextWhen === null, at),
+        },
+        anchor,
+        this.clock.now(),
+      );
     }
+    if (from === null) return;
+    this.swapSink();
     for (const chunk of chunks) {
       if (chunk.src || chunk.t + chunk.dur <= from + 1e-9) continue;
       if (chunk.t > from + 1) break;
