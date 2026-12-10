@@ -917,7 +917,7 @@
     "@types/node": "^18.19.130",
     "@types/vscode": "1.82.0",
     "@vitest/eslint-plugin": "1.6.27",
-    "dependency-cruiser": "^17.4.3",
+    "dependency-cruiser": "^18.9.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
