@@ -54,23 +54,47 @@ function ledgerWeakening(before, after) {
   return out;
 }
 
+const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
 /**
- * How a change to a LOC ceiling file (tools/loc-ratchet.json) loosens it: a ceiling raised, a new entry (its ceiling is
- * whatever the file measured at the time) or an entry removed. Lowering a ceiling is the ratchet working and is not gated.
+ * The ceilings of a ratchet file, keyed `file` for a flat ratchet ({file: n}: tools/loc-ratchet.json) and `file [rule]` for
+ * ESLint bulk suppressions ({file: {rule: {count: n}}}: config/eslint-suppressions.json). A malformed nested count reads
+ * as NaN, which never compares as lowered.
+ * @param {Record<string, unknown>} json
+ * @returns {Map<string, {ceiling: number, suppression: boolean}>}
+ */
+function ceilingEntries(json) {
+  const out = new Map();
+  for (const [file, value] of Object.entries(json)) {
+    if (!plainObject(value)) { out.set(file, { ceiling: /** @type {number} */ (value), suppression: false }); continue; }
+    for (const [rule, entry] of Object.entries(value)) {
+      const count = plainObject(entry) && Number.isFinite(entry.count) ? entry.count : NaN;
+      out.set(`${file} [${rule}]`, { ceiling: count, suppression: true });
+    }
+  }
+  return out;
+}
+
+/**
+ * How a change to a ceiling file loosens it: a ceiling raised, a new entry (its ceiling is whatever the file measured at
+ * the time) or a flat entry removed. Lowering a ceiling, and pruning a suppression (its count reaching zero), is the
+ * ratchet working and is not gated.
  * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
  */
 function ceilingLoosening(before, after) {
   if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
   let a; let b;
   try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable ceilings)']; }
-  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-  if (!plain(a) || !plain(b)) return ['(unparseable ceilings)'];
+  if (!plainObject(a) || !plainObject(b)) return ['(unparseable ceilings)'];
+  const old = ceilingEntries(a);
+  const now = ceilingEntries(b);
   const out = [];
-  for (const [file, ceiling] of Object.entries(b)) {
-    if (!(file in a)) out.push(`${file}: new ceiling ${ceiling}`);
-    else if (!(ceiling <= a[file])) out.push(`${file}: ceiling raised ${a[file]} -> ${ceiling}`);
+  for (const [key, { ceiling, suppression }] of now) {
+    const prev = old.get(key);
+    if (!prev || prev.suppression !== suppression) out.push(`${key}: new ceiling ${ceiling}`);
+    else if (!(ceiling <= prev.ceiling)) out.push(`${key}: ceiling raised ${prev.ceiling} -> ${ceiling}`);
   }
-  for (const file of Object.keys(a)) if (!(file in b)) out.push(`${file}: ceiling removed`);
+  for (const [key, { suppression }] of old) if (!now.has(key) && !suppression) out.push(`${key}: ceiling removed`);
   return out;
 }
 
@@ -157,7 +181,7 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     const ceilingPath = paths.find((q) => matchesAny(q, hg.ceilingFiles));
     if (ceilingPath) {
       const loosened = f.status === 'D' ? ['(ceiling file deleted)'] : ceilingPath !== p ? [`(ceiling file renamed to ${p})`] : ceilingLoosening(f.before, f.after);
-      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: ceilingPath, detail: `LOC ceiling loosened (split the file instead): ${loosened.join('; ')}` });
+      if (loosened.length) gates.push({ rule: 'loc-ceiling', path: ceilingPath, detail: `ratchet ceiling loosened (split the file or function instead): ${loosened.join('; ')}` });
     }
     const allowlistPath = paths.find((q) => matchesAny(q, hg.allowlistFiles));
     if (allowlistPath) {

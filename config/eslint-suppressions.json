@@ -1,0 +1,666 @@
+{
+  "media/engine/frame-bytes.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/engine/packet-cache.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/page/DecoderFactory.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "media/page/HostRouter.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/page/SveltePageView.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/page/UnifiedPage.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/page/WorkspaceModel.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/page/boot.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/playback/audio-output.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/playback/buffer-source-sink.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/playback/decoder-port.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/playback/engine-port-adapter.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/playback/frame-player.ts": {
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/playback/group-join.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/playback/operation-queue.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/playback/pcm-sink.worklet.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/playback/picture-geometry.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/playback/player-state.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/playback/player.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "media/playback/sync.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "media/playback/timeline.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "media/playback/transport.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "media/playback/worklet-sink.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/session/PagePrefs.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/session/PlayerViewPorts.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/session/SessionController.ts": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "media/session/subtitles/parse.ts": {
+    "complexity": {
+      "count": 5
+    },
+    "max-params": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 2
+    }
+  },
+  "media/ui/DesktopInputAdapter.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/ui/FrameCapture.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "media/ui/InspectionTools.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "media/ui/PixelProbe.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 3
+    }
+  },
+  "media/ui/playerText.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/burst-capture.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/compose.ts": {
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/decoder-choice.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/export-commands.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/frame-export.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-statements": {
+      "count": 2
+    }
+  },
+  "src/ts/activation/links.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/open-flow.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/page-messages.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/setup-flow.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/activation/viewer-registry.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/ts/associations.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/ts/avi.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/clipexport-pipeline.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 5
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/clipexport.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 9
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/cliprange.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/comparepick.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/debug-cmd.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decide.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/ts/decode/native/frame-assembler.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/native/frame-sender.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/native/native-args.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/native/native-decoder.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/ts/decode/native/native-exit.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/ts/decode/native/native-run.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/batch.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/encode-args.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/encoded-stream.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/fill.ts": {
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/history.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/output-size.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/sharp.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/decode/stream/video-pump.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/ffmpeg/archive.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/ts/ffmpeg/bench/bench-args.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/ffmpeg/bench/bench-run.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/ffmpeg/bench/bench.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/ffmpeg/probe-parse.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/folder-rail.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-statements": {
+      "count": 2
+    }
+  },
+  "src/ts/framelink.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/ts/frameserver.ts": {
+    "max-params": {
+      "count": 3
+    }
+  },
+  "src/ts/gpu-session-arbiter.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/hardware.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/host-wire.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/hwaccel.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/link-sim.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/ts/process-runner.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/proxy.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/read-block.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/remoteff.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/rotation.ts": {
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "src/ts/settings.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/setup-list.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/setup.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 3
+    }
+  },
+  "src/ts/sidecars.ts": {
+    "max-depth": {
+      "count": 3
+    }
+  },
+  "src/ts/sources/url/hls-plan.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/sources/url/hls-vtt.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/sources/url/m3u8.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/stream-adapt.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/stream-buffer.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 4
+    }
+  },
+  "src/ts/thumb-decode.ts": {
+    "complexity": {
+      "count": 3
+    },
+    "max-params": {
+      "count": 4
+    }
+  },
+  "src/ts/transcode_args.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/transcode_policy.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/ts/transcode_probe.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/unified-session.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/unified-sources.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "max-statements": {
+      "count": 1
+    }
+  },
+  "src/ts/viewer/clip-decoders.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/viewer/clip-prepare.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ts/viewer/decoder-sizing.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/viewer/viewer-core.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ts/warm-decoder.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "ui/src/lib/stageSurfaces.svelte.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "ui/src/workbench/demo.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  }
+}

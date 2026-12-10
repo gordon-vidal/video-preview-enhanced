@@ -90,12 +90,39 @@ const maxFileStatements = {
 };
 
 const DIRECTIVE = /^(eslint-disable-next-line|eslint-disable-line|eslint-disable|eslint-enable|eslint)(?:\s|$)/;
+const TRIPWIRE_RULES = Object.freeze(['complexity', 'max-depth', 'max-params', 'max-statements', 'max-nested-callbacks']);
+const TRIPWIRE_ID = 'vpe/no-inline-tripwire-override';
+const SUPPRESSIONS_FILE = 'config/eslint-suppressions.json';
+const TRIPWIRE_NAMES = TRIPWIRE_RULES.map((rule) => ({
+  rule,
+  pattern: new RegExp(`(?:^|[\\s,{])["']?${rule}["']?(?=\\s*(?:[:,}]|$))`),
+}));
 
 /**
- * Inline directives that would switch off or reconfigure the budget: any naming the rule, and blanket disables.
- * Parsed like ESLint: the `--` description is dropped before the directive keyword.
+ * @param {string} directive @param {string} rules the directive's rule list
+ * @returns {{ ruleId: string, message: string } | null}
+ */
+function overrideOf(directive, rules) {
+  if (directive.startsWith('eslint-disable') && !rules) {
+    const message = `A blanket ${directive} would also silence ${RULE_ID} and the complexity tripwires; name the rules it disables.`;
+    return { ruleId: RULE_ID, message };
+  }
+  if (rules.includes(RULE_ID)) {
+    const message = `${RULE_ID} cannot be configured or disabled inline; split the file instead (ceilings: ${RATCHET_FILE}).`;
+    return { ruleId: RULE_ID, message };
+  }
+  const named = TRIPWIRE_NAMES.filter(({ pattern }) => pattern.test(rules)).map(({ rule }) => rule);
+  if (!named.length) return null;
+  // Not the tripwire's own id: a suppression count for it would absorb a directive that silenced one real violation.
+  const fix = `extract smaller functions instead (grandfathered sites: ${SUPPRESSIONS_FILE})`;
+  return { ruleId: TRIPWIRE_ID, message: `${named.join(', ')} cannot be configured or disabled inline; ${fix}.` };
+}
+
+/**
+ * Inline directives that would switch off or reconfigure the budget or a complexity tripwire: any naming one of those
+ * rules, and blanket disables. Parsed like ESLint: the `--` description is dropped before the directive keyword.
  * @param {readonly { type: string, value: string, loc: { start: { line: number, column: number } } }[]} comments parser comments
- * @returns {{ line: number, column: number, message: string }[]} 1-based positions
+ * @returns {{ ruleId: string, line: number, column: number, message: string }[]} 1-based positions
  */
 function inlineBudgetOverrides(comments) {
   const found = [];
@@ -104,16 +131,8 @@ function inlineBudgetOverrides(comments) {
     const directive = DIRECTIVE.exec(body);
     if (!directive) continue;
     if (comment.type === 'Line' && !directive[1].endsWith('line')) continue;
-    const rules = body.slice(directive[1].length).trim();
-    const blanket = directive[1].startsWith('eslint-disable') && !rules;
-    if (!blanket && !rules.includes(RULE_ID)) continue;
-    found.push({
-      line: comment.loc.start.line,
-      column: comment.loc.start.column + 1,
-      message: blanket
-        ? `A blanket ${directive[1]} would also silence ${RULE_ID}; name the rules it disables.`
-        : `${RULE_ID} cannot be configured or disabled inline; split the file instead (ceilings: ${RATCHET_FILE}).`,
-    });
+    const override = overrideOf(directive[1], body.slice(directive[1].length).trim());
+    if (override) found.push({ ...override, line: comment.loc.start.line, column: comment.loc.start.column + 1 });
   }
   return found;
 }
@@ -145,9 +164,12 @@ const statementBudgetProcessor = {
     // An inline `rule: off` stops the rule from running at all, so its comments are re-parsed here.
     const comments = parsedComments.get(filename) ?? parseComments(text);
     parsedComments.delete(filename);
-    const overrides = inlineBudgetOverrides(comments).map((o) => ({ ruleId: RULE_ID, severity: 2, nodeType: null, ...o }));
+    const overrides = inlineBudgetOverrides(comments).map((o) => ({ severity: 2, nodeType: null, ...o }));
     return [...messageLists.flat(), ...overrides];
   },
 };
 
-module.exports = { DEFAULT_MAX, RATCHET_FILE, RULE_ID, countStatements, inlineBudgetOverrides, maxFileStatements, statementBudgetProcessor };
+module.exports = {
+  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TRIPWIRE_ID, TRIPWIRE_RULES, countStatements, inlineBudgetOverrides,
+  maxFileStatements, statementBudgetProcessor,
+};
