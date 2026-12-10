@@ -92,7 +92,9 @@ checks.
 [config/github-main-ruleset.json](../config/github-main-ruleset.json) is the repository ruleset for `main`, in the
 shape of the GitHub Rulesets REST API. It blocks deleting `main`, force-pushes and direct pushes, requires linear
 history and a pull request (no approving review, so `auto` pull requests can merge themselves), and requires the CI
-checks it lists to pass on a branch that is up to date with `main`. Its check names must match the job names in
+checks it lists to pass. It does not require the branch to be up to date with `main`
+(`strict_required_status_checks_policy: false`): strict mode made every merge force a rebase and a full CI rerun of
+every other open pull request. Its check names must match the job names in
 [.github/workflows/ci.yml](../.github/workflows/ci.yml) and [policy-gate.yml](../.github/workflows/policy-gate.yml);
 rename both together. Every required check is pinned to the GitHub Actions app (`integration_id`), so a commit status
 with the same name posted by anyone else does not satisfy it.
