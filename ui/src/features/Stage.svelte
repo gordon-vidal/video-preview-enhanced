@@ -14,7 +14,7 @@
   import { StageGestures } from '../lib/stageGestures.svelte';
   import { ringsPerTile, stageKind, unpreviewed, type StageKind } from '../lib/stageKind';
   import {
-    DOCK, GRID, GRID_SLOTS, HERO_MAX, HERO_MIN, PICTURE, offsetSeconds, type StageMenuAnchor,
+    DOCK, GRID, GRID_SLOTS, HERO_MAX, HERO_MIN, PICTURE, offsetSeconds, pictureStyle, type StageMenuAnchor,
   } from '../lib/stageLayout';
   import { CanvasSlots, observeTileSize } from '../lib/stageSurfaces.svelte';
   import { onStageWheel } from '../lib/stageWheel';
@@ -76,11 +76,8 @@
     kind === 'grid' && view.canAdd && shown.length < view.maxVideos && (GRID_SLOTS[shown.length] ?? 0) > shown.length,
   );
   const zoomed = $derived(view.picture.zoomed);
-  const pictureTransform = $derived(
-    zoomed
-      ? `scale(${zoom}) translate(${(0.5 - view.picture.cx) * 100}%, ${(0.5 - view.picture.cy) * 100}%)`
-      : undefined,
-  );
+  const pannable = $derived(view.picture.pannable);
+  const pictureCss = $derived(pictureStyle(view.picture));
   const muted = $derived(transport.current.muted);
   const soundBlocked = $derived(transport.current.audioBlocked && !transport.current.muted);
 
@@ -215,6 +212,7 @@
   style:--vpe-hero={hero}
   style:--vpe-strip={strip}
   data-zoomed={zoomed ? '' : undefined}
+  data-pannable={pannable ? '' : undefined}
   data-dropping={drop.dropping ? '' : undefined}
   data-dragging={gestures.lifted ? '' : undefined}
   {@attach reportTileSize}
@@ -246,7 +244,7 @@
       class={[
         'group/tile relative min-h-0 min-w-0',
         isHeld ? 'overflow-visible' : 'overflow-hidden',
-        lifted || gestures.panning ? 'cursor-grabbing' : zoomed ? 'cursor-grab' : comparing && kind !== 'split' && 'cursor-pointer',
+        lifted || gestures.panning ? 'cursor-grabbing' : pannable ? 'cursor-grab' : comparing && kind !== 'split' && 'cursor-pointer',
         tileClass(tile, i),
       ]}>
       {#if isHeld && !(kind === 'spotlight' && dropTarget === heroId)}
@@ -279,8 +277,9 @@
         <div
           data-canvas-slot
           {@attach canvases.slot(id)}
-          style:transform={pictureTransform}
-          class={['absolute inset-0 origin-center [&>canvas]:block [&>canvas]:size-full', picture]}
+          style={pictureCss.pan}
+          style:transform={pictureCss.transform}
+          class={['absolute inset-0 origin-center [&>canvas]:block', picture]}
         ></div>
         {#if comparing}
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}

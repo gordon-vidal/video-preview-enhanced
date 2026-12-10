@@ -4,6 +4,38 @@
 (function (root) {
   const Sess = typeof module === 'object' && module.exports ? require('./dist/session-core') : root.VpeSession;
   const fmtClock = /** @type {(t: number) => string} */ (Sess.formatClock);
+  const BAR = '[data-player-bar]';
+  /** @type {Readonly<Record<string, string>>} */
+  const SVELTE_CONTROLS = Object.freeze({
+    stage: 'main[aria-label="Video"]',
+    cells: '[data-stage]',
+    bar: BAR,
+    seek: '[role="slider"][aria-label="Seek"]',
+    tip: '[data-seek-preview]',
+    abMarks: '[data-seek-ab], [data-seek-a], [data-seek-b]',
+    play: `${BAR} [data-testid="play"]`,
+    prev: `${BAR} [data-testid="prev"]`,
+    next: `${BAR} [data-testid="next"]`,
+    mute: `${BAR} [data-testid="mute"]`,
+    volume: `${BAR} [role="slider"][aria-label="Volume level"], ${BAR} button[aria-label="Volume"]`,
+    time: `${BAR} [data-timecode]`,
+    tracks: `${BAR} button[aria-label="Subtitles"]`,
+    rate: `${BAR} [data-opt="speed"] button[aria-label="Playback speed"]`,
+    rateReset: `${BAR} [data-opt="speed"] button[aria-label="Reset speed to 1×"]`,
+    cog: `${BAR} button[aria-label="Settings"]`,
+    full: `${BAR} [data-opt="full"] button`,
+    picBtn: `${BAR} [data-picture-chip]`,
+    cmpBtn: `${BAR} [data-active-tool="compare"]`,
+    toast: '[data-toast]',
+    live: '[data-testid="toast-live"]',
+    ctxmenu: '[data-stage] [role="menu"]',
+    menu: '[data-stage] [role="menu"]',
+  });
+  const SVELTE_PORTALED = Object.freeze({
+    panel: '[data-popover-content]',
+    sheet: '[data-shortcuts]',
+    speedSlider: '[role="slider"][aria-label="Playback speed slider"]',
+  });
   // checkJs: start
   /** @param {any} env */
   function create(env) {
@@ -12,13 +44,13 @@
       getUi, getAdapter, isDisposed, scheduleTick, grabExact, exactKeyOf, exactUsable,
     } = env;
 
-    /** The Svelte player's own element for a legacy id the probes read: the stage region the picture and the seek bar sit in. */
     function svelteElOf(/** @type {string} */ id) {
       const root = doc.getElementById('vpe-svelte');
       if (!root || typeof root.querySelector !== 'function') return null;
-      if (id === 'stage') return root.querySelector('main[aria-label="Video"]');
-      if (id === 'seek') return root.querySelector('[role="slider"][aria-label="Seek"]');
-      return null;
+      if (id === 'panel') return root.querySelector('[data-vpe-panel]') || doc.querySelector(SVELTE_PORTALED.panel);
+      if (Object.prototype.hasOwnProperty.call(SVELTE_PORTALED, id)) return doc.querySelector(SVELTE_PORTALED[id]);
+      const sel = Object.prototype.hasOwnProperty.call(SVELTE_CONTROLS, id) ? SVELTE_CONTROLS[id] : null;
+      return sel ? root.querySelector(sel) : null;
     }
 
     /** @param {string} id */
@@ -27,7 +59,7 @@
       if (e) return e;
       const none = () => null;
       return {
-        id, hidden: true, disabled: false, textContent: '', innerText: '', value: '0', max: '0', min: '0', title: '',
+        id, standIn: true, hidden: true, disabled: false, textContent: '', innerText: '', value: '0', max: '0', min: '0', title: '',
         style: {}, dataset: {}, children: [], className: '', offsetWidth: 0, offsetHeight: 0,
         classList: { contains: () => false, add() {}, remove() {}, toggle() {} },
         getAttribute: none, hasAttribute: () => false, setAttribute() {}, querySelector: none, querySelectorAll: () => [],
@@ -421,6 +453,6 @@
   }
 
   // checkJs: end
-  if (typeof module === 'object' && module.exports) module.exports = { create };
+  if (typeof module === 'object' && module.exports) module.exports = { create, SVELTE_CONTROLS, SVELTE_PORTALED };
   else root.VpePlayerToolHosts = { create };
 })(/** @type {any} */ (globalThis));

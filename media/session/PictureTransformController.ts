@@ -21,7 +21,9 @@ export class PictureTransformController {
     this.transform = signal(fresh(initialMode));
     this.view = computed(() => {
       const t = this.transform.value;
-      return Object.freeze({ mode: t.mode, zoom: t.zoom, cx: t.cx, cy: t.cy, zoomed: isZoomed(t) });
+      const zoomed = isZoomed(t);
+      const pannable = zoomed || this.overflows(t, this.viewport.value, this.source.value);
+      return Object.freeze({ mode: t.mode, zoom: t.zoom, cx: t.cx, cy: t.cy, zoomed, pannable });
     });
   }
 
@@ -79,6 +81,14 @@ export class PictureTransformController {
   private geometry(): PictureGeometry {
     const source = this.sourceOverride ?? this.source.peek();
     return { drawn: source, source, viewport: this.viewport.peek(), dpr: this.dpr };
+  }
+
+  /** 100 % larger than the area pans too; Fill's crop stays centred. */
+  private overflows(t: Transform, viewport: Size, source: Size): boolean {
+    if (t.mode !== 'actual') return false;
+    const src = this.sourceOverride ?? source;
+    const b = baseSize('actual', { drawn: src, source: src, viewport, dpr: this.dpr });
+    return b.w * t.zoom > viewport.w + 0.5 || b.h * t.zoom > viewport.h + 0.5;
   }
 
   private clamped(t: Transform): Transform {

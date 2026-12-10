@@ -18,10 +18,11 @@ import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, Session, ViewParts,
-  VisibilityApi, WorkspaceState,
+  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, ProbeContextMenu, ProbeControls,
+  Session, ViewParts, VisibilityApi, WorkspaceState,
 } from './types';
 import type { PageToHost } from '../wire/pageToHost';
+import { SessionProbeControls, StageProbeContextMenu } from './ProbeAdapters';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
 import { WorkspaceModel } from './WorkspaceModel';
@@ -79,7 +80,6 @@ const storedScalar = (v: unknown): StoredValue =>
 
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
-const PICTURE_MODES = ['fit', 'fill', 'stretch', 'actual'] as const;
 const ZOOM_STEP = 1.25;
 /** media/player-engine-adapter.js snapshot(): PNG bytes in `{ data }`, the bytes themselves, or a promise of either. */
 type Still = Picture | { readonly data: Picture } | null;
@@ -147,6 +147,8 @@ export class SveltePageView implements PageViewApi {
 
   constructor(private readonly d: SveltePageViewDeps) {
     const { doc, platform, session, sessionApi: Sess, ui: UI, cfg } = d;
+    this.probeControls = new SessionProbeControls(session);
+    this.probeMenu = new StageProbeContextMenu(doc, d.win);
     const saved = platform.state.load();
     const shared = Sess.sharedPrefsOf(saved);
     const init = (cfg.prefs || {}) as { [k: string]: unknown };
@@ -165,8 +167,7 @@ export class SveltePageView implements PageViewApi {
     this.ctrlJump = signal(this.jumps.ctrl);
     this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
-    const keptOnEnd = saved['onEnd'];
-    const onEnd = keptOnEnd === 'off' || keptOnEnd === 'loop' || keptOnEnd === 'next' ? keptOnEnd : typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off';
+    const onEnd = (['off', 'loop', 'next'] as const).find((m) => m === saved['onEnd']) ?? (typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off');
 
     this.notices = session.notices.open({ dismissals: saved['dismissals'], onDismiss: () => this.persist() });
     this.cleanups.push(() => this.notices.dispose());
@@ -351,6 +352,10 @@ export class SveltePageView implements PageViewApi {
     if (typeof fn !== 'function') throw new Error(`svelte page: unknown action ${name}`);
     return fn(...args);
   }
+
+  readonly probeControls: ProbeControls;
+
+  readonly probeMenu: ProbeContextMenu;
 
   /** The Svelte player's controls: built once, on the first ask, and refreshed with each landing. */
   svelteSources(lend: { readonly audio?: AudioTrackSource | null } = {}): SvelteSources {
@@ -769,11 +774,7 @@ export class SveltePageView implements PageViewApi {
       this.d.platform.files.copyText(text);
       this.toast(`Copied ${text}`);
     },
-    cyclePicture: (): void => {
-      const t = this.tab();
-      const next = t.zoom !== 1 ? 'fit' : PICTURE_MODES[(PICTURE_MODES.findIndex((m) => m === t.picMode) + 1) % PICTURE_MODES.length] || 'fit';
-      this.bridge.run([{ type: 'setPicture', mode: next }]);
-    },
+    cyclePicture: (): void => this.bridge.run([{ type: 'cyclePicture' }]),
     plus: (): void => this.zoomOrNudge(1),
     minus: (): void => this.zoomOrNudge(-1),
     cc: (): boolean => {

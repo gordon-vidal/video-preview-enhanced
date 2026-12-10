@@ -938,4 +938,28 @@ module.exports.tests = [
         { message: 'the second tab opening with the 10 s step' });
     },
   },
+  {
+    name: 'the layer 4 test probes read the Svelte controls: names, the open panel, no stand-ins',
+    clip: CLIP,
+    debug: true,
+    async run(t) {
+      let seq = 1000;
+      const ask = async (action) => {
+        const head = `${action} {"id":${++seq}`;
+        t.panel.post({ type: 'debug', action, id: seq });
+        const m = await t.waitFor(() => t.panel.received.find((x) => x && x.type === 'log' && String(x.msg).startsWith(head)), { message: `the ${action} probe` });
+        return JSON.parse(m.msg.slice(action.length + 1));
+      };
+      const a = await ask('a11y');
+      t.assert(a.missing.length === 0, `the a11y probe read stand-ins for ${a.missing}`);
+      for (const k of ['play', 'prev', 'next', 'seek', 'time', 'cog', 'stage']) t.assert(a.controls[k] && a.controls[k]['aria-label'], `${k}: ${JSON.stringify(a.controls[k])}`);
+      t.assert(a.live && a.live.role === 'status' && a.live.polite === 'polite', `live region ${JSON.stringify(a.live)}`);
+      const s0 = await ask('state');
+      t.assert(s0.missing.length === 0 && s0.panel === null, `state: missing ${s0.missing}, panel ${JSON.stringify(s0.panel)}`);
+      await wake(t);
+      await t.page.locator('[data-player-bar]').getByRole('button', { name: 'Settings', exact: true }).click();
+      const s = await t.waitFor(async () => { const x = await ask('state'); return x.panel ? x : null; }, { message: 'the open panel in the state probe' });
+      t.assert(s.panel.view === 'settings' && s.panel.label === 'Player settings' && s.bar.settingsPressed === 'true', `panel ${JSON.stringify(s.panel)}, bar ${JSON.stringify(s.bar)}`);
+    },
+  },
 ];

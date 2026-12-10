@@ -1,4 +1,4 @@
-import type { ClipId, DockSide, PictureMode, TileView } from './session';
+import type { ClipId, DockSide, LayoutView, PictureMode, TileView } from './session';
 
 /** Cells per Grid layout, so a spare cell can offer "Add video". */
 export const GRID_SLOTS: Readonly<Record<number, number>> = { 2: 2, 3: 4, 4: 4, 5: 6, 6: 6, 7: 9, 8: 9, 9: 9 };
@@ -34,11 +34,24 @@ export const DOCK = {
 } as const;
 
 export const PICTURE: Readonly<Record<PictureMode, string>> = {
-  fit: '[&>canvas]:object-contain',
-  fill: '[&>canvas]:object-cover',
-  stretch: '[&>canvas]:object-fill',
-  actual: '[&>canvas]:object-none',
+  fit: '[&>canvas]:size-full [&>canvas]:object-contain',
+  fill: '[&>canvas]:size-full [&>canvas]:object-cover',
+  stretch: '[&>canvas]:size-full [&>canvas]:object-fill',
+  actual: [
+    '[&>canvas]:object-none [&>canvas]:absolute [&>canvas]:top-1/2 [&>canvas]:left-1/2 [&>canvas]:size-auto',
+    '[&>canvas]:max-w-none [&>canvas]:max-h-none',
+    '[&>canvas]:[translate:calc(var(--vpe-pan-x,0%)_-_50%)_calc(var(--vpe-pan-y,0%)_-_50%)]',
+  ].join(' '),
 };
+
+export function pictureStyle(p: LayoutView['picture']): { transform: string | undefined; pan: string | undefined } {
+  const shift = (c: number): string => `${(0.5 - c) * 100}%`;
+  const actual = p.mode === 'actual';
+  return {
+    transform: !p.zoomed ? undefined : actual ? `scale(${p.zoom})` : `scale(${p.zoom}) translate(${shift(p.cx)}, ${shift(p.cy)})`,
+    pan: actual ? `--vpe-pan-x: ${shift(p.cx)}; --vpe-pan-y: ${shift(p.cy)}` : undefined,
+  };
+}
 
 export const HERO_MIN = 0.1;
 export const HERO_MAX = 0.9;

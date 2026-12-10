@@ -152,8 +152,19 @@
         return true;
       },
     });
-    const safe = (/** @type {any} */ o, /** @type {string} */ k, /** @type {any} */ dflt) => (/** @type {any[]} */ ...a) => {
-      try { return o && typeof o[k] === 'function' ? o[k](...a) : dflt; } catch { return dflt; }
+    /** The page view's probe adapter (media/page/types.ts ProbeControls, ProbeContextMenu), read late: a missing one throws. */
+    const port = (/** @type {'probeControls' | 'probeMenu'} */ name) => {
+      const o = ux() && ux()[name];
+      if (!o) throw new Error(`the page view has no ${name} adapter`);
+      return o;
+    };
+    const controlsPort = {
+      view: () => port('probeControls').view(), sheetOpen: () => port('probeControls').sheetOpen(),
+      show: (/** @type {string} */ v) => port('probeControls').show(v), closeAll: () => port('probeControls').closeAll(),
+    };
+    const ctxMenuPort = {
+      open: (/** @type {number} */ x, /** @type {number} */ y) => port('probeMenu').open(x, y),
+      close: () => port('probeMenu').close(), snapshot: () => port('probeMenu').snapshot(),
     };
 
     // With 2+ tiles the Compare probe answers instead: one handler per message.
@@ -208,14 +219,8 @@
           overlay: elOf('overlay'), message: elOf('message'), hint: elOf('hint'),
           actionBtn: elOf('action'), dropHint: elOf('dropHint'), compareBackdrop: elOf('compareBackdrop'),
           ui: uiEls,
-          controls: {
-            view: safe(ux().controls, 'view', null), sheetOpen: safe(ux().controls, 'sheetOpen', false),
-            show: safe(ux().controls, 'show', undefined), closeAll: safe(ux().controls, 'closeAll', undefined),
-          },
-          ctxMenu: {
-            open: safe(ux().ctxMenu, 'open', undefined), close: safe(ux().ctxMenu, 'close', undefined),
-            snapshot: safe(ux().ctxMenu, 'snapshot', null),
-          },
+          controls: controlsPort,
+          ctxMenu: ctxMenuPort,
           insp: {
             picture: () => { const t = tabNow(); return { mode: t.picMode, zoom: t.zoom, panX: t.panX, panY: t.panY }; },
             zoomedSize: () => null,
@@ -229,8 +234,7 @@
             debugPixels: H && typeof H.debugPixels === 'function' ? H.debugPixels : () => Promise.reject(new Error('no VpeHdr on this page')),
             probe: H && typeof H.probe === 'function' ? H.probe : () => Promise.reject(new Error('no VpeHdr on this page')),
           },
-          // Read late: the controller may replace the object holding its A-B marks.
-          ab: { presentationRange: () => safe(ux().ab, 'presentationRange', null)() },
+          ab: { presentationRange: () => ((prefsNow() || {}).abRange || null) },
           frameText: typeof T.frameText === 'function' ? T.frameText : (/** @type {number} */ f, /** @type {number} */ n) => `${f + 1} / ${n}`,
           step: stepBy,
           setRate: setRateTo,
@@ -281,8 +285,7 @@
                 const dpr = (win && Number(win.devicePixelRatio) > 0) ? Number(win.devicePixelRatio) : 1;
                 return r && r.w > 0 ? Math.round((r.w * dpr / natW) * 100) : null;
               })(),
-              seekDragging: !!(getUi() && typeof /** @type {any} */ (getUi()).dragState === 'function' && /** @type {any} */ (getUi()).dragState().seek),
-              volumeDragging: !!(getUi() && typeof /** @type {any} */ (getUi()).dragState === 'function' && /** @type {any} */ (getUi()).dragState().volume),
+              seekDragging: !!(elOf('seek').hasAttribute && elOf('seek').hasAttribute('data-scrubbing')),
             };
           },
         });
@@ -365,9 +368,8 @@
         const r = engine.pictureRect(cid, box.w, box.h, tab.picMode, tab.zoom, tab.panX, tab.panY);
         return r && r.w > 0 ? { x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h } : { ...box };
       };
-      const tileEls = () => Array.from(cellsEl.children || []).filter((/** @type {any} */ d) => d.classList && d.classList.contains('cell'));
-      const groups = () => (typeof CD.cellGroups === 'function' ? CD.cellGroups(cellsEl.children)
-        : tileEls().map((/** @type {any} */ d) => [d]));
+      const tileEls = () => (typeof CD.stageCells === 'function' ? CD.stageCells(doc.getElementById('vpe-svelte')) : []);
+      const groups = () => tileEls().map((/** @type {any} */ d) => [d]);
       const cells = () => {
         const o = cellsEl.getBoundingClientRect();
         const tab = t();
@@ -386,8 +388,8 @@
         return groups().map(([/** @type {any} */ d]) => {
           const r = d.getBoundingClientRect();
           const box = { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
-          const add = !!(d.classList && d.classList.contains('add'));
-          const i = add ? -1 : tab.tiles.indexOf(d.dataset && d.dataset.clip);
+          const add = !!(d.hasAttribute && d.hasAttribute('data-add-cell'));
+          const i = add ? -1 : tab.tiles.indexOf(d.dataset && d.dataset.tile);
           const full = add || i < 0 ? { ...box } : picRectFor(tab.tiles[i], box);
           const x0 = Math.max(box.x, full.x), y0 = Math.max(box.y, full.y);
           const x1 = Math.min(box.x + box.w, full.x + full.w), y1 = Math.min(box.y + box.h, full.y + full.h);
@@ -401,10 +403,7 @@
           log, N: n, maxTiles: () => t().maxVideos,
           Grid: Grid && typeof Grid.gridFor === 'function' ? Grid : { gridFor: () => ({ cols: n, rows: 1 }) },
           st, canvas: liveCanvas, stage: elOf('stage'), cellsEl, ui: uiEls,
-          controls: {
-            show: safe(ux().controls, 'show', undefined), closeAll: safe(ux().controls, 'closeAll', undefined),
-            view: safe(ux().controls, 'view', null),
-          },
+          controls: controlsPort,
           scanner,
           $: (/** @type {string} */ id) => doc.getElementById(id),
           getState: () => ({
@@ -419,8 +418,7 @@
             const tab = t();
             const id = tileId(i);
             const split = tab.layout === 'split' && tab.tiles.length === 2;
-            const el = tileEls().find((/** @type {any} */ d) => (split
-              ? d.classList && d.classList.contains('split') : d.dataset && d.dataset.clip === id));
+            const el = tileEls().find((/** @type {any} */ d) => d.dataset && d.dataset.tile === (split ? tab.tiles[0] : id));
             if (!el) return;
             const r = el.getBoundingClientRect();
             const s = Math.max(0, Math.min(1, Number(tab.split) || 0.5));

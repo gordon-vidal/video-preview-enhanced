@@ -1,20 +1,16 @@
 'use strict';
-// Picture size in a real VS Code: the bar button (icon, tooltip and
-// label name the mode and the next one), Z cycling Fit, Fill, Stretch, 100 %, zoomed in Z going back to Fit,
-// the ⚙ Picture size page (modes, zoom row), a drag that moves pans while a click still plays / pauses,
-// compare (one mode and one zoom / pan for every tile), and native ffmpeg frames sized to Fill and 100 %.
-// Read through the VPE_LOG test hook: the player's `state` probe (picture, canvasRect, stageClass) and
-// compare's `compare ui` line (picture.tiles).
+// Picture size in a real VS Code: Z cycling Fit, Fill, Stretch, 100 % with a toast and the bar's picture chip
+// (shown outside Fit, a click returns to Fit), zoomed in Z going back to Fit, the Settings Picture and Zoom rows,
+// a drag that pans a 100 % picture larger than the area or a zoomed one while a click still plays / pauses, compare
+// (one mode and one zoom / pan for every tile), and native ffmpeg frames sized to Fill and 100 %.
+// Read through the VPE_LOG test hook: the player's `state` probe (picture, canvasRect) and compare's
+// `compare ui` line (picture.tiles).
 const path = require('path');
 const lib = require('../lib');
 
 const CLIP = 'h264_aac_anim_1080p.mp4'; // 1920x1080, 16:9
 const CLIP_B = 'vp9_opus_anim_1080p.webm';
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
-const toastAtTopCenter = (toast, stage) => toast && toast[2] > 0
-  && near(toast[0] + toast[2] / 2, stage[0] + stage[2] / 2, 1)
-  && toast[1] >= stage[1] && toast[1] - stage[1] <= 40 && toast[1] + toast[3] <= stage[1] + stage[3];
-
 /**
  * The player's picture-size waits: reads `state` until pred(state) holds (bounded) and returns the last state either
  * way, so the assertion below names what was wrong instead of a timeout. `pred` is the layout the action must have
@@ -39,44 +35,41 @@ module.exports = [{
       P.pause();
       P.act({ action: 'stageSize', w: AREA[0], h: AREA[1] });
       const pic = (pred) => picWait(P, pred)();
-      const click = async (sel, text) => { await P.ask('click', text ? { sel, text } : { sel }); };
       // What each mode looks like in AREA (the layout the action must have produced).
-      const fitOk = (s) => s.picture.mode === 'fit' && s.picture.zoom === 1 && s.stageClass === 'fit' && near(s.canvasRect[2], AREA[0], 2);
+      const fitOk = (s) => s.picture.mode === 'fit' && s.picture.zoom === 1 && s.picture.chip === null && near(s.canvasRect[2], AREA[0], 2);
       const fillOk = (s) => s.picture.mode === 'fill' && s.canvasRect[3] >= AREA[1] - 2;
       const stretchOk = (s) => s.picture.mode === 'stretch' && near(s.canvasRect[2], AREA[0], 2) && near(s.canvasRect[3], AREA[1], 2);
       const actualOk = (s) => s.picture.mode === 'actual' && near(s.canvasRect[2], 1920 / s.dpr, 2);
       const modeOk = { fit: fitOk, fill: fillOk, stretch: stretchOk, actual: actualOk };
 
-      await R.run('player/button', async (ok) => {
-        let s = await pic((x) => near(x.canvasRect[2], AREA[0], 2) && x.picture.btnMode === 'fit');
-        ok(s.picture.mode === 'fit' && s.picture.btnMode === 'fit' && s.stageClass === 'fit', `starts in Fit: ${JSON.stringify(s.picture)} ${s.stageClass}`);
-        ok(s.picture.btnLabel === 'Picture size: Fit. Next: Fill', `label: ${s.picture.btnLabel}`);
+      await R.run('player/chip', async (ok) => {
+        let s = await pic((x) => near(x.canvasRect[2], AREA[0], 2) && x.picture.mode === 'fit');
+        ok(s.picture.mode === 'fit' && s.picture.chip === null, `starts in Fit without a picture chip: ${JSON.stringify(s.picture)}`);
         const [, , w, hh] = s.canvasRect;
         ok(near(w, AREA[0], 2) && near(hh, AREA[0] * 9 / 16, 2) && hh < AREA[1] - 100, `Fit shows the whole picture with bars: ${s.canvasRect}`);
 
-        await click('#picBtn');
-        s = await pic(fillOk);
-        ok(s.picture.mode === 'fill' && s.picture.btnLabel === 'Picture size: Fill. Next: Stretch', `Fill: ${JSON.stringify(s.picture)}`);
-        ok(/^Fill \(\d+%\)$/.test(s.toast) && toastAtTopCenter(s.toastRect, s.stageRect), `Fill toast at the top centre: "${s.toast}", ${s.toastRect}`);
+        P.key('z');
+        s = await pic((x) => fillOk(x) && x.toast === 'Fill');
+        ok(s.picture.mode === 'fill' && s.picture.chip === 'Fill' && s.picture.chipLabel === 'Picture Fill (click to return to Fit)', `Fill: ${JSON.stringify(s.picture)}`);
+        ok(s.toast === 'Fill', `Z toasts the mode: "${s.toast}"`);
         const r = s.canvasRect;
         ok(r[3] >= AREA[1] - 2 && r[2] > AREA[0] + 100 && near(r[2] / r[3], 16 / 9, 0.02), `Fill covers the area, shape kept, edges cropped: ${r}`);
 
-        await click('#picBtn');
+        P.key('z');
         s = await pic(stretchOk);
-        ok(s.picture.mode === 'stretch' && s.picture.btnMode === 'stretch', `Stretch: ${JSON.stringify(s.picture)}`);
-        ok(/^Stretch \(\d+%\)$/.test(s.toast), `Stretch replaces the Fill toast: "${s.toast}"`);
+        ok(s.picture.mode === 'stretch' && s.picture.chip === 'Stretch', `Stretch: ${JSON.stringify(s.picture)}`);
         ok(near(s.canvasRect[2], AREA[0], 2) && near(s.canvasRect[3], AREA[1], 2), `Stretch fills the area exactly: ${s.canvasRect}`);
 
-        await click('#picBtn');
+        P.key('z');
         s = await pic(actualOk);
         const k = 1 / s.dpr;
-        ok(s.picture.mode === 'actual' && s.picture.btnLabel === 'Picture size: 100%. Next: Fit', `100 %: ${JSON.stringify(s.picture)}`);
+        ok(s.picture.mode === 'actual' && s.picture.chip === '100%', `100 %: ${JSON.stringify(s.picture)}`);
         ok(near(s.canvasRect[2], 1920 * k, 2) && near(s.canvasRect[3], 1080 * k, 2), `100 % is one video pixel per device pixel: ${s.canvasRect} at ratio ${s.dpr}`);
         ok(s.picture.pct === 100, `100 % reads 100: ${s.picture.pct}`);
 
-        await click('#picBtn');
+        await P.ask('click', { target: 'picBtn' });
         s = await pic(fitOk);
-        ok(s.picture.mode === 'fit' && s.stageClass === 'fit', `back to Fit: ${JSON.stringify(s.picture)} ${s.stageClass}`);
+        ok(fitOk(s), `the chip goes back to Fit and hides: ${JSON.stringify(s.picture)}`);
       });
 
       await R.run('player/z-cycle', async (ok) => {
@@ -88,10 +81,10 @@ module.exports = [{
         P.key('z'); await pic(fillOk); // Fill
         P.key('+');
         let s = await pic((x) => x.picture.mode === 'fill' && x.picture.zoom > 1);
-        ok(s.picture.mode === 'fill' && s.picture.zoom > 1, `+ zooms in: ${JSON.stringify(s.picture)}`);
+        ok(s.picture.mode === 'fill' && s.picture.zoom > 1 && /^\d+%$/.test(s.picture.chip || ''), `+ zooms in and the chip shows the zoom: ${JSON.stringify(s.picture)}`);
         P.key('z');
         s = await pic(fitOk);
-        ok(s.picture.mode === 'fit' && s.picture.zoom === 1 && s.stageClass === 'fit', `Z when zoomed: back to Fit: ${JSON.stringify(s.picture)} ${s.stageClass}`);
+        ok(fitOk(s), `Z when zoomed: back to Fit: ${JSON.stringify(s.picture)}`);
         P.key('-');
         await lib.sleep(450); // a negative window: zoom must stay 1 (nothing changes to wait for)
         s = await P.state();
@@ -111,19 +104,35 @@ module.exports = [{
       });
 
       await R.run('player/drag-pans', async (ok) => {
-        P.key('z'); P.key('z'); P.key('z'); // 100 %
-        let s = await pic(actualOk);
-        ok(s.picture.mode === 'actual', `100 %: ${s.picture.mode}`);
-        const r0 = s.canvasRect;
-        ok(r0[2] > AREA[0], `the 100 % picture is larger than the area: ${r0}`);
-        const playing0 = s.playing;
+        let s = await P.state();
         const x = s.stageRect[0] + s.stageRect[2] / 2, y = s.stageRect[1] + s.stageRect[3] / 2;
-        P.dom('pointerdown', x, y); P.dom('pointermove', x - 50, y - 30); P.dom('pointermove', x - 120, y - 70); P.dom('pointerup', x - 120, y - 70);
-        P.dom('click', x - 120, y - 70);
-        s = await pic((q) => Math.abs(q.canvasRect[0] - r0[0]) > 40 || Math.abs(q.canvasRect[1] - r0[1]) > 30);
-        ok(Math.abs(s.canvasRect[0] - r0[0]) > 40 || Math.abs(s.canvasRect[1] - r0[1]) > 30, `the drag moved the picture: ${r0} -> ${s.canvasRect}`);
-        ok(s.playing === playing0, `a drag does not play or pause (${playing0} -> ${s.playing})`);
-        // A click without movement still toggles play / pause (after the 300 ms pan-click guard expires).
+        const drag = async (what) => {
+          const r0 = (await P.state()).canvasRect;
+          const playing0 = s.playing;
+          P.dom('pointerdown', x, y); P.dom('pointermove', x - 50, y - 30); P.dom('pointermove', x - 120, y - 70); P.dom('pointerup', x - 120, y - 70);
+          P.dom('click', x - 120, y - 70);
+          s = await pic((q) => Math.abs(q.canvasRect[0] - r0[0]) > 40 || Math.abs(q.canvasRect[1] - r0[1]) > 30);
+          ok(Math.abs(s.canvasRect[0] - r0[0]) > 40 || Math.abs(s.canvasRect[1] - r0[1]) > 30, `${what}: the drag moved the picture: ${r0} -> ${s.canvasRect}`);
+          ok(s.playing === playing0, `${what}: a drag does not play or pause (${playing0} -> ${s.playing})`);
+        };
+
+        P.key('z'); P.key('z'); P.key('z'); // 100 %
+        s = await pic(actualOk);
+        ok(s.picture.mode === 'actual' && s.picture.zoom === 1, `100 %: ${JSON.stringify(s.picture)}`);
+        ok(s.canvasRect[2] > AREA[0], `the 100 % picture is larger than the area: ${s.canvasRect}`);
+        await drag('100 %');
+        P.key('z');
+        await pic(fitOk);
+
+        P.key('z'); // Fill
+        await pic(fillOk);
+        P.key('+'); P.key('+');
+        s = await pic((q) => q.picture.mode === 'fill' && q.picture.zoom > 1.2);
+        ok(s.picture.zoom > 1.2, `zoomed in: ${JSON.stringify(s.picture)}`);
+        await drag('zoomed Fill');
+
+        // A click without movement still toggles play / pause.
+        const playing0 = s.playing;
         await lib.sleep(350);
         P.dom('pointerdown', x, y); P.dom('pointerup', x, y); P.dom('click', x, y);
         s = await pic((q) => q.playing !== playing0);
@@ -133,26 +142,30 @@ module.exports = [{
         await pic((q) => !q.playing && fitOk(q));
       });
 
-      await R.run('player/panel-page', async (ok) => {
-        await click('#cog');
-        let s = await pic((x) => x.panel && x.panel.view === 'main');
-        ok(/Picture size/.test(s.panel.text) && /Fit/.test(s.panel.text), `⚙ has a Picture size row with the mode: ${s.panel.text}`);
-        await P.ask('click', { sel: 'button.row', text: 'Picture size' });
-        s = await pic((x) => x.panel && /Zoom/.test(x.panel.text) && /Stretch/.test(x.panel.text));
-        ok(s.panel.text.includes('Fit') && s.panel.text.includes('Fill') && s.panel.text.includes('Stretch') && s.panel.text.includes('100%') && s.panel.text.includes('Zoom'), `the page lists the modes and Zoom: ${s.panel.text}`);
-        ok(s.panel.rows.filter((r) => r.checked !== null).length === 4 && s.panel.rows.find((r) => r.checked === 'true').label.includes('Fit'), `four radio rows, Fit checked: ${JSON.stringify(s.panel.rows)}`);
-        await P.ask('click', { sel: '[role=radio]', text: 'Fill' });
+      await R.run('player/settings-picture', async (ok) => {
+        const press = async (o) => { // retried until actionable: the panel fades in
+          let r = null;
+          for (let i = 0; i < 30 && !(r && r.found); i++) { r = await P.ask('click', o); if (!r.found) await lib.sleep(100); }
+          ok(r && r.found, `click ${JSON.stringify(o)}: ${JSON.stringify(r)}`);
+        };
+        P.act({ action: 'stageSize' }); // the panel sits at the page's edge: a 1000x800 stage can push it out of the hidden window
+        await press({ target: 'cog' });
+        let s = await pic((x) => x.panel && x.panel.view === 'settings');
+        const seg = (q) => q.panel.rows.filter((r) => ['Fit', 'Fill', 'Stretch', 'Actual'].includes(r.label));
+        ok(seg(s).length === 4 && seg(s).find((r) => r.state === 'on').label === 'Fit', `Picture row: four segments, Fit on: ${JSON.stringify(seg(s))}`);
+        ok(/Zoom/.test(s.panel.text) && /100%/.test(s.panel.text), `the Zoom row shows 100%: ${s.panel.text}`);
+        await press({ sel: '[data-vpe-panel] button', text: 'Fill' });
         s = await pic((x) => x.picture.mode === 'fill');
-        ok(s.picture.mode === 'fill', `Fill picked in the panel: ${s.picture.mode}`);
-        await P.ask('click', { sel: 'button.chip', text: '+' });
-        s = await pic((x) => x.picture.zoom > 1 && x.panel && /Zoom.*1\d\d%/.test(x.panel.text));
-        ok(s.picture.zoom > 1 && /Zoom.*1\d\d%/.test(s.panel.text), `+ in the zoom row zooms and shows it: ${JSON.stringify(s.picture)} | ${s.panel.text}`);
-        await P.ask('click', { sel: 'button.chip', text: 'Reset' });
+        ok(s.picture.mode === 'fill', `Fill picked in Settings: ${s.picture.mode}`);
+        await press({ sel: '[data-vpe-panel] button[aria-label="Zoom in"]' });
+        s = await pic((x) => x.picture.zoom > 1 && x.panel && /1\d\d%/.test(x.panel.text));
+        ok(s.picture.zoom > 1 && /1\d\d%/.test(s.panel.text), `Zoom in zooms and shows it: ${JSON.stringify(s.picture)} | ${s.panel.text}`);
+        await press({ sel: '[data-vpe-panel] button', text: 'Reset' });
         s = await pic((x) => x.picture.zoom === 1 && x.picture.mode === 'fill');
         ok(s.picture.zoom === 1 && s.picture.mode === 'fill', `Reset puts the zoom back, the mode stays: ${JSON.stringify(s.picture)}`);
-        await P.ask('click', { sel: '[role=radio]', text: 'Fit' });
+        await press({ sel: '[data-vpe-panel] button', text: 'Fit' });
         await pic((x) => x.picture.mode === 'fit');
-        await click('#cog');
+        await press({ target: 'cog' });
         await pic((x) => !x.panel);
       });
 
@@ -168,7 +181,7 @@ module.exports = [{
       const from = vs.mark();
       act({ action: 'ui', id, delay });
       const line = await vs.waitLog(new RegExp(`webview: compare ui \\{"id":${id},`), { from, timeout: 10000 });
-      return JSON.parse(/webview: compare ui (\{.*\})/.exec(line)[1]);
+      return lib.probeReply(line, 'compare ui');
     };
     // Reads compare's ui until pred(u) holds (bounded) and returns the last one either way: the assertion names the miss.
     const ui = async (pred, timeout = 6000) => {
@@ -196,24 +209,23 @@ module.exports = [{
 
       ok = R.t('compare/button-and-mode');
       let u = await ui((x) => near(x.stage[2], 1000, 2) && near(x.stage[3], 600, 2) && fitU(x));
-      ok(u.picture.mode === 'fit' && u.picture.btnLabel === 'Picture size: Fit. Next: Fill' && u.bar.ids.includes('picBtn'), `starts in Fit with the button: ${JSON.stringify({ ...u.picture, tiles: undefined })} ${u.bar.ids}`);
+      ok(u.picture.mode === 'fit' && u.picture.chip === null, `starts in Fit without a picture chip: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
       ok(u.picture.factor === 1, `Fit asks for the plain frame size: factor ${u.picture.factor}`);
-      await click({ sel: '#picBtn' });
-      u = await ui((x) => fillU(x) && /^Fill \(\d+%\)$/.test(x.toast) && /^Fill \(\d+%\)$/.test(x.live) && x.picture.factor >= 1);
-      ok(u.picture.mode === 'fill' && u.picture.factor >= 1, `button: Fill for both tiles: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
-      ok(/^Fill \(\d+%\)$/.test(u.toast) && /^Fill \(\d+%\)$/.test(u.live) && toastAtTopCenter(u.toastRect, u.stage),
-        `Fill toast at the top centre and in the live region: "${u.toast}", "${u.live}", ${u.toastRect}`);
+      act({ action: 'key', key: 'z' });
+      u = await ui((x) => fillU(x) && x.picture.factor >= 1 && x.toast === 'Fill' && x.live === 'Fill');
+      ok(u.picture.mode === 'fill' && u.picture.chip === 'Fill' && u.picture.factor >= 1, `Z: Fill for both tiles: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
+      ok(u.toast === 'Fill' && u.live === 'Fill', `Z toasts Fill and says it in the live region: "${u.toast}", "${u.live}"`);
       ok(u.picture.tiles.length === 2 && u.picture.tiles.every((t) => t.full[2] >= t.box[2] - 1 && t.full[3] >= t.box[3] - 1), `every tile fills its cell: ${JSON.stringify(u.picture.tiles)}`);
       act({ action: 'key', key: 'z' });
       u = await ui((x) => x.picture.mode === 'stretch' && x.picture.tiles.every((t) => near(t.full[2], t.box[2], 1) && near(t.full[3], t.box[3], 1)));
       ok(u.picture.mode === 'stretch' && u.picture.tiles.every((t) => near(t.full[2], t.box[2], 1) && near(t.full[3], t.box[3], 1)), `Z: Stretch fills each cell exactly: ${JSON.stringify(u.picture)}`);
       act({ action: 'key', key: 'z' });
       u = await ui((x) => x.picture.mode === 'actual' && x.picture.factor > 1 && x.picture.tiles.every((t) => t.full[2] > t.box[2]));
-      ok(u.picture.mode === 'actual' && u.picture.factor > 1 && u.picture.btnLabel === 'Picture size: 100%. Next: Fit', `Z: 100 % asks for larger frames (factor ${u.picture.factor}): ${u.picture.btnLabel}`);
+      ok(u.picture.mode === 'actual' && u.picture.factor > 1 && u.picture.chip === '100%', `Z: 100 % asks for larger frames (factor ${u.picture.factor}): chip ${u.picture.chip}`);
       ok(u.picture.pct === 100 && u.picture.tiles.every((t) => t.full[2] > t.box[2]), `100 % tiles show the file's own pixels (${u.picture.pct} %), larger than their cells: ${JSON.stringify(u.picture.tiles)}`);
-      act({ action: 'key', key: 'z' });
+      act({ action: 'click', target: 'picBtn' });
       u = await ui(fitU);
-      ok(u.picture.mode === 'fit' && u.picture.factor === 1, `Z: back to Fit: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
+      ok(u.picture.mode === 'fit' && u.picture.factor === 1 && u.picture.chip === null, `the chip: back to Fit: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
 
       ok = R.t('compare/lockstep');
       act({ action: 'key', key: 'z' }); // Fill
@@ -285,13 +297,10 @@ module.exports = [{
       u = await ui(fitU);
       ok(u.picture.mode === 'fit' && u.picture.zoom === 1 && u.picture.factor === 1, `Z when zoomed: back to Fit: ${JSON.stringify({ ...u.picture, tiles: undefined })}`);
 
-      ok = R.t('compare/panel-page');
-      await click({ sel: '#cog' });
-      u = await ui((x) => x.panel && x.panel.view === 'main');
-      ok(/Picture size/.test(u.panel.text), `⚙ in compare has Picture size: ${u.panel.text}`);
-      await click({ text: 'Picture size' });
-      u = await ui((x) => x.panel && /All videos follow together/.test(x.panel.text));
-      ok(/Fill/.test(u.panel.text) && /Stretch/.test(u.panel.text) && /Zoom/.test(u.panel.text) && /All videos follow together/.test(u.panel.text), `page: ${u.panel.text}`);
+      ok = R.t('compare/settings-picture');
+      act({ action: 'panel', view: 'settings' });
+      u = await ui((x) => x.panel && x.panel.view === 'settings');
+      ok(/Picture/.test(u.panel.text) && /Stretch/.test(u.panel.text) && /Zoom/.test(u.panel.text), `Settings in compare has the Picture and Zoom rows: ${u.panel.text}`);
       await click({ text: 'Stretch' });
       u = await ui((x) => x.picture.mode === 'stretch');
       ok(u.picture.mode === 'stretch', `Stretch from the panel: ${u.picture.mode}`);
@@ -320,7 +329,7 @@ module.exports = [{
         P.act({ action: 'stageSize', w: 1000, h: 800 });
         let s = await pic((x) => near(x.canvasRect[2], 1000, 2) && near(x.canvasRect[3], 562.5, 2));
         let [, , w, hh] = s.canvasRect;
-        ok(s.picture.mode === 'fit' && near(w, 1000, 2) && near(hh, 562.5, 2), `a 640x360 clip in Fit fills the width of a 1000x800 area: ${s.canvasRect} ${s.stageClass}`);
+        ok(s.picture.mode === 'fit' && near(w, 1000, 2) && near(hh, 562.5, 2), `a 640x360 clip in Fit fills the width of a 1000x800 area: ${s.canvasRect}`);
         P.act({ action: 'stageSize', w: 1600, h: 400 });
         s = await pic((x) => near(x.canvasRect[3], 400, 2) && near(x.canvasRect[2], 711.1, 2));
         [, , w, hh] = s.canvasRect;

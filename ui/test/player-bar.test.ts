@@ -451,6 +451,55 @@ describe('PlayerBar', () => {
     await expect.element(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
+  describe.each([
+    ['Volume', 'Volume level', { low: { type: 'setVolume', volume: 0 }, high: { type: 'setVolume', volume: 1 } }],
+    ['Speed', 'Playback speed slider', { low: { type: 'setRate', rate: 0.25 }, high: { type: 'setRate', rate: 4 } }],
+  ] as const)('%s slider dragged outside', (name, label, ends) => {
+    const open = async () => {
+      const { session, screen } = await mount({ tiles: 1 }, 1100);
+      if (name === 'Speed') await screen.getByRole('button', { name: 'Playback speed' }).click();
+      const thumb = page.getByRole('slider', { name: label });
+      await expect.element(thumb).toBeVisible();
+      session.commands.length = 0;
+      return { session, screen, thumb: thumb.element() as HTMLElement };
+    };
+    const last = (session: ReturnType<typeof fakeSession>) => session.commands.at(-1);
+
+    it('follows the pointer past both ends while pressed and stops on release outside', async () => {
+      const { session, thumb } = await open();
+      const box = thumb.closest<HTMLElement>('[data-slider-root]')!.getBoundingClientRect();
+      const y = box.top + box.height / 2;
+      const fire = (target: EventTarget, type: string, clientX: number, clientY: number) => target.dispatchEvent(new PointerEvent(type, {
+        clientX, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+      }));
+      fire(thumb, 'pointerdown', box.left + box.width / 2, y);
+      fire(document, 'pointermove', box.right + 300, y - 200);
+      await tick();
+      expect(last(session)).toEqual(ends.high);
+      fire(document, 'pointermove', Math.max(1, box.left - 300), y - 150);
+      await tick();
+      expect(last(session)).toEqual(ends.low);
+      fire(document, 'pointerup', Math.max(1, box.left - 300), y - 150);
+      const after = session.commands.length;
+      fire(document, 'pointermove', box.right + 300, y - 150);
+      await tick();
+      expect(session.commands.length).toBe(after);
+    });
+
+    it('releases a real mouse drag that ends outside the slider', async () => {
+      const { session, screen, thumb } = await open();
+      const player = screen.getByTestId('player').element() as HTMLElement;
+      await userEvent.dragAndDrop(thumb, player, { targetPosition: { x: player.clientWidth - 2, y: 2 } });
+      expect(last(session)).toEqual(ends.high);
+      await userEvent.dragAndDrop(thumb, player, { targetPosition: { x: 2, y: 2 } });
+      expect(last(session)).toEqual(ends.low);
+      const after = session.commands.length;
+      await userEvent.hover(player, { position: { x: player.clientWidth - 2, y: 2 } });
+      await tick();
+      expect(session.commands.length).toBe(after);
+    });
+  });
+
   it('shows the drag position while scrubbing, seeks, and snaps back to the clock on release', async () => {
     const { session, screen } = await mount({ tiles: 1 });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;

@@ -95,7 +95,7 @@ async function runOne(browser, test, o) {
   const limit = timeoutAfter(test.timeout || DEFAULT_TIMEOUT, fullId);
   try {
     await Promise.race([(async () => {
-      server = await TwinServer.start({ settings: { ...SETTINGS, ...test.settings } });
+      server = await TwinServer.start({ settings: { ...SETTINGS, ...test.settings }, debug: !!test.debug });
       const panel = await server.open(path.resolve(ROOT, test.clip));
       const t = new TwinTest({ page, context, panel, server, id: test.id });
       await page.goto(panel.url);

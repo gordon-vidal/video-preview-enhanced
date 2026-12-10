@@ -27,7 +27,7 @@ const lib = require('./lib');
 const T = require('./timing');
 const { formatFailureDump } = require('./diagnostics');
 const { selectScenarios, resultSources, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
-const { readHistory, rates, printReport } = require('../../tools/l3-flakes');
+const { readHistory, failLabel, printReport } = require('../../tools/l3-flakes');
 const loadmon = require('../loadmon');
 const { BUDGETS, DEFAULT: DEFAULT_BUDGET } = require('./budgets');
 const TIMEOUT_RE = /TIMEOUT after|did not finish within/;
@@ -417,10 +417,9 @@ async function main() {
     clips: T.clipTotals(caseTimings), // per clip file over all cases
     tests: all,
   };
-  const recent = rates([res, ...history], 10);
   for (const r of failed) {
-    const count = recent.get(r.name);
-    if (count.failed >= 2) r.flaky = `flaky (${count.failed}/${count.total} recent runs)`;
+    const label = failLabel([res, ...history], r.name);
+    if (label) r.history = label;
   }
   const file = opt('--json') || path.join(H.OUT, `scenarios-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
   fs.writeFileSync(file, JSON.stringify(res, null, 1));
@@ -429,7 +428,7 @@ async function main() {
   console.log(`
 ${T.summaryLine(out, Date.now() - t0)}`);
   for (const l of T.topLines(caseTimings, 10)) console.log(l);
-  for (const r of failed) console.log(`${r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.flaky ? ` [${r.flaky}]` : ''}: ${(r.problems || []).join('; ')}`);
+  for (const r of failed) console.log(`${r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.history ? ` [${r.history}]` : ''}: ${(r.problems || []).join('; ')}`);
   for (const r of quarantined) console.log(`FAIL [quarantined: ${r.quarantined}] ${r.name}: ${(r.problems || []).join('; ')}`);
   const hung = failed.filter((r) => r.timeout);
   console.log(`\nlayer vscode: ${all.length - failed.length - quarantined.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''}${quarantined.length ? `, ${quarantined.length} quarantined failures (not gating)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);

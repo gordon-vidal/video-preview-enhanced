@@ -848,6 +848,58 @@ describe('Lockstep zoom and pan', () => {
   });
 });
 
+describe('100 % drag to pan', () => {
+  const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
+    clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 3, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+  }));
+
+  it('pans a 100 % picture larger than the tile at zoom 1 and moves the canvas with the drag', async () => {
+    const surfaces = fakeSurfaces(IDS);
+    const canvas = surfaces.canvasOf('clip-0')!;
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const { session, stage } = await mountStage({ tiles: 1, picture: 'actual' }, surfaces);
+    const slot = slotOf(stage, 'clip-0');
+    const tile = slot.getBoundingClientRect();
+    const before = canvas.getBoundingClientRect();
+    expect([before.width, before.height]).toEqual([1920, 1080]);
+    expect(before.left + before.width / 2).toBeCloseTo(tile.left + tile.width / 2, 0);
+    expect(tile.width).toBeLessThan(1920);
+    expect(session.layout.peek().picture.zoomed).toBe(false);
+
+    const at = { x: tile.left + tile.width / 2, y: tile.top + tile.height / 2 };
+    fire(slot, 'pointerdown', at.x, at.y);
+    fire(stage, 'pointermove', at.x - 60, at.y - 20);
+    fire(stage, 'pointermove', at.x - 100, at.y - 30);
+    fire(stage, 'pointerup', at.x - 100, at.y - 30);
+    stage.click();
+    await tick();
+    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual<SessionCommand[]>([
+      { type: 'panBy', dx: -60, dy: -20 }, { type: 'panBy', dx: -40, dy: -10 },
+    ]);
+    expect(session.commands.filter((c) => c.type === 'togglePlay')).toEqual([]);
+    expect(session.layout.peek().picture).toMatchObject({ mode: 'actual', zoom: 1, zoomed: false, pannable: true });
+    expect(stage.dataset['pannable']).toBe('');
+    expect(getComputedStyle(stage.querySelector('[data-tile="clip-0"]')!).cursor).toBe('grab');
+    const after = canvas.getBoundingClientRect();
+    expect(after.left - before.left).toBeCloseTo(-100, 0);
+    expect(after.top - before.top).toBeCloseTo(-30, 0);
+  });
+
+  it('moves a tile instead in Fit, where the picture fits the tile', async () => {
+    const { session, stage } = await mountStage({ tiles: 3, layout: 'grid' });
+    expect(session.layout.peek().picture.pannable).toBe(false);
+    expect(stage.dataset['pannable']).toBeUndefined();
+    const box = slotOf(stage, 'clip-0').getBoundingClientRect();
+    fire(slotOf(stage, 'clip-0'), 'pointerdown', box.left + box.width / 2, box.top + box.height / 2);
+    fire(stage, 'pointermove', box.left + box.width / 2 + 30, box.top + box.height / 2);
+    await tick();
+    expect(session.commands.filter((c) => c.type === 'panBy')).toEqual([]);
+    expect(stage.querySelector('[data-lifted]')).not.toBeNull();
+    fire(stage, 'pointerup', box.left + box.width / 2 + 30, box.top + box.height / 2);
+  });
+});
+
 describe('Zoom cursor parity', () => {
   const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(new PointerEvent(type, {
     clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,

@@ -162,7 +162,7 @@ function createHarness(initialPlayer = null) {
 
   const ui = Object.fromEntries([
     'bar', 'play', 'prev', 'next', 'seek', 'buffered', 'tip', 'time', 'now', 'dur', 'rate',
-    'mute', 'volume', 'infoBtn', 'full', 'cog', 'picBtn', 'panel', 'sheet', 'toast', 'abMarks', 'tracks',
+    'mute', 'volume', 'infoBtn', 'full', 'cog', 'picBtn', 'panel', 'sheet', 'toast', 'abMarks', 'tracks', 'live',
   ].map((k) => [k, el(k)]));
 
   const doc = {
@@ -211,7 +211,7 @@ function createHarness(initialPlayer = null) {
       closeAll: () => actions.panels.push('close'),
     },
     ctxMenu: {
-      open: (x, y, kb) => actions.ctx.push(['open', x, y, kb]),
+      open: (x, y) => actions.ctx.push(['open', x, y]),
       close: () => actions.ctx.push(['close']),
       snapshot: () => null,
     },
@@ -303,6 +303,7 @@ function createHarness(initialPlayer = null) {
   return {
     probe,
     logs,
+    ui,
     actions,
     win,
     doc,
@@ -387,6 +388,14 @@ function probeActionContract() {
 
   // Probe works even before a player exists (e.g. error screen inspection).
   const s0 = h.askProbe('state');
+  assert.deepEqual(s0.missing, [], 'every control the probes need is on the page');
+  // A control the page lost reads as a stand-in (media/player-tool-hosts.js): the probes name it instead of reading it.
+  const realCog = h.ui.cog;
+  h.ui.cog = { id: 'cog', standIn: true, hidden: true, getAttribute: () => null };
+  assert.deepEqual(h.askProbe('state').missing, ['cog'], 'state names the stand-in');
+  assert.deepEqual(h.askProbe('a11y').missing, ['cog'], 'a11y names the stand-in');
+  assert.equal(h.askProbe('a11y').controls.cog, null, 'a stand-in has no attributes to read');
+  h.ui.cog = realCog;
   assert.equal(s0.playing, false);
   assert.equal(s0.volume, 0.8);
   assert.equal(s0.telemetry.samples, 0);
@@ -435,12 +444,12 @@ function probeActionContract() {
   assert.deepEqual(h.actions.steps, [-1]);
   h.sendDebug({ action: 'rate', r: 1.5 });
   assert.deepEqual(h.actions.rates, [1.5]);
-  h.sendDebug({ action: 'panel', view: 'info' });
+  h.sendDebug({ action: 'panel', view: 'settings' });
   h.sendDebug({ action: 'panel' });
-  assert.deepEqual(h.actions.panels, ['info', 'close']);
-  h.sendDebug({ action: 'ctxOpen', x: 50, y: 60, keyboard: true });
+  assert.deepEqual(h.actions.panels, ['settings', 'close']);
+  h.sendDebug({ action: 'ctxOpen', x: 50, y: 60 });
   h.sendDebug({ action: 'ctxClose' });
-  assert.deepEqual(h.actions.ctx, [['open', 50, 60, true], ['close']]);
+  assert.deepEqual(h.actions.ctx, [['open', 50, 60], ['close']]);
   h.sendDebug({ action: 'tool', label: 'Scopes' });
   h.sendDebug({ action: 'tool', label: 'UnknownTool' });
   assert.deepEqual(h.actions.tools, ['Scopes', 'UnknownTool']);
