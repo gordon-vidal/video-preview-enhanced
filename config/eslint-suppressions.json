@@ -650,6 +650,165 @@
       "count": 1
     }
   },
+  "test/vitest/cliprange.test.ts": {
+    "@vitest/max-expects": {
+      "count": 3
+    }
+  },
+  "test/vitest/decide.test.ts": {
+    "@vitest/max-expects": {
+      "count": 1
+    },
+    "@vitest/valid-title": {
+      "count": 1
+    }
+  },
+  "test/vitest/encoded-stream.test.ts": {
+    "@vitest/max-expects": {
+      "count": 6
+    },
+    "@vitest/no-conditional-expect": {
+      "count": 4
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "test/vitest/exact-frame.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "test/vitest/ffmpeg.test.ts": {
+    "@vitest/max-expects": {
+      "count": 2
+    }
+  },
+  "test/vitest/file-watch.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "test/vitest/folder-rail.test.ts": {
+    "@vitest/max-expects": {
+      "count": 4
+    },
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "test/vitest/frameserver.test.ts": {
+    "@vitest/max-expects": {
+      "count": 12
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "test/vitest/host-context.test.ts": {
+    "@vitest/max-expects": {
+      "count": 1
+    }
+  },
+  "test/vitest/link-sim.test.ts": {
+    "@vitest/max-expects": {
+      "count": 1
+    }
+  },
+  "test/vitest/m3u8.test.ts": {
+    "@vitest/no-conditional-expect": {
+      "count": 5
+    }
+  },
+  "test/vitest/media-process-host.test.ts": {
+    "@vitest/max-expects": {
+      "count": 1
+    }
+  },
+  "test/vitest/native-decode.test.ts": {
+    "@vitest/no-conditional-expect": {
+      "count": 3
+    }
+  },
+  "test/vitest/probe.test.ts": {
+    "@vitest/max-expects": {
+      "count": 3
+    }
+  },
+  "test/vitest/properties.test.ts": {
+    "@vitest/max-expects": {
+      "count": 8
+    },
+    "@vitest/no-conditional-expect": {
+      "count": 11
+    }
+  },
+  "test/vitest/proxy.test.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "test/vitest/settings.test.ts": {
+    "@vitest/max-expects": {
+      "count": 2
+    }
+  },
+  "test/vitest/setup.test.ts": {
+    "@vitest/no-conditional-expect": {
+      "count": 1
+    }
+  },
+  "test/vitest/stream-adapt.test.ts": {
+    "@vitest/max-expects": {
+      "count": 10
+    }
+  },
+  "test/vitest/stream-buffer.test.ts": {
+    "@vitest/max-expects": {
+      "count": 1
+    }
+  },
+  "test/vitest/thumbhost.test.ts": {
+    "@vitest/max-expects": {
+      "count": 2
+    }
+  },
+  "test/vitest/unified-session.test.ts": {
+    "@vitest/max-expects": {
+      "count": 43
+    }
+  },
+  "test/vitest/unified-sources.test.ts": {
+    "@vitest/max-expects": {
+      "count": 9
+    }
+  },
+  "test/vitest/unified-viewer.test.ts": {
+    "@vitest/max-expects": {
+      "count": 7
+    },
+    "@vitest/no-conditional-expect": {
+      "count": 1
+    }
+  },
+  "test/vitest/urlsource.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "test/vitest/warm-decoder.test.ts": {
+    "@vitest/max-expects": {
+      "count": 5
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "test/vitest/worker-protocol.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "ui/src/lib/stageSurfaces.svelte.ts": {
     "max-params": {
       "count": 1
@@ -661,6 +820,79 @@
     },
     "max-params": {
       "count": 1
+    }
+  },
+  "ui/test/edge-ribbon.test.ts": {
+    "@vitest/max-expects": {
+      "count": 15
+    },
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "ui/test/floating-bar.test.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "ui/test/folder-rail.test.ts": {
+    "@vitest/max-expects": {
+      "count": 3
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/test/inspect.test.ts": {
+    "@vitest/max-expects": {
+      "count": 4
+    }
+  },
+  "ui/test/mount-svelte.test.ts": {
+    "@vitest/max-expects": {
+      "count": 5
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/test/overlay-root.test.ts": {
+    "@vitest/no-conditional-expect": {
+      "count": 2
+    }
+  },
+  "ui/test/playback-osd.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/test/player-bar.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "@vitest/max-expects": {
+      "count": 1
+    }
+  },
+  "ui/test/seek-bar.test.ts": {
+    "@vitest/max-expects": {
+      "count": 2
+    }
+  },
+  "ui/test/signal.test.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "ui/test/stage.test.ts": {
+    "@vitest/max-expects": {
+      "count": 10
+    },
+    "@vitest/no-conditional-expect": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 11
     }
   }
 }

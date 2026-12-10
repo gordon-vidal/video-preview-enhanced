@@ -28,7 +28,7 @@ function verifyTasks(root = ROOT, { includeUiTest } = {}) {
   const tasks = [
     ['knip', [binScript('knip', 'knip', root), '--config', 'config/knip.json']],
     ['eslint', [binScript('eslint', 'eslint', root), '--config', 'config/eslint.config.cjs', '--quiet', '--suppressions-location', 'config/eslint-suppressions.json',
-      'src/ts', 'media/engine', 'media/page', 'media/platform', 'media/playback', 'media/session', 'media/ui', 'media/wire', 'ui/src', 'apps/web/src', 'test/vitest']],
+      'src/ts', 'media/engine', 'media/page', 'media/platform', 'media/playback', 'media/session', 'media/ui', 'media/wire', 'ui/src', 'apps/web/src', 'test/vitest', 'ui/test']],
     ['typecheck', [tool('check-js.js')]],
     ['typecheck:ui', [tsc, '-p', 'config/tsconfig.ui.json']],
     ['typecheck:playback', [tsc, '-p', 'config/tsconfig.playback.json']],
