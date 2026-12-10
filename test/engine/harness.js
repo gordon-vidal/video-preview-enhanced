@@ -308,6 +308,20 @@ async function open(file, o = {}) {
     };
   };
 
+  /**
+   * The worker's next `type` reply becomes the error it posts when its `where` handler throws after doing its work
+   * (decoder-worker.js: { type: 'error', where }): the worker's state is the real one, only the answer is lost.
+   */
+  P.failReply = (type, where) => {
+    const w = p.worker;
+    const deliver = w.onmessage;
+    w.onmessage = (e) => {
+      if (e?.data?.type !== type) { deliver.call(w, e); return; }
+      w.onmessage = deliver;
+      deliver.call(w, { data: { type: 'error', where, message: `injected: ${where} failed` } });
+    };
+  };
+
   /** ffmpeg's pictures of this file and their slots (frame numbers at the file's rate). */
   P.refs = async () => {
     if (!P.refList) P.refList = await frames.refFrames(file, o.ffmpeg, { raw: true }); // the luma plane before the GPU turns it

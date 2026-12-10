@@ -355,6 +355,35 @@ test('DecodePipeline: WebCodecs giving up is a rendition change, and its configu
   assert.strictEqual(p.pipeline().recovery.kind, 'software');
 });
 
+test('DecodePipeline: a config error answering the reconfigure to software seeks again instead of waiting forever', async () => {
+  const seeks = [];
+  const p = player({ vmode: 'webcodecs', info: { video: { width: 320, height: 180 } }, shownT: 2, seekAbs: (t) => seeks.push(t) });
+  assert.ok(p.pipeline().reconfigure());
+  p.vmode = 'soft';
+  await p.onWorker({ type: 'error', where: 'config', message: 'discard failed' });
+  assert.deepStrictEqual(seeks, [2]);
+  assert.deepStrictEqual({ ...p.pipeline().recovery }, { kind: 'failed', error: 'discard failed' });
+  assert.strictEqual(p.pipeline().rendition.route, 'wasm');
+});
+
+test('DecodePipeline: a config error at the open neither seeks nor counts as a recovery', async () => {
+  const seeks = [];
+  const p = player({ vmode: undefined, shownT: null, seekAbs: (t) => seeks.push(t) });
+  await p.onWorker({ type: 'error', where: 'config', message: 'discard failed' });
+  assert.deepStrictEqual(seeks, []);
+  assert.strictEqual(p.pipeline().recovery.kind, 'none');
+});
+
+test('DecodePipeline: a videoMode error answering the open-GOP switch ends it with reads reopened', async () => {
+  const seeks = [];
+  const p = player({ vmode: 'webcodecs', shownT: 1, seekAbs: (t) => seeks.push(t) });
+  assert.ok(p.pipeline().switchToSoftware());
+  await p.onWorker({ type: 'error', where: 'videoMode', message: 'no decoder' });
+  assert.deepStrictEqual({ ...p.pipeline().recovery }, { kind: 'failed', error: 'no decoder' });
+  assert.ok(p.pipeline().canRead, 'reads stay closed after the switch failed');
+  assert.deepStrictEqual(seeks, []);
+});
+
 test('DecodePipeline: an unasked videoMode reply neither switches the decoder nor seeks', () => {
   const p = player({ vmode: 'webcodecs', shownT: 1 });
   p.onVideoMode({ video: 'soft' });

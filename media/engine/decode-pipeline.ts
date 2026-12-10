@@ -137,8 +137,12 @@ export class DecodePipeline {
   }
 
   get drained(): boolean {
+    return this.eof && !this.rereading && !this.recovering;
+  }
+
+  private get recovering(): boolean {
     const kind = this.live?.recovery.kind;
-    return this.eof && !this.rereading && (kind === 'none' || kind === 'software');
+    return kind === 'reconfiguring' || kind === 'switching';
   }
 
   /** A re-read for the shown presentation is pending: packets read before the rewind must not reach the decoder. */
@@ -225,9 +229,8 @@ export class DecodePipeline {
       this.set({ read: IDLE, reread: Object.freeze({ ...live.reread, eofHeld: true }) });
       return 'held';
     }
-    const recovery = live.recovery.kind;
-    if (recovery === 'reconfiguring' || recovery === 'switching') {
-      this.set({ read: recovery === 'switching' ? REQUESTING : IDLE });
+    if (this.recovering) {
+      this.set({ read: live.recovery.kind === 'switching' ? REQUESTING : IDLE });
       return 'held';
     }
     this.set({ read: EOF });
@@ -284,10 +287,12 @@ export class DecodePipeline {
     return this.set({ recovery: Object.freeze({ kind: 'reconfiguring' }) });
   }
 
-  /** The worker's 'configured': true when it answers a reconfigure (the caller seeks again), false on first open. */
-  configured(): boolean {
+  /** The worker's 'configured', or its 'config' error: true when it answers a reconfigure (the caller seeks again). */
+  configured(error?: string): boolean {
     if (this.live?.recovery.kind !== 'reconfiguring') return false;
-    return this.set({ recovery: Object.freeze({ kind: 'software', cause: 'decode-errors' }) });
+    const recovery: RecoveryState =
+      error === undefined ? { kind: 'software', cause: 'decode-errors' } : { kind: 'failed', error };
+    return this.set({ recovery: Object.freeze(recovery) });
   }
 
   /** Open GOP without an IDR to start WebCodecs at: no reads until the worker's 'videoMode' answers. */
