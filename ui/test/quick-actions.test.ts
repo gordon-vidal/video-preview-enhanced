@@ -18,10 +18,12 @@ async function mountPalette(open = true) {
 
 describe('QuickActions', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
-  it('opens as a labelled dialog with the search focused and the player\'s hotkeys away', async () => {
+  it("opens as a labelled dialog with the search focused and the player's hotkeys away", async () => {
     const { screen } = await mountPalette();
     await expect.element(screen.getByRole('dialog', { name: 'Quick actions' })).toBeVisible();
     await expect.element(screen.getByRole('combobox', { name: 'Search player actions' })).toHaveFocus();
@@ -33,7 +35,9 @@ describe('QuickActions', () => {
   it('filters, moves with the arrows and runs the chosen action on Enter, then closes', async () => {
     const { session, screen } = await mountPalette();
     await userEvent.keyboard('frame');
-    await expect.element(screen.getByRole('option', { name: /Previous frame/ })).toHaveAttribute('aria-selected', 'true');
+    await expect
+      .element(screen.getByRole('option', { name: /Previous frame/ }))
+      .toHaveAttribute('aria-selected', 'true');
     await expect.element(screen.getByRole('option', { name: /Fast forward/ })).not.toBeInTheDocument();
     await userEvent.keyboard('{ArrowDown}');
     await expect.element(screen.getByRole('option', { name: /Next frame/ })).toHaveAttribute('aria-selected', 'true');
@@ -48,7 +52,8 @@ describe('QuickActions', () => {
     await userEvent.keyboard('frame');
     await userEvent.keyboard('{ArrowDown}');
     const previous = screen.getByRole('option', { name: /Previous frame/ });
-    for (const type of ['mouseover', 'mouseenter', 'pointerover', 'pointerenter']) previous.element().dispatchEvent(new MouseEvent(type, { bubbles: type.endsWith('over') }));
+    for (const type of ['mouseover', 'mouseenter', 'pointerover', 'pointerenter'])
+      previous.element().dispatchEvent(new MouseEvent(type, { bubbles: type.endsWith('over') }));
     await tick();
     await expect.element(screen.getByRole('option', { name: /Next frame/ })).toHaveAttribute('aria-selected', 'true');
     await userEvent.hover(previous);

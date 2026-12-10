@@ -1,7 +1,12 @@
 import type { CommitKind, TabIntent } from '../playback/index';
 import { offsetSeconds } from '../playback/timeline';
 import type {
-  ClipId, EndReason, PictureTransform, SessionCommand, TileMessage, TileOffset as SessionOffset,
+  ClipId,
+  EndReason,
+  PictureTransform,
+  SessionCommand,
+  TileMessage,
+  TileOffset as SessionOffset,
 } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
 import { fpsOr } from '../playback/frameRate';
@@ -10,12 +15,27 @@ import { WorkspaceModel as S, type Offset, type WorkTab } from './WorkspaceModel
 
 export type { WorkTab } from './WorkspaceModel';
 
-type ClipFacts = { readonly name?: string; readonly fps?: number; readonly frames?: number; readonly duration?: number;
-  readonly width?: number; readonly height?: number; readonly hasAudio?: boolean; readonly codec?: string };
+type ClipFacts = {
+  readonly name?: string;
+  readonly fps?: number;
+  readonly frames?: number;
+  readonly duration?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly hasAudio?: boolean;
+  readonly codec?: string;
+};
 
 interface ClipInput {
-  readonly id: string; readonly name: string; readonly fps: number; readonly frames: number; readonly duration: number;
-  readonly width: number; readonly height: number; readonly hasAudio: boolean; readonly codec: string;
+  readonly id: string;
+  readonly name: string;
+  readonly fps: number;
+  readonly frames: number;
+  readonly duration: number;
+  readonly width: number;
+  readonly height: number;
+  readonly hasAudio: boolean;
+  readonly codec: string;
 }
 
 export interface WorkspaceBridgeDeps {
@@ -66,13 +86,28 @@ export class WorkspaceBridge {
   constructor(private readonly d: WorkspaceBridgeDeps) {
     this.ws = d.initial;
     const { session } = d;
-    this.stops.push(session.watchPlan(() => { if (!this.depth && !this.seeding && !this.disposed) this.land(); }));
-    const later = (): void => { if (!this.depth) this.land(); };
-    this.stops.push(session.layout.subscribe(later), session.transport.subscribe(later), session.chrome.subscribe(later));
+    this.stops.push(
+      session.watchPlan(() => {
+        if (!this.depth && !this.seeding && !this.disposed) this.land();
+      }),
+    );
+    const later = (): void => {
+      if (!this.depth) this.land();
+    };
+    this.stops.push(
+      session.layout.subscribe(later),
+      session.transport.subscribe(later),
+      session.chrome.subscribe(later),
+    );
     this.seed();
     this.pageReady = true;
     this.depth++;
-    try { this.adoptCompare(); this.mirror(); } finally { this.depth--; }
+    try {
+      this.adoptCompare();
+      this.mirror();
+    } finally {
+      this.depth--;
+    }
     session.take();
   }
 
@@ -82,13 +117,21 @@ export class WorkspaceBridge {
     for (const stop of this.stops.splice(0).reverse()) stop();
   }
 
-  getState(): WorkspaceState { return this.ws; }
+  getState(): WorkspaceState {
+    return this.ws;
+  }
 
-  tab(): WorkTab { return S.getTab(this.ws); }
+  tab(): WorkTab {
+    return S.getTab(this.ws);
+  }
 
-  fps(): number { return fpsOr(this.tab().fps); }
+  fps(): number {
+    return fpsOr(this.tab().fps);
+  }
 
-  clipFps(id: string): number { return pos(this.clip(id).fps) || this.fps(); }
+  clipFps(id: string): number {
+    return pos(this.clip(id).fps) || this.fps();
+  }
 
   /** The clock tile, else the first. */
   clockOf(t: WorkTab = this.tab()): string | undefined {
@@ -101,7 +144,9 @@ export class WorkspaceBridge {
 
   /** Session commands in one landing. */
   run(cmds: readonly SessionCommand[], o: RunOptions = {}): void {
-    this.inSession(() => { for (const c of cmds) this.d.session.execute(c); }, o);
+    this.inSession(() => {
+      for (const c of cmds) this.d.session.execute(c);
+    }, o);
   }
 
   inSession(fn: () => void, o: RunOptions = {}): void {
@@ -120,25 +165,37 @@ export class WorkspaceBridge {
   /** The page moved the workspace (autoplay, a decoder's end): the session hears the difference. */
   setState(next: WorkspaceState, kind: 'presentation' | 'prefs' = 'prefs'): void {
     this.ws = next;
-    if (this.compareKey(this.tab()) !== this.sessionKey) { this.seed(); this.render(kind); return; }
+    if (this.compareKey(this.tab()) !== this.sessionKey) {
+      this.seed();
+      this.render(kind);
+      return;
+    }
     const t = this.tab();
     const { session } = this.d;
-    this.inSession(() => {
-      const T = session.transport.peek();
-      if (t.frame !== T.frame) {
-        if (kind === 'presentation') session.handlePlaybackEvent({ type: 'frame', clipId: T.clockId || t.tiles[0] || '', frame: t.frame });
-        else session.execute({ type: 'seekFrame', frame: t.frame });
-      }
-      if (t.playing !== T.playing) session.execute({ type: t.playing ? 'play' : 'pause' });
-    }, { as: kind, kind });
+    this.inSession(
+      () => {
+        const T = session.transport.peek();
+        if (t.frame !== T.frame) {
+          if (kind === 'presentation')
+            session.handlePlaybackEvent({ type: 'frame', clipId: T.clockId || t.tiles[0] || '', frame: t.frame });
+          else session.execute({ type: 'seekFrame', frame: t.frame });
+        }
+        if (t.playing !== T.playing) session.execute({ type: t.playing ? 'play' : 'pause' });
+      },
+      { as: kind, kind },
+    );
   }
 
   syncClockMeta(): void {
     const before = this.ws;
     this.syncClock(null);
-    this.inSession(() => {
-      for (const id of this.tab().tiles) this.d.session.handlePlaybackEvent({ type: 'clipInfo', clip: this.clipInput(id) });
-    }, this.ws !== before ? { kind: 'change' } : {});
+    this.inSession(
+      () => {
+        for (const id of this.tab().tiles)
+          this.d.session.handlePlaybackEvent({ type: 'clipInfo', clip: this.clipInput(id) });
+      },
+      this.ws !== before ? { kind: 'change' } : {},
+    );
   }
 
   onAudioBlocked(clipId: string, blocked: boolean): void {
@@ -146,9 +203,14 @@ export class WorkspaceBridge {
   }
 
   setLoading(ids: readonly string[], now: number, previewed: readonly string[] = []): void {
-    this.inSession(() => this.d.session.handlePlaybackEvent({
-      type: 'waiting', clipIds: ids.slice(), at: now, previewed: previewed.slice(),
-    }));
+    this.inSession(() =>
+      this.d.session.handlePlaybackEvent({
+        type: 'waiting',
+        clipIds: ids.slice(),
+        at: now,
+        previewed: previewed.slice(),
+      }),
+    );
   }
 
   decoderFrame(frame: number): void {
@@ -156,8 +218,10 @@ export class WorkspaceBridge {
     const t = this.tab();
     const wrap = this.d.transport.abWrap(this.d.ab, frame / this.fps(), t.playing);
     // Reaching B wraps to A: the decoder hears that seek as a restart.
-    this.inSession(() => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
-      wrap !== null ? { as: 'restart' } : {});
+    this.inSession(
+      () => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
+      wrap !== null ? { as: 'restart' } : {},
+    );
   }
 
   /** The session's decision on the clock decoder's end: 'none' when nothing new was decided. */
@@ -169,7 +233,11 @@ export class WorkspaceBridge {
     const before = session.transport.peek().end;
     this.inSession(() => {
       session.handlePlaybackEvent({
-        type: 'ended', clipId, natural: o.natural ?? true, reason: this.d.transport.reportedReason(o), frame: t.frame,
+        type: 'ended',
+        clipId,
+        natural: o.natural ?? true,
+        reason: this.d.transport.reportedReason(o),
+        frame: t.frame,
         ...this.d.endFacts(clipId),
       });
       const end = session.transport.peek().end;
@@ -193,7 +261,9 @@ export class WorkspaceBridge {
       if (r.toast) this.d.toast(r.toast);
       return;
     }
-    this.inSession(() => { this.d.session.handleHostEvent(msg.event); });
+    this.inSession(() => {
+      this.d.session.handleHostEvent(msg.event);
+    });
   }
 
   /** A or B at the pictures on screen (their own timestamps), not at the clock's slot; null toggles the next. */
@@ -205,7 +275,10 @@ export class WorkspaceBridge {
     if (cap) this.abTileMarks.set(pts, cap.tiles);
     const v = this.d.session.transport.peek().ab;
     const end = which || (!v.a ? 'a' : !v.b ? 'b' : null);
-    this.run([end ? (which && reset ? { type: 'setAbMark', end } : { type: 'toggleAbMark', end }) : { type: 'clearAb' }], { kind: 'prefs' });
+    this.run(
+      [end ? (which && reset ? { type: 'setAbMark', end } : { type: 'toggleAbMark', end }) : { type: 'clearAb' }],
+      { kind: 'prefs' },
+    );
   }
 
   setMarkAt(which: 'a' | 'b', frame: number): void {
@@ -223,12 +296,19 @@ export class WorkspaceBridge {
     const atB = this.abTileMarks.get(ab.bPts) || {};
     const lo = ab.aPts <= ab.bPts;
     return this.d.sessionApi.compareClipRanges({
-      a: span.a, b: span.b, synthetic: !!span.native, clockId: this.clockOf(t),
+      a: span.a,
+      b: span.b,
+      synthetic: !!span.native,
+      clockId: this.clockOf(t),
       tiles: t.tiles.map((id) => {
         const m = this.markOf(id);
         return {
-          clipId: id, offset: this.offsetSecOf(t, id), fps: this.clipFps(id), synthetic: !!m?.synthetic,
-          atA: (lo ? atA : atB)[id] || null, atB: (lo ? atB : atA)[id] || null,
+          clipId: id,
+          offset: this.offsetSecOf(t, id),
+          fps: this.clipFps(id),
+          synthetic: !!m?.synthetic,
+          atA: (lo ? atA : atB)[id] || null,
+          atB: (lo ? atB : atA)[id] || null,
         };
       }),
     });
@@ -240,7 +320,7 @@ export class WorkspaceBridge {
 
   private markOf(id: string): { shownRel: number; markRel: number; synthetic: boolean; fps: number } | null {
     const read = this.d.engine['markOf'];
-    return typeof read === 'function' ? read(id) as ReturnType<WorkspaceBridge['markOf']> : null;
+    return typeof read === 'function' ? (read(id) as ReturnType<WorkspaceBridge['markOf']>) : null;
   }
 
   private captureMark(t: WorkTab) {
@@ -249,7 +329,12 @@ export class WorkspaceBridge {
     if (!clockId) return null;
     return this.d.sessionApi.captureAbMark({
       clockId,
-      tiles: t.tiles.map((id) => ({ clipId: id, offset: this.offsetSecOf(t, id), fps: this.clipFps(id), mark: this.markOf(id) })),
+      tiles: t.tiles.map((id) => ({
+        clipId: id,
+        offset: this.offsetSecOf(t, id),
+        fps: this.clipFps(id),
+        mark: this.markOf(id),
+      })),
     });
   }
 
@@ -258,9 +343,15 @@ export class WorkspaceBridge {
     const c = this.clip(id);
     const nat = typeof this.d.engine.naturalSize === 'function' ? this.d.engine.naturalSize(id) : null;
     return {
-      id, name: String(c.name || id), fps: pos(c.fps), frames: pos(c.frames), duration: pos(c.duration),
-      width: pos(nat && nat.width) || pos(c.width), height: pos(nat && nat.height) || pos(c.height),
-      hasAudio: c.hasAudio !== false, codec: typeof c.codec === 'string' ? c.codec : '',
+      id,
+      name: String(c.name || id),
+      fps: pos(c.fps),
+      frames: pos(c.frames),
+      duration: pos(c.duration),
+      width: pos(nat && nat.width) || pos(c.width),
+      height: pos(nat && nat.height) || pos(c.height),
+      hasAudio: c.hasAudio !== false,
+      codec: typeof c.codec === 'string' ? c.codec : '',
     };
   }
 
@@ -277,8 +368,23 @@ export class WorkspaceBridge {
   }
 
   private compareKey(t: WorkTab): string {
-    return JSON.stringify([t.id, t.tiles, !!t.capture, t.layout, t.spotlightId, t.dock, t.heroRatio, t.split,
-      t.tiles.map((id) => S.getOffset(t, id)), t.clockId, t.soundId, t.statsOpen, t.removeConfirmId, t.syncMode, t.maxVideos]);
+    return JSON.stringify([
+      t.id,
+      t.tiles,
+      !!t.capture,
+      t.layout,
+      t.spotlightId,
+      t.dock,
+      t.heroRatio,
+      t.split,
+      t.tiles.map((id) => S.getOffset(t, id)),
+      t.clockId,
+      t.soundId,
+      t.statsOpen,
+      t.removeConfirmId,
+      t.syncMode,
+      t.maxVideos,
+    ]);
   }
 
   /** Not a seek: the transport keeps its time. Same clock: the tab's numbers stay (the host may know them better). */
@@ -290,7 +396,8 @@ export class WorkspaceBridge {
     if (Number(c.fps) > 0) meta.fps = Number(c.fps);
     if (Number(c.frames) >= 1) meta.frames = Math.floor(Number(c.frames));
     if (prev && prev.id === t.id && prev.clockId === t.clockId) return;
-    const stale = (meta.fps !== undefined && meta.fps !== t.fps) || (meta.frames !== undefined && meta.frames !== t.maxFrame + 1);
+    const stale =
+      (meta.fps !== undefined && meta.fps !== t.fps) || (meta.frames !== undefined && meta.frames !== t.maxFrame + 1);
     if (!prev && !stale) return;
     this.ws = S.syncClockMeta(this.ws, meta as { fps: number; frames: number });
   }
@@ -303,7 +410,8 @@ export class WorkspaceBridge {
     if (key === this.fedClock) return;
     this.fedClock = key;
     this.d.session.handlePlaybackEvent({
-      type: 'clipInfo', clip: { id: t.clockId, fps: this.fps(), frames: t.maxFrame + 1, width: nat.width, height: nat.height },
+      type: 'clipInfo',
+      clip: { id: t.clockId, fps: this.fps(), frames: t.maxFrame + 1, width: nat.width, height: nat.height },
     });
   }
 
@@ -339,8 +447,19 @@ export class WorkspaceBridge {
     const T = session.transport.peek();
     const P = session.layout.peek().picture;
     const vp = this.d.viewport();
-    const key = JSON.stringify([T.clockId, T.playing, T.frame, T.rate, T.volume, T.muted, T.audioBlocked, T.onEnd, T.ab, P,
-      vp ? [Math.round(vp.w), Math.round(vp.h)] : null]);
+    const key = JSON.stringify([
+      T.clockId,
+      T.playing,
+      T.frame,
+      T.rate,
+      T.volume,
+      T.muted,
+      T.audioBlocked,
+      T.onEnd,
+      T.ab,
+      P,
+      vp ? [Math.round(vp.w), Math.round(vp.h)] : null,
+    ]);
     if (key === this.mirroredKey) return false;
     this.mirroredKey = key;
     if (T.clockId !== null) {
@@ -349,13 +468,17 @@ export class WorkspaceBridge {
     }
     if (this.tab().picMode !== P.mode) this.ws = S.setPicMode(this.ws, P.mode);
     const pan = this.panOf(P, vp);
-    if (this.tab().zoom !== P.zoom || this.tab().panX !== pan.x || this.tab().panY !== pan.y) this.ws = S.setZoom(this.ws, P.zoom, pan.x, pan.y);
+    if (this.tab().zoom !== P.zoom || this.tab().panX !== pan.x || this.tab().panY !== pan.y)
+      this.ws = S.setZoom(this.ws, P.zoom, pan.x, pan.y);
     this.mirrorAb(T.ab);
     return true;
   }
 
   /** The session pans by the picture's centre (0..1); the tab, and the bitmap subtitles drawn from it, by px from the middle. */
-  private panOf(P: { mode: string; zoom: number; cx: number; cy: number }, vp: { w: number; h: number } | null): { x: number; y: number } {
+  private panOf(
+    P: { mode: string; zoom: number; cx: number; cy: number },
+    vp: { w: number; h: number } | null,
+  ): { x: number; y: number } {
     const id = this.clockOf();
     const rectOf = this.d.engine['pictureRect'];
     if (!id || !vp || !(vp.w > 0 && vp.h > 0) || typeof rectOf !== 'function') return { x: 0, y: 0 };
@@ -382,10 +505,21 @@ export class WorkspaceBridge {
     for (const x of L.tiles) offsets[x.clipId] = { unit: x.offset.unit, v: x.offset.value };
     const confirm = L.tiles.find((x) => x.removeConfirm);
     const next: WorkTab = {
-      ...prev, tiles: L.tiles.map((x) => x.clipId), capture: session.chrome.peek().capture,
-      layout: L.layout, spotlightId: L.spotlightId, dock: L.dock, heroRatio: L.heroRatio, split: L.split, offsets,
-      clockId: L.clockId, soundId: L.soundId, statsOpen: L.tiles.filter((x) => x.statsOpen).map((x) => x.clipId),
-      removeConfirmId: confirm ? confirm.clipId : null, syncMode: L.syncMode, maxVideos: L.maxVideos,
+      ...prev,
+      tiles: L.tiles.map((x) => x.clipId),
+      capture: session.chrome.peek().capture,
+      layout: L.layout,
+      spotlightId: L.spotlightId,
+      dock: L.dock,
+      heroRatio: L.heroRatio,
+      split: L.split,
+      offsets,
+      clockId: L.clockId,
+      soundId: L.soundId,
+      statsOpen: L.tiles.filter((x) => x.statsOpen).map((x) => x.clipId),
+      removeConfirmId: confirm ? confirm.clipId : null,
+      syncMode: L.syncMode,
+      maxVideos: L.maxVideos,
     };
     const key = this.compareKey(next);
     this.sessionKey = key;
@@ -425,19 +559,40 @@ export class WorkspaceBridge {
     }
     const P = session.layout.peek().picture;
     // The first seed takes the tab's picture; a later one keeps what the session shows.
-    const picture: PictureTransform = this.adopted ? { mode: P.mode, zoom: P.zoom, cx: P.cx, cy: P.cy }
+    const picture: PictureTransform = this.adopted
+      ? { mode: P.mode, zoom: P.zoom, cx: P.cx, cy: P.cy }
       : { mode: t.picMode as PictureTransform['mode'], zoom: t.zoom, cx: 0.5, cy: 0.5 };
     const T = session.transport.peek();
     this.seeding = true;
     try {
       session.adoptTab({
-        clips: t.tiles.map((id) => this.clipInput(id)), capture: !!t.capture, maxVideos: t.maxVideos, offsets, statsOpen: t.statsOpen.slice(),
-        clockId: t.clockId ?? null, soundId: t.soundId, layout: t.layout as never, spotlightId: t.spotlightId, dock: t.dock as never,
-        heroRatio: t.heroRatio, split: t.split, syncMode: !!t.syncMode, removeConfirmId: t.removeConfirmId,
-        prefs: this.adopted ? { rate: T.rate, volume: T.volume, muted: T.muted }
-          : { rate: this.d.prefs.rate, volume: this.d.prefs.volume, muted: this.d.prefs.muted, onEnd: this.d.prefs.onEnd as never },
-        clock: t.clockId ? { fps: this.fps(), frames: t.maxFrame + 1 } : null, frame: t.frame, playing: t.playing,
-        viewport: null, picture,
+        clips: t.tiles.map((id) => this.clipInput(id)),
+        capture: !!t.capture,
+        maxVideos: t.maxVideos,
+        offsets,
+        statsOpen: t.statsOpen.slice(),
+        clockId: t.clockId ?? null,
+        soundId: t.soundId,
+        layout: t.layout as never,
+        spotlightId: t.spotlightId,
+        dock: t.dock as never,
+        heroRatio: t.heroRatio,
+        split: t.split,
+        syncMode: !!t.syncMode,
+        removeConfirmId: t.removeConfirmId,
+        prefs: this.adopted
+          ? { rate: T.rate, volume: T.volume, muted: T.muted }
+          : {
+              rate: this.d.prefs.rate,
+              volume: this.d.prefs.volume,
+              muted: this.d.prefs.muted,
+              onEnd: this.d.prefs.onEnd as never,
+            },
+        clock: t.clockId ? { fps: this.fps(), frames: t.maxFrame + 1 } : null,
+        frame: t.frame,
+        playing: t.playing,
+        viewport: null,
+        picture,
       });
       this.adopted = true;
     } finally {

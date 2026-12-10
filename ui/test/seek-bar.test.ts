@@ -16,10 +16,18 @@ async function mount(snapshot: PlaybackClockSnapshot = clockAt(2.5), options: Fa
   const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
   const box = seek.getBoundingClientRect();
   const pointer = (type: string, fraction: number, pointerId = 1): void => {
-    seek.dispatchEvent(new PointerEvent(type, {
-      clientX: box.left + box.width * fraction, clientY: box.top + box.height / 2,
-      button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, bubbles: true, cancelable: true,
-    }));
+    seek.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: box.left + box.width * fraction,
+        clientY: box.top + box.height / 2,
+        button: 0,
+        pointerId,
+        pointerType: 'mouse',
+        isPrimary: pointerId === 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
   return { session, clock, screen, seek, pointer };
 }
@@ -50,7 +58,9 @@ describe('SeekBar bounds', () => {
     ['Infinity', Number.POSITIVE_INFINITY],
     ['0', 0],
   ])('cannot be sought when duration and frames are %s', async (_, value) => {
-    const { session, seek, pointer } = await mount(clockAt(Number.NaN, { duration: value, frames: value, frame: Number.NaN }));
+    const { session, seek, pointer } = await mount(
+      clockAt(Number.NaN, { duration: value, frames: value, frame: Number.NaN }),
+    );
     expect(seek.getAttribute('aria-disabled')).toBe('true');
     expect(seek.getAttribute('aria-valuenow')).toBe('0');
     expect(seek.getAttribute('aria-valuemax')).toBe('0');
@@ -134,10 +144,18 @@ describe('SeekBar draggable A–B pins', () => {
 
   function pinEvent(pin: HTMLElement, seek: HTMLElement, type: string, fraction: number): void {
     const box = seek.getBoundingClientRect();
-    pin.dispatchEvent(new PointerEvent(type, {
-      clientX: box.left + box.width * fraction, clientY: box.top, button: 0, pointerId: 7, pointerType: 'mouse',
-      isPrimary: true, bubbles: true, cancelable: true,
-    }));
+    pin.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: box.left + box.width * fraction,
+        clientY: box.top,
+        button: 0,
+        pointerId: 7,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   it('drags the A pin without seeking and commits the frame under the pointer on release', async () => {
@@ -214,10 +232,18 @@ describe('SeekBar buffered bar and preview', () => {
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     const send = (type: string, fraction: number): void => {
-      seek.dispatchEvent(new PointerEvent(type, {
-        clientX: box.left + box.width * fraction, clientY: box.top + 8, button: 0, pointerId: 1, pointerType: 'mouse',
-        isPrimary: true, bubbles: true, cancelable: true,
-      }));
+      seek.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: box.left + box.width * fraction,
+          clientY: box.top + 8,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     };
     send('pointermove', 0.5);
     await tick();
@@ -240,16 +266,29 @@ describe('SeekBar buffered bar and preview', () => {
     const asked: [HTMLCanvasElement, number][] = [];
     const left: boolean[] = [];
     // Like ClipSurfaces over the engine: it accepts now and paints once the frame is decoded.
-    const preview = (canvas: HTMLCanvasElement, at: number): boolean => { asked.push([canvas, at]); return true; };
-    const leavePreview = (immediate: boolean): void => { left.push(immediate); };
+    const preview = (canvas: HTMLCanvasElement, at: number): boolean => {
+      asked.push([canvas, at]);
+      return true;
+    };
+    const leavePreview = (immediate: boolean): void => {
+      left.push(immediate);
+    };
     const screen = await render(SeekBarHarness, { session, clock, preview, leavePreview, above: 300 });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
     const send = (type: string, fraction: number): void => {
-      seek.dispatchEvent(new PointerEvent(type, {
-        clientX: box.left + box.width * fraction, clientY: box.top + 8, button: 0, pointerId: 1, pointerType: 'mouse',
-        isPrimary: true, bubbles: true, cancelable: true,
-      }));
+      seek.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: box.left + box.width * fraction,
+          clientY: box.top + 8,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     };
     send('pointermove', 0.2);
     await tick();
@@ -289,8 +328,12 @@ describe('SeekBar buffered bar and preview', () => {
 });
 
 describe('SeekBar hover preview size and label', () => {
-  beforeEach(async () => { await page.viewport(1400, 700); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1400, 700);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   const frames = async (): Promise<void> => {
     for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
@@ -314,16 +357,26 @@ describe('SeekBar hover preview size and label', () => {
     };
   }
 
-  async function hoverAt(props: { width?: number; above?: number; chapters?: { start: number; title?: string }[] }, fraction = 0.5) {
+  async function hoverAt(
+    props: { width?: number; above?: number; chapters?: { start: number; title?: string }[] },
+    fraction = 0.5,
+  ) {
     const session = fakeSession();
     const clock = signal(clockAt(2.5));
     const preview = await redPainter();
     const screen = await render(SeekBarHarness, { session, clock, preview, ...props });
     const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
     const box = seek.getBoundingClientRect();
-    seek.dispatchEvent(new PointerEvent('pointermove', {
-      clientX: box.left + box.width * fraction, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true,
-    }));
+    seek.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: box.left + box.width * fraction,
+        clientY: box.top + 8,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+      }),
+    );
     await frames();
     const q = (sel: string) => screen.container.querySelector<HTMLElement>(sel);
     return { screen, seek, q, preview: q('[data-seek-preview]')!, label: q('[data-seek-preview-label]')! };
@@ -355,9 +408,16 @@ describe('SeekBar hover preview size and label', () => {
     };
     after('painted');
     const box = seek.getBoundingClientRect();
-    seek.dispatchEvent(new PointerEvent('pointermove', {
-      clientX: box.left + box.width * 0.6, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true,
-    }));
+    seek.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: box.left + box.width * 0.6,
+        clientY: box.top + 8,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        bubbles: true,
+      }),
+    );
     await frames();
     after('moved');
     screen.container.querySelector<HTMLElement>('.vpe-theme-vscode-dark')!.style.width = '500px';
@@ -388,13 +448,16 @@ describe('SeekBar hover preview size and label', () => {
     expectInside(preview.getBoundingClientRect(), { left: 0, right: 160, top: 0 });
   });
 
-  it.each([40, 60, 80, 100, 130, 200])('never leaves the top edge with %s px above the bar, with or without a chapter line', async (above) => {
-    for (const chapters of [[], [{ start: 0, title: 'Opening titles' }]]) {
-      const { preview, screen } = await hoverAt({ width: 600, above, chapters });
-      expect(preview.getBoundingClientRect().top, `${chapters.length} chapter(s)`).toBeGreaterThanOrEqual(0);
-      await screen.unmount();
-    }
-  });
+  it.each([40, 60, 80, 100, 130, 200])(
+    'never leaves the top edge with %s px above the bar, with or without a chapter line',
+    async (above) => {
+      for (const chapters of [[], [{ start: 0, title: 'Opening titles' }]]) {
+        const { preview, screen } = await hoverAt({ width: 600, above, chapters });
+        expect(preview.getBoundingClientRect().top, `${chapters.length} chapter(s)`).toBeGreaterThanOrEqual(0);
+        await screen.unmount();
+      }
+    },
+  );
 
   it('refits an open preview and updates its hovered frame when the pane narrows under a still pointer', async () => {
     const { q, seek, preview, label, screen } = await hoverAt({ width: 1280, above: 300 }, 0.02);
@@ -432,7 +495,9 @@ describe('SeekBar hover preview size and label', () => {
       await hoverAt({ width: 600, above: 300 }, 0.5);
       expect(added.length).toBe(1);
       const previewResizeListener = added[0]!;
-      await page.getByRole('slider', { name: 'Seek' }).click({ button: 'right', position: { x: 300, y: 8 }, force: true });
+      await page
+        .getByRole('slider', { name: 'Seek' })
+        .click({ button: 'right', position: { x: 300, y: 8 }, force: true });
       await expect.element(page.getByRole('menu', { name: 'Seek bar menu' })).toBeVisible();
       expect(removed).toContain(previewResizeListener);
     } finally {
@@ -446,7 +511,9 @@ describe('SeekBar keyboard inside the player', () => {
   let adapter: DesktopInputAdapter;
   let dispatched: string[];
   let reachedDocument: string[];
-  const onDocumentKey = (event: KeyboardEvent): void => { reachedDocument.push(event.key); };
+  const onDocumentKey = (event: KeyboardEvent): void => {
+    reachedDocument.push(event.key);
+  };
 
   beforeEach(() => {
     dispatched = [];

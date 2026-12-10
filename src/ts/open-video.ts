@@ -23,8 +23,24 @@ export type PlayerViewType = 'videoPreviewEnhanced.player' | 'videoPreviewEnhanc
 
 const optionalExtensions = ['mp4', 'webm'];
 const videoExtensions = [
-  'avi', 'mkv', 'mov', 'wmv', 'flv', 'mpg', 'mpeg', 'm2ts', 'mts', '3gp', 'ogv', 'm4v', 'vob', 'divx',
-  'asf', 'mxf', 'y4m', ...optionalExtensions,
+  'avi',
+  'mkv',
+  'mov',
+  'wmv',
+  'flv',
+  'mpg',
+  'mpeg',
+  'm2ts',
+  'mts',
+  '3gp',
+  'ogv',
+  'm4v',
+  'vob',
+  'divx',
+  'asf',
+  'mxf',
+  'y4m',
+  ...optionalExtensions,
 ];
 export const VIDEO_EXT = new RegExp('\\.(' + videoExtensions.join('|') + ')$', 'i');
 const optionalVideo = new RegExp('\\.(' + optionalExtensions.join('|') + ')$', 'i');
@@ -41,8 +57,15 @@ export function videoPickerOptions(): VideoPickerOptions {
 }
 
 export function isLocalFile(uri: unknown): uri is FileUri {
-  return !!uri && typeof uri === 'object' && 'scheme' in uri && uri.scheme === 'file' &&
-    'path' in uri && typeof uri.path === 'string' && uri.path.length > 0;
+  return (
+    !!uri &&
+    typeof uri === 'object' &&
+    'scheme' in uri &&
+    uri.scheme === 'file' &&
+    'path' in uri &&
+    typeof uri.path === 'string' &&
+    uri.path.length > 0
+  );
 }
 
 export function videoColumn(where: OpenTarget, columns: EditorColumns): number {

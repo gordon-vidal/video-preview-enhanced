@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_ADMISSION_WAIT_MS, DEFAULT_GPU_SESSIONS, DEFAULT_SPAWN_WAIT_MS, GpuSessionArbiter, isForeground, limitOf,
+  DEFAULT_ADMISSION_WAIT_MS,
+  DEFAULT_GPU_SESSIONS,
+  DEFAULT_SPAWN_WAIT_MS,
+  GpuSessionArbiter,
+  isForeground,
+  limitOf,
 } from '../../src/ts/gpu-session-arbiter';
 import type { ArbiterClock, ArbiterOptions, GpuToken } from '../../src/ts/gpu-session-arbiter';
 
@@ -8,17 +13,22 @@ import type { ArbiterClock, ArbiterOptions, GpuToken } from '../../src/ts/gpu-se
 const fakeClock: ArbiterClock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (handle) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
+  clearTimeout: (handle) => {
+    clearTimeout(handle as ReturnType<typeof setTimeout>);
+  },
 };
 
-const arbiter = (options: ArbiterOptions = {}): GpuSessionArbiter => new GpuSessionArbiter({ clock: fakeClock, ...options });
+const arbiter = (options: ArbiterOptions = {}): GpuSessionArbiter =>
+  new GpuSessionArbiter({ clock: fakeClock, ...options });
 
 const held = (token: GpuToken | null): GpuToken => {
   expect(token).not.toBeNull();
   return token as GpuToken;
 };
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(() => {
   expect(vi.getTimerCount()).toBe(0);
   vi.useRealTimers();
@@ -32,7 +42,11 @@ describe('limits', () => {
   });
 
   it('counts streams as foreground and paused jobs as background', () => {
-    expect([isForeground('stream-priority'), isForeground('stream'), isForeground('fill')]).toEqual([true, true, false]);
+    expect([isForeground('stream-priority'), isForeground('stream'), isForeground('fill')]).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 });
 
@@ -77,7 +91,9 @@ describe('GpuSessionArbiter', () => {
 
     vi.advanceTimersByTime(120);
     fill.release();
-    expect(settled).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: 'granted', waitedMs: 120, preempted: 1 }));
+    expect(settled).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ state: 'granted', waitedMs: 120, preempted: 1 }),
+    );
     expect(gpu.preemptions).toBe(1);
   });
 
@@ -88,7 +104,12 @@ describe('GpuSessionArbiter', () => {
     vi.advanceTimersByTime(DEFAULT_ADMISSION_WAIT_MS - 1);
     expect(ticket.result).toBeNull();
     vi.advanceTimersByTime(1);
-    expect(ticket.result).toEqual({ state: 'denied', reason: 'timeout', waitedMs: DEFAULT_ADMISSION_WAIT_MS, preempted: 1 });
+    expect(ticket.result).toEqual({
+      state: 'denied',
+      reason: 'timeout',
+      waitedMs: DEFAULT_ADMISSION_WAIT_MS,
+      preempted: 1,
+    });
   });
 
   it('denies at once when nothing may be stopped', () => {

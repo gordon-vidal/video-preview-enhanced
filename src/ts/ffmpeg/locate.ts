@@ -39,11 +39,13 @@ export interface LocateDeps {
 
 /** Both binaries' paths and file stamps; null when either is missing (nothing to cache against). */
 export async function toolsKey(ffmpeg: string, ffprobe: string): Promise<string | null> {
-  const parts = await Promise.all([ffmpeg, ffprobe].map(async (cmd) => {
-    const f = await resolveTool(cmd);
-    const st = f && await fileStamp(f);
-    return st ? `${f}|${st}` : null;
-  }));
+  const parts = await Promise.all(
+    [ffmpeg, ffprobe].map(async (cmd) => {
+      const f = await resolveTool(cmd);
+      const st = f && (await fileStamp(f));
+      return st ? `${f}|${st}` : null;
+    }),
+  );
   return parts.includes(null) ? null : parts.join('|');
 }
 
@@ -51,8 +53,18 @@ export async function toolsKey(ffmpeg: string, ffprobe: string): Promise<string 
 export const TOOLS_CACHE_VER = 3;
 
 // libplacebo lists as `N->V` (dynamic inputs), the others as `V->V`.
-const KNOWN_FILTERS = ['scale_cuda', 'vpp_qsv', 'scale_vaapi', 'tonemap_vaapi', 'tonemap_opencl', 'libplacebo', 'zscale',
-  'tonemap', 'hwupload', 'hwdownload'];
+const KNOWN_FILTERS = [
+  'scale_cuda',
+  'vpp_qsv',
+  'scale_vaapi',
+  'tonemap_vaapi',
+  'tonemap_opencl',
+  'libplacebo',
+  'zscale',
+  'tonemap',
+  'hwupload',
+  'hwdownload',
+];
 const KNOWN_FILTER_RE = new RegExp(`^\\s*[.A-Z]+\\s+(${KNOWN_FILTERS.join('|')})\\s+[VN]->V\\b`, 'gm');
 
 export function parseGpuFilters(stdout: unknown): Set<string> {
@@ -67,7 +79,10 @@ async function unwrapped(cmd: string): Promise<string> {
   return real && real !== f ? real : cmd;
 }
 
-async function pairOf(ffmpegSetting: string | undefined, ffprobeSetting: string | undefined): Promise<[string, string]> {
+async function pairOf(
+  ffmpegSetting: string | undefined,
+  ffprobeSetting: string | undefined,
+): Promise<[string, string]> {
   const ffmpeg = await unwrapped(ffmpegSetting || 'ffmpeg');
   if (ffprobeSetting) {
     const probe = await unwrapped(ffprobeSetting);
@@ -85,7 +100,15 @@ async function pairOf(ffmpegSetting: string | undefined, ffprobeSetting: string 
 function fromCache(cache: ToolsCache, key: string, ffmpeg: string, ffprobe: string): FfmpegTools | null {
   const c = cache.get();
   if (!c || c.key !== key || c.v !== TOOLS_CACHE_VER || typeof c.version !== 'string') return null;
-  return { ffmpeg, ffprobe, version: c.version, legacy: !!c.legacy, gpuFilters: new Set(c.gpuFilters || []), stamp: key, cached: true };
+  return {
+    ffmpeg,
+    ffprobe,
+    version: c.version,
+    legacy: !!c.legacy,
+    gpuFilters: new Set(c.gpuFilters || []),
+    stamp: key,
+    cached: true,
+  };
 }
 
 /** -fps_mode arrived in ffmpeg 5.1; older builds use -vsync. Git builds (N-...) are new. */
@@ -97,8 +120,12 @@ export function isLegacyVersion(version: string): boolean {
 }
 
 /** Finds a working ffmpeg/ffprobe pair and its inventory; null when either does not run. */
-export async function locateTools(ffmpegSetting?: string, ffprobeSetting?: string, cache?: ToolsCache | null,
-  deps: LocateDeps = {}): Promise<FfmpegTools | null> {
+export async function locateTools(
+  ffmpegSetting?: string,
+  ffprobeSetting?: string,
+  cache?: ToolsCache | null,
+  deps: LocateDeps = {},
+): Promise<FfmpegTools | null> {
   const exec = deps.run || run;
   const [ffmpeg, ffprobe] = await pairOf(ffmpegSetting, ffprobeSetting);
   const key = cache ? await toolsKey(ffmpeg, ffprobe) : null;

@@ -1,15 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MIN_BITRATE_KBPS, MODES, RESOLUTIONS, STALL_SETTLE_MS, STALL_WINDOWS, autoMaxKbps, canDirectStreamVideo,
-  compareCapsKbps, compareTileSize, effectiveMaxKbps, evaluateLocalStall, exceedsRawTransfer, isDvProfile5, isHdr,
-  remoteQualifies, resolutionOf, resolveSetting, shouldTranscodeOnOpen,
+  MIN_BITRATE_KBPS,
+  MODES,
+  RESOLUTIONS,
+  STALL_SETTLE_MS,
+  STALL_WINDOWS,
+  autoMaxKbps,
+  canDirectStreamVideo,
+  compareCapsKbps,
+  compareTileSize,
+  effectiveMaxKbps,
+  evaluateLocalStall,
+  exceedsRawTransfer,
+  isDvProfile5,
+  isHdr,
+  remoteQualifies,
+  resolutionOf,
+  resolveSetting,
+  shouldTranscodeOnOpen,
 } from '../../src/ts/transcode_policy';
 import type { OpenPolicyInput, StallInput, TranscodeVideo } from '../../src/ts/transcode_policy';
 
-const h264 = (over: Partial<TranscodeVideo> = {}): TranscodeVideo =>
-  ({ codec: 'h264', pixFmt: 'yuv420p', width: 1920, height: 1080, fps: 30, bitRate: 5e6, ...over });
-const hevc10 = (over: Partial<TranscodeVideo> = {}): TranscodeVideo =>
-  ({ codec: 'hevc', pixFmt: 'yuv420p10le', width: 3840, height: 2160, fps: 30, ...over });
+const h264 = (over: Partial<TranscodeVideo> = {}): TranscodeVideo => ({
+  codec: 'h264',
+  pixFmt: 'yuv420p',
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  bitRate: 5e6,
+  ...over,
+});
+const hevc10 = (over: Partial<TranscodeVideo> = {}): TranscodeVideo => ({
+  codec: 'hevc',
+  pixFmt: 'yuv420p10le',
+  width: 3840,
+  height: 2160,
+  fps: 30,
+  ...over,
+});
 const pq = hevc10({ colorTransfer: 'smpte2084' });
 
 describe('resolveSetting', () => {
@@ -34,7 +62,13 @@ describe('resolveSetting', () => {
 });
 
 describe('resolutionOf', () => {
-  it.each([[1080, 1080], ['720', 720], [1000, 0], ['x', 0], [undefined, 0]])('%j -> %d', (v, res) => {
+  it.each([
+    [1080, 1080],
+    ['720', 720],
+    [1000, 0],
+    ['x', 0],
+    [undefined, 0],
+  ])('%j -> %d', (v, res) => {
     expect(resolutionOf(v)).toBe(res);
   });
 
@@ -138,7 +172,10 @@ describe('bitrate caps', () => {
   });
 
   it('splits an explicit cap between Compare tiles', () => {
-    const tiles = [{ w: 1920, h: 1080 }, { w: 3840, h: 2160 }];
+    const tiles = [
+      { w: 1920, h: 1080 },
+      { w: 3840, h: 2160 },
+    ];
     expect(compareCapsKbps(tiles, 0)).toEqual([8000, 16000]);
     expect(compareCapsKbps(tiles, undefined)).toEqual([8000, 16000]);
     expect(compareCapsKbps(tiles, 10)).toEqual([5000, 5000]);
@@ -152,7 +189,11 @@ describe('compareTileSize', () => {
 
   it('fits the cell, keeping even sizes and the aspect', () => {
     expect(compareTileSize(src, 2160, { w: 1920, h: 1080, cols: 2, rows: 1 })).toEqual({ w: 960, h: 540, fps: 25 });
-    expect(compareTileSize({ width: 1001, height: 563 }, 2160, { w: 333, h: 333 })).toEqual({ w: 330, h: 186, fps: undefined });
+    expect(compareTileSize({ width: 1001, height: 563 }, 2160, { w: 333, h: 333 })).toEqual({
+      w: 330,
+      h: 186,
+      fps: undefined,
+    });
   });
 
   it('caps at the source and the transfer height', () => {
@@ -186,12 +227,18 @@ describe('shouldTranscodeOnOpen', () => {
   it('keeps local HDR on the native path unless forced or always', () => {
     expect(open({ video: pq, toneMap }).reason).toBe('local HDR stays on the exact native path');
     expect(open({ video: pq, toneMap, mode: 'off' }).reason).toBe('transcode off');
-    expect(open({ video: pq, toneMap, mode: 'always' })).toEqual({ action: 'stream', hdrTonemap: true, reason: 'HDR tone-mapped to SDR (forced, transcode always)' });
+    expect(open({ video: pq, toneMap, mode: 'always' })).toEqual({
+      action: 'stream',
+      hdrTonemap: true,
+      reason: 'HDR tone-mapped to SDR (forced, transcode always)',
+    });
     expect(open({ video: pq, toneMap, mode: 'off', forced: true }).action).toBe('stream');
   });
 
   it('tone-maps remote HDR when the filter exists and the profile allows', () => {
-    expect(open({ video: pq, toneMap, remote: 'ssh-remote' }).reason).toBe('HDR tone-mapped to SDR (remote window (ssh-remote), transcode auto)');
+    expect(open({ video: pq, toneMap, remote: 'ssh-remote' }).reason).toBe(
+      'HDR tone-mapped to SDR (remote window (ssh-remote), transcode auto)',
+    );
     expect(open({ video: pq, remote: 'ssh-remote' }).reason).toBe('no HDR tone-mapping filter in this ffmpeg');
     expect(open({ video: pq, remote: 'ssh-remote', toneMap: { cpu: false, any: false } }).action).toBe('skip');
     expect(open({ video: hevc10({ dv: { profile: 5 } }), toneMap, remote: 'ssh-remote' }).reason).toMatch(/profile 5/);
@@ -207,7 +254,10 @@ describe('shouldTranscodeOnOpen', () => {
   });
 
   it('streams remote video only past the link budget', () => {
-    expect(open({ remote: 'ssh-remote' })).toEqual({ action: 'stream', reason: 'remote window (ssh-remote), transcode auto' });
+    expect(open({ remote: 'ssh-remote' })).toEqual({
+      action: 'stream',
+      reason: 'remote window (ssh-remote), transcode auto',
+    });
     expect(open({ remote: 'ssh-remote', video: h264() }).action).toBe('skip');
     expect(open({ remote: 'ssh-remote', video: h264(), maxBitrateMbps: 2 }).action).toBe('stream');
     expect(open({ remote: 'ssh-remote', video: h264({ bitRate: 7e6 }), viewHeight: 480 }).action).toBe('stream');
@@ -220,15 +270,24 @@ describe('shouldTranscodeOnOpen', () => {
   });
 
   it('streams Compare tiles too big to send raw', () => {
-    expect(open({ compare: true, video: hevc10({ fps: 60 }) }).reason).toBe('Compare tile exceeds the raw frame transfer threshold');
+    expect(open({ compare: true, video: hevc10({ fps: 60 }) }).reason).toBe(
+      'Compare tile exceeds the raw frame transfer threshold',
+    );
     expect(open({ compare: true }).action).toBe('skip');
   });
 });
 
 describe('evaluateLocalStall', () => {
   const stall: StallInput = {
-    mode: 'auto', slowWindows: STALL_WINDOWS, hostKeepsUp: true, playing: true, rate: 1, hidden: false,
-    sinceEventMs: STALL_SETTLE_MS, video: hevc10(), alreadyTranscoding: false,
+    mode: 'auto',
+    slowWindows: STALL_WINDOWS,
+    hostKeepsUp: true,
+    playing: true,
+    rate: 1,
+    hidden: false,
+    sinceEventMs: STALL_SETTLE_MS,
+    video: hevc10(),
+    alreadyTranscoding: false,
   };
 
   it('switches after enough slow windows with the host keeping up', () => {

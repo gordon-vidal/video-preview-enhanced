@@ -17,5 +17,7 @@ export const systemClock: HostClock = {
     if (unref && typeof handle.unref === 'function') handle.unref();
     return handle;
   },
-  clear: (handle) => { if (handle !== null && handle !== undefined) clearTimeout(handle); },
+  clear: (handle) => {
+    if (handle !== null && handle !== undefined) clearTimeout(handle);
+  },
 };

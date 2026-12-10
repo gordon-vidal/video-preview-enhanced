@@ -3,7 +3,10 @@ import * as v from 'valibot';
 export type Rec = { readonly [key: string]: unknown };
 
 // valibot's types name Blob and File, which the DOM-less session and host programs do not declare.
-declare global { interface Blob {} interface File {} }
+declare global {
+  interface Blob {}
+  interface File {}
+}
 
 /** A wire schema: `In` is what a sender posts, `Out` what a reader gets. */
 export type Wire<In, Out = In> = v.GenericSchema<In, Out>;
@@ -35,18 +38,23 @@ export function plain(x: Rec): Rec {
   return out;
 }
 
-const withoutUndefined = (keys: readonly string[]) => (x: Rec): Rec => {
-  const out: { [key: string]: unknown } = { ...x };
-  for (const k of keys) if (out[k] === undefined) delete out[k];
-  return out;
-};
+const withoutUndefined =
+  (keys: readonly string[]) =>
+  (x: Rec): Rec => {
+    const out: { [key: string]: unknown } = { ...x };
+    for (const k of keys) if (out[k] === undefined) delete out[k];
+    return out;
+  };
 
 const ownRecord = (): Wire<Rec> => v.pipe(v.custom<Rec>(isRec), v.transform(ownView));
 
 /** A record of exactly these fields, read from its own keys. */
 export function record<const E extends Entries>(entries: E): Wire<InOf<E>, OutOf<E>> {
-  return v.pipe(ownRecord(), v.object(entries) as Wire<Rec>, v.transform(withoutUndefined(Object.keys(entries)))) as
-    unknown as Wire<InOf<E>, OutOf<E>>;
+  return v.pipe(
+    ownRecord(),
+    v.object(entries) as Wire<Rec>,
+    v.transform(withoutUndefined(Object.keys(entries))),
+  ) as unknown as Wire<InOf<E>, OutOf<E>>;
 }
 
 /**
@@ -54,8 +62,11 @@ export function record<const E extends Entries>(entries: E): Wire<InOf<E>, OutOf
  * names only these: a new field gets its schema first.
  */
 export function looseRecord<const E extends Entries>(entries: E): Wire<InOf<E>, LooseOut<E>> {
-  return v.pipe(ownRecord(), v.looseObject(entries) as Wire<Rec>, v.transform(withoutUndefined(Object.keys(entries)))) as
-    unknown as Wire<InOf<E>, LooseOut<E>>;
+  return v.pipe(
+    ownRecord(),
+    v.looseObject(entries) as Wire<Rec>,
+    v.transform(withoutUndefined(Object.keys(entries))),
+  ) as unknown as Wire<InOf<E>, LooseOut<E>>;
 }
 
 /** Any record, as a copy of its own, safe keys; its values are its reader's to check. */
@@ -83,17 +94,27 @@ export function orDefault<In, Out>(schema: Wire<In, Out>, value: In & Out): v.Op
  * with `slots` kept as null so the others keep their places.
  */
 export function list<In, Out>(item: Wire<In, Out>, max = Infinity): Wire<readonly In[], Out[]> {
-  return v.pipe(v.custom<readonly In[]>(Array.isArray), v.transform((xs) => xs.slice(0, max).flatMap((x) => {
-    const r = v.safeParse(item, x);
-    return r.success ? [r.output] : [];
-  })));
+  return v.pipe(
+    v.custom<readonly In[]>(Array.isArray),
+    v.transform((xs) =>
+      xs.slice(0, max).flatMap((x) => {
+        const r = v.safeParse(item, x);
+        return r.success ? [r.output] : [];
+      }),
+    ),
+  );
 }
 
 export function slots<In, Out>(item: Wire<In, Out>, max = Infinity): Wire<readonly (In | null)[], (Out | null)[]> {
-  return v.pipe(v.custom<readonly (In | null)[]>(Array.isArray), v.transform((xs) => xs.slice(0, max).map((x) => {
-    const r = v.safeParse(item, x);
-    return r.success ? r.output : null;
-  })));
+  return v.pipe(
+    v.custom<readonly (In | null)[]>(Array.isArray),
+    v.transform((xs) =>
+      xs.slice(0, max).map((x) => {
+        const r = v.safeParse(item, x);
+        return r.success ? r.output : null;
+      }),
+    ),
+  );
 }
 
 /** A list whose items its reader checks itself. */
@@ -114,11 +135,14 @@ export const bool = v.boolean();
 /** A typed array of bytes, as it arrives. */
 export const u8 = v.custom<Uint8Array>(isU8);
 /** Bytes as they arrive (a typed array, an ArrayBuffer, or numbers from a JSON test); never a length to allocate. */
-export const wireBytes = v.custom<Uint8Array | ArrayBuffer | readonly number[]>((x) =>
-  isU8(x) || isBuffer(x) || (Array.isArray(x) && x.every((n) => typeof n === 'number')));
+export const wireBytes = v.custom<Uint8Array | ArrayBuffer | readonly number[]>(
+  (x) => isU8(x) || isBuffer(x) || (Array.isArray(x) && x.every((n) => typeof n === 'number')),
+);
 /** A typed array or an ArrayBuffer, read as a typed array. */
-export const bytes = v.pipe(v.custom<Uint8Array | ArrayBuffer>((x) => isU8(x) || isBuffer(x)),
-  v.transform((x): Uint8Array => (isU8(x) ? x : new Uint8Array(x))));
+export const bytes = v.pipe(
+  v.custom<Uint8Array | ArrayBuffer>((x) => isU8(x) || isBuffer(x)),
+  v.transform((x): Uint8Array => (isU8(x) ? x : new Uint8Array(x))),
+);
 
 /** The message's own `type`, when it is a string. */
 export function typeOf(message: unknown): string | null {

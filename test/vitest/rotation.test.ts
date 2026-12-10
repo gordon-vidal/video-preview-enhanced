@@ -26,7 +26,7 @@ const fixed = (n: number): number => Math.round(n * 0x10000);
 
 /** The 3x3 display matrix of a clockwise turn by `deg`: a, b, u, c, d, v, x, y, w as 16.16 / 2.30 fixed point. */
 const matrix = (deg: number): Buffer => {
-  const rad = deg * Math.PI / 180;
+  const rad = (deg * Math.PI) / 180;
   const m = Buffer.alloc(36);
   const values = [Math.cos(rad), Math.sin(rad), 0, -Math.sin(rad), Math.cos(rad), 0, 0, 0, 1];
   values.forEach((v, i) => m.writeInt32BE(i === 8 ? 0x40000000 : fixed(v), i * 4));
@@ -46,14 +46,19 @@ const hdlr = (handler: string): Buffer => {
   return box('hdlr', payload);
 };
 
-const trak = (handler: string, deg: number, version: 0 | 1 = 0): Buffer => box('trak', tkhd(deg, version), box('mdia', hdlr(handler)));
+const trak = (handler: string, deg: number, version: 0 | 1 = 0): Buffer =>
+  box('trak', tkhd(deg, version), box('mdia', hdlr(handler)));
 const ftyp = (): Buffer => box('ftyp', Buffer.from('isom\0\0\0\0isom', 'latin1'));
 
 describe('rotationOf', () => {
   let dir = '';
   let n = 0;
-  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'vpe_rot_')); });
-  afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'vpe_rot_'));
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const write = (data: Buffer, ext = 'mp4'): string => {
     const file = join(dir, `f${++n}.${ext}`);
@@ -91,7 +96,18 @@ describe('rotationOf', () => {
   });
 
   it('reads a moov that comes after other boxes, or in 64-bit form', async () => {
-    expect(await rotationOf(write(Buffer.concat([ftyp(), box('free', Buffer.alloc(100)), box('mdat', Buffer.alloc(5000)), box('moov', trak('vide', 270))])))).toBe(270);
+    expect(
+      await rotationOf(
+        write(
+          Buffer.concat([
+            ftyp(),
+            box('free', Buffer.alloc(100)),
+            box('mdat', Buffer.alloc(5000)),
+            box('moov', trak('vide', 270)),
+          ]),
+        ),
+      ),
+    ).toBe(270);
     expect(await rotationOf(write(Buffer.concat([ftyp(), bigBox('moov', trak('vide', 90))])))).toBe(90);
   });
 
@@ -144,7 +160,10 @@ describe('rotationOf', () => {
 
   it(`gives up after ${MAX_TOP_BOXES} top-level boxes without a moov`, async () => {
     const free = box('free');
-    const within = Buffer.concat([...Array.from({ length: MAX_TOP_BOXES - 1 }, () => free), box('moov', trak('vide', 90))]);
+    const within = Buffer.concat([
+      ...Array.from({ length: MAX_TOP_BOXES - 1 }, () => free),
+      box('moov', trak('vide', 90)),
+    ]);
     const beyond = Buffer.concat([...Array.from({ length: MAX_TOP_BOXES }, () => free), box('moov', trak('vide', 90))]);
     expect(await rotationOf(write(within))).toBe(90);
     expect(await rotationOf(write(beyond))).toBe(0);
@@ -192,7 +211,10 @@ describe('rotationOf', () => {
     vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
       const fh = await real(...args);
       const close = fh.close.bind(fh);
-      fh.close = async () => { closed.push('closed'); await close(); };
+      fh.close = async () => {
+        closed.push('closed');
+        await close();
+      };
       return fh;
     });
     await rotationOf(file);

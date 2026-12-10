@@ -41,7 +41,11 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 export class PosixTreeKiller implements TreeKiller {
   readonly ownProcessGroup = true;
 
-  constructor(private readonly sendSignal: SendSignal = (pid, signal) => { process.kill(pid, signal); }) {}
+  constructor(
+    private readonly sendSignal: SendSignal = (pid, signal) => {
+      process.kill(pid, signal);
+    },
+  ) {}
 
   terminate(child: ChildProcess): void {
     this.send(child, 'SIGTERM');
@@ -68,7 +72,10 @@ export class WindowsTreeKiller implements TreeKiller {
   readonly ownProcessGroup = false;
   private readonly taskkill: string;
 
-  constructor(private readonly spawn: Spawn, systemRoot: string) {
+  constructor(
+    private readonly spawn: Spawn,
+    systemRoot: string,
+  ) {
     this.taskkill = win32.join(systemRoot, 'System32', 'taskkill.exe');
   }
 
@@ -77,7 +84,9 @@ export class WindowsTreeKiller implements TreeKiller {
   }
 
   kill(child: ChildProcess): void {
-    const fallback = (): void => { child.kill('SIGKILL'); };
+    const fallback = (): void => {
+      child.kill('SIGKILL');
+    };
     if (child.pid === undefined) return fallback();
     // Before child.kill(): taskkill /T finds the grandchildren through the still-running parent.
     this.run(['/T', '/F', '/PID', String(child.pid)], fallback);
@@ -87,7 +96,9 @@ export class WindowsTreeKiller implements TreeKiller {
     try {
       const taskkill = this.spawn(this.taskkill, args, { stdio: 'ignore', windowsHide: true });
       taskkill.once('error', onFailure);
-      taskkill.once('exit', (code) => { if (code !== 0) onFailure(); });
+      taskkill.once('exit', (code) => {
+        if (code !== 0) onFailure();
+      });
     } catch {
       onFailure();
     }
@@ -160,7 +171,9 @@ class ProcessRun {
     const child = this.child;
     child.stdout?.on('data', (chunk: Buffer | string) => this.collect(this.stdout, chunk));
     child.stderr?.on('data', (chunk: Buffer | string) => this.collect(this.stderr, chunk));
-    child.on('error', (error) => { if (child.pid === undefined) this.finish({ kind: 'spawnFailed', error }); });
+    child.on('error', (error) => {
+      if (child.pid === undefined) this.finish({ kind: 'spawnFailed', error });
+    });
     child.once('exit', (code, exitSignal) => this.exited(code, exitSignal));
     child.once('close', (code: number | null, exitSignal: NodeJS.Signals | null) => {
       this.exit ??= { code, signal: exitSignal };
@@ -195,11 +208,13 @@ class ProcessRun {
   private drain(): void {
     if (this.done) return;
     this.outputSinceCheck = false;
-    this.after(this.limits.drainMs, () => setImmediate(() => {
-      if (this.done || this.stopping) return;
-      if (this.outputSinceCheck) this.drain();
-      else this.endTree(this.limits.graceMs);
-    }));
+    this.after(this.limits.drainMs, () =>
+      setImmediate(() => {
+        if (this.done || this.stopping) return;
+        if (this.outputSinceCheck) this.drain();
+        else this.endTree(this.limits.graceMs);
+      }),
+    );
   }
 
   private endTree(graceMs: number): void {
@@ -240,7 +255,10 @@ class ProcessRun {
   }
 
   private after(ms: number, fn: () => void): void {
-    const timer = setTimeout(() => { this.timers.delete(timer); fn(); }, ms);
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      fn();
+    }, ms);
     this.timers.add(timer);
   }
 

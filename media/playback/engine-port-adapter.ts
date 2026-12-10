@@ -1,7 +1,9 @@
 import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, Want } from './decoder-port';
 
-type DecoderControls = Pick<DecoderPort, 'portFacts' | 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden'
-  | 'seekFrame' | 'setFollowerMode'>;
+type DecoderControls = Pick<
+  DecoderPort,
+  'portFacts' | 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden' | 'seekFrame' | 'setFollowerMode'
+>;
 
 interface Request {
   readonly want: Want;
@@ -26,7 +28,10 @@ export class EnginePortAdapter {
   private seekable = true;
   private closed = false;
 
-  constructor(private readonly decoder: DecoderControls, private readonly ack: (event: AckEvent) => void) {}
+  constructor(
+    private readonly decoder: DecoderControls,
+    private readonly ack: (event: AckEvent) => void,
+  ) {}
 
   setWant(want: Want, clock?: FollowerClock): void {
     if (this.closed) throw new Error('Decoder port is closed');
@@ -37,7 +42,7 @@ export class EnginePortAdapter {
     if (want.pos && !(Number.isSafeInteger(want.pos.frame) && want.pos.frame >= 0)) {
       throw new RangeError('Invalid playback frame');
     }
-    this.request = { want, clock: want.follow === null ? null : clock ?? null };
+    this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true, this.seekable);
   }
 
@@ -49,7 +54,10 @@ export class EnginePortAdapter {
   }
 
   reconcile(open: boolean, seekable = true): void {
-    if (open) { this.opened = true; this.seekable = seekable; }
+    if (open) {
+      this.opened = true;
+      this.seekable = seekable;
+    }
     const request = this.request;
     if (!request || !open) return;
     const { want, clock } = request;
@@ -77,8 +85,13 @@ export class EnginePortAdapter {
       }
       const have = d.portFacts();
       const pending = this.position;
-      if (have.shown === null || have.pendingSeek || have.stale
-        || (have.shown !== pending.frame && have.shownCount <= pending.shownCount)) return;
+      if (
+        have.shown === null ||
+        have.pendingSeek ||
+        have.stale ||
+        (have.shown !== pending.frame && have.shownCount <= pending.shownCount)
+      )
+        return;
       landed = true;
       this.appliedPos = pos.gen;
       this.position = null;

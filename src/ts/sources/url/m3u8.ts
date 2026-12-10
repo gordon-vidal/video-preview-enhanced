@@ -94,7 +94,8 @@ export interface VariantChoice {
 
 export function attrs(s: string): Attrs {
   const out: Record<string, string> = {};
-  for (const m of String(s).matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) out[m[1] ?? ''] = (m[2] ?? '').replace(/^"|"$/g, '');
+  for (const m of String(s).matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g))
+    out[m[1] ?? ''] = (m[2] ?? '').replace(/^"|"$/g, '');
   return out;
 }
 
@@ -113,7 +114,11 @@ function keyOf(a: Attrs, resolve: (u: string) => string): HlsKey | null {
   const method = String(a['METHOD'] || 'NONE').toUpperCase();
   if (method === 'NONE') return null;
   let uri = '';
-  try { uri = a['URI'] ? resolve(a['URI']) : ''; } catch { uri = ''; }
+  try {
+    uri = a['URI'] ? resolve(a['URI']) : '';
+  } catch {
+    uri = '';
+  }
   return { method, uri, iv: a['IV'] || null, format: a['KEYFORMAT'] || 'identity' };
 }
 
@@ -138,22 +143,40 @@ export function drmOf(keys: readonly HlsKey[]): string {
 function variantOf(url: string, a: Attrs): HlsVariant {
   const [w, h] = resolution(a['RESOLUTION']);
   return {
-    url, bandwidth: Number(a['BANDWIDTH']) || 0, avgBandwidth: Number(a['AVERAGE-BANDWIDTH']) || 0, width: w, height: h,
-    codecs: a['CODECS'] || '', frameRate: Number(a['FRAME-RATE']) || 0, audio: a['AUDIO'] || '', subtitles: a['SUBTITLES'] || '',
+    url,
+    bandwidth: Number(a['BANDWIDTH']) || 0,
+    avgBandwidth: Number(a['AVERAGE-BANDWIDTH']) || 0,
+    width: w,
+    height: h,
+    codecs: a['CODECS'] || '',
+    frameRate: Number(a['FRAME-RATE']) || 0,
+    audio: a['AUDIO'] || '',
+    subtitles: a['SUBTITLES'] || '',
   };
 }
 
 function renditionOf(a: Attrs, resolve: (u: string) => string): HlsRendition {
   return {
-    type: String(a['TYPE'] || '').toUpperCase(), group: a['GROUP-ID'] || '', name: a['NAME'] || '', lang: a['LANGUAGE'] || '',
-    default: a['DEFAULT'] === 'YES', autoselect: a['AUTOSELECT'] === 'YES', forced: a['FORCED'] === 'YES',
-    url: a['URI'] ? resolve(a['URI']) : null, channels: a['CHANNELS'] || '', characteristics: a['CHARACTERISTICS'] || '',
+    type: String(a['TYPE'] || '').toUpperCase(),
+    group: a['GROUP-ID'] || '',
+    name: a['NAME'] || '',
+    lang: a['LANGUAGE'] || '',
+    default: a['DEFAULT'] === 'YES',
+    autoselect: a['AUTOSELECT'] === 'YES',
+    forced: a['FORCED'] === 'YES',
+    url: a['URI'] ? resolve(a['URI']) : null,
+    channels: a['CHANNELS'] || '',
+    characteristics: a['CHARACTERISTICS'] || '',
   };
 }
 
 export function parseM3u8(text: string, base: string): Playlist {
-  const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lines[0] || !lines[0].replace(/^﻿/, '').startsWith('#EXTM3U')) throw new Error('not an HLS playlist (#EXTM3U missing)');
+  const lines = String(text)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines[0] || !lines[0].replace(/^﻿/, '').startsWith('#EXTM3U'))
+    throw new Error('not an HLS playlist (#EXTM3U missing)');
   const resolve = (u: string): string => new URL(u, base).href;
   const variants: HlsVariant[] = [];
   const media: HlsRendition[] = [];
@@ -171,26 +194,62 @@ export function parseM3u8(text: string, base: string): Playlist {
   let vod = false;
   let mediaSequence = 0;
   for (const l of lines) {
-    if (l.startsWith('#EXT-X-STREAM-INF:')) { pendingVariant = attrs(l.slice(18)); continue; }
+    if (l.startsWith('#EXT-X-STREAM-INF:')) {
+      pendingVariant = attrs(l.slice(18));
+      continue;
+    }
     if (l.startsWith('#EXT-X-I-FRAME-STREAM-INF:')) {
       const a = attrs(l.slice(26));
       const [w, h] = resolution(a['RESOLUTION']);
-      if (a['URI']) iframes.push({ url: resolve(a['URI']), bandwidth: Number(a['BANDWIDTH']) || 0, width: w, height: h, codecs: a['CODECS'] || '' });
+      if (a['URI'])
+        iframes.push({
+          url: resolve(a['URI']),
+          bandwidth: Number(a['BANDWIDTH']) || 0,
+          width: w,
+          height: h,
+          codecs: a['CODECS'] || '',
+        });
       continue;
     }
-    if (l.startsWith('#EXT-X-MEDIA:')) { media.push(renditionOf(attrs(l.slice(13)), resolve)); continue; }
-    if (l.startsWith('#EXT-X-SESSION-KEY:')) { const k = keyOf(attrs(l.slice(19)), resolve); if (k) sessionKeys.push(k); continue; }
-    if (l.startsWith('#EXT-X-MEDIA-SEQUENCE:')) { mediaSequence = parseInt(l.slice(22), 10) || 0; continue; }
-    if (l.startsWith('#EXTINF:')) { dur = parseFloat(l.slice(8)) || 0; continue; }
-    if (l.startsWith('#EXT-X-BYTERANGE:')) { range = l.slice(17); continue; }
-    if (l.startsWith('#EXT-X-KEY:')) { key = keyOf(attrs(l.slice(11)), resolve); if (key) keys.push(key); continue; }
+    if (l.startsWith('#EXT-X-MEDIA:')) {
+      media.push(renditionOf(attrs(l.slice(13)), resolve));
+      continue;
+    }
+    if (l.startsWith('#EXT-X-SESSION-KEY:')) {
+      const k = keyOf(attrs(l.slice(19)), resolve);
+      if (k) sessionKeys.push(k);
+      continue;
+    }
+    if (l.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      mediaSequence = parseInt(l.slice(22), 10) || 0;
+      continue;
+    }
+    if (l.startsWith('#EXTINF:')) {
+      dur = parseFloat(l.slice(8)) || 0;
+      continue;
+    }
+    if (l.startsWith('#EXT-X-BYTERANGE:')) {
+      range = l.slice(17);
+      continue;
+    }
+    if (l.startsWith('#EXT-X-KEY:')) {
+      key = keyOf(attrs(l.slice(11)), resolve);
+      if (key) keys.push(key);
+      continue;
+    }
     if (l.startsWith('#EXT-X-MAP:')) {
       const a = attrs(l.slice(11));
       if (a['URI']) map = { url: resolve(a['URI']), range: a['BYTERANGE'] ? byteRange(a['BYTERANGE'], 0) : null, key };
       continue;
     }
-    if (l === '#EXT-X-ENDLIST') { endList = true; continue; }
-    if (/^#EXT-X-PLAYLIST-TYPE:\s*VOD/.test(l)) { vod = true; continue; }
+    if (l === '#EXT-X-ENDLIST') {
+      endList = true;
+      continue;
+    }
+    if (/^#EXT-X-PLAYLIST-TYPE:\s*VOD/.test(l)) {
+      vod = true;
+      continue;
+    }
     if (l.startsWith('#')) continue;
     const url = resolve(l);
     if (pendingVariant) {
@@ -209,7 +268,16 @@ export function parseM3u8(text: string, base: string): Playlist {
   }
   if (variants.length) return { master: true, variants, media, iframes, sessionKeys, drm: drmOf(sessionKeys) };
   const used = [...keys, ...(map && map.key ? [map.key] : [])];
-  return { master: false, segments, map, encrypted: used.length > 0, drm: drmOf(used), endList, live: !endList && !vod, mediaSequence };
+  return {
+    master: false,
+    segments,
+    map,
+    encrypted: used.length > 0,
+    drm: drmOf(used),
+    endList,
+    live: !endList && !vod,
+    mediaSequence,
+  };
 }
 
 /** What chooseVariant reads of a variant. */
@@ -223,7 +291,10 @@ const byBw = (a: VariantLike, b: VariantLike): number => (a.bandwidth || 0) - (b
 const richest = <V extends VariantLike>(list: readonly V[]): V | null =>
   list.reduce<V | null>((b, v) => (!b || v.bandwidth > b.bandwidth ? v : b), null);
 
-export function chooseVariant<V extends VariantLike>(variants: readonly V[], { maxHeight = 1080, throughput = 0, view = null }: VariantChoice = {}): V | null {
+export function chooseVariant<V extends VariantLike>(
+  variants: readonly V[],
+  { maxHeight = 1080, throughput = 0, view = null }: VariantChoice = {},
+): V | null {
   if (!variants.length) return null;
   const fits = variants.filter((v) => !v.height || v.height <= maxHeight);
   const lowest = [...variants].sort((a, b) => a.height - b.height || byBw(a, b))[0];
@@ -240,7 +311,13 @@ export function chooseVariant<V extends VariantLike>(variants: readonly V[], { m
       const h = Math.min(...covers.map((v) => v.height));
       return richest(covers.filter((v) => v.height === h));
     }
-    return pool.reduce<V | null>((b, v) => (!b || (v.height || 0) > (b.height || 0) || ((v.height || 0) === (b.height || 0) && v.bandwidth > b.bandwidth) ? v : b), null);
+    return pool.reduce<V | null>(
+      (b, v) =>
+        !b || (v.height || 0) > (b.height || 0) || ((v.height || 0) === (b.height || 0) && v.bandwidth > b.bandwidth)
+          ? v
+          : b,
+      null,
+    );
   }
   return richest(pool);
 }

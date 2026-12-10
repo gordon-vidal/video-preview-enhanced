@@ -23,5 +23,9 @@ function ignore(): void {
 }
 
 function isThenable(v: unknown): v is PromiseLike<unknown> {
-  return !!v && (typeof v === 'object' || typeof v === 'function') && typeof (v as { readonly then?: unknown }).then === 'function';
+  return (
+    !!v &&
+    (typeof v === 'object' || typeof v === 'function') &&
+    typeof (v as { readonly then?: unknown }).then === 'function'
+  );
 }

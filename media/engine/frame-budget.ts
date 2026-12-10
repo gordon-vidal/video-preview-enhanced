@@ -27,9 +27,13 @@ export function resolveFrameBudget(o: FrameBudgetInput): FrameBudget {
   const total = o.hidden || !(o.frames > 0) || !Number.isFinite(o.frames) ? 0 : Math.floor(o.frames);
   let behind = 0;
   if (total) {
-    const share = !o.paused ? BEHIND_SHARE.playing
-      : (o.dir ?? 1) < 0 ? Math.max(BEHIND_SHARE.back, o.remote ? BEHIND_SHARE.remote : 0)
-        : o.remote ? BEHIND_SHARE.remote : BEHIND_SHARE.local;
+    const share = !o.paused
+      ? BEHIND_SHARE.playing
+      : (o.dir ?? 1) < 0
+        ? Math.max(BEHIND_SHARE.back, o.remote ? BEHIND_SHARE.remote : 0)
+        : o.remote
+          ? BEHIND_SHARE.remote
+          : BEHIND_SHARE.local;
     behind = Math.round(total * share);
     if (o.overrideMB !== undefined && o.overrideMB >= 0) behind = Math.min(behind, Math.round(o.overrideMB * 1e6));
   }

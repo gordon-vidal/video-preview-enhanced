@@ -6,13 +6,19 @@ import { STANDARD_DHT, fixJpeg, hasHuffmanTables, parseAvi, pcmWavParts, readPcm
 import type { PcmSource } from '../../src/ts/avi';
 
 // ---- a tiny RIFF writer: enough AVI structure for the parser ----
-const u32 = (n: number): Buffer => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+const u32 = (n: number): Buffer => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0);
+  return b;
+};
 const chunk = (id: string, data: Buffer | number[], declared?: number): Buffer => {
   const d = Buffer.from(data);
   return Buffer.concat([Buffer.from(id, 'latin1'), u32(declared ?? d.length), d, Buffer.alloc(d.length & 1)]);
 };
-const list = (type: string, ...kids: Buffer[]): Buffer => chunk('LIST', Buffer.concat([Buffer.from(type, 'latin1'), ...kids]));
-const riff = (type: string, ...kids: Buffer[]): Buffer => chunk('RIFF', Buffer.concat([Buffer.from(type, 'latin1'), ...kids]));
+const list = (type: string, ...kids: Buffer[]): Buffer =>
+  chunk('LIST', Buffer.concat([Buffer.from(type, 'latin1'), ...kids]));
+const riff = (type: string, ...kids: Buffer[]): Buffer =>
+  chunk('RIFF', Buffer.concat([Buffer.from(type, 'latin1'), ...kids]));
 
 const avih = (w: number, h: number, usPerFrame: number): Buffer => {
   const b = Buffer.alloc(56);
@@ -48,12 +54,18 @@ const strfA = (ch: number, rate: number, bits: number, tag = 1): Buffer => {
   b.writeUInt16LE(bits, 14);
   return chunk('strf', b);
 };
-const hdrl = (...strls: Buffer[][]): Buffer => list('hdrl', avih(320, 240, 40000), ...strls.map((s) => list('strl', ...s)));
-const VIDEO = (comp = 'MJPG', handler = 'MJPG', h = 480): Buffer[] => [strh('vids', handler, 1, 25), strfV(640, h, comp)];
+const hdrl = (...strls: Buffer[][]): Buffer =>
+  list('hdrl', avih(320, 240, 40000), ...strls.map((s) => list('strl', ...s)));
+const VIDEO = (comp = 'MJPG', handler = 'MJPG', h = 480): Buffer[] => [
+  strh('vids', handler, 1, 25),
+  strfV(640, h, comp),
+];
 const AUDIO = (tag = 1): Buffer[] => [strh('auds', '\0\0\0\0', 1, 8000), strfA(1, 8000, 8, tag)];
 
 /** A baseline JPEG with quantisation tables and a scan but no Huffman tables. */
-const jpegNoDht = Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x04, 0x01, 0x02, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22, 0xff, 0xd9]);
+const jpegNoDht = Buffer.from([
+  0xff, 0xd8, 0xff, 0xdb, 0x00, 0x04, 0x01, 0x02, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22, 0xff, 0xd9,
+]);
 
 let dir = '';
 let n = 0;
@@ -63,26 +75,72 @@ const write = (buf: Buffer): string => {
   return f;
 };
 
-beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_avi_vitest_')); });
-afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+beforeAll(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe_avi_vitest_'));
+});
+afterAll(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 describe('parseAvi', () => {
   it('reads an MJPEG file with PCM sound, drop frames and stray chunks', async () => {
-    const f = write(riff('AVI ', hdrl(VIDEO(), AUDIO()), list('movi',
-      chunk('00dc', jpegNoDht), chunk('01wb', Buffer.alloc(100, 1)), chunk('00dc', []), chunk('00dc', jpegNoDht.subarray(0, 11)),
-      chunk('01wb', Buffer.alloc(50, 2)), chunk('junk', Buffer.alloc(8)), chunk('07dc', Buffer.alloc(8)))));
+    const f = write(
+      riff(
+        'AVI ',
+        hdrl(VIDEO(), AUDIO()),
+        list(
+          'movi',
+          chunk('00dc', jpegNoDht),
+          chunk('01wb', Buffer.alloc(100, 1)),
+          chunk('00dc', []),
+          chunk('00dc', jpegNoDht.subarray(0, 11)),
+          chunk('01wb', Buffer.alloc(50, 2)),
+          chunk('junk', Buffer.alloc(8)),
+          chunk('07dc', Buffer.alloc(8)),
+        ),
+      ),
+    );
     const a = await parseAvi(f);
-    expect(a).toMatchObject({ width: 640, height: 480, fps: 25, compression: 'MJPG', isMjpeg: true, fileSize: fs.statSync(f).size });
+    expect(a).toMatchObject({
+      width: 640,
+      height: 480,
+      fps: 25,
+      compression: 'MJPG',
+      isMjpeg: true,
+      fileSize: fs.statSync(f).size,
+    });
     expect(a.frames.map((c) => c.size)).toEqual([16, 16, 11]);
     expect(a.frames[0]).toBe(a.frames[1]);
-    expect(a.audio).toMatchObject({ tag: 1, channels: 1, sampleRate: 8000, byteRate: 8000, blockAlign: 1, bits: 8, pcm: true });
+    expect(a.audio).toMatchObject({
+      tag: 1,
+      channels: 1,
+      sampleRate: 8000,
+      byteRate: 8000,
+      blockAlign: 1,
+      bits: 8,
+      pcm: true,
+    });
     expect(a.audio?.chunks.map((c) => c.size)).toEqual([100, 50]);
     const first = a.audio?.chunks[0];
-    expect(first && fs.readFileSync(f).subarray(first.offset, first.offset + first.size).equals(Buffer.alloc(100, 1))).toBe(true);
+    expect(
+      first &&
+        fs
+          .readFileSync(f)
+          .subarray(first.offset, first.offset + first.size)
+          .equals(Buffer.alloc(100, 1)),
+    ).toBe(true);
   });
 
   it('skips the chunk list of a non-MJPEG file', async () => {
-    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO('H264', 'H264'), AUDIO()), list('movi', chunk('00dc', Buffer.alloc(10)), chunk('01wb', Buffer.alloc(10))))));
+    const a = await parseAvi(
+      write(
+        riff(
+          'AVI ',
+          hdrl(VIDEO('H264', 'H264'), AUDIO()),
+          list('movi', chunk('00dc', Buffer.alloc(10)), chunk('01wb', Buffer.alloc(10))),
+        ),
+      ),
+    );
     expect(a).toMatchObject({ isMjpeg: false, compression: 'H264', frames: [] });
     expect(a.audio?.chunks).toEqual([]);
   });
@@ -93,7 +151,9 @@ describe('parseAvi', () => {
   });
 
   it('falls back to the main header for the rate and size', async () => {
-    const a = await parseAvi(write(riff('AVI ', hdrl([strh('vids', 'MJPG', 0, 0)]), list('movi', chunk('00dc', jpegNoDht)))));
+    const a = await parseAvi(
+      write(riff('AVI ', hdrl([strh('vids', 'MJPG', 0, 0)]), list('movi', chunk('00dc', jpegNoDht)))),
+    );
     expect([a.fps, a.width, a.height, a.compression]).toEqual([25, 320, 240, '']);
     expect(a.isMjpeg).toBe(true);
     expect(a.audio).toBeNull();
@@ -110,10 +170,24 @@ describe('parseAvi', () => {
   });
 
   it('follows OpenDML extension RIFFs and rec lists', async () => {
-    const f = write(Buffer.concat([
-      riff('AVI ', hdrl(VIDEO(), AUDIO()), list('odml', chunk('dmlh', u32(3))), list('movi', chunk('00dc', jpegNoDht))),
-      riff('AVIX', list('movi', list('rec ', chunk('00dc', jpegNoDht), chunk('01wb', Buffer.alloc(3, 9))), chunk('00db', jpegNoDht))),
-    ]));
+    const f = write(
+      Buffer.concat([
+        riff(
+          'AVI ',
+          hdrl(VIDEO(), AUDIO()),
+          list('odml', chunk('dmlh', u32(3))),
+          list('movi', chunk('00dc', jpegNoDht)),
+        ),
+        riff(
+          'AVIX',
+          list(
+            'movi',
+            list('rec ', chunk('00dc', jpegNoDht), chunk('01wb', Buffer.alloc(3, 9))),
+            chunk('00db', jpegNoDht),
+          ),
+        ),
+      ]),
+    );
     const a = await parseAvi(f);
     expect(a.frames).toHaveLength(3);
     expect(a.audio?.chunks.map((c) => c.size)).toEqual([3]);
@@ -121,14 +195,20 @@ describe('parseAvi', () => {
 
   it('keeps odd-sized chunks aligned', async () => {
     const odd = Buffer.concat([jpegNoDht, Buffer.from([0])]);
-    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', odd), chunk('00dc', jpegNoDht)))));
+    const a = await parseAvi(
+      write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', odd), chunk('00dc', jpegNoDht)))),
+    );
     expect(a.frames.map((c) => c.size)).toEqual([17, 16]);
     const second = a.frames[1];
     expect(second && second.offset - (a.frames[0]?.offset ?? 0)).toBe(17 + 1 + 8);
   });
 
   it('keeps the frames of a crashed recorder’s truncated file', async () => {
-    const whole = riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht)));
+    const whole = riff(
+      'AVI ',
+      hdrl(VIDEO()),
+      list('movi', chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht)),
+    );
     const a = await parseAvi(write(whole.subarray(0, whole.length - 6)));
     expect(a.frames).toHaveLength(2);
   });
@@ -147,7 +227,9 @@ describe('parseAvi', () => {
   });
 
   it('marks non-PCM sound', async () => {
-    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO(), AUDIO(0x55)), list('movi', chunk('01wb', Buffer.alloc(4))))));
+    const a = await parseAvi(
+      write(riff('AVI ', hdrl(VIDEO(), AUDIO(0x55)), list('movi', chunk('01wb', Buffer.alloc(4))))),
+    );
     expect(a.audio).toMatchObject({ tag: 0x55, pcm: false });
   });
 
@@ -157,7 +239,9 @@ describe('parseAvi', () => {
   });
 
   it('recognises MJPEG by the compression alone, in any case', async () => {
-    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO('mjpg', 'xxxx')), list('movi', chunk('00dc', Buffer.alloc(4))))));
+    const a = await parseAvi(
+      write(riff('AVI ', hdrl(VIDEO('mjpg', 'xxxx')), list('movi', chunk('00dc', Buffer.alloc(4))))),
+    );
     expect(a.isMjpeg).toBe(true);
   });
 
@@ -170,35 +254,65 @@ describe('parseAvi', () => {
   });
 
   it('derives the rate from the microseconds per frame when the stream has no scale or rate', async () => {
-    const f = write(riff('AVI ', list('hdrl', avih(1920, 1080, 20000), list('strl', strh('vids', 'H264', 0, 0), strfV(1920, 1080, 'H264'))), list('movi', chunk('00dc', Buffer.alloc(30)))));
+    const f = write(
+      riff(
+        'AVI ',
+        list('hdrl', avih(1920, 1080, 20000), list('strl', strh('vids', 'H264', 0, 0), strfV(1920, 1080, 'H264'))),
+        list('movi', chunk('00dc', Buffer.alloc(30))),
+      ),
+    );
     const a = await parseAvi(f);
     expect([a.fps, a.isMjpeg, a.frames.length, a.audio]).toEqual([50, false, 0, null]);
   });
 
   it('keeps every frame when the RIFF size is larger than the file', async () => {
-    const whole = riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht)));
+    const whole = riff(
+      'AVI ',
+      hdrl(VIDEO()),
+      list('movi', chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht), chunk('00dc', jpegNoDht)),
+    );
     const lying = Buffer.from(whole);
     lying.writeUInt32LE(0x7ffffff0, 4);
     expect((await parseAvi(write(lying))).frames).toHaveLength(3);
   });
 
   it('counts only the whole chunks of a file cut inside a frame', async () => {
-    const whole = riff('AVI ', hdrl(VIDEO()), list('movi', chunk('00dc', Buffer.alloc(100, 1)), chunk('00dc', Buffer.alloc(100, 2)), chunk('00dc', Buffer.alloc(100, 3))));
+    const whole = riff(
+      'AVI ',
+      hdrl(VIDEO()),
+      list(
+        'movi',
+        chunk('00dc', Buffer.alloc(100, 1)),
+        chunk('00dc', Buffer.alloc(100, 2)),
+        chunk('00dc', Buffer.alloc(100, 3)),
+      ),
+    );
     expect((await parseAvi(write(whole.subarray(0, whole.length - 150)))).frames).toHaveLength(1);
   });
 
   it('invents nothing from short or orphaned header chunks and cannot loop on a zero-size list', async () => {
-    const evil = riff('AVI ',
-      list('hdrl', chunk('avih', Buffer.alloc(8)), chunk('strf', Buffer.alloc(40)), list('strl', chunk('strh', Buffer.alloc(10)), strfV(10, 10, 'MJPG'))),
+    const evil = riff(
+      'AVI ',
+      list(
+        'hdrl',
+        chunk('avih', Buffer.alloc(8)),
+        chunk('strf', Buffer.alloc(40)),
+        list('strl', chunk('strh', Buffer.alloc(10)), strfV(10, 10, 'MJPG')),
+      ),
       Buffer.concat([Buffer.from('LIST'), u32(2), Buffer.from('mo')]),
-      chunk('JUNK', Buffer.alloc(3), 0xfffffff0));
+      chunk('JUNK', Buffer.alloc(3), 0xfffffff0),
+    );
     const e = await parseAvi(write(evil));
     expect([e.width, e.height, e.fps, e.frames.length]).toEqual([0, 0, 0, 0]);
-    await expect(parseAvi(write(riff('AVI ', Buffer.concat([Buffer.from('LIST'), u32(0), Buffer.alloc(12)]))))).resolves.toBeDefined();
+    await expect(
+      parseAvi(write(riff('AVI ', Buffer.concat([Buffer.from('LIST'), u32(0), Buffer.alloc(12)])))),
+    ).resolves.toBeDefined();
   });
 
   it('skips a chunk for a stream the headers do not declare', async () => {
-    const a = await parseAvi(write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('99dc', Buffer.alloc(4)), chunk('00dc', Buffer.alloc(4))))));
+    const a = await parseAvi(
+      write(riff('AVI ', hdrl(VIDEO()), list('movi', chunk('99dc', Buffer.alloc(4)), chunk('00dc', Buffer.alloc(4))))),
+    );
     expect(a.frames).toHaveLength(1);
   });
 
@@ -220,7 +334,9 @@ describe('JPEG Huffman tables', () => {
   it('builds the standard ITU T.81 K.3 tables', () => {
     expect([...STANDARD_DHT.subarray(0, 4)]).toEqual([0xff, 0xc4, 0x01, 0xa2]);
     expect(STANDARD_DHT.length).toBe(420);
-    expect([STANDARD_DHT[4], STANDARD_DHT[4 + 17 + 12], STANDARD_DHT[4 + 17 + 12 + 17 + 162]]).toEqual([0x00, 0x10, 0x01]);
+    expect([STANDARD_DHT[4], STANDARD_DHT[4 + 17 + 12], STANDARD_DHT[4 + 17 + 12 + 17 + 162]]).toEqual([
+      0x00, 0x10, 0x01,
+    ]);
   });
 
   it('finds tables before the scan and stops at the scan', () => {
@@ -250,7 +366,9 @@ describe('JPEG Huffman tables', () => {
   });
 
   it('skips fill bytes before a marker and recognises a DHT marker or a bare SOI', () => {
-    const fill = Buffer.from([0xff, 0xd8, 0xff, 0xff, 0xff, 0xdb, 0x00, 0x04, 0x01, 0x02, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22]);
+    const fill = Buffer.from([
+      0xff, 0xd8, 0xff, 0xff, 0xff, 0xdb, 0x00, 0x04, 0x01, 0x02, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22,
+    ]);
     expect(hasHuffmanTables(fill)).toBe(false);
     expect(hasHuffmanTables(Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x04, 0, 0]))).toBe(true);
     expect(hasHuffmanTables(Buffer.from([0xff, 0xd8]))).toBe(true);
@@ -276,8 +394,19 @@ describe('PCM sound as WAV', () => {
   const samples = Buffer.concat([Buffer.alloc(100, 1), Buffer.alloc(57, 2), Buffer.alloc(300, 3)]);
 
   beforeAll(async () => {
-    file = write(riff('AVI ', hdrl(VIDEO(), [strh('auds', '\0\0\0\0', 1, 8000), strfA(2, 8000, 16)]), list('movi',
-      chunk('01wb', samples.subarray(0, 100)), chunk('00dc', jpegNoDht), chunk('01wb', samples.subarray(100, 157)), chunk('01wb', samples.subarray(157)))));
+    file = write(
+      riff(
+        'AVI ',
+        hdrl(VIDEO(), [strh('auds', '\0\0\0\0', 1, 8000), strfA(2, 8000, 16)]),
+        list(
+          'movi',
+          chunk('01wb', samples.subarray(0, 100)),
+          chunk('00dc', jpegNoDht),
+          chunk('01wb', samples.subarray(100, 157)),
+          chunk('01wb', samples.subarray(157)),
+        ),
+      ),
+    );
     const info = await parseAvi(file);
     if (!info.audio) throw new Error('the test file has sound');
     audio = info.audio;
@@ -289,20 +418,30 @@ describe('PCM sound as WAV', () => {
     expect(wav.toString('latin1', 0, 4)).toBe('RIFF');
     expect(wav.readUInt32LE(4)).toBe(36 + samples.length);
     expect(wav.toString('latin1', 8, 16)).toBe('WAVEfmt ');
-    expect([wav.readUInt32LE(16), wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt32LE(28), wav.readUInt16LE(32), wav.readUInt16LE(34)])
-      .toEqual([16, 1, 2, 8000, 32000, 4, 16]);
+    expect([
+      wav.readUInt32LE(16),
+      wav.readUInt16LE(20),
+      wav.readUInt16LE(22),
+      wav.readUInt32LE(24),
+      wav.readUInt32LE(28),
+      wav.readUInt16LE(32),
+      wav.readUInt16LE(34),
+    ]).toEqual([16, 1, 2, 8000, 32000, 4, 16]);
     expect(wav.toString('latin1', 36, 40)).toBe('data');
     expect(wav.readUInt32LE(40)).toBe(samples.length);
     expect(wav.subarray(44).equals(samples)).toBe(true);
   });
 
-  it.each([1, 64, 100, 144, 4096])('yields parts of at most max(%d, 64) bytes that join to the same WAV', async (size) => {
-    const whole = await readPcmAsWav(file, audio);
-    const parts: Buffer[] = [];
-    for await (const p of pcmWavParts(file, audio, size)) parts.push(Buffer.from(p));
-    expect(parts.every((p) => p.length <= Math.max(size, 64))).toBe(true);
-    expect(Buffer.concat(parts).equals(whole)).toBe(true);
-  });
+  it.each([1, 64, 100, 144, 4096])(
+    'yields parts of at most max(%d, 64) bytes that join to the same WAV',
+    async (size) => {
+      const whole = await readPcmAsWav(file, audio);
+      const parts: Buffer[] = [];
+      for await (const p of pcmWavParts(file, audio, size)) parts.push(Buffer.from(p));
+      expect(parts.every((p) => p.length <= Math.max(size, 64))).toBe(true);
+      expect(Buffer.concat(parts).equals(whole)).toBe(true);
+    },
+  );
 
   it('writes a header-only WAV for no sound', async () => {
     const empty: PcmSource = { ...audio, chunks: [] };

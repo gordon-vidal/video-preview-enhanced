@@ -1,11 +1,19 @@
 // Pure: no vscode, no fs; every effect is an injected callback.
 import type { ClipDescriptor, TileSizePayload } from '../../media/unified-contracts';
 import type { GotoTarget } from '../../media/wire/hostToPage';
-import { readPageMessage, type HostToPage, type PageToHostRead, type PageToHostType, type WireProblem } from './host-wire';
+import {
+  readPageMessage,
+  type HostToPage,
+  type PageToHostRead,
+  type PageToHostType,
+  type WireProblem,
+} from './host-wire';
 import { ENTRY_SCRIPT, unifiedHtml, type UnifiedHtmlInput } from './unified-html';
 
 export type { GotoTarget };
-export interface UriLike { toString(): string }
+export interface UriLike {
+  toString(): string;
+}
 
 export interface ClipFacts {
   readonly size?: number | undefined;
@@ -77,9 +85,14 @@ export interface SessionPanel {
   readonly webview?: SessionWebview | undefined;
 }
 
-export interface RailMembers { refreshMembers(): void }
+export interface RailMembers {
+  refreshMembers(): void;
+}
 
-export type SessionListener<TClip extends UnifiedClip = UnifiedClip> = (e: SessionEvent, s: UnifiedSession<TClip>) => void;
+export type SessionListener<TClip extends UnifiedClip = UnifiedClip> = (
+  e: SessionEvent,
+  s: UnifiedSession<TClip>,
+) => void;
 type Awaitable<T> = T | PromiseLike<T>;
 
 export interface UnifiedSessionDeps<TClip extends UnifiedClip = UnifiedClip> {
@@ -93,10 +106,19 @@ export interface UnifiedSessionDeps<TClip extends UnifiedClip = UnifiedClip> {
   /** A page message of a type the host reads that its schema refuses or reads without some of its fields. */
   readonly onWireProblem?: ((p: WireProblem) => void) | undefined;
   readonly onTitleChange?: ((title: string) => void) | undefined;
-  readonly onPickVideo?: ((excludeIds: string[], s: UnifiedSession<TClip>)
-    => Awaitable<ClipInputOf<TClip> | readonly ClipInputOf<TClip>[] | null | undefined>) | undefined;
-  readonly onReplacePick?: ((oldId: string, excludeIds: string[], s: UnifiedSession<TClip>)
-    => Awaitable<ClipInputOf<TClip> | null | undefined>) | undefined;
+  readonly onPickVideo?:
+    | ((
+        excludeIds: string[],
+        s: UnifiedSession<TClip>,
+      ) => Awaitable<ClipInputOf<TClip> | readonly ClipInputOf<TClip>[] | null | undefined>)
+    | undefined;
+  readonly onReplacePick?:
+    | ((
+        oldId: string,
+        excludeIds: string[],
+        s: UnifiedSession<TClip>,
+      ) => Awaitable<ClipInputOf<TClip> | null | undefined>)
+    | undefined;
   readonly onSaveFrame?: ((m: PageMessage<'saveFrame'>, s: UnifiedSession<TClip>) => unknown) | undefined;
   readonly onCopyText?: ((text: string) => unknown) | undefined;
   readonly onOpenSettings?: (() => unknown) | undefined;
@@ -110,15 +132,27 @@ export interface UnifiedSessionDeps<TClip extends UnifiedClip = UnifiedClip> {
   readonly onThumb?: ((clip: TClip, m: PageMessage<'thumb'>) => unknown) | undefined;
   readonly onNative?: ((clip: TClip, m: PageMessage<'nd'> | NativeFramesRequest) => unknown) | undefined;
   readonly onTileSize?: ((size: TileSize, clip: TClip | null) => unknown) | undefined;
-  readonly onLoadSubs?: ((clip: TClip | null, m: PageMessage<'loadSubs'>, s: UnifiedSession<TClip>) => unknown) | undefined;
+  readonly onLoadSubs?:
+    | ((clip: TClip | null, m: PageMessage<'loadSubs'>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
   readonly onCopyLink?: ((clip: TClip, m: PageMessage<'copyLink'>, s: UnifiedSession<TClip>) => unknown) | undefined;
-  readonly onExportAb?: ((kind: AbKind, clip: TClip | null, m: PageMessage<AbKind>, s: UnifiedSession<TClip>) => unknown) | undefined;
-  readonly onExactFrame?: ((clip: TClip, m: PageMessage<'grabExactFrame'>, s: UnifiedSession<TClip>) => unknown) | undefined;
+  readonly onExportAb?:
+    | ((kind: AbKind, clip: TClip | null, m: PageMessage<AbKind>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
+  readonly onExactFrame?:
+    | ((clip: TClip, m: PageMessage<'grabExactFrame'>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
   readonly onPos?: ((clip: TClip, pos: SavedPos, s: UnifiedSession<TClip>) => unknown) | undefined;
-  readonly onAction?: ((id: string, m: PageMessage<'action' | 'whenSlow'>, s: UnifiedSession<TClip>) => unknown) | undefined;
+  readonly onAction?:
+    | ((id: string, m: PageMessage<'action' | 'whenSlow'>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
   readonly onTranscodePref?: ((m: PageMessage<'transcodePref'>, s: UnifiedSession<TClip>) => unknown) | undefined;
-  readonly onTranscodeResolution?: ((clip: TClip | null, m: PageMessage<'transcodeResolution'>, s: UnifiedSession<TClip>) => unknown) | undefined;
-  readonly onOriginalTile?: ((clip: TClip, m: PageMessage<'originalTile'>, s: UnifiedSession<TClip>) => unknown) | undefined;
+  readonly onTranscodeResolution?:
+    | ((clip: TClip | null, m: PageMessage<'transcodeResolution'>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
+  readonly onOriginalTile?:
+    | ((clip: TClip, m: PageMessage<'originalTile'>, s: UnifiedSession<TClip>) => unknown)
+    | undefined;
   readonly onQuality?: ((clip: TClip, m: PageMessage<'quality'>, s: UnifiedSession<TClip>) => unknown) | undefined;
   readonly onRailAdopted?: ((m: PageMessage<'railAdopted'>, s: UnifiedSession<TClip>) => unknown) | undefined;
   readonly onOther?: ((m: PageMessage, s: UnifiedSession<TClip>) => unknown) | undefined;
@@ -176,7 +210,8 @@ export interface UnifiedSession<TClip extends UnifiedClip = UnifiedClip> {
 }
 
 export type RouteOpenResult<TClip extends UnifiedClip = UnifiedClip> =
-  | { readonly captured: true; readonly session: UnifiedSession<TClip>; readonly added: boolean } | { readonly captured: false };
+  | { readonly captured: true; readonly session: UnifiedSession<TClip>; readonly added: boolean }
+  | { readonly captured: false };
 
 /** The open sessions, the most recently active or capturing first. */
 export interface UnifiedRegistry<TClip extends UnifiedClip = UnifiedClip> {
@@ -196,7 +231,17 @@ const BATCH_DROPPED: ReadonlySet<string> = new Set([...STATE_MESSAGES, 'removeVi
 const REPLY_MESSAGES: ReadonlySet<string> = new Set(['block', 'nd', 'nda', 'ndv', 'thumb', 'exactFrame', 'resize']);
 
 /** Page messages the session leaves to its host (deps.onOther: src/ts/viewer, src/ts/activation). */
-const PASSED_ON = ['comparePick', 'copyFrame', 'log', 'wcFailed', 'decodeSpeed', 'pref', 'compareDrop', 'addMode', 'stopAddMode'] as const;
+const PASSED_ON = [
+  'comparePick',
+  'copyFrame',
+  'log',
+  'wcFailed',
+  'decodeSpeed',
+  'pref',
+  'compareDrop',
+  'addMode',
+  'stopAddMode',
+] as const;
 type PassedOnType = (typeof PASSED_ON)[number];
 const PASSED_ON_TYPES: ReadonlySet<string> = new Set<PageToHostType>(PASSED_ON);
 const isPassedOn = (m: PageMessage): m is PageMessage<PassedOnType> => PASSED_ON_TYPES.has(m.type);
@@ -245,13 +290,23 @@ export function clipDescriptor(c: UnifiedClip): ClipDescriptorPlus {
   const own = fieldsOf(c) ?? {};
   const meta = fieldsOf(c.meta) ?? {};
   const pick = (k: keyof ClipFacts): unknown => (own[k] !== undefined ? own[k] : meta[k]);
-  const num = (k: keyof ClipFacts): number => { const v = Number(pick(k)); return Number.isFinite(v) && v >= 0 ? v : 0; };
+  const num = (k: keyof ClipFacts): number => {
+    const v = Number(pick(k));
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  };
   const codec = pick('codec');
   const kind = pick('kind');
   const d: ClipDescriptorPlus = {
-    clipId: c.id, label: c.label, name: c.label,
-    size: num('size'), duration: num('duration'), fps: num('fps'), frames: num('frames'),
-    width: num('width'), height: num('height'), rotation: num('rotation'),
+    clipId: c.id,
+    label: c.label,
+    name: c.label,
+    size: num('size'),
+    duration: num('duration'),
+    fps: num('fps'),
+    frames: num('frames'),
+    width: num('width'),
+    height: num('height'),
+    rotation: num('rotation'),
     hasAudio: pick('hasAudio') !== false,
     native: !!pick('native'),
     codec: typeof codec === 'string' ? codec : '',
@@ -272,7 +327,8 @@ function tileFieldsOf(m: PageMessage<'tileSize'>): Fields {
 
 function tileSizeOf(m: PageMessage<'tileSize'>): TileSize | null {
   const t = tileFieldsOf(m);
-  const w = Number(t.w), h = Number(t.h);
+  const w = Number(t.w),
+    h = Number(t.h);
   if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) return null;
   const size: TileSize = { w, h };
   for (const k of TILE_SIZE_NUMBERS) {
@@ -284,7 +340,11 @@ function tileSizeOf(m: PageMessage<'tileSize'>): TileSize | null {
   return size;
 }
 
-interface TileCell { readonly clipId: string; readonly w: number; readonly h: number }
+interface TileCell {
+  readonly clipId: string;
+  readonly w: number;
+  readonly h: number;
+}
 
 function perTileSizes(m: PageMessage<'tileSize'>): TileCell[] {
   const t = tileFieldsOf(m);
@@ -293,13 +353,18 @@ function perTileSizes(m: PageMessage<'tileSize'>): TileCell[] {
   for (const entry of list) {
     const e = fieldsOf(entry);
     if (!e || typeof e.clipId !== 'string') continue;
-    const w = Number(e.w), h = Number(e.h);
+    const w = Number(e.w),
+      h = Number(e.h);
     if (w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h)) out.push({ clipId: e.clipId, w, h });
   }
   return out;
 }
 
-const baseName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+const baseName = (p: string): string =>
+  p
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop() || p;
 
 export function titleOf(labels: readonly string[]): string {
   if (labels.length <= 1) return labels[0] || '';
@@ -345,24 +410,46 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     this.changed();
   }
 
-  get batching(): boolean { return this.batchDepth > 0; }
-  get openTarget(): OpenTarget | null { return this.target; }
-  get clips(): TClip[] { return this.ordered(); }
-  get order(): string[] { return [...this.orderIds]; }
-  get capture(): boolean { return this.capturing; }
-  get active(): boolean { return this.isActive; }
-  get disposed(): boolean { return this.isDisposed; }
-  get ready(): boolean { return this.isReady; }
-  get title(): string { return this.shownTitle; }
-  get lastTileSize(): TileSize | null { return this.lastSize; }
+  get batching(): boolean {
+    return this.batchDepth > 0;
+  }
+  get openTarget(): OpenTarget | null {
+    return this.target;
+  }
+  get clips(): TClip[] {
+    return this.ordered();
+  }
+  get order(): string[] {
+    return [...this.orderIds];
+  }
+  get capture(): boolean {
+    return this.capturing;
+  }
+  get active(): boolean {
+    return this.isActive;
+  }
+  get disposed(): boolean {
+    return this.isDisposed;
+  }
+  get ready(): boolean {
+    return this.isReady;
+  }
+  get title(): string {
+    return this.shownTitle;
+  }
+  get lastTileSize(): TileSize | null {
+    return this.lastSize;
+  }
 
   readonly setOpenTarget = (t: OpenTarget | null | undefined): void => {
     const goto = t ? cleanGoto(t.goto) : null;
     const savedPos = t ? cleanPos(t.savedPos) : null;
     const railCarry = t && t.railCarry !== undefined && t.railCarry !== null ? t.railCarry : null;
     const fromAutoNext = !!(t && t.fromAutoNext);
-    this.target = !this.isDisposed && (goto || savedPos || railCarry || fromAutoNext)
-      ? { goto, savedPos, railCarry, ...(fromAutoNext ? { fromAutoNext: true } : {}) } : null;
+    this.target =
+      !this.isDisposed && (goto || savedPos || railCarry || fromAutoNext)
+        ? { goto, savedPos, railCarry, ...(fromAutoNext ? { fromAutoNext: true } : {}) }
+        : null;
   };
 
   readonly clipOf = (id: string): TClip | null => this.clipList.find((c) => c.id === id) || null;
@@ -371,7 +458,10 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
 
   readonly tileSize = (id: string): TileSize | null => this.tileSizes.get(id) || null;
 
-  readonly members = (): string[] => this.ordered().map((c) => c.fsPath || '').filter(Boolean);
+  readonly members = (): string[] =>
+    this.ordered()
+      .map((c) => c.fsPath || '')
+      .filter(Boolean);
 
   readonly shouldCapture = (): boolean => !this.isDisposed && this.capturing && this.clipList.length < this.maxVideos;
 
@@ -389,11 +479,20 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     this.send(m);
   };
 
-  readonly addClip = (clip: ClipInputOf<TClip>, { compare = true, allowDuplicate = false }: AddClipOptions = {}): boolean => {
+  readonly addClip = (
+    clip: ClipInputOf<TClip>,
+    { compare = true, allowDuplicate = false }: AddClipOptions = {},
+  ): boolean => {
     if (this.isDisposed || !clip) return false;
     const dup = this.duplicateOf(clip);
-    if (dup && !allowDuplicate) { this.toast(`${dup.label} is in compare already`, 2000); return false; }
-    if (this.clipList.length >= this.maxVideos) { this.toast(`Compare is full (${this.maxVideos} videos)`, 2500); return false; }
+    if (dup && !allowDuplicate) {
+      this.toast(`${dup.label} is in compare already`, 2000);
+      return false;
+    }
+    if (this.clipList.length >= this.maxVideos) {
+      this.toast(`Compare is full (${this.maxVideos} videos)`, 2500);
+      return false;
+    }
     let fresh = clip;
     if (dup && isId(clip.id) && this.clipOf(clip.id)) {
       let k = 2;
@@ -409,10 +508,17 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     return true;
   };
 
-  readonly replaceClip = (oldId: string, newClip: ClipInputOf<TClip>, opts: { readonly autoPlay?: boolean } = {}): boolean => {
+  readonly replaceClip = (
+    oldId: string,
+    newClip: ClipInputOf<TClip>,
+    opts: { readonly autoPlay?: boolean } = {},
+  ): boolean => {
     if (this.isDisposed || !newClip || !this.clipOf(oldId)) return false;
     const dup = this.duplicateOf(newClip, oldId);
-    if (dup) { this.toast(`${dup.label} is in compare already`, 2000); return false; }
+    if (dup) {
+      this.toast(`${dup.label} is in compare already`, 2000);
+      return false;
+    }
     const c = this.normalize(newClip);
     this.clipList = this.clipList.map((x) => (x.id === oldId ? c : x));
     this.orderIds = this.orderIds.map((id) => (id === oldId ? c.id : id));
@@ -428,12 +534,16 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
   readonly reloadClip = (clipId: string, newClip: ClipInputOf<TClip>): string | null => {
     if (this.isDisposed || !newClip || !this.clipOf(clipId)) return null;
     const dup = this.duplicateOf(newClip, clipId);
-    if (dup) { this.toast(`${dup.label} is in compare already`, 2000); return null; }
+    if (dup) {
+      this.toast(`${dup.label} is in compare already`, 2000);
+      return null;
+    }
     const pos = this.positions.get(clipId);
     // Never the old id (nor another shown one): the page must drop the old decoder and its cached frames.
     const freshId = isId(newClip.id) && newClip.id !== clipId && !this.clipOf(newClip.id);
     const c = this.normalize({
-      ...newClip, id: freshId ? newClip.id : undefined,
+      ...newClip,
+      id: freshId ? newClip.id : undefined,
       ...(newClip.savedPos === undefined && pos ? { savedPos: pos } : {}),
     });
     this.clipList = this.clipList.map((x) => (x.id === clipId ? c : x));
@@ -444,7 +554,14 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     if (size) this.tileSizes.set(c.id, size);
     if (pos) this.positions.set(c.id, pos);
     this.changed();
-    this.post({ type: 'replaceTile', oldId: clipId, newId: c.id, label: c.label, clip: clipDescriptor(c), reload: true });
+    this.post({
+      type: 'replaceTile',
+      oldId: clipId,
+      newId: c.id,
+      label: c.label,
+      clip: clipDescriptor(c),
+      reload: true,
+    });
     return c.id;
   };
 
@@ -499,7 +616,11 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
   readonly render = (htmlInput?: UnifiedHtmlInput | null): string => {
     const input = htmlInput || (this.deps.renderHtml ? this.deps.renderHtml(this) : null);
     if (!input) throw new Error('unified session: render needs the page input');
-    const html = unifiedHtml({ ...input, entryScript: ENTRY_SCRIPT, bodyClass: this.clipList.length >= 2 ? 'compare' : '' });
+    const html = unifiedHtml({
+      ...input,
+      entryScript: ENTRY_SCRIPT,
+      bodyClass: this.clipList.length >= 2 ? 'compare' : '',
+    });
     if (this.panel && this.panel.webview && !this.isDisposed) {
       this.isReady = false;
       this.panel.webview.html = html;
@@ -516,7 +637,12 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
       if (--this.batchDepth === 0 && !this.isDisposed) this.render();
     };
     let out: T;
-    try { out = fn(); } catch (e) { finish(); throw e; }
+    try {
+      out = fn();
+    } catch (e) {
+      finish();
+      throw e;
+    }
     if (isThenable(out)) return Promise.resolve(out).finally(finish) as T;
     finish();
     return out;
@@ -540,7 +666,9 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     return true;
   };
 
-  readonly setCapture = (on: boolean): void => { if (!this.isDisposed) this.changeCapture(on, false); };
+  readonly setCapture = (on: boolean): void => {
+    if (!this.isDisposed) this.changeCapture(on, false);
+  };
 
   readonly setActive = (on: boolean): void => {
     if (this.isDisposed) return;
@@ -548,11 +676,15 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
     this.emit('active');
   };
 
-  readonly setRail = (r: RailMembers | null): void => { this.rail = this.isDisposed ? null : r; };
+  readonly setRail = (r: RailMembers | null): void => {
+    this.rail = this.isDisposed ? null : r;
+  };
 
   readonly onChange = (fn: SessionListener<TClip>): (() => void) => {
     this.listeners.add(fn);
-    return () => { this.listeners.delete(fn); };
+    return () => {
+      this.listeners.delete(fn);
+    };
   };
 
   private normalize(c: ClipInputOf<TClip>): TClip {
@@ -567,12 +699,19 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
 
   private duplicateOf(c: ClipInputOf<TClip>, except?: string): TClip | null {
     const key = fileKeyOf(c);
-    return this.clipList.find((x) => x.id !== except && ((isId(c.id) && x.id === c.id) || (key && fileKeyOf(x) === key))) || null;
+    return (
+      this.clipList.find((x) => x.id !== except && ((isId(c.id) && x.id === c.id) || (key && fileKeyOf(x) === key))) ||
+      null
+    );
   }
 
   private emit(e: SessionEvent): void {
     for (const fn of [...this.listeners]) {
-      try { fn(e, this); } catch { /* a listener's failure is its own */ }
+      try {
+        fn(e, this);
+      } catch {
+        /* a listener's failure is its own */
+      }
     }
   }
 
@@ -606,13 +745,22 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
 
   private syncTiles(m: PageMessage<'tiles'>): void {
     // The page posts { tiles, current } (media/session/SessionController.ts); older pages { order } or { clips }.
-    const list = Array.isArray(m.tiles) ? m.tiles : Array.isArray(m.order) ? m.order : Array.isArray(m.clips) ? m.clips : null;
+    const list = Array.isArray(m.tiles)
+      ? m.tiles
+      : Array.isArray(m.order)
+        ? m.order
+        : Array.isArray(m.clips)
+          ? m.clips
+          : null;
     const ids = list ? list.map((c) => (c && typeof c === 'object' ? c.clipId || c.id : c)) : null;
     if (ids) {
       const known = [...new Set(ids.filter((id): id is string => isId(id) && !!this.clipOf(id)))];
       for (const id of known) this.pendingAdds.delete(id);
       // Preserve newly added clips the page hasn't acknowledged yet so an older tiles report cannot drop them.
-      const keep = [...known, ...this.orderIds.filter((id) => this.pendingAdds.has(id) && !known.includes(id) && this.clipOf(id))];
+      const keep = [
+        ...known,
+        ...this.orderIds.filter((id) => this.pendingAdds.has(id) && !known.includes(id) && this.clipOf(id)),
+      ];
       // The page never shows no video: an empty or foreign list is not one of ours.
       if (keep.length) {
         this.clipList = this.clipList.filter((c) => keep.includes(c.id));
@@ -635,8 +783,12 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         const t = this.target;
         this.target = null;
         this.send({
-          type: 'sessionState', clips: this.ordered().map(clipDescriptor),
-          order: [...this.orderIds], capture: this.capturing, maxVideos: this.maxVideos, sourceKind: first ? sourceKindOf(first) : 'file',
+          type: 'sessionState',
+          clips: this.ordered().map(clipDescriptor),
+          order: [...this.orderIds],
+          capture: this.capturing,
+          maxVideos: this.maxVideos,
+          sourceKind: first ? sourceKindOf(first) : 'file',
           ...(t && t.goto ? { goto: t.goto } : {}),
           ...(t && t.savedPos ? { savedPos: t.savedPos } : {}),
           ...(t && t.railCarry ? { railCarry: t.railCarry } : {}),
@@ -647,10 +799,17 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         for (const x of q) this.send(x);
         return undefined;
       }
-      case 'tiles': return this.syncTiles(m);
+      case 'tiles':
+        return this.syncTiles(m);
       case 'tileOrder': {
         const o = Array.isArray(m.order) ? m.order : null;
-        if (!o || o.length !== this.orderIds.length || new Set(o).size !== o.length || !o.every((id) => isId(id) && this.clipOf(id))) return undefined;
+        if (
+          !o ||
+          o.length !== this.orderIds.length ||
+          new Set(o).size !== o.length ||
+          !o.every((id) => isId(id) && this.clipOf(id))
+        )
+          return undefined;
         for (const id of o) this.pendingAdds.delete(id);
         this.orderIds = [...o];
         this.changed();
@@ -663,7 +822,8 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         const c = m.clipId !== undefined ? this.clipOf(m.clipId) : null;
         this.lastSize = size;
         if (c) this.tileSizes.set(c.id, size);
-        for (const t of perTileSizes(m)) if (this.clipOf(t.clipId)) this.tileSizes.set(t.clipId, { ...size, w: t.w, h: t.h });
+        for (const t of perTileSizes(m))
+          if (this.clipOf(t.clipId)) this.tileSizes.set(t.clipId, { ...size, w: t.w, h: t.h });
         return deps.onTileSize ? deps.onTileSize(size, c) : undefined;
       }
       case 'capture': {
@@ -673,8 +833,14 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
       }
       case 'pickVideo': {
         if (!deps.onPickVideo) return undefined;
-        if (this.clipList.length >= this.maxVideos) { this.toast(`Compare is full (${this.maxVideos} videos)`, 2500); return undefined; }
-        const r = await deps.onPickVideo(this.clipList.map((c) => c.id), this);
+        if (this.clipList.length >= this.maxVideos) {
+          this.toast(`Compare is full (${this.maxVideos} videos)`, 2500);
+          return undefined;
+        }
+        const r = await deps.onPickVideo(
+          this.clipList.map((c) => c.id),
+          this,
+        );
         if (this.isDisposed || !r) return undefined;
         const picked: readonly ClipInputOf<TClip>[] = isClipList(r) ? r : [r];
         for (const c of picked) this.addClip(c, { compare: true });
@@ -683,7 +849,11 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
       case 'replaceVideo': {
         const oldId = m.clipId ?? m.oldId;
         if (!deps.onReplacePick || !isId(oldId) || !this.clipOf(oldId)) return undefined;
-        const r = await deps.onReplacePick(oldId, this.clipList.map((c) => c.id), this);
+        const r = await deps.onReplacePick(
+          oldId,
+          this.clipList.map((c) => c.id),
+          this,
+        );
         if (this.isDisposed || !r) return undefined;
         this.replaceClip(oldId, r);
         return undefined;
@@ -692,10 +862,14 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         const keepId = m.keepId ?? m.clipId;
         return isId(keepId) ? this.leaveCompare(keepId) : undefined;
       }
-      case 'playbackPrefs': return deps.onPlaybackPrefs ? deps.onPlaybackPrefs(m, this) : undefined;
-      case 'copyText': return deps.onCopyText ? deps.onCopyText(String(m.text || '')) : undefined;
-      case 'saveFrame': return deps.onSaveFrame ? deps.onSaveFrame(m, this) : undefined;
-      case 'loadSubs': return deps.onLoadSubs ? deps.onLoadSubs(this.clipFor(m), m, this) : undefined;
+      case 'playbackPrefs':
+        return deps.onPlaybackPrefs ? deps.onPlaybackPrefs(m, this) : undefined;
+      case 'copyText':
+        return deps.onCopyText ? deps.onCopyText(String(m.text || '')) : undefined;
+      case 'saveFrame':
+        return deps.onSaveFrame ? deps.onSaveFrame(m, this) : undefined;
+      case 'loadSubs':
+        return deps.onLoadSubs ? deps.onLoadSubs(this.clipFor(m), m, this) : undefined;
       case 'copyLink': {
         const c = this.clipFor(m);
         return c && deps.onCopyLink ? deps.onCopyLink(c, m, this) : undefined;
@@ -716,13 +890,17 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         this.positions.set(c.id, p);
         return deps.onPos ? deps.onPos(c, p, this) : undefined;
       }
-      case 'action': return typeof m.id === 'string' && deps.onAction ? deps.onAction(m.id, m, this) : undefined;
-      case 'whenSlow': return deps.onAction ? deps.onAction('whenSlow', m, this) : undefined;
-      case 'transcodePref': return deps.onTranscodePref ? deps.onTranscodePref(m, this) : undefined;
+      case 'action':
+        return typeof m.id === 'string' && deps.onAction ? deps.onAction(m.id, m, this) : undefined;
+      case 'whenSlow':
+        return deps.onAction ? deps.onAction('whenSlow', m, this) : undefined;
+      case 'transcodePref':
+        return deps.onTranscodePref ? deps.onTranscodePref(m, this) : undefined;
       // No clipId: every tile (Compare's Resolution applies to all of them).
       case 'transcodeResolution':
         return deps.onTranscodeResolution
-          ? deps.onTranscodeResolution(m.clipId === undefined || m.clipId === null ? null : this.clipFor(m), m, this) : undefined;
+          ? deps.onTranscodeResolution(m.clipId === undefined || m.clipId === null ? null : this.clipFor(m), m, this)
+          : undefined;
       case 'originalTile': {
         const c = this.clipFor(m);
         return c && deps.onOriginalTile ? deps.onOriginalTile(c, m, this) : undefined;
@@ -731,16 +909,23 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
         const c = this.clipFor(m);
         return c && deps.onQuality ? deps.onQuality(c, m, this) : undefined;
       }
-      case 'railAdopted': return deps.onRailAdopted ? deps.onRailAdopted(m, this) : undefined;
-      case 'openSettings': return deps.onOpenSettings ? deps.onOpenSettings() : undefined;
-      case 'openUrl': return deps.onOpenUrl ? deps.onOpenUrl(m) : undefined;
-      case 'external': return deps.onExternal ? deps.onExternal(m) : undefined;
-      case 'fullscreen': return deps.onFullscreen?.();
+      case 'railAdopted':
+        return deps.onRailAdopted ? deps.onRailAdopted(m, this) : undefined;
+      case 'openSettings':
+        return deps.onOpenSettings ? deps.onOpenSettings() : undefined;
+      case 'openUrl':
+        return deps.onOpenUrl ? deps.onOpenUrl(m) : undefined;
+      case 'external':
+        return deps.onExternal ? deps.onExternal(m) : undefined;
+      case 'fullscreen':
+        return deps.onFullscreen?.();
       case 'fullscreenAnswer':
-        if (m.answer === 'remember' || m.answer === 'once' || m.answer === 'cancel') return deps.onFullscreenAnswer?.(m.answer);
+        if (m.answer === 'remember' || m.answer === 'once' || m.answer === 'cancel')
+          return deps.onFullscreenAnswer?.(m.answer);
         return undefined;
       case 'rail':
-      case 'neighbour': return deps.onRailMessage ? deps.onRailMessage(m, this) : undefined;
+      case 'neighbour':
+        return deps.onRailMessage ? deps.onRailMessage(m, this) : undefined;
       // By the tile's clip id, never a path from the page.
       case 'readBlock': {
         const c = isId(m.clipId) ? this.clipOf(m.clipId) : null;
@@ -752,21 +937,27 @@ class UnifiedSessionCore<TClip extends UnifiedClip> implements UnifiedSession<TC
       }
       case 'nd': {
         const id = m.clipId ?? m.key;
-        const only = this.clipList.length === 1 ? this.clipList[0] ?? null : null;
+        const only = this.clipList.length === 1 ? (this.clipList[0] ?? null) : null;
         const c = id === undefined || id === null ? only : isId(id) ? this.clipOf(id) : null;
         return c && deps.onNative ? deps.onNative(c, m) : undefined;
       }
       case 'frames': {
         const c = this.clipFor(m);
         if (!c || !deps.onNative || !Array.isArray(m.indices)) return undefined;
-        return deps.onNative(c, { ...m, m: { type: 'frames', indices: m.indices, ...(Number.isSafeInteger(m.req) ? { req: m.req } : {}) } });
+        return deps.onNative(c, {
+          ...m,
+          m: { type: 'frames', indices: m.indices, ...(Number.isSafeInteger(m.req) ? { req: m.req } : {}) },
+        });
       }
-      default: return deps.onOther ? deps.onOther(m, this) : undefined;
+      default:
+        return deps.onOther ? deps.onOther(m, this) : undefined;
     }
   }
 }
 
-function isClipList<T>(r: T | readonly T[]): r is readonly T[] { return Array.isArray(r); }
+function isClipList<T>(r: T | readonly T[]): r is readonly T[] {
+  return Array.isArray(r);
+}
 
 export function createUnifiedSession<TClip extends UnifiedClip = UnifiedClip>(
   deps: UnifiedSessionDeps<TClip>,
@@ -778,7 +969,9 @@ class UnifiedRegistryCore<TClip extends UnifiedClip> implements UnifiedRegistry<
   private list: UnifiedSession<TClip>[] = [];
   private readonly unsubscribe = new Map<UnifiedSession<TClip>, () => void>();
 
-  get sessions(): UnifiedSession<TClip>[] { return [...this.list]; }
+  get sessions(): UnifiedSession<TClip>[] {
+    return [...this.list];
+  }
 
   readonly remove = (s: UnifiedSession<TClip>): void => {
     this.list = this.list.filter((x) => x !== s);
@@ -790,10 +983,13 @@ class UnifiedRegistryCore<TClip extends UnifiedClip> implements UnifiedRegistry<
   readonly add = (s: UnifiedSession<TClip>): (() => void) => {
     if (!s || s.disposed || this.unsubscribe.has(s)) return () => this.remove(s);
     this.list = [...this.list, s];
-    this.unsubscribe.set(s, s.onChange((e) => {
-      if (e === 'dispose') this.remove(s);
-      else if ((e === 'active' && s.active) || (e === 'capture' && s.capture)) this.touch(s);
-    }));
+    this.unsubscribe.set(
+      s,
+      s.onChange((e) => {
+        if (e === 'dispose') this.remove(s);
+        else if ((e === 'active' && s.active) || (e === 'capture' && s.capture)) this.touch(s);
+      }),
+    );
     if (s.active) this.touch(s);
     return () => this.remove(s);
   };

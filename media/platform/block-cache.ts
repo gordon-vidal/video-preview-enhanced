@@ -47,7 +47,10 @@ const REMOTE_BLOCK = 256 << 10;
 const REMOTE_AHEAD = 3;
 const REMOTE_SHARED_AHEAD = 1;
 
-interface Geometry { readonly blockSize: number; readonly readAhead: number }
+interface Geometry {
+  readonly blockSize: number;
+  readonly readAhead: number;
+}
 
 const GEOMETRY: { readonly [K in BlockLink]: Geometry } = {
   local: { blockSize: 1 << 20, readAhead: 1 },
@@ -110,7 +113,9 @@ export class BlockCache {
     this.armTimer();
   }
 
-  forgetPosition(rid: ReaderId): void { this.readers.delete(rid); }
+  forgetPosition(rid: ReaderId): void {
+    this.readers.delete(rid);
+  }
 
   resetUnreadable(): void {
     if (this.disposed || !this.unreadable) return;
@@ -122,7 +127,10 @@ export class BlockCache {
     }
     this.lastSeekProbe = now;
     this.retryAfter = 0;
-    if (this.timer !== null) { this.clock.clear(this.timer); this.timer = null; }
+    if (this.timer !== null) {
+      this.clock.clear(this.timer);
+      this.timer = null;
+    }
     if (this.waiting.size) this.retryReads();
   }
 
@@ -153,15 +161,20 @@ export class BlockCache {
     this.source.dispose();
   }
 
-  private align(pos: number): number { return Math.floor(pos / this.blockSize) * this.blockSize; }
+  private align(pos: number): number {
+    return Math.floor(pos / this.blockSize) * this.blockSize;
+  }
 
   private requestBlock(pos: number, retry = false): void {
-    if (pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter) return;
+    if (pos >= this.source.size || this.blocks.has(pos) || this.inflight.has(pos) || this.clock.now() < this.retryAfter)
+      return;
     if (this.unreadable && this.inflight.size) return;
     const entry: InFlight = { at: this.clock.now(), retry, abort: new AbortController(), failures: this.failures };
     this.inflight.set(pos, entry);
     this.source.read(pos, this.blockSize, entry.abort.signal).then(
-      (data) => { if (this.inflight.get(pos) === entry) this.receive(pos, entry, data); },
+      (data) => {
+        if (this.inflight.get(pos) === entry) this.receive(pos, entry, data);
+      },
       (err: unknown) => {
         // Only our own cancel is quiet: a source that gives up by itself fails its readers now, not at the retry.
         if (this.inflight.get(pos) !== entry || entry.abort.signal.aborted) return;
@@ -178,7 +191,10 @@ export class BlockCache {
       this.log(`block ${pos}: ${why}`);
       const counted = entry.failures === this.failures;
       if (counted) this.failures++;
-      if (this.failures >= MAX_FAILURES) { this.giveUp(why); return; }
+      if (this.failures >= MAX_FAILURES) {
+        this.giveUp(why);
+        return;
+      }
       // Doubling cooldowns, then one probe per PROBE_AFTER_MS, so a dead disk cannot spin the host; a read-ahead burst counts once.
       if (counted) this.retryAfter = this.clock.now() + ERROR_COOLDOWN_MS * 2 ** (this.failures - 1);
       this.failBlock(pos);
@@ -187,13 +203,17 @@ export class BlockCache {
     this.failures = 0;
     this.retryAfter = 0;
     const recovered = this.unreadable;
-    if (recovered) { this.unreadable = false; this.log(`file readable again at block ${pos}`); }
+    if (recovered) {
+      this.unreadable = false;
+      this.log(`file readable again at block ${pos}`);
+    }
     this.bytes -= this.blocks.get(pos)?.byteLength ?? 0;
     this.blocks.set(pos, data);
     this.bytes += data.byteLength;
     this.evict(pos);
     this.answerReads();
-    if (recovered) for (const p of new Set(Array.from(this.waiting.values(), (w) => this.align(w)))) this.requestBlock(p);
+    if (recovered)
+      for (const p of new Set(Array.from(this.waiting.values(), (w) => this.align(w)))) this.requestBlock(p);
   }
 
   /** Insertion order breaks ties. */
@@ -205,7 +225,10 @@ export class BlockCache {
       for (const offset of this.blocks.keys()) {
         let distance = Infinity;
         for (const reader of this.readers.values()) distance = Math.min(distance, Math.abs(offset - reader));
-        if (distance > farDistance) { far = offset; farDistance = distance; }
+        if (distance > farDistance) {
+          far = offset;
+          farDistance = distance;
+        }
       }
       this.bytes -= this.blocks.get(far)?.byteLength ?? 0;
       this.blocks.delete(far);
@@ -272,11 +295,17 @@ export class BlockCache {
     }
     for (const bpos of wanted) {
       const pending = this.inflight.get(bpos);
-      if (!pending) { this.requestBlock(bpos); continue; }
+      if (!pending) {
+        this.requestBlock(bpos);
+        continue;
+      }
       if (now - pending.at < NO_REPLY_MS) continue;
       this.inflight.delete(bpos);
       pending.abort.abort();
-      if (pending.retry) { this.log(`block ${bpos} not read`); this.failBlock(bpos); } else this.requestBlock(bpos, true);
+      if (pending.retry) {
+        this.log(`block ${bpos} not read`);
+        this.failBlock(bpos);
+      } else this.requestBlock(bpos, true);
     }
     this.armTimer();
   }

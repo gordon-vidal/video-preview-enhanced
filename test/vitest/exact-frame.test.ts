@@ -1,11 +1,20 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ExactFrameGrabber, exactFrameArgs, matrixFor, pngSize, rotationFilters, unsupported, windows,
+  ExactFrameGrabber,
+  exactFrameArgs,
+  matrixFor,
+  pngSize,
+  rotationFilters,
+  unsupported,
+  windows,
 } from '../../src/ts/exact_frame';
 import type { FrameSpawnOptions, FrameVideo, GrabRequest } from '../../src/ts/exact_frame';
 
-const PNG_1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const PNG_1x1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 /** A fake ffmpeg: the test decides when and what it writes; a wedged one ignores SIGTERM. */
 class FakeProc extends EventEmitter {
@@ -15,7 +24,10 @@ class FakeProc extends EventEmitter {
   readonly pid = undefined;
   wedged = false;
 
-  constructor(readonly args: string[], readonly options: FrameSpawnOptions) {
+  constructor(
+    readonly args: string[],
+    readonly options: FrameSpawnOptions,
+  ) {
     super();
   }
 
@@ -40,7 +52,9 @@ function rig(opts: { timeoutMs?: number; killGraceMs?: number; onSpawn?: (p: Fak
   const procs: FakeProc[] = [];
   const log = vi.fn<(m: string) => void>();
   const grabber = new ExactFrameGrabber({
-    log, timeoutMs: opts.timeoutMs, killGraceMs: opts.killGraceMs,
+    log,
+    timeoutMs: opts.timeoutMs,
+    killGraceMs: opts.killGraceMs,
     spawn: (_cmd, args, options) => {
       const p = new FakeProc(args, options);
       procs.push(p);
@@ -52,8 +66,13 @@ function rig(opts: { timeoutMs?: number; killGraceMs?: number; onSpawn?: (p: Fak
 }
 
 const request = (over: Partial<GrabRequest> = {}): GrabRequest => ({
-  tools: { ffmpeg: 'ffmpeg' }, file: 'clip.mp4', t: 1.5, video: { index: 0, width: 1920, height: 1080 },
-  page: 1, isCurrent: () => true, ...over,
+  tools: { ffmpeg: 'ffmpeg' },
+  file: 'clip.mp4',
+  t: 1.5,
+  video: { index: 0, width: 1920, height: 1080 },
+  page: 1,
+  isCurrent: () => true,
+  ...over,
 });
 
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -84,8 +103,16 @@ describe('matrixFor', () => {
 
 describe('rotationFilters', () => {
   it.each<[unknown, string[]]>([
-    [0, []], [90, ['transpose=1']], [180, ['hflip', 'vflip']], [270, ['transpose=2']],
-    [-90, ['transpose=2']], [450, ['transpose=1']], [89, ['transpose=1']], ['180', ['hflip', 'vflip']], [NaN, []], [undefined, []],
+    [0, []],
+    [90, ['transpose=1']],
+    [180, ['hflip', 'vflip']],
+    [270, ['transpose=2']],
+    [-90, ['transpose=2']],
+    [450, ['transpose=1']],
+    [89, ['transpose=1']],
+    ['180', ['hflip', 'vflip']],
+    [NaN, []],
+    [undefined, []],
   ])('%s degrees', (rotation, filters) => {
     expect(rotationFilters(rotation)).toEqual(filters);
   });
@@ -110,12 +137,29 @@ describe('unsupported', () => {
 describe('exactFrameArgs', () => {
   it('seeks a window before t and keeps the last frame at or before it', () => {
     const a = exactFrameArgs('a b.mp4', 12.3456, { video: { index: 2, height: 1080, colorSpace: 'bt709' } });
-    expect(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 6)).toEqual(['-ss', '12.2461', '-t', '0.6000', '-i', 'a b.mp4']);
+    expect(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 6)).toEqual([
+      '-ss',
+      '12.2461',
+      '-t',
+      '0.6000',
+      '-i',
+      'a b.mp4',
+    ]);
     expect(a[a.indexOf('-map') + 1]).toBe('0:2');
     const vf = a[a.indexOf('-vf') + 1];
-    expect(vf).toBe(String.raw`select=lte(t\,0.1000),reverse,scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=rgb24`);
+    expect(vf).toBe(
+      String.raw`select=lte(t\,0.1000),reverse,scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=rgb24`,
+    );
     expect(a).toContain('-noautorotate');
-    expect(a.slice(0, 7)).toEqual(['-hide_banner', '-loglevel', 'error', '-nostdin', '-noautorotate', '-protocol_whitelist', 'file']);
+    expect(a.slice(0, 7)).toEqual([
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-nostdin',
+      '-noautorotate',
+      '-protocol_whitelist',
+      'file',
+    ]);
     expect(a.at(-1)).toBe('-');
   });
 
@@ -164,7 +208,9 @@ describe('windows and pngSize', () => {
 describe('ExactFrameGrabber', () => {
   it('refuses bad requests without starting ffmpeg', async () => {
     const { grabber, procs } = rig();
-    expect(await grabber.grab(request({ file: 'https://x/y.mp4' }))).toEqual({ error: 'only video files can give an exact frame, not URLs' });
+    expect(await grabber.grab(request({ file: 'https://x/y.mp4' }))).toEqual({
+      error: 'only video files can give an exact frame, not URLs',
+    });
     expect(await grabber.grab(request({ t: Number.NaN }))).toEqual({ error: 'bad time' });
     expect(await grabber.grab(request({ t: -1 }))).toEqual({ error: 'bad time' });
     grabber.dispose();
@@ -183,8 +229,11 @@ describe('ExactFrameGrabber', () => {
 
   it('widens the window while ffmpeg finds no frame, then gives up', async () => {
     const { grabber, procs } = rig({ onSpawn: (p) => setImmediate(() => p.emit('close', 0)) });
-    expect(await grabber.grab(request({ video: { fps: 25 } }))).toEqual({ error: 'no source frame at or before this time' });
-    const seek = (p: FakeProc): string | undefined => p.args.includes('-ss') ? p.args[p.args.indexOf('-ss') + 1] : undefined;
+    expect(await grabber.grab(request({ video: { fps: 25 } }))).toEqual({
+      error: 'no source frame at or before this time',
+    });
+    const seek = (p: FakeProc): string | undefined =>
+      p.args.includes('-ss') ? p.args[p.args.indexOf('-ss') + 1] : undefined;
     expect(procs.map(seek)).toEqual(['1.4105', undefined, undefined]);
     expect(procs.map((p) => p.args[p.args.indexOf('-t') + 1])).toEqual(['0.5900', '2.0005', '2.0005']);
   });
@@ -199,7 +248,11 @@ describe('ExactFrameGrabber', () => {
 
   it('reports ffmpeg errors and logs its stderr', async () => {
     const { grabber, log } = rig({
-      onSpawn: (p) => setImmediate(() => { p.stderr.emit('data', Buffer.from('Invalid data\n')); p.emit('close', 1); }),
+      onSpawn: (p) =>
+        setImmediate(() => {
+          p.stderr.emit('data', Buffer.from('Invalid data\n'));
+          p.emit('close', 1);
+        }),
     });
     expect(await grabber.grab(request())).toEqual({ error: 'ffmpeg gave no picture at this time' });
     expect(log).toHaveBeenCalledWith('exact frame at 1.500 s: Invalid data');
@@ -223,7 +276,10 @@ describe('ExactFrameGrabber', () => {
 
   it('refuses a picture past the size cap', async () => {
     const { grabber, procs } = rig({
-      onSpawn: (p) => setImmediate(() => { p.stdout.emit('data', { length: 128 * 1024 * 1024 + 1 }); }),
+      onSpawn: (p) =>
+        setImmediate(() => {
+          p.stdout.emit('data', { length: 128 * 1024 * 1024 + 1 });
+        }),
     });
     expect(await grabber.grab(request())).toEqual({ error: 'frame too large' });
     expect(last(procs).signals).toEqual(['SIGTERM']);
@@ -242,7 +298,13 @@ describe('ExactFrameGrabber', () => {
   });
 
   it('cancel stops a retry loop before its next window', async () => {
-    const { grabber, procs } = rig({ onSpawn: (p) => setImmediate(() => { p.emit('close', 0); grabber.cancel(); }) });
+    const { grabber, procs } = rig({
+      onSpawn: (p) =>
+        setImmediate(() => {
+          p.emit('close', 0);
+          grabber.cancel();
+        }),
+    });
     expect(await grabber.grab(request())).toEqual({ cancelled: true });
     expect(procs.length).toBe(1);
   });
@@ -254,7 +316,12 @@ describe('ExactFrameGrabber', () => {
   });
 
   it('kills a wedged ffmpeg after the grace period', async () => {
-    const { grabber, procs } = rig({ killGraceMs: 20, onSpawn: (p) => { p.wedged = true; } });
+    const { grabber, procs } = rig({
+      killGraceMs: 20,
+      onSpawn: (p) => {
+        p.wedged = true;
+      },
+    });
     const r = grabber.grab(request());
     await settle();
     grabber.cancel();

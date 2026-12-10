@@ -50,7 +50,9 @@ export interface FfmpegProc {
 }
 
 /** The kept-running decoder's own ffmpeg (and its remuxes). */
-export type WarmChild = WarmProcess & { once(event: 'close', listener: (code: number | null, signal: string | null) => void): unknown };
+export type WarmChild = WarmProcess & {
+  once(event: 'close', listener: (code: number | null, signal: string | null) => void): unknown;
+};
 
 export interface GpuAdmissionInfo {
   readonly waitMs: number;

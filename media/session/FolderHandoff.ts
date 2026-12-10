@@ -16,7 +16,9 @@ export class FolderHandoff {
 
   constructor(private readonly deliver: (offer: FolderHandoffOffer) => void) {}
 
-  get hasWaiting(): boolean { return this.waiting !== null; }
+  get hasWaiting(): boolean {
+    return this.waiting !== null;
+  }
 
   offer(offer: FolderHandoffOffer): void {
     if (this.disposed) return;

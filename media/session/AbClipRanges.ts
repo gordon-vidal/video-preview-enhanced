@@ -50,7 +50,10 @@ export interface CompareRangeTile {
 }
 
 /** `t` / `pts` are minus the clock's offset; a tile's own time counts only within 1.5 frames of the clock's moment. */
-export function captureAbMark(o: { readonly clockId: ClipId; readonly tiles: readonly AbTileInput[] }): AbCapturedMark | null {
+export function captureAbMark(o: {
+  readonly clockId: ClipId;
+  readonly tiles: readonly AbTileInput[];
+}): AbCapturedMark | null {
   const clock = o.tiles.find((x) => x.clipId === o.clockId);
   if (!clock || !clock.mark) return null;
   const t = clock.mark.shownRel - clock.offset;
@@ -58,15 +61,23 @@ export function captureAbMark(o: { readonly clockId: ClipId; readonly tiles: rea
   for (const x of o.tiles) {
     const m = x.mark;
     const fps = Number(x.fps) > 0 ? Number(x.fps) : (m && m.fps) || FALLBACK_FPS;
-    out[x.clipId] = m && Number.isFinite(m.shownRel) && Number.isFinite(m.markRel)
-      && Math.abs(m.shownRel - (t + x.offset)) <= 1.5 / fps ? { rel: m.markRel, synthetic: !!m.synthetic } : null;
+    out[x.clipId] =
+      m &&
+      Number.isFinite(m.shownRel) &&
+      Number.isFinite(m.markRel) &&
+      Math.abs(m.shownRel - (t + x.offset)) <= 1.5 / fps
+        ? { rel: m.markRel, synthetic: !!m.synthetic }
+        : null;
   }
   return { t, pts: clock.mark.markRel - clock.offset, synthetic: !!clock.mark.synthetic, tiles: out };
 }
 
 /** Each tile's own marks when both were captured, else the shared range moved by its offset. */
 export function compareClipRanges(o: {
-  readonly a: number; readonly b: number; readonly synthetic?: boolean; readonly clockId: ClipId | undefined;
+  readonly a: number;
+  readonly b: number;
+  readonly synthetic?: boolean;
+  readonly clockId: ClipId | undefined;
   readonly tiles: readonly CompareRangeTile[];
 }): ClipRange[] {
   return o.tiles.map((x) => {
@@ -80,7 +91,12 @@ export function compareClipRanges(o: {
     const syn = !!o.synthetic || !!x.synthetic;
     return {
       clipId: x.clipId,
-      range: { a: o.a + x.offset, b: o.b + x.offset, early: x.clipId === o.clockId ? 0 : 0.5 / fps, ...(syn ? { native: true } : {}) },
+      range: {
+        a: o.a + x.offset,
+        b: o.b + x.offset,
+        early: x.clipId === o.clockId ? 0 : 0.5 / fps,
+        ...(syn ? { native: true } : {}),
+      },
     };
   });
 }

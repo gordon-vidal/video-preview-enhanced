@@ -2,7 +2,15 @@
 import { TILE_KEYS } from '../comparepick';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
-import type { PanelPort, SimulatedLink, UnifiedViewer, ViewerClip, ViewerDeps, ViewerSession, VscodePort } from './ports';
+import type {
+  PanelPort,
+  SimulatedLink,
+  UnifiedViewer,
+  ViewerClip,
+  ViewerDeps,
+  ViewerSession,
+  VscodePort,
+} from './ports';
 
 export class ViewerCore {
   /** The page number: a message or reply for an older page is dropped. */
@@ -28,14 +36,18 @@ export class ViewerCore {
     return this.sessionRef;
   }
 
-  set session(s: ViewerSession) { this.sessionRef = s; }
+  set session(s: ViewerSession) {
+    this.sessionRef = s;
+  }
 
   get viewer(): UnifiedViewer {
     if (!this.viewerRef) throw new Error('the viewer is not made yet');
     return this.viewerRef;
   }
 
-  set viewer(v: UnifiedViewer) { this.viewerRef = v; }
+  set viewer(v: UnifiedViewer) {
+    this.viewerRef = v;
+  }
 
   readonly log = (m: string): void => {
     const s = this.sessionRef;
@@ -53,15 +65,21 @@ export class ViewerCore {
     } else this.log(m);
   };
 
-  readonly postAny = (m: HostToPage): void => { this.session.post(m); };
+  readonly postAny = (m: HostToPage): void => {
+    this.session.post(m);
+  };
 
   readonly toast = (text: string, ms?: number): void => {
     this.postAny(ms ? { type: 'toast', text, ms } : { type: 'toast', text });
   };
 
-  clipOf(id: string): ViewerClip | null { return this.session.clipOf(id); }
+  clipOf(id: string): ViewerClip | null {
+    return this.session.clipOf(id);
+  }
 
-  clips(): ViewerClip[] { return this.session.clips; }
+  clips(): ViewerClip[] {
+    return this.session.clips;
+  }
 
   /** True while this page shows clip `id` and the viewer is open: a late answer for anything else is dropped. */
   currentFor(id: string): () => boolean {
@@ -74,5 +92,7 @@ export class ViewerCore {
     return this.origin && this.deps.nativeTransport ? this.deps.nativeTransport() : 'message';
   }
 
-  fitTiles(): boolean { return this.deps.fitTiles ? this.deps.fitTiles() !== false : true; }
+  fitTiles(): boolean {
+    return this.deps.fitTiles ? this.deps.fitTiles() !== false : true;
+  }
 }

@@ -8,8 +8,12 @@ import SignalProbe from './fixtures/SignalProbe.svelte';
 function watchedSignal(initial: number) {
   const counts = { watched: 0, unwatched: 0 };
   const source = signal(initial, {
-    watched: () => { counts.watched += 1; },
-    unwatched: () => { counts.unwatched += 1; },
+    watched: () => {
+      counts.watched += 1;
+    },
+    unwatched: () => {
+      counts.unwatched += 1;
+    },
   });
   return { source, counts };
 }

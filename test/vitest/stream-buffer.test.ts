@@ -1,7 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import {
-  AUDIO_RATE, HISTORY_MAX_S, HISTORY_S, MAX_QUEUED_AUDIO, REMOTE_HISTORY_S, SEEK_KEEP_S, SeekHistoryBuffer, historyKeepTime,
+  AUDIO_RATE,
+  HISTORY_MAX_S,
+  HISTORY_S,
+  MAX_QUEUED_AUDIO,
+  REMOTE_HISTORY_S,
+  SEEK_KEEP_S,
+  SeekHistoryBuffer,
+  historyKeepTime,
 } from '../../src/ts/stream-buffer';
 import type { OpusAudioOut, PcmAudioOut, SeekHistoryOptions } from '../../src/ts/stream-buffer';
 
@@ -36,8 +43,25 @@ function tsPacket(pid: number, pusi: boolean, payload: Buffer): Buffer {
 function pes(pts: number, es: Buffer, streamId = 0xe0): Buffer {
   const hi = Math.floor(pts / 2 ** 30) & 7;
   const lo = pts % 2 ** 30;
-  return Buffer.concat([Buffer.from([0, 0, 1, streamId, 0, 0, 0x80, 0x80, 5,
-    0x21 | (hi << 1), (lo >> 22) & 0xff, (((lo >> 15) & 0x7f) << 1) | 1, (lo >> 7) & 0xff, ((lo & 0x7f) << 1) | 1]), es]);
+  return Buffer.concat([
+    Buffer.from([
+      0,
+      0,
+      1,
+      streamId,
+      0,
+      0,
+      0x80,
+      0x80,
+      5,
+      0x21 | (hi << 1),
+      (lo >> 22) & 0xff,
+      (((lo >> 15) & 0x7f) << 1) | 1,
+      (lo >> 7) & 0xff,
+      ((lo & 0x7f) << 1) | 1,
+    ]),
+    es,
+  ]);
 }
 
 /** One Ogg page holding whole `packets` (each under 255 bytes). */
@@ -62,11 +86,12 @@ const opusHead = () => {
 };
 /** A 20 ms CELT packet (config 31, one frame): 960 samples. */
 const opusPacket = (fill: number) => Buffer.from([31 << 3, fill, fill]);
-const opusStream = (count: number) => Buffer.concat([
-  oggPage([opusHead()], 0n, 2),
-  oggPage([Buffer.from('OpusTags\0\0\0\0\0\0\0\0', 'ascii')]),
-  oggPage(Array.from({ length: count }, (_, i) => opusPacket(i & 0xff))),
-]);
+const opusStream = (count: number) =>
+  Buffer.concat([
+    oggPage([opusHead()], 0n, 2),
+    oggPage([Buffer.from('OpusTags\0\0\0\0\0\0\0\0', 'ascii')]),
+    oggPage(Array.from({ length: count }, (_, i) => opusPacket(i & 0xff))),
+  ]);
 
 describe('historyKeepTime', () => {
   it('keeps the recent history or back to just before the seek, within the cap', () => {
@@ -285,7 +310,12 @@ describe('PCM audio', () => {
     b.addAudio(Buffer.from([3, 0, 3, 0]));
     b.aNext = 1;
     const [out] = b.takeAudio(3, false) as PcmAudioOut[];
-    expect(out).toEqual({ kind: 's16', t: 2 + 1 / AUDIO_RATE, sampleRate: AUDIO_RATE, data: new Uint8Array([2, 0, 2, 0, 3, 0, 3, 0]) });
+    expect(out).toEqual({
+      kind: 's16',
+      t: 2 + 1 / AUDIO_RATE,
+      sampleRate: AUDIO_RATE,
+      data: new Uint8Array([2, 0, 2, 0, 3, 0, 3, 0]),
+    });
     expect(b.aNext).toBe(3);
     expect(b.takeAudio(3, false)).toEqual([]);
   });
@@ -502,7 +532,8 @@ describe('stream history scenarios', () => {
   it('retains the oldest complete GOP inside the byte budget and never drops unsent packets', () => {
     const b = fresh({ remote: true });
     const data = new Uint8Array(1024 ** 2);
-    for (let i = 0; i < 120; i++) b.vAll.push({ kind: 'packet', t: i / FPS, key: i % 10 === 0, idr: i % 10 === 0, data, enc: 0 });
+    for (let i = 0; i < 120; i++)
+      b.vAll.push({ kind: 'packet', t: i / FPS, key: i % 10 === 0, idr: i % 10 === 0, data, enc: 0 });
     const queued = b.vAll.slice(110);
     b.vNext = 110;
     b.trim();
@@ -596,7 +627,11 @@ describe('stream history scenarios', () => {
   });
 
   describe('regions', () => {
-    const addRegion = (b: SeekHistoryBuffer, t: number, { videoEnded = false, audioEnded = !b.hasAudio, audioSeconds = 0 } = {}) => {
+    const addRegion = (
+      b: SeekHistoryBuffer,
+      t: number,
+      { videoEnded = false, audioEnded = !b.hasAudio, audioSeconds = 0 } = {},
+    ) => {
       b.reset(t);
       feed(b, AUD_TO_AUD);
       b.split(true);
@@ -641,18 +676,24 @@ describe('stream history scenarios', () => {
       expect(c.restore(2, false, true)).toBeTruthy();
     });
 
-    it.each<[number, number | string | null]>([[0, 1280], [1, 720], [2, 2100], [3, 1], [4, 'gpu-full'], [5, 'libopus']])(
-      'drops its regions when configuration field %i changes', (field, changed) => {
-        const configuration: Array<number | string | null> = [1920, 1080, 5000, 0, 'cpu', null];
-        const b = fresh();
-        b.setConfiguration(JSON.stringify(configuration));
-        addRegion(b, 10);
-        const next = configuration.slice();
-        next[field] = changed;
-        b.setConfiguration(JSON.stringify(next));
-        expect(b.restore(10, false, true)).toBeNull();
-        expect(b.regionBytes).toBe(0);
-      });
+    it.each<[number, number | string | null]>([
+      [0, 1280],
+      [1, 720],
+      [2, 2100],
+      [3, 1],
+      [4, 'gpu-full'],
+      [5, 'libopus'],
+    ])('drops its regions when configuration field %i changes', (field, changed) => {
+      const configuration: Array<number | string | null> = [1920, 1080, 5000, 0, 'cpu', null];
+      const b = fresh();
+      b.setConfiguration(JSON.stringify(configuration));
+      addRegion(b, 10);
+      const next = configuration.slice();
+      next[field] = changed;
+      b.setConfiguration(JSON.stringify(next));
+      expect(b.restore(10, false, true)).toBeNull();
+      expect(b.regionBytes).toBe(0);
+    });
 
     it('restores only where the archived sound covers the target and counts sound toward the byte budget', () => {
       const b = fresh({ hasAudio: true });
@@ -663,7 +704,7 @@ describe('stream history scenarios', () => {
       expect(b.aNext).toBe(AUDIO_RATE / 10);
       const [audio] = b.takeAudio(b.aEnd, true) as PcmAudioOut[];
       expect(audio?.t).toBe(10.1);
-      expect(audio?.data.length).toBe(AUDIO_RATE * 4 / 10);
+      expect(audio?.data.length).toBe((AUDIO_RATE * 4) / 10);
       b.resetAudio(b.aNext);
       b.addAudio(Buffer.alloc(4));
       expect((b.takeAudio(b.aEnd, false) as PcmAudioOut[])[0]?.t).toBe(10.2);
@@ -694,7 +735,7 @@ describe('stream history scenarios', () => {
       const [first] = b.takeAudio(b.aEnd, true) as PcmAudioOut[];
       expect(first?.t).toBe(10.1);
       b.resumeAudio(b.aNext);
-      b.addAudio(Buffer.alloc(AUDIO_RATE * 4 / 10));
+      b.addAudio(Buffer.alloc((AUDIO_RATE * 4) / 10));
       const [continued] = b.takeAudio(b.aEnd, false) as PcmAudioOut[];
       expect(continued?.t).toBe(10.2);
       expect(b.reuse(10.05, running)).toBe(10);

@@ -18,12 +18,21 @@ import ShellHarness from './fixtures/ShellHarness.svelte';
 
 const frames = (n = 2): Promise<void> =>
   new Promise((resolve) => {
-    const step = (left: number): void => { if (left <= 0) resolve(); else requestAnimationFrame(() => step(left - 1)); };
+    const step = (left: number): void => {
+      if (left <= 0) resolve();
+      else requestAnimationFrame(() => step(left - 1));
+    };
     step(n);
   });
 
 const TC: TranscodeStatus = {
-  active: true, height: 720, resolution: 0, defaultResolution: 0, sourceHeight: 1080, maxBitrateMbps: 0, pipeline: 'NVENC H.264',
+  active: true,
+  height: 720,
+  resolution: 0,
+  defaultResolution: 0,
+  sourceHeight: 1080,
+  maxBitrateMbps: 0,
+  pipeline: 'NVENC H.264',
 };
 
 describe('MediaInfoCard', () => {
@@ -57,7 +66,7 @@ describe('MediaInfoCard', () => {
 });
 
 describe('Compare tile info button', () => {
-  it('opens the sidebar on Media info at the tile\'s own tab', async () => {
+  it("opens the sidebar on Media info at the tile's own tab", async () => {
     const session = fakeSession({ tiles: 2, layout: 'grid' });
     const mediaInfo = fakeMediaInfo({ tabs: ['A', 'B'] });
     const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0', 'clip-1']), mediaInfo });
@@ -68,7 +77,10 @@ describe('Compare tile info button', () => {
     await expect.element(tools.getByRole('tab', { name: 'B' })).toHaveAttribute('aria-selected', 'true');
     await screen.getByRole('button', { name: 'Media info for A' }).click();
     await expect.element(tools.getByRole('tab', { name: 'A' })).toHaveAttribute('aria-selected', 'true');
-    expect(mediaInfo.calls).toEqual([['select', 1], ['select', 0]]);
+    expect(mediaInfo.calls).toEqual([
+      ['select', 1],
+      ['select', 0],
+    ]);
   });
 });
 
@@ -87,7 +99,14 @@ describe('InspectionOverlays', () => {
 
   const move = (el: Element, x: number, y: number): void => {
     const box = el.getBoundingClientRect();
-    el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: box.left + x, clientY: box.top + y }));
+    el.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerType: 'mouse',
+        clientX: box.left + x,
+        clientY: box.top + y,
+      }),
+    );
   };
 
   it('draws the scopes card top-left, ticks it every frame and closes it from ×', async () => {
@@ -114,7 +133,9 @@ describe('InspectionOverlays', () => {
   it('keeps the stats card clear of the floating bar and shows the stats text', async () => {
     const { inspection, screen, stage } = await mount({ stats: true }, 60);
     inspection.text.value = 'frame 12\ndecoder WebCodecs';
-    const card = await expect.poll(() => screen.container.querySelector<HTMLElement>('[data-stats-card]')).not.toBeNull()
+    const card = await expect
+      .poll(() => screen.container.querySelector<HTMLElement>('[data-stats-card]'))
+      .not.toBeNull()
       .then(() => screen.container.querySelector<HTMLElement>('[data-stats-card]')!);
     await expect.poll(() => card.textContent).toContain('decoder WebCodecs');
     expect(Math.round(stage.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom)).toBe(68);
@@ -144,7 +165,13 @@ describe('InspectionOverlays', () => {
     expect(flipped.left).toBeLessThan(s.left + 630);
 
     let reached = false;
-    stage.addEventListener('click', () => { reached = true; }, { once: true });
+    stage.addEventListener(
+      'click',
+      () => {
+        reached = true;
+      },
+      { once: true },
+    );
     const box = tile.getBoundingClientRect();
     tile.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: box.left + 205, clientY: box.top + 105 }));
     expect(inspection.calls).toContainEqual(['pickAt', 20, 10]);
@@ -152,7 +179,9 @@ describe('InspectionOverlays', () => {
 
     inspection.view.value = { ...inspection.view.peek(), inspector: 'readout' };
     move(stage, 105, 55);
-    await expect.poll(() => screen.container.querySelector('[data-pixel-overlay]')?.getAttribute('data-pixel-overlay')).toBe('readout');
+    await expect
+      .poll(() => screen.container.querySelector('[data-pixel-overlay]')?.getAttribute('data-pixel-overlay'))
+      .toBe('readout');
     await expect.poll(() => screen.container.querySelector('[data-pixel-loupe]')).toBeNull();
   });
 
@@ -182,14 +211,29 @@ describe('InspectionOverlays', () => {
 });
 
 describe('XrayStrip in the player bar', () => {
-  beforeEach(async () => { await page.viewport(1200, 600); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1200, 600);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
-  it.each([['dock', false], ['float', true]] as const)('sits 28px tall right above the seek track (%s bar)', async (_, floating) => {
+  it.each([
+    ['dock', false],
+    ['float', true],
+  ] as const)('sits 28px tall right above the seek track (%s bar)', async (_, floating) => {
     const session = fakeSession({ tiles: 1 });
     const inspection = fakeInspection({ xray: true });
-    const screen = await render(PlayerBarHarness, { session, clock: signal(clockAt(2.5)), width: 720, inspection, floating });
-    const strip = await expect.poll(() => screen.container.querySelector<HTMLElement>('[data-xray-strip]')).not.toBeNull()
+    const screen = await render(PlayerBarHarness, {
+      session,
+      clock: signal(clockAt(2.5)),
+      width: 720,
+      inspection,
+      floating,
+    });
+    const strip = await expect
+      .poll(() => screen.container.querySelector<HTMLElement>('[data-xray-strip]'))
+      .not.toBeNull()
       .then(() => screen.container.querySelector<HTMLElement>('[data-xray-strip]')!);
     expect(strip.getBoundingClientRect().height).toBe(28);
     const track = screen.container.querySelector<HTMLElement>('[data-seek-bar], [role="slider"]')!;
@@ -226,7 +270,10 @@ describe('unifyQuality', () => {
   it('falls back to the Live transcode resolution, then to nothing', () => {
     const single = { ...REMOTE, variants: REMOTE.variants.slice(0, 1) };
     expect(unifyQuality(single, TC, 'auto')).toMatchObject({ kind: 'transcode', label: 'Auto (720p)', chip: '720p' });
-    expect(unifyQuality(null, { ...TC, resolution: 480, height: 480 }, 'always')).toMatchObject({ label: '480p', chip: '480p' });
+    expect(unifyQuality(null, { ...TC, resolution: 480, height: 480 }, 'always')).toMatchObject({
+      label: '480p',
+      chip: '480p',
+    });
     expect(unifyQuality(null, { ...TC, active: false }, 'auto')).toMatchObject({ kind: 'transcode', chip: null });
     expect(unifyQuality(null, TC, 'off').kind).toBe('none');
     expect(unifyQuality(null, null, 'auto').kind).toBe('none');
@@ -243,7 +290,12 @@ describe('Quality picker', () => {
     expect(row.element().hasAttribute('data-transcode-resolution')).toBe(false);
     await row.click();
     const radios = page.getByRole('radiogroup', { name: 'Stream quality' }).getByRole('radio');
-    expect(radios.elements().map((r) => r.querySelector('span')?.textContent)).toEqual(['Auto', '1080p', '720p', '360p']);
+    expect(radios.elements().map((r) => r.querySelector('span')?.textContent)).toEqual([
+      'Auto',
+      '1080p',
+      '720p',
+      '360p',
+    ]);
     expect(page.getByRole('radiogroup', { name: 'Transcode resolution' }).query()).toBeNull();
     await page.getByRole('radio', { name: /^720p/ }).click();
     expect(quality.calls).toEqual([['pick', 1]]);
@@ -265,7 +317,13 @@ describe('FolderRail Tools: Media info, Inspect and Source', () => {
     const mediaInfo = fakeMediaInfo();
     const sourceActions = fakeSourceActions(canExternal);
     const screen = await render(FolderRail, {
-      session, folder: fakeFolder(), showTools: true, inspection, mediaInfo, sourceActions, openSection: { tab: 'tools', tool: 'info', seq: 1 },
+      session,
+      folder: fakeFolder(),
+      showTools: true,
+      inspection,
+      mediaInfo,
+      sourceActions,
+      openSection: { tab: 'tools', tool: 'info', seq: 1 },
     });
     await tick();
     return { session, inspection, mediaInfo, sourceActions, screen };
@@ -284,8 +342,13 @@ describe('FolderRail Tools: Media info, Inspect and Source', () => {
     await tools.getByRole('switch', { name: 'Stats' }).click();
     await tools.getByRole('switch', { name: 'Codec X-ray' }).click();
     expect(inspection.calls).toEqual([
-      ['setScopes', 'waveform'], ['setScopes', 'vector'], ['setScopes', null], ['setScopes', 'vector'],
-      ['setInspector', 'loupe'], ['toggleStats'], ['toggleXray'],
+      ['setScopes', 'waveform'],
+      ['setScopes', 'vector'],
+      ['setScopes', null],
+      ['setScopes', 'vector'],
+      ['setInspector', 'loupe'],
+      ['toggleStats'],
+      ['toggleXray'],
     ]);
     await tools.getByRole('button', { name: 'Open video URL…' }).click();
     await tools.getByRole('button', { name: 'Open in system player' }).click();
@@ -298,7 +361,9 @@ describe('FolderRail Tools: Media info, Inspect and Source', () => {
     await expect.element(tools).toBeVisible();
     expect(tools.getByRole('switch', { name: 'Pixel inspector' }).query()).toBeNull();
     await expect.element(tools.getByRole('switch', { name: 'Codec X-ray' })).toBeDisabled();
-    expect(screen.container.querySelector('[data-inspect-row="xray"]')?.getAttribute('title')).toMatch(/built-in decoder/);
+    expect(screen.container.querySelector('[data-inspect-row="xray"]')?.getAttribute('title')).toMatch(
+      /built-in decoder/,
+    );
     expect(tools.getByRole('button', { name: 'Open in system player' }).query()).toBeNull();
     await expect.element(tools.getByRole('button', { name: 'Open video URL…' })).toBeVisible();
   });

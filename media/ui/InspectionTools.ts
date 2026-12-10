@@ -4,7 +4,10 @@ import { CaptureTicket } from './CaptureTicket';
 
 export const SCOPE_MODES = ['waveform', 'parade', 'vector', 'histogram'] as const;
 export const SCOPE_NAMES: Readonly<Record<(typeof SCOPE_MODES)[number], string>> = {
-  waveform: 'Luma waveform', parade: 'RGB parade', vector: 'Vectorscope', histogram: 'Histogram',
+  waveform: 'Luma waveform',
+  parade: 'RGB parade',
+  vector: 'Vectorscope',
+  histogram: 'Histogram',
 };
 export const INSPECTOR_MODES = ['loupe', 'readout'] as const;
 export const STATS_MS = 250;
@@ -22,7 +25,9 @@ export interface ChapterEntry {
 /** The decoder's optional inspection hooks: null when this video's decoder has none. */
 export interface InspectionEngine {
   readonly statsText: ((clipId: ClipId) => unknown) | null;
-  readonly packetIndex: ((clipId: ClipId) => readonly PacketEntry[] | null | Promise<readonly PacketEntry[] | null>) | null;
+  readonly packetIndex:
+    | ((clipId: ClipId) => readonly PacketEntry[] | null | Promise<readonly PacketEntry[] | null>)
+    | null;
   /** Indexes the keyframe before (-1) or after (1) the shown picture, so packetIndex lists it with X-ray off too. */
   readonly indexKeys?: ((clipId: ClipId, dir: number) => unknown) | null;
   readonly chapters: ((clipId: ClipId) => readonly ChapterEntry[] | null) | null;
@@ -91,7 +96,15 @@ export class InspectionTools {
   private generation = 0;
 
   constructor(private readonly o: InspectionToolsOptions) {
-    o.signal.addEventListener('abort', () => { this.dropPackets(); this.stopStats(); this.o.statsSink?.hide(); }, { once: true });
+    o.signal.addEventListener(
+      'abort',
+      () => {
+        this.dropPackets();
+        this.stopStats();
+        this.o.statsSink?.hide();
+      },
+      { once: true },
+    );
   }
 
   cycleScopes(): void {
@@ -117,7 +130,13 @@ export class InspectionTools {
     if (i === this.inspector) return;
     if (i >= 0) this.o.beforeInspect?.('inspector');
     this.setInspector(i);
-    this.o.toast(i === 0 ? 'Pixel inspector: click copies the value' : i === 1 ? 'Pixel inspector without loupe' : 'Pixel inspector off');
+    this.o.toast(
+      i === 0
+        ? 'Pixel inspector: click copies the value'
+        : i === 1
+          ? 'Pixel inspector without loupe'
+          : 'Pixel inspector off',
+    );
   }
 
   /** Which tools this video's decoder can feed. */
@@ -130,20 +149,35 @@ export class InspectionTools {
     this.o.beforeInspect?.('inspector');
     const next = this.inspector + 1 >= INSPECTOR_MODES.length ? -1 : this.inspector + 1;
     this.setInspector(next);
-    this.o.toast(next === 0 ? 'Pixel inspector: click copies the value (X again: no loupe)'
-      : next === 1 ? 'Pixel inspector without loupe' : 'Pixel inspector off');
+    this.o.toast(
+      next === 0
+        ? 'Pixel inspector: click copies the value (X again: no loupe)'
+        : next === 1
+          ? 'Pixel inspector without loupe'
+          : 'Pixel inspector off',
+    );
   }
 
   /** (x, y) are picture pixels; false when the inspector is off (the click is the stage's). */
   pickAt(x: number, y: number): boolean {
     if (this.inspector < 0) return false;
     const pixelAt = this.o.engine.pixelAt;
-    if (!pixelAt) { this.o.toast('Pixel values are not available for this video'); return true; }
+    if (!pixelAt) {
+      this.o.toast('Pixel values are not available for this video');
+      return true;
+    }
     const clip = this.o.activeClip();
     let px: ReturnType<typeof pixelAt> = null;
-    try { px = clip === null ? null : pixelAt(clip, x, y); } catch { px = null; }
+    try {
+      px = clip === null ? null : pixelAt(clip, x, y);
+    } catch {
+      px = null;
+    }
     const text = px && (typeof px === 'string' ? px : px.text);
-    if (!text) { this.o.toast('No pixel here'); return true; }
+    if (!text) {
+      this.o.toast('No pixel here');
+      return true;
+    }
     this.o.copyText(text);
     this.o.toast('Pixel value copied');
     return true;
@@ -152,7 +186,10 @@ export class InspectionTools {
   toggleStats(on?: boolean): void {
     if (this.o.signal.aborted) return;
     const want = on === undefined ? !this.statsOn : !!on;
-    if (want && !this.o.engine.statsText) { this.o.toast('Stats are not available for this video'); return; }
+    if (want && !this.o.engine.statsText) {
+      this.o.toast('Stats are not available for this video');
+      return;
+    }
     this.statsOn = want;
     if (this.o.statsEl) this.o.statsEl.hidden = !want;
     if (!want) this.o.statsSink?.hide();
@@ -177,7 +214,10 @@ export class InspectionTools {
     this.xrayOn = want;
     this.o.onChange?.();
     this.o.toast(want ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
-    if (!want) { this.o.widgets?.xray?.hide(); return Promise.resolve(); }
+    if (!want) {
+      this.o.widgets?.xray?.hide();
+      return Promise.resolve();
+    }
     const loaded = this.loadPackets();
     const ticket = this.ticket();
     return loaded.then((list) => {
@@ -187,10 +227,18 @@ export class InspectionTools {
   }
 
   stepKey(dir: number): Promise<void> {
-    if (!this.o.engine.packetIndex) { this.o.toast('Keyframe steps need the built-in decoder engine'); return Promise.resolve(); }
+    if (!this.o.engine.packetIndex) {
+      this.o.toast('Keyframe steps need the built-in decoder engine');
+      return Promise.resolve();
+    }
     const clip = this.o.activeClip();
     const index = this.o.engine.indexKeys;
-    const indexed = index && clip !== null ? Promise.resolve().then(() => index(clip, dir)).catch(() => false) : Promise.resolve(false);
+    const indexed =
+      index && clip !== null
+        ? Promise.resolve()
+            .then(() => index(clip, dir))
+            .catch(() => false)
+        : Promise.resolve(false);
     return indexed.then(() => {
       if (this.o.signal.aborted || this.o.activeClip() !== clip) return undefined;
       return this.readKeys(dir);
@@ -202,12 +250,22 @@ export class InspectionTools {
     const ticket = this.ticket();
     return loaded.then((list) => {
       if (list === undefined || !this.still(ticket)) return;
-      const keys = (list || []).filter((p) => p && p.key).map((p) => Number(p.t)).filter(Number.isFinite).sort((a, b) => a - b);
-      if (!keys.length) { this.o.toast('No keyframe index for this file'); return; }
+      const keys = (list || [])
+        .filter((p) => p && p.key)
+        .map((p) => Number(p.t))
+        .filter(Number.isFinite)
+        .sort((a, b) => a - b);
+      if (!keys.length) {
+        this.o.toast('No keyframe index for this file');
+        return;
+      }
       const cur = this.o.time();
       const eps = 1e-6;
       const target = dir > 0 ? keys.find((t) => t > cur + eps) : [...keys].reverse().find((t) => t < cur - eps);
-      if (target === undefined) { this.o.toast(dir > 0 ? 'No later keyframe' : 'No earlier keyframe'); return; }
+      if (target === undefined) {
+        this.o.toast(dir > 0 ? 'No later keyframe' : 'No earlier keyframe');
+        return;
+      }
       this.o.seek(target);
     });
   }
@@ -215,14 +273,29 @@ export class InspectionTools {
   stepChapter(dir: number): void {
     const clip = this.o.activeClip();
     let ch: readonly ChapterEntry[] = [];
-    try { ch = (clip !== null && this.o.engine.chapters?.(clip)) || []; } catch { ch = []; }
-    if (!ch.length) { this.o.toast('No chapters in this file'); return; }
+    try {
+      ch = (clip !== null && this.o.engine.chapters?.(clip)) || [];
+    } catch {
+      ch = [];
+    }
+    if (!ch.length) {
+      this.o.toast('No chapters in this file');
+      return;
+    }
     const cur = this.o.time();
     let target: ChapterEntry | undefined;
     if (dir > 0) target = ch.find((c) => c.start > cur + 0.05);
-    else for (let i = ch.length - 1; i >= 0; i--) if ((ch[i]?.start ?? Infinity) < cur - 1) { target = ch[i]; break; }
+    else
+      for (let i = ch.length - 1; i >= 0; i--)
+        if ((ch[i]?.start ?? Infinity) < cur - 1) {
+          target = ch[i];
+          break;
+        }
     if (!target) {
-      if (dir < 0) { this.o.seek(0); this.o.toast('Start'); } else this.o.toast('Last chapter');
+      if (dir < 0) {
+        this.o.seek(0);
+        this.o.toast('Start');
+      } else this.o.toast('Last chapter');
       return;
     }
     this.o.seek(Math.max(0, target.start));
@@ -232,9 +305,20 @@ export class InspectionTools {
 
   /** Esc closes the inspector, then the scopes, then X-ray. */
   handleEscape(): boolean {
-    if (this.inspector >= 0) { this.setInspector(-1); this.o.toast('Pixel inspector off'); return true; }
-    if (this.scope >= 0) { this.setScope(-1); this.o.toast('Scopes off'); return true; }
-    if (this.xrayOn) { this.fire(this.toggleXray(false), 'X-ray off'); return true; }
+    if (this.inspector >= 0) {
+      this.setInspector(-1);
+      this.o.toast('Pixel inspector off');
+      return true;
+    }
+    if (this.scope >= 0) {
+      this.setScope(-1);
+      this.o.toast('Scopes off');
+      return true;
+    }
+    if (this.xrayOn) {
+      this.fire(this.toggleXray(false), 'X-ray off');
+      return true;
+    }
     return false;
   }
 
@@ -244,35 +328,65 @@ export class InspectionTools {
     const altGr = !!e.getModifierState?.('AltGraph');
     if (e.metaKey || (!altGr && (e.ctrlKey || e.altKey)) || typing(e.target)) return false;
     switch (e.key) {
-      case 'Escape': return this.handleEscape();
-      case 'w': case 'W': if (e.shiftKey) return false; this.cycleScopes(); return true;
-      case 'x': if (e.shiftKey || !this.o.isSingle()) return false; this.cycleInspector(); return true;
+      case 'Escape':
+        return this.handleEscape();
+      case 'w':
+      case 'W':
+        if (e.shiftKey) return false;
+        this.cycleScopes();
+        return true;
+      case 'x':
+        if (e.shiftKey || !this.o.isSingle()) return false;
+        this.cycleInspector();
+        return true;
       case 'X':
-        if (e.shiftKey) { this.fire(this.toggleXray(), 'X-ray'); return true; }
+        if (e.shiftKey) {
+          this.fire(this.toggleXray(), 'X-ray');
+          return true;
+        }
         if (!this.o.isSingle()) return false;
         this.cycleInspector();
         return true;
-      case 'I': if (!e.shiftKey) return false; this.toggleStats(); return true;
-      case '{': this.fire(this.stepKey(-1), 'keyframe step'); return true;
-      case '}': this.fire(this.stepKey(1), 'keyframe step'); return true;
-      case 'PageUp': this.stepChapter(-1); return true;
-      case 'PageDown': this.stepChapter(1); return true;
-      default: return false;
+      case 'I':
+        if (!e.shiftKey) return false;
+        this.toggleStats();
+        return true;
+      case '{':
+        this.fire(this.stepKey(-1), 'keyframe step');
+        return true;
+      case '}':
+        this.fire(this.stepKey(1), 'keyframe step');
+        return true;
+      case 'PageUp':
+        this.stepChapter(-1);
+        return true;
+      case 'PageDown':
+        this.stepChapter(1);
+        return true;
+      default:
+        return false;
     }
   }
 
   refresh(o: { readonly clipChanged?: boolean } = {}): void {
-    if (o.clipChanged) { this.dropPackets(); if (this.xrayOn) this.fire(this.toggleXray(true), 'X-ray refresh'); }
+    if (o.clipChanged) {
+      this.dropPackets();
+      if (this.xrayOn) this.fire(this.toggleXray(true), 'X-ray refresh');
+    }
     this.drawStats();
     if (this.scope >= 0) this.setScope(this.scope);
   }
 
-  isAnyOpen(): boolean { return this.scope >= 0 || this.inspector >= 0 || this.statsOn || this.xrayOn; }
+  isAnyOpen(): boolean {
+    return this.scope >= 0 || this.inspector >= 0 || this.statsOn || this.xrayOn;
+  }
 
   getState(): InspectionState {
     return {
-      scopes: SCOPE_MODES[this.scope] ?? null, inspector: INSPECTOR_MODES[this.inspector] ?? null,
-      stats: this.statsOn, xray: this.xrayOn,
+      scopes: SCOPE_MODES[this.scope] ?? null,
+      inspector: INSPECTOR_MODES[this.inspector] ?? null,
+      stats: this.statsOn,
+      xray: this.xrayOn,
     };
   }
 
@@ -294,7 +408,11 @@ export class InspectionTools {
     if (!this.statsOn || this.o.signal.aborted) return;
     const clip = this.o.activeClip();
     let text: string;
-    try { text = String(clip === null ? '' : this.o.engine.statsText?.(clip)); } catch (e) { text = `stats: ${errText(e)}`; }
+    try {
+      text = String(clip === null ? '' : this.o.engine.statsText?.(clip));
+    } catch (e) {
+      text = `stats: ${errText(e)}`;
+    }
     if (this.o.statsEl) this.o.statsEl.textContent = text;
     this.o.statsSink?.set(text);
   }
@@ -314,10 +432,16 @@ export class InspectionTools {
     const clip = this.o.activeClip();
     if (clip === null) return null;
     const generation = this.generation;
-    return new CaptureTicket(clip, [this.o.signal], () => this.generation === generation && this.o.activeClip() === clip);
+    return new CaptureTicket(
+      clip,
+      [this.o.signal],
+      () => this.generation === generation && this.o.activeClip() === clip,
+    );
   }
 
-  private still(ticket: CaptureTicket | null): boolean { return ticket ? ticket.live() : !this.o.signal.aborted; }
+  private still(ticket: CaptureTicket | null): boolean {
+    return ticket ? ticket.live() : !this.o.signal.aborted;
+  }
 
   private dropPackets(): void {
     this.generation++;
@@ -343,18 +467,21 @@ export class InspectionTools {
         return false;
       };
       this.loadingClip = clip;
-      this.loading = Promise.resolve().then(() => packetIndex(clip)).then(
-        (list) => {
-          if (!current()) return undefined;
-          this.packets = Array.isArray(list) ? list : null;
-          this.loading = null;
-          return this.packets;
-        },
-        () => {
-          if (!current()) return undefined;
-          this.loading = null;
-          return null;
-        });
+      this.loading = Promise.resolve()
+        .then(() => packetIndex(clip))
+        .then(
+          (list) => {
+            if (!current()) return undefined;
+            this.packets = Array.isArray(list) ? list : null;
+            this.loading = null;
+            return this.packets;
+          },
+          () => {
+            if (!current()) return undefined;
+            this.loading = null;
+            return null;
+          },
+        );
     }
     return this.loading;
   }

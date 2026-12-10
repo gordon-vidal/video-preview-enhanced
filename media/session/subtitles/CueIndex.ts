@@ -5,7 +5,8 @@ export function upperBound(cues: readonly { readonly start: number }[], t: numbe
   let hi = cues.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if ((cues[mid]?.start ?? Infinity) <= t) lo = mid + 1; else hi = mid;
+    if ((cues[mid]?.start ?? Infinity) <= t) lo = mid + 1;
+    else hi = mid;
   }
   return lo;
 }
@@ -45,7 +46,10 @@ export class CueIndex {
     if (!maxEnd) {
       maxEnd = new Float64Array(c.length);
       let mx = -Infinity;
-      for (let i = 0; i < c.length; i++) { mx = Math.max(mx, c[i]?.end ?? -Infinity); maxEnd[i] = mx; }
+      for (let i = 0; i < c.length; i++) {
+        mx = Math.max(mx, c[i]?.end ?? -Infinity);
+        maxEnd[i] = mx;
+      }
       this.maxEnd = maxEnd;
     }
     const out: TextCue[] = [];

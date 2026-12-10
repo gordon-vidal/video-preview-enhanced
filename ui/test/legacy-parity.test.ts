@@ -16,12 +16,24 @@ function fakeActions(): HostActions & { calls: unknown[][] } {
   const calls: unknown[][] = [];
   return {
     calls,
-    copyFrame: () => { calls.push(['copyFrame']); },
-    saveFrame: () => { calls.push(['saveFrame']); },
-    copyTimestamp: () => { calls.push(['copyTimestamp']); },
-    copyTileFrame: (id) => { calls.push(['copyTileFrame', id]); },
-    copyTileTime: (id) => { calls.push(['copyTileTime', id]); },
-    openExtensionSettings: () => { calls.push(['openExtensionSettings']); },
+    copyFrame: () => {
+      calls.push(['copyFrame']);
+    },
+    saveFrame: () => {
+      calls.push(['saveFrame']);
+    },
+    copyTimestamp: () => {
+      calls.push(['copyTimestamp']);
+    },
+    copyTileFrame: (id) => {
+      calls.push(['copyTileFrame', id]);
+    },
+    copyTileTime: (id) => {
+      calls.push(['copyTileTime', id]);
+    },
+    openExtensionSettings: () => {
+      calls.push(['openExtensionSettings']);
+    },
   };
 }
 
@@ -29,12 +41,17 @@ function memoryPrefs(initial: Partial<UiPrefValues> = {}) {
   const writes: Partial<UiPrefValues>[] = [];
   const store: UiPrefsStore = {
     read: () => initial,
-    write: (patch) => { writes.push(patch); },
+    write: (patch) => {
+      writes.push(patch);
+    },
   };
   return { store, writes };
 }
 
-async function mountShell(options: FakeOptions, extra: { folder?: FakeFolder; actions?: HostActions; prefs?: UiPrefsStore } = {}) {
+async function mountShell(
+  options: FakeOptions,
+  extra: { folder?: FakeFolder; actions?: HostActions; prefs?: UiPrefsStore } = {},
+) {
   const session = fakeSession(options);
   const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0', 'clip-1']), ...extra });
   return { session, screen };
@@ -42,7 +59,9 @@ async function mountShell(options: FakeOptions, extra: { folder?: FakeFolder; ac
 
 const contextMenu = (el: Element, x = 100, y = 80): void => {
   const box = el.getBoundingClientRect();
-  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + x, clientY: box.top + y }));
+  el.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + x, clientY: box.top + y }),
+  );
 };
 
 describe('Stage context menus', () => {
@@ -60,7 +79,10 @@ describe('Stage context menus', () => {
   });
 
   it('leaves the frame rows out when the page lends no actions', async () => {
-    const screen = await render(StageHarness, { session: fakeSession({ tiles: 1 }), surfaces: fakeSurfaces(['clip-0']) });
+    const screen = await render(StageHarness, {
+      session: fakeSession({ tiles: 1 }),
+      surfaces: fakeSurfaces(['clip-0']),
+    });
     contextMenu(screen.container.querySelector('[data-stage]')!);
     await expect.element(page.getByRole('menu')).toBeVisible();
     expect(document.querySelector('[role="menuitem"][aria-label="Copy frame"]')).toBeNull();
@@ -78,7 +100,10 @@ describe('Stage context menus', () => {
     await page.getByRole('menuitem', { name: 'Copy tile time' }).click();
     contextMenu(tile);
     await page.getByRole('menuitem', { name: 'Replace video…' }).click();
-    expect(actions.calls).toEqual([['copyTileFrame', 'clip-1'], ['copyTileTime', 'clip-1']]);
+    expect(actions.calls).toEqual([
+      ['copyTileFrame', 'clip-1'],
+      ['copyTileTime', 'clip-1'],
+    ]);
     expect(session.commands).toEqual([{ type: 'pickReplacement', clipId: 'clip-1' }]);
   });
 
@@ -86,7 +111,10 @@ describe('Stage context menus', () => {
     const reached = vi.fn();
     document.addEventListener('contextmenu', reached);
     try {
-      const screen = await render(StageHarness, { session: fakeSession({ tiles: 1 }), surfaces: fakeSurfaces(['clip-0']) });
+      const screen = await render(StageHarness, {
+        session: fakeSession({ tiles: 1 }),
+        surfaces: fakeSurfaces(['clip-0']),
+      });
       contextMenu(screen.container.querySelector('[data-stage]')!);
       await tick();
       expect(reached).not.toHaveBeenCalled();
@@ -107,7 +135,10 @@ describe('Stage cues', () => {
   it('has no unmute pill when sound is not blocked or the user muted it', async () => {
     const free = await render(StageHarness, { session: fakeSession({ tiles: 1 }), surfaces: fakeSurfaces(['clip-0']) });
     expect(free.container.querySelector('[data-unmute-pill]')).toBeNull();
-    const muted = await render(StageHarness, { session: fakeSession({ tiles: 1, audioBlocked: true, muted: true }), surfaces: fakeSurfaces(['clip-0']) });
+    const muted = await render(StageHarness, {
+      session: fakeSession({ tiles: 1, audioBlocked: true, muted: true }),
+      surfaces: fakeSurfaces(['clip-0']),
+    });
     expect(muted.container.querySelector('[data-unmute-pill]')).toBeNull();
   });
 
@@ -115,10 +146,14 @@ describe('Stage cues', () => {
     const signals: AbortSignal[] = [];
     const add = window.addEventListener.bind(window);
     const spy = vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
-      if ((type === 'drop' || type === 'dragend') && typeof options === 'object' && options.signal) signals.push(options.signal);
+      if ((type === 'drop' || type === 'dragend') && typeof options === 'object' && options.signal)
+        signals.push(options.signal);
       add(type, listener as EventListener, options);
     });
-    const screen = await render(StageHarness, { session: fakeSession({ tiles: 1 }), surfaces: fakeSurfaces(['clip-0']) });
+    const screen = await render(StageHarness, {
+      session: fakeSession({ tiles: 1 }),
+      surfaces: fakeSurfaces(['clip-0']),
+    });
     spy.mockRestore();
     const stage = screen.container.querySelector<HTMLElement>('[data-stage]')!;
     const drag = (type: string, types: string[]): void => {
@@ -170,16 +205,31 @@ describe('Previous / next video in the folder', () => {
     const go = vi.fn();
     const { screen } = await mountShell({ tiles: 1, folderRail: true }, { folder: { ...fakeFolder(), go } });
     const bar = screen.container.querySelector('[data-player-bar]')!;
-    bar.querySelector('button[aria-label="Previous frame"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    bar.querySelector('button[aria-label="Next frame"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    bar
+      .querySelector('button[aria-label="Previous frame"]')!
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    bar
+      .querySelector('button[aria-label="Next frame"]')!
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(go.mock.calls).toEqual([[-1], [1]]);
   });
 
   it('puts Previous, the place in the folder and Next at the foot of the Folder tab', async () => {
-    const rows = [row('up', '..', { kind: 'up', col: null }), row('v1', 'a.mp4'), row('v2', 'b.mp4', { active: true }),
-      row('d1', 'more', { kind: 'dir', col: null }), row('v3', 'c.mp4'), row('f1', 'notes.txt', { kind: 'file', col: null })];
+    const rows = [
+      row('up', '..', { kind: 'up', col: null }),
+      row('v1', 'a.mp4'),
+      row('v2', 'b.mp4', { active: true }),
+      row('d1', 'more', { kind: 'dir', col: null }),
+      row('v3', 'c.mp4'),
+      row('f1', 'notes.txt', { kind: 'file', col: null }),
+    ];
     const onNeighbour = vi.fn();
-    const screen = await render(FolderRail, { session: fakeSession({ tiles: 1, folderRail: true }), folder: fakeFolder(rows), showTools: true, onNeighbour });
+    const screen = await render(FolderRail, {
+      session: fakeSession({ tiles: 1, folderRail: true }),
+      folder: fakeFolder(rows),
+      showTools: true,
+      onNeighbour,
+    });
     const nav = screen.container.querySelector<HTMLElement>('[data-folder-nav]')!;
     const list = screen.container.querySelector<HTMLElement>('[role="listbox"]')!;
     expect(list.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -203,7 +253,11 @@ describe('Previous / next video in the folder', () => {
   });
 
   it('has no such buttons without a handler', async () => {
-    await render(FolderRail, { session: fakeSession({ tiles: 1, folderRail: true }), folder: fakeFolder(), showTools: true });
+    await render(FolderRail, {
+      session: fakeSession({ tiles: 1, folderRail: true }),
+      folder: fakeFolder(),
+      showTools: true,
+    });
     expect(document.querySelector('[aria-label="Next video in folder"]')).toBeNull();
   });
 });
@@ -211,7 +265,12 @@ describe('Previous / next video in the folder', () => {
 describe('Compare offset unit', () => {
   it('sets every tile to milliseconds, and back to frames, from the sidebar', async () => {
     const session = fakeSession({ tiles: 2, layout: 'grid', folderRail: true });
-    await render(FolderRail, { session, folder: fakeFolder(), showTools: true, openSection: { tab: 'tools', tool: 'compare', seq: 1 } });
+    await render(FolderRail, {
+      session,
+      folder: fakeFolder(),
+      showTools: true,
+      openSection: { tab: 'tools', tool: 'compare', seq: 1 },
+    });
     await page.getByRole('radio', { name: 'ms' }).click();
     expect(session.commands).toEqual([
       { type: 'setOffsetUnit', clipId: 'clip-0', unit: 'ms' },
@@ -234,7 +293,10 @@ describe('Settings footer', () => {
   });
 
   it('leaves the row out when the page cannot open its settings', async () => {
-    await mountShell({ tiles: 1, panel: 'settings' }, { actions: { ...fakeActions(), openExtensionSettings: undefined } });
+    await mountShell(
+      { tiles: 1, panel: 'settings' },
+      { actions: { ...fakeActions(), openExtensionSettings: undefined } },
+    );
     expect(document.querySelector('[data-extension-settings]')).toBeNull();
   });
 });
@@ -266,7 +328,9 @@ describe('UI preferences', () => {
     let saved: SavedPage = { session: { a: 1 }, ui: { railSide: 'left', junk: true } };
     const store = pageStatePrefs({
       load: () => saved,
-      merge: (fields) => { saved = { ...saved, ...fields }; },
+      merge: (fields) => {
+        saved = { ...saved, ...fields };
+      },
     });
     expect(store.read()).toEqual({ railSide: 'left' });
     store.write({ barMode: 'float' });

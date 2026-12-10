@@ -46,7 +46,10 @@ export interface HostRouterDeps {
 export class HostRouter {
   private sessionNow: SessionSnapshot | null = null;
 
-  constructor(private readonly scope: PageScope, private readonly deps: HostRouterDeps) {}
+  constructor(
+    private readonly scope: PageScope,
+    private readonly deps: HostRouterDeps,
+  ) {}
 
   /** The session state the host last sent, or null before it sent one. */
   get snapshot(): SessionSnapshot | null {
@@ -62,7 +65,10 @@ export class HostRouter {
       if (root) this.onRootMessage(root);
       return;
     }
-    if (isDecoderType(m.type)) { this.routeDecoder(m); return; }
+    if (isDecoderType(m.type)) {
+      this.routeDecoder(m);
+      return;
+    }
     const tile = deps.sessionApi.tileMessageOf(m);
     if (tile && tile.type !== 'removeVideo') {
       const id = tile.event.clip.id;
@@ -78,16 +84,33 @@ export class HostRouter {
 
   private onRootMessage(r: PageRootMessage): void {
     switch (r.type) {
-      case 'sessionState': this.onSessionState(r); return;
-      case 'open': this.onOpen(r.clips); return;
-      case 'libav': this.onLibav(r); return;
-      case 'frame': this.onFrame(r); return;
+      case 'sessionState':
+        this.onSessionState(r);
+        return;
+      case 'open':
+        this.onOpen(r.clips);
+        return;
+      case 'libav':
+        this.onLibav(r);
+        return;
+      case 'frame':
+        this.onFrame(r);
+        return;
       // The tile's own decoder reads these as they came, checked: the reply's own keys, the variants the decoder kept.
-      case 'exactFrame': this.routeDecoder({ ...r.reply, type: 'exactFrame' }); return;
-      case 'stream': this.routeDecoder({
-        type: 'stream', ...(r.key !== null ? { clipId: r.key } : {}), ...(r.quality ? { quality: r.quality } : {}),
-      }); return;
-      default: { const never: never = r; return never; }
+      case 'exactFrame':
+        this.routeDecoder({ ...r.reply, type: 'exactFrame' });
+        return;
+      case 'stream':
+        this.routeDecoder({
+          type: 'stream',
+          ...(r.key !== null ? { clipId: r.key } : {}),
+          ...(r.quality ? { quality: r.quality } : {}),
+        });
+        return;
+      default: {
+        const never: never = r;
+        return never;
+      }
     }
   }
 
@@ -115,12 +138,20 @@ export class HostRouter {
       }
       if (m.type === 'exactFrame' && !(p && typeof p.onExactFrame === 'function')) {
         const ex = typeof id === 'string' ? deps.exact.requester(id) : undefined;
-        if (ex) ex.onReply({ ...m, page: deps.cfg.page }).then(() => deps.scheduleTick(), () => {});
+        if (ex)
+          ex.onReply({ ...m, page: deps.cfg.page }).then(
+            () => deps.scheduleTick(),
+            () => {},
+          );
         continue;
       }
       if (!p) continue;
       const msg = m.type === 'thumb' ? { ...m, page: deps.cfg.page } : m;
-      try { deliverToDecoder(p, msg); } catch (err) { scope.log(`${m.type}: ${messageOf(err)}`); }
+      try {
+        deliverToDecoder(p, msg);
+      } catch (err) {
+        scope.log(`${m.type}: ${messageOf(err)}`);
+      }
     }
   }
 
@@ -132,12 +163,15 @@ export class HostRouter {
       const id = tiles[index];
       if (typeof id === 'string') return id;
     }
-    return tiles.length === 1 ? tiles[0] ?? null : null;
+    return tiles.length === 1 ? (tiles[0] ?? null) : null;
   }
 
   private onFrame(r: Extract<PageRootMessage, { type: 'frame' }>): void {
     const id = this.lifecycleClip(r.key, null);
-    if (id === null) { this.scope.log('frame: no clip for it'); return; }
+    if (id === null) {
+      this.scope.log('frame: no clip for it');
+      return;
+    }
     const p = this.scope.players.get(id);
     if (p && typeof p.onFrame === 'function') p.onFrame(r.index, r.data, r.req ?? undefined);
     this.deps.scheduleTick();
@@ -145,7 +179,10 @@ export class HostRouter {
 
   private onLibav(r: Extract<PageRootMessage, { type: 'libav' }>): void {
     const id = this.lifecycleClip(r.key, r.index);
-    if (id === null) { this.scope.log('libav: no clip for it'); return; }
+    if (id === null) {
+      this.scope.log('libav: no clip for it');
+      return;
+    }
     const { catalog } = this.deps;
     const meta = r.meta;
     catalog.openWith.set(id, meta ? { meta } : {});
@@ -154,7 +191,10 @@ export class HostRouter {
       const patch: ClipSpec = { ...spec };
       if (typeof meta['native'] === 'boolean') patch['native'] = meta['native'];
       if (meta['live'] !== undefined) patch['live'] = !!meta['live'];
-      if (meta['url']) { patch['sourceKind'] = 'url'; patch['kind'] = 'url'; }
+      if (meta['url']) {
+        patch['sourceKind'] = 'url';
+        patch['kind'] = 'url';
+      }
       if (typeof meta['host'] === 'string' && meta['host']) patch['host'] = meta['host'];
       catalog.update(id, patch);
     }
@@ -166,14 +206,16 @@ export class HostRouter {
     for (const c of clips) deps.catalog.add({ clipId: c.clipId, clip: c.clip });
     scope.opened = true;
     deps.roster.sync(scope.view$().getState());
-    if (!deps.makesDecoders || [...scope.players.values()].some((p) => deps.roster.isReady(p))) deps.overlay.markReady();
+    if (!deps.makesDecoders || [...scope.players.values()].some((p) => deps.roster.isReady(p)))
+      deps.overlay.markReady();
     deps.playback.reset();
   }
 
   private onSessionState(m: Extract<PageRootMessage, { type: 'sessionState' }>): void {
     const { scope, deps } = this;
     const ids = [...m.ids];
-    for (const c of m.clips) deps.catalog.add({ clipId: c.clipId, label: c.label ?? undefined, clip: descriptorOf(c.clip) });
+    for (const c of m.clips)
+      deps.catalog.add({ clipId: c.clipId, label: c.label ?? undefined, clip: descriptorOf(c.clip) });
     const maxVideos = m.maxVideos ?? undefined;
     const capture = m.capture ?? undefined;
     this.sessionNow = { ids, capture: !!capture, maxVideos: maxVideos === undefined ? null : maxVideos };

@@ -43,7 +43,9 @@ export class ExactFrames {
     if (!ex) {
       const { deps } = this;
       ex = X.create({
-        page: deps.cfg.page, toast: (text, ms) => deps.toast(text, ms), log: (s) => deps.log(s),
+        page: deps.cfg.page,
+        toast: (text, ms) => deps.toast(text, ms),
+        log: (s) => deps.log(s),
         // clipId routes the reply back to this controller (routeDecoder).
         post: (m) => deps.post({ ...m, clipId: id }),
         nextId: () => ++this.nextRequest,
@@ -60,7 +62,7 @@ export class ExactFrames {
 
   /** The one clip with a requester, else null. */
   only(): string | null {
-    return this.requesters.size === 1 ? [...this.requesters.keys()][0] ?? null : null;
+    return this.requesters.size === 1 ? ([...this.requesters.keys()][0] ?? null) : null;
   }
 
   invalidate(id: string): void {
@@ -73,7 +75,10 @@ export class ExactFrames {
   // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.
   private instanceOf(p: PageDecoder): number {
     let n = this.instances.get(p);
-    if (n === undefined) { n = this.nextInstance++; this.instances.set(p, n); }
+    if (n === undefined) {
+      n = this.nextInstance++;
+      this.instances.set(p, n);
+    }
     return n;
   }
 }

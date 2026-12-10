@@ -1,7 +1,13 @@
 'use strict';
 
 import {
-  renderAheadOf, type AudioContextLike, type AudioLease, type AudioSink, type FadeRamp, type ResetAck, type SinkVoice,
+  renderAheadOf,
+  type AudioContextLike,
+  type AudioLease,
+  type AudioSink,
+  type FadeRamp,
+  type ResetAck,
+  type SinkVoice,
   type WorkletNodeLike,
 } from './audio-sink';
 import { PCM_SINK_NAME, pcmSinkSource, type PcmSinkMessage, type PcmSinkReply } from './pcm-sink.worklet';
@@ -32,7 +38,12 @@ export function loadPcmSink(context: AudioContextLike, g: WorkletGlobals | null)
   } catch {
     return Promise.resolve(false);
   }
-  const done = worklet.addModule(url).then(() => true, () => false)
+  const done = worklet
+    .addModule(url)
+    .then(
+      () => true,
+      () => false,
+    )
     .finally(() => bestEffort(() => g.URL.revokeObjectURL(url)));
   loaded.set(context, done);
   return done;
@@ -40,13 +51,19 @@ export function loadPcmSink(context: AudioContextLike, g: WorkletGlobals | null)
 
 /** A node of the loaded module on `lease`, or null (the module did not load, or the node could not be made). */
 export async function createWorkletSink(
-  lease: AudioLease, g: WorkletGlobals | null, live: () => boolean = () => true,
+  lease: AudioLease,
+  g: WorkletGlobals | null,
+  live: () => boolean = () => true,
   onListenerError: ListenerError = reportToConsole('WorkletSink'),
 ): Promise<WorkletSink | null> {
   if (!(await loadPcmSink(lease.context, g)) || !g || !live()) return null;
   let node: WorkletNodeLike;
   try {
-    node = new g.AudioWorkletNode(lease.context, PCM_SINK_NAME, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    node = new g.AudioWorkletNode(lease.context, PCM_SINK_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+    });
   } catch {
     return null;
   }
@@ -65,8 +82,11 @@ export class WorkletSink implements AudioSink {
   private released = false;
   private readonly offState: () => void;
 
-  constructor(private readonly lease: AudioLease, private readonly node: WorkletNodeLike,
-    private readonly onListenerError: ListenerError = reportToConsole('WorkletSink')) {
+  constructor(
+    private readonly lease: AudioLease,
+    private readonly node: WorkletNodeLike,
+    private readonly onListenerError: ListenerError = reportToConsole('WorkletSink'),
+  ) {
     node.port.onmessage = (e) => this.receive(e.data as PcmSinkReply);
     node.connect(lease.output);
     // A suspend freezes a fade (process() stops): the processor drops it and answers from its port handler.
@@ -75,17 +95,32 @@ export class WorkletSink implements AudioSink {
     });
   }
 
-  get renderAhead(): number { return renderAheadOf(this.lease.context); }
+  get renderAhead(): number {
+    return renderAheadOf(this.lease.context);
+  }
 
-  get pendingResets(): number { return this.acks.size; }
+  get pendingResets(): number {
+    return this.acks.size;
+  }
 
   start(buf: PcmBuffer, when: number, offset: number, ended: () => void, ramp: FadeRamp | null = null): SinkVoice {
     const id = this.nextId++;
     const epoch = this.epoch;
     // Copies: the queue keeps its chunks (a loop replays them, a stop schedules them again); the copies are moved.
     const planes = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c).slice());
-    this.post({ type: 'voice', epoch, id, planes, rate: buf.sampleRate, when, offset,
-      ramp: ramp ? [ramp.from, ramp.to] : null }, planes.map((p) => p.buffer));
+    this.post(
+      {
+        type: 'voice',
+        epoch,
+        id,
+        planes,
+        rate: buf.sampleRate,
+        when,
+        offset,
+        ramp: ramp ? [ramp.from, ramp.to] : null,
+      },
+      planes.map((p) => p.buffer),
+    );
     this.ended.set(id, ended);
     return {
       stop: () => this.post({ type: 'stop', epoch, id }),
@@ -99,8 +134,11 @@ export class WorkletSink implements AudioSink {
     // The old epoch's voices never report again: they count as ended now.
     const ended = [...this.ended.values()];
     this.ended.clear();
-    const ack = this.released ? Promise.resolve(this.frameNow())
-      : new Promise<ResetAck>((resolve) => { this.acks.set(seq, resolve); });
+    const ack = this.released
+      ? Promise.resolve(this.frameNow())
+      : new Promise<ResetAck>((resolve) => {
+          this.acks.set(seq, resolve);
+        });
     // Only a running context renders a fade (and so ever answers after it).
     this.post({ type: 'reset', epoch: this.epoch, seq, fade: this.lease.context.state === 'running' ? fade : 0 });
     for (const cb of ended) callListener(cb, this.onListenerError);

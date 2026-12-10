@@ -11,9 +11,18 @@ export const POSITION_WRITE_MS = 1000;
 export const STAT_WAIT_MS = 2000;
 const MAX_FILES = 200;
 
-interface StoredPos { readonly t: number; readonly d: number; readonly size: number; readonly mtime: number; readonly at: number }
+interface StoredPos {
+  readonly t: number;
+  readonly d: number;
+  readonly size: number;
+  readonly mtime: number;
+  readonly at: number;
+}
 
-export interface FileStamp { readonly size: number; readonly mtimeMs: number }
+export interface FileStamp {
+  readonly size: number;
+  readonly mtimeMs: number;
+}
 
 export interface PositionStoreDeps {
   readonly state: Memento;
@@ -47,7 +56,11 @@ export class PositionStore {
     const e = this.pending.get(file) ?? this.stored()[file];
     if (!e) return null;
     let st: FileStamp;
-    try { st = await this.stat(file); } catch { return null; }
+    try {
+      st = await this.stat(file);
+    } catch {
+      return null;
+    }
     if (e.size !== st.size || e.mtime !== st.mtimeMs) return null;
     return e.t > 5 && e.d - e.t > 5 ? { t: e.t, d: e.d } : null;
   }
@@ -58,21 +71,27 @@ export class PositionStore {
     const at = this.clock.now();
     this.latest.set(file, n);
     // A slower stat of an older save must not overwrite a newer position.
-    const done: Promise<void> = this.stat(file).then((st) => {
-      if (this.latest.get(file) !== n) return;
-      this.pending.set(file, { t: pos.t, d: pos.d, size: st.size, mtime: st.mtimeMs, at });
-      this.schedule();
-    }, () => {}).finally(() => {
-      if (this.latest.get(file) === n) this.latest.delete(file);
-      this.inflight.delete(done);
-    });
+    const done: Promise<void> = this.stat(file)
+      .then(
+        (st) => {
+          if (this.latest.get(file) !== n) return;
+          this.pending.set(file, { t: pos.t, d: pos.d, size: st.size, mtime: st.mtimeMs, at });
+          this.schedule();
+        },
+        () => {},
+      )
+      .finally(() => {
+        if (this.latest.get(file) === n) this.latest.delete(file);
+        this.inflight.delete(done);
+      });
     this.inflight.add(done);
     return done;
   }
 
   async flush(): Promise<void> {
     this.cancelTimer();
-    if (this.inflight.size && !(await this.statsDone())) this.log(`playback positions: a file did not answer within ${STAT_WAIT_MS} ms; its position is not stored`);
+    if (this.inflight.size && !(await this.statsDone()))
+      this.log(`playback positions: a file did not answer within ${STAT_WAIT_MS} ms; its position is not stored`);
     this.cancelTimer();
     if (!this.pending.size) return;
     const all: Record<string, StoredPos> = { ...this.stored() };
@@ -80,7 +99,11 @@ export class PositionStore {
     this.pending.clear();
     const keys = Object.keys(all).sort((x, y) => (all[y]?.at ?? 0) - (all[x]?.at ?? 0));
     for (const k of keys.slice(MAX_FILES)) delete all[k];
-    try { await this.state.update(POSITIONS_KEY, all); } catch (e) { this.log(`cannot store playback positions: ${messageOf(e)}`); }
+    try {
+      await this.state.update(POSITIONS_KEY, all);
+    } catch (e) {
+      this.log(`cannot store playback positions: ${messageOf(e)}`);
+    }
   }
 
   /** Writes what is pending; later saves write at once, so nothing waits on a timer after the activation ends. */
@@ -92,7 +115,9 @@ export class PositionStore {
   /** False when saves are still waiting on their stat after STAT_WAIT_MS. */
   private async statsDone(): Promise<boolean> {
     let timer: TimerHandle | undefined;
-    const late = new Promise<false>((resolve) => { timer = this.clock.set(() => resolve(false), STAT_WAIT_MS, true); });
+    const late = new Promise<false>((resolve) => {
+      timer = this.clock.set(() => resolve(false), STAT_WAIT_MS, true);
+    });
     try {
       while (this.inflight.size) {
         const snap = [...this.inflight];
@@ -112,9 +137,19 @@ export class PositionStore {
   }
 
   private schedule(): void {
-    if (this.disposed) { fireAndLog(this.flush(), 'flush playback positions', this.log); return; }
+    if (this.disposed) {
+      fireAndLog(this.flush(), 'flush playback positions', this.log);
+      return;
+    }
     if (this.timer) return;
-    this.timer = this.clock.set(() => { this.timer = null; fireAndLog(this.flush(), 'flush playback positions', this.log); }, POSITION_WRITE_MS, true);
+    this.timer = this.clock.set(
+      () => {
+        this.timer = null;
+        fireAndLog(this.flush(), 'flush playback positions', this.log);
+      },
+      POSITION_WRITE_MS,
+      true,
+    );
   }
 
   private cancelTimer(): void {

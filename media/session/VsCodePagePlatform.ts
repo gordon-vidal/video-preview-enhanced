@@ -1,8 +1,22 @@
 import { BrowserImageClipboard, type ClipboardWindow } from './BrowserImageClipboard';
 import type {
-  ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, FolderClipMeta, IFolderPort, IImageClipboard,
-  IPageFiles, IPagePlatform, PageEvent, PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec,
-  SharedPlaybackPrefs, TileSizeReport, TimerHandle,
+  ClipId,
+  ClipRangeEntry,
+  EventTargetLike,
+  ExportFrameAnswer,
+  FolderClipMeta,
+  IFolderPort,
+  IImageClipboard,
+  IPageFiles,
+  IPagePlatform,
+  PageEvent,
+  PageLaunch,
+  PlatformCapabilities,
+  RangeRequestKind,
+  RangeSpec,
+  SharedPlaybackPrefs,
+  TileSizeReport,
+  TimerHandle,
 } from './contracts';
 import { FolderHandoff, type FolderHandoffOffer } from './FolderHandoff';
 import { FolderRailWire, type FolderRailEvent, type IFolderRailPort } from './FolderRailWire';
@@ -38,20 +52,32 @@ const TILE_SLOW_MS = 300;
 
 class MemoryState implements PageState {
   private value: unknown;
-  getState(): unknown { return this.value; }
-  setState(state: unknown): void { this.value = state; }
+  getState(): unknown {
+    return this.value;
+  }
+  setState(state: unknown): void {
+    this.value = state;
+  }
 }
 
 class VsCodePageFiles implements IPageFiles {
   constructor(private readonly send: (message: WireMessage) => void) {}
 
-  saveFrame(frame: number, png: Uint8Array): void { this.send({ type: 'saveFrame', frame, data: png }); }
+  saveFrame(frame: number, png: Uint8Array): void {
+    this.send({ type: 'saveFrame', frame, data: png });
+  }
 
-  saveShownFrame(clipId?: ClipId): void { this.send(clipId === undefined ? { type: 'saveFrame' } : { type: 'saveFrame', clipId }); }
+  saveShownFrame(clipId?: ClipId): void {
+    this.send(clipId === undefined ? { type: 'saveFrame' } : { type: 'saveFrame', clipId });
+  }
 
-  copyShownFrame(): void { this.send({ type: 'copyFrame' }); }
+  copyShownFrame(): void {
+    this.send({ type: 'copyFrame' });
+  }
 
-  copyText(text: string): void { this.send({ type: 'copyText', text }); }
+  copyText(text: string): void {
+    this.send({ type: 'copyText', text });
+  }
 
   copyLink(link: { readonly frame: number; readonly t: number } | null): void {
     this.send(link ? { type: 'copyLink', frame: link.frame, t: link.t } : { type: 'copyLink' });
@@ -62,9 +88,11 @@ class VsCodePageFiles implements IPageFiles {
   }
 
   answerFrame(answer: ExportFrameAnswer): void {
-    this.send('data' in answer
-      ? { type: 'exportFrame', id: answer.id, frame: answer.frame, data: answer.data }
-      : { type: 'exportFrame', id: answer.id, frame: answer.frame, error: answer.error });
+    this.send(
+      'data' in answer
+        ? { type: 'exportFrame', id: answer.id, frame: answer.frame, data: answer.data }
+        : { type: 'exportFrame', id: answer.id, frame: answer.frame, error: answer.error },
+    );
   }
 }
 
@@ -74,7 +102,10 @@ class VsCodeFolderPort implements IFolderPort {
   private readonly listeners = new Set<(event: FolderRailEvent) => void>();
   private disposed = false;
 
-  constructor(private readonly send: (message: WireMessage) => void, deliver: (offer: FolderHandoffOffer) => void) {
+  constructor(
+    private readonly send: (message: WireMessage) => void,
+    deliver: (offer: FolderHandoffOffer) => void,
+  ) {
     this.handoff = new FolderHandoff(deliver);
     this.requests = new FolderRailWire((m) => this.send(m));
   }
@@ -82,8 +113,12 @@ class VsCodeFolderPort implements IFolderPort {
   clipReady(meta?: FolderClipMeta): void {
     if (meta) {
       this.send({
-        type: 'rail', op: 'self', duration: Number(meta.duration) || 0, width: Number(meta.width) || 0,
-        height: Number(meta.height) || 0, codec: meta.codec ? String(meta.codec) : '',
+        type: 'rail',
+        op: 'self',
+        duration: Number(meta.duration) || 0,
+        width: Number(meta.width) || 0,
+        height: Number(meta.height) || 0,
+        codec: meta.codec ? String(meta.codec) : '',
       });
     }
     this.handoff.clipReady();
@@ -92,13 +127,16 @@ class VsCodeFolderPort implements IFolderPort {
   subscribe(listener: (event: FolderRailEvent) => void): () => void {
     if (this.disposed) return () => undefined;
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   receive(wire: PlatformWire): void {
     if (this.disposed) return;
     if (wire.type === 'rail') for (const l of [...this.listeners]) l(wire.event);
-    else if (wire.type === 'handoff') this.handoff.offer({ id: wire.id, carry: wire.carry, fromAutoNext: wire.fromAutoNext });
+    else if (wire.type === 'handoff')
+      this.handoff.offer({ id: wire.id, carry: wire.carry, fromAutoNext: wire.fromAutoNext });
     else if (wire.type === 'handoffCancel') this.handoff.cancel(wire.id);
   }
 
@@ -128,7 +166,9 @@ export class VsCodePagePlatform implements IPagePlatform {
   private lastTile = '';
   private disposed = false;
   private readonly onPageHide = (): void => this.emit({ type: 'pageHide' });
-  private readonly onVisibility = (): void => { if (this.doc && this.doc.visibilityState === 'hidden') this.emit({ type: 'hidden' }); };
+  private readonly onVisibility = (): void => {
+    if (this.doc && this.doc.visibilityState === 'hidden') this.emit({ type: 'hidden' });
+  };
 
   constructor(options: VsCodePagePlatformOptions) {
     this.port = options.port;
@@ -138,14 +178,21 @@ export class VsCodePagePlatform implements IPagePlatform {
     this.origin = options.origin;
     this.capabilities = Object.freeze({ ...VSCODE_DESKTOP, ...(options.capabilities ?? {}) });
     this.state = new PageStateStore(options.port.storage ?? new MemoryState(), options.timers);
-    const folderLink = isRec(options.folderCarry) ? folderCarryOf(options.folderCarry, options.folderCarry['onEnd']) : null;
+    const folderLink = isRec(options.folderCarry)
+      ? folderCarryOf(options.folderCarry, options.folderCarry['onEnd'])
+      : null;
     this.launch = Object.freeze({ link: openLinkOf(options.goto, options.fragment), folder: folderLink });
     this.folder = this.capabilities.folderRail
-      ? new VsCodeFolderPort((m) => this.send(m), (offer) => this.deliverHandoff(offer))
+      ? new VsCodeFolderPort(
+          (m) => this.send(m),
+          (offer) => this.deliverHandoff(offer),
+        )
       : null;
     this.files = new VsCodePageFiles((m) => this.send(m));
-    this.clipboard = this.capabilities.clipboard && options.win && BrowserImageClipboard.offeredBy(options.win)
-      ? new BrowserImageClipboard(options.win) : null;
+    this.clipboard =
+      this.capabilities.clipboard && options.win && BrowserImageClipboard.offeredBy(options.win)
+        ? new BrowserImageClipboard(options.win)
+        : null;
     if (this.win) this.win.addEventListener('pagehide', this.onPageHide, { once: true });
     if (this.doc) this.doc.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -169,7 +216,10 @@ export class VsCodePagePlatform implements IPagePlatform {
     const k = this.known;
     // src/ forwards it to the other tabs as it is: the field order is part of the wire format.
     this.send({
-      type: 'playbackPrefs', volume: k.volume, rate: k.rate, timeMode: k.timeMode,
+      type: 'playbackPrefs',
+      volume: k.volume,
+      rate: k.rate,
+      timeMode: k.timeMode,
       ...(muteChanged ? { muted: k.muted } : {}),
       ...(k.subSize !== undefined ? { subSize: k.subSize } : {}),
       ...(k.subBg !== undefined ? { subBg: k.subBg } : {}),
@@ -181,21 +231,26 @@ export class VsCodePagePlatform implements IPagePlatform {
   reportTileSize(read: () => TileSizeReport | null, fast: boolean): void {
     if (this.disposed) return;
     if (this.tileTimer !== null) this.timers.clearTimeout(this.tileTimer);
-    this.tileTimer = this.timers.setTimeout(() => {
-      this.tileTimer = null;
-      const tile = read();
-      if (!tile || !tile.w || !tile.h) return;
-      const key = JSON.stringify(tile);
-      if (key === this.lastTile) return;
-      this.lastTile = key;
-      this.send({ type: 'tileSize', tile });
-    }, fast ? TILE_FAST_MS : TILE_SLOW_MS);
+    this.tileTimer = this.timers.setTimeout(
+      () => {
+        this.tileTimer = null;
+        const tile = read();
+        if (!tile || !tile.w || !tile.h) return;
+        const key = JSON.stringify(tile);
+        if (key === this.lastTile) return;
+        this.lastTile = key;
+        this.send({ type: 'tileSize', tile });
+      },
+      fast ? TILE_FAST_MS : TILE_SLOW_MS,
+    );
   }
 
   subscribe(listener: (event: PageEvent) => void): () => void {
     if (this.disposed) return () => undefined;
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /** True for the platform's message, also a malformed one (dropped). */
@@ -205,7 +260,10 @@ export class VsCodePagePlatform implements IPagePlatform {
     if (!result.owned) return false;
     const wire = result.wire;
     if (!wire) return true;
-    if (wire.type !== 'event') { this.folder?.receive(wire); return true; }
+    if (wire.type !== 'event') {
+      this.folder?.receive(wire);
+      return true;
+    }
     const e = wire.event;
     if (e.type === 'sharedPrefs') {
       this.known = { ...this.known, ...e.prefs };
@@ -240,6 +298,10 @@ export class VsCodePagePlatform implements IPagePlatform {
 
   private send(message: WireMessage): void {
     if (this.disposed) return;
-    try { this.port.post(message); } catch { /* the panel is closing */ }
+    try {
+      this.port.post(message);
+    } catch {
+      /* the panel is closing */
+    }
   }
 }

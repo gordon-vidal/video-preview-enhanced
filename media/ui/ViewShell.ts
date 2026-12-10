@@ -13,8 +13,12 @@ export interface MountScope {
   /** Aborted at unmount: pass it as `addEventListener`'s `signal` to listeners not added through `listen`. */
   readonly signal: AbortSignal;
   readonly active: boolean;
-  listen(target: EventTarget, type: string, listener: EventListenerOrEventListenerObject,
-    options?: boolean | AddEventListenerOptions): void;
+  listen(
+    target: EventTarget,
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
   setTimeout(callback: () => void, ms: number): () => void;
   /** Runs at unmount, newest first. Runs at once on a scope that already ended. */
   onDispose(cleanup: () => void): void;

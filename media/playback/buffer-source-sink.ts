@@ -1,10 +1,19 @@
 'use strict';
 
-import { renderAheadOf, type AudioBufferLike, type AudioLease, type AudioSink, type FadeRamp, type ResetAck, type SinkVoice } from './audio-sink';
+import {
+  renderAheadOf,
+  type AudioBufferLike,
+  type AudioLease,
+  type AudioSink,
+  type FadeRamp,
+  type ResetAck,
+  type SinkVoice,
+} from './audio-sink';
 import { bestEffort } from './best-effort';
 import type { PcmBuffer } from './pcm-queue';
 
-const isAudioBuffer = (buf: PcmBuffer): buf is AudioBufferLike => typeof (buf as Partial<AudioBufferLike>).copyToChannel === 'function';
+const isAudioBuffer = (buf: PcmBuffer): buf is AudioBufferLike =>
+  typeof (buf as Partial<AudioBufferLike>).copyToChannel === 'function';
 
 /** The fallback sink (no AudioWorklet): an AudioBufferSourceNode per voice, each with its own fader. */
 export class BufferSourceSink implements AudioSink {
@@ -17,7 +26,9 @@ export class BufferSourceSink implements AudioSink {
 
   constructor(private readonly lease: AudioLease) {}
 
-  get renderAhead(): number { return renderAheadOf(this.lease.context); }
+  get renderAhead(): number {
+    return renderAheadOf(this.lease.context);
+  }
 
   start(buf: PcmBuffer, when: number, offset: number, ended: () => void, ramp: FadeRamp | null = null): SinkVoice {
     const ac = this.lease.context;
@@ -37,7 +48,10 @@ export class BufferSourceSink implements AudioSink {
     source.start(when, offset);
     let armedAt: number | null = null;
     const voice: SinkVoice = {
-      stop: () => { this.live.delete(voice); source.stop(); },
+      stop: () => {
+        this.live.delete(voice);
+        source.stop();
+      },
       fadeOut: (seconds, at = ac.currentTime) => {
         armedAt = null;
         fader.gain.cancelScheduledValues(at);

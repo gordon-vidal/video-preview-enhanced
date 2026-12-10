@@ -14,8 +14,24 @@ import { ExactFrames } from './ExactFrames';
 import { HostRouter, type SessionSnapshot } from './HostRouter';
 import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
 import type {
-  AudioTracks, BootEnv, ClipSpec, EndInfo, EngineAdapterApi, PageConfig, PageDecoder, PageEngine, PagePort, PageProbes,
-  PageViewApi, PageViewApiHandle, Playback, Session, TabState, ToolHosts, ViewPrefs, WorkspaceState,
+  AudioTracks,
+  BootEnv,
+  ClipSpec,
+  EndInfo,
+  EngineAdapterApi,
+  PageConfig,
+  PageDecoder,
+  PageEngine,
+  PagePort,
+  PageProbes,
+  PageViewApi,
+  PageViewApiHandle,
+  Playback,
+  Session,
+  TabState,
+  ToolHosts,
+  ViewPrefs,
+  WorkspaceState,
 } from './types';
 import { OpeningOverlay } from './OpeningOverlay';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
@@ -36,7 +52,12 @@ import { isRec } from '../wire/schema';
 export type { SessionSnapshot } from './HostRouter';
 
 const INERT_PROBES: PageProbes = {
-  syncLumaCapture() {}, installCompareDebug() {}, wake() {}, check() {}, start() {}, dispose() {},
+  syncLumaCapture() {},
+  installCompareDebug() {},
+  wake() {},
+  check() {},
+  start() {},
+  dispose() {},
 };
 
 /** What boot() opened before the page itself: the webview's port and the page platform over it. */
@@ -127,17 +148,23 @@ export class UnifiedPage implements UnifiedApp {
   private readonly budgets: TileBudgets;
   private pageHidden = false;
 
-  constructor(parts: PageParts, private readonly undo: ReleaseStack) {
+  constructor(
+    parts: PageParts,
+    private readonly undo: ReleaseStack,
+  ) {
     const { env, win, doc, vscode, cfg, EngineApi, widgets, Session, clock, host, platform } = parts;
     // Layer-4 scenarios wait for host log lines such as "webview: first frame shown".
-    const scope = this.scope = new PageScope(clock,
-      env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') })));
+    const scope = (this.scope = new PageScope(
+      clock,
+      env.log || ((...a: unknown[]) => host.post({ type: 'log', msg: a.map(String).join(' ') })),
+    ));
     this.players = scope.players;
     this.cfg = cfg;
     const grid = widgets.global('CompareGrid');
     const mem = isRec(cfg.engine) && isRec(cfg.engine['mem']) ? cfg.engine['mem'] : null;
-    this.budgets = new TileBudgets(isRec(cfg.engine) ? cfg.engine['frameCacheMB'] : undefined,
-      (n) => (grid && typeof grid.tileMemory === 'function' ? Number(grid.tileMemory(mem, n).frames) : 0));
+    this.budgets = new TileBudgets(isRec(cfg.engine) ? cfg.engine['frameCacheMB'] : undefined, (n) =>
+      grid && typeof grid.tileMemory === 'function' ? Number(grid.tileMemory(mem, n).frames) : 0,
+    );
     this.doc = doc;
     this.win = win;
     this.clock = clock;
@@ -146,7 +173,8 @@ export class UnifiedPage implements UnifiedApp {
     this.api = parts.playbackApi;
     this.sessionApi = Session;
     this.canFrame = parts.canFrame;
-    const factory = env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg, env.engineHostFactory);
+    const factory =
+      env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg, env.engineHostFactory);
     const createPlayer = env.createPlayer !== undefined ? env.createPlayer : factory && factory.createPlayer;
     const { compositor = null, sync = null } = env;
 
@@ -157,37 +185,66 @@ export class UnifiedPage implements UnifiedApp {
       this.tickPending = false;
     });
     undo.add(() => factory?.dispose());
-    undo.add(() => { for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose(); });
+    undo.add(() => {
+      for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose();
+    });
     undo.add(() => this.roster.disposeAll());
 
     const exact = new ExactFrames({
-      widgets, cfg, post: (m) => host.post(m), toast: (text, ms) => this.toast(text, ms), log: (s) => scope.log(s),
-      player: (id) => this.players.get(id), disposed: () => scope.disposed,
+      widgets,
+      cfg,
+      post: (m) => host.post(m),
+      toast: (text, ms) => this.toast(text, ms),
+      log: (s) => scope.log(s),
+      player: (id) => this.players.get(id),
+      disposed: () => scope.disposed,
     });
-    this.catalog = new ClipCatalog(cfg, (clips) => EngineApi.create({
-      clips, getPlayer: (id) => this.players.get(id) || null, compositor,
-      pictureApi: widgets.get('VpePicture'), factsApi: widgets.get('VpeWebviewUi'), doc,
-      streamInfo: (id) => this.catalog.streams.get(id) || null, clock,
-      grabExact: (id, p) => exact.grab(id, p),
-    }), (line) => scope.log(line));
-    const subtitles = this.subtitles = new SubtitleRouter(scope);
+    this.catalog = new ClipCatalog(
+      cfg,
+      (clips) =>
+        EngineApi.create({
+          clips,
+          getPlayer: (id) => this.players.get(id) || null,
+          compositor,
+          pictureApi: widgets.get('VpePicture'),
+          factsApi: widgets.get('VpeWebviewUi'),
+          doc,
+          streamInfo: (id) => this.catalog.streams.get(id) || null,
+          clock,
+          grabExact: (id, p) => exact.grab(id, p),
+        }),
+      (line) => scope.log(line),
+    );
+    const subtitles = (this.subtitles = new SubtitleRouter(scope));
     this.facade = new PageEngineFacade(scope, {
-      widgets, catalog: this.catalog, exact, tools: () => this.tools,
+      widgets,
+      catalog: this.catalog,
+      exact,
+      tools: () => this.tools,
       selectSubtitleStream: (clipId, trackId) => subtitles.selectStream(clipId, trackId),
     });
     this.engine = this.facade.engine;
-    const read = this.read = new TabReadings(scope, {
-      api: this.api, catalog: this.catalog, engine: this.engine, engineApi: EngineApi,
-      session: () => this.playerSession, playback: () => this.playback,
-    });
+    const read = (this.read = new TabReadings(scope, {
+      api: this.api,
+      catalog: this.catalog,
+      engine: this.engine,
+      engineApi: EngineApi,
+      session: () => this.playerSession,
+      playback: () => this.playback,
+    }));
     this.report = new ClockReport(scope, { read, catalog: this.catalog, engine: this.engine, feed: this.feed, host });
 
     this.overlay = new OpeningOverlay({
-      doc, part: () => scope.view?.parts?.overlay || null, started: () => scope.opened && !scope.disposed,
-      disposed: () => scope.disposed, many: () => read.manyTiles(), nameOf: (id) => read.nameOf(id),
+      doc,
+      part: () => scope.view?.parts?.overlay || null,
+      started: () => scope.opened && !scope.disposed,
+      disposed: () => scope.disposed,
+      many: () => read.manyTiles(),
+      nameOf: (id) => read.nameOf(id),
     });
     this.startup = new StartupLog({
-      log: (line) => scope.log(line), decoderCount: () => this.players.size,
+      log: (line) => scope.log(line),
+      decoderCount: () => this.players.size,
       letterOf: (id) => {
         const i = scope.view ? scope.tab().tiles.indexOf(id) : -1;
         const letter = S.TILE_KEYS[i];
@@ -198,22 +255,41 @@ export class UnifiedPage implements UnifiedApp {
       secondsOf: (id, frame) => read.shownSeconds(id, frame),
     });
     this.roster = new DecoderRoster(scope, {
-      host, api: this.api, catalog: this.catalog, read, overlay: this.overlay, startup: this.startup, exact,
-      budgets: this.budgets, subtitles, createPlayer, playback: () => this.playback, probes: () => this.probes,
-      scheduleTick: () => this.scheduleTick(), toast: (text, ms) => this.toast(text, ms), syncBudgets: () => this.syncBudgets(),
+      host,
+      api: this.api,
+      catalog: this.catalog,
+      read,
+      overlay: this.overlay,
+      startup: this.startup,
+      exact,
+      budgets: this.budgets,
+      subtitles,
+      createPlayer,
+      playback: () => this.playback,
+      probes: () => this.probes,
+      scheduleTick: () => this.scheduleTick(),
+      toast: (text, ms) => this.toast(text, ms),
+      syncBudgets: () => this.syncBudgets(),
       onTracks: (id, pl) => this.onPlayerTracks(id, pl),
       forget: (id) => {
         this.lastShown.delete(id);
         if (cfg.debug) this.debugRestored.delete(id);
       },
     });
-    undo.add(() => { clock.clearTimer(this.autoplayTimer); this.autoplayTimer = null; });
+    undo.add(() => {
+      clock.clearTimer(this.autoplayTimer);
+      this.autoplayTimer = null;
+    });
 
     this.playback = this.api.createPlayer({
-      clock, targetOf: (t, id, frame) => read.targetOf(t, id, frame),
+      clock,
+      targetOf: (t, id, frame) => read.targetOf(t, id, frame),
       sharedFrameOf: (t, id, frame) => read.sharedFrameOf(t, id, frame),
-      rateNow: () => read.rateNow(), effectiveLoop: (t) => read.effectiveLoop(t), loopRangeOf: (t) => read.loopRangeOf(t),
-      scheduleTick: () => this.scheduleTick(), log: (line) => scope.log(line),
+      rateNow: () => read.rateNow(),
+      effectiveLoop: (t) => read.effectiveLoop(t),
+      loopRangeOf: (t) => read.loopRangeOf(t),
+      scheduleTick: () => this.scheduleTick(),
+      log: (line) => scope.log(line),
       offsetOf: (t, id) => read.offsetOf(t, id),
       soundIdNow: () => this.audioTracks.soundIdNow(),
       onRestored: (id, t) => {
@@ -246,12 +322,16 @@ export class UnifiedPage implements UnifiedApp {
     const specs = this.catalog.specs;
     const first = specs.values().next().value as ClipSpec;
     const cfgTiles: unknown[] = Array.isArray(cfg.tiles) ? cfg.tiles : [];
-    const tileIds = cfgTiles.length ? cfgTiles.filter((id): id is string => typeof id === 'string' && specs.has(id)) : [first.id];
-    const ws0 = S.createWorkspaceState({ tiles: tileIds.length ? tileIds : [first.id], capture: tileIds.length >= 2, frame: 0 });
+    const tileIds = cfgTiles.length
+      ? cfgTiles.filter((id): id is string => typeof id === 'string' && specs.has(id))
+      : [first.id];
+    const ws0 = S.createWorkspaceState({
+      tiles: tileIds.length ? tileIds : [first.id],
+      capture: tileIds.length >= 2,
+      frame: 0,
+    });
     const meta0 = this.catalog.adapter.getClip(tileIds[0] || first.id);
-    const initial: WorkspaceState = meta0
-      ? S.syncClockMeta(ws0, { fps: meta0.fps, frames: meta0.frames })
-      : ws0;
+    const initial: WorkspaceState = meta0 ? S.syncClockMeta(ws0, { fps: meta0.fps, frames: meta0.frames }) : ws0;
 
     const getUi = () => scope.view;
     const getAdapter = () => this.catalog.adapter;
@@ -263,7 +343,20 @@ export class UnifiedPage implements UnifiedApp {
     const clockIdOf = (t: TabState) => read.clockIdOf(t);
     const G = globalThis;
     this.tools = widgets.require('VpePlayerToolHosts').create({
-      G, S, W, cfg, doc, win, players: this.players, clockIdOf, toast, log, getUi, getAdapter, isDisposed, scheduleTick,
+      G,
+      S,
+      W,
+      cfg,
+      doc,
+      win,
+      players: this.players,
+      clockIdOf,
+      toast,
+      log,
+      getUi,
+      getAdapter,
+      isDisposed,
+      scheduleTick,
       grabExact: (id: string, p: PageDecoder, opts?: { notify?: boolean }) => exact.grab(id, p, opts),
       exactKeyOf: (p: PageDecoder) => exact.keyOf(p),
       exactUsable: (p: PageDecoder | null | undefined) => exact.usable(p),
@@ -271,46 +364,105 @@ export class UnifiedPage implements UnifiedApp {
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
     this.audioTracks = widgets.require('VpePlayerSubs').create({
-      S, win, players: this.players, syncApi: this.api.sync, toast, log, getUi, getAdapter,
+      S,
+      win,
+      players: this.players,
+      syncApi: this.api.sync,
+      toast,
+      log,
+      getUi,
+      getAdapter,
     });
 
     this.playerSession = new Session.PageSession({
-      host: new Session.VsCodeHostAdapter({ port: host, ready: 'page', capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT } }),
-      audio: Session.pageAudioOf(this.engine), scheduler: Session.pageSchedulerOf(win || G),
+      host: new Session.VsCodeHostAdapter({
+        port: host,
+        ready: 'page',
+        capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT },
+      }),
+      audio: Session.pageAudioOf(this.engine),
+      scheduler: Session.pageSchedulerOf(win || G),
       capabilities: new PageEngineCapabilities({
-        engine: this.engine, players: this.players, post: (m) => host.post(m),
+        engine: this.engine,
+        players: this.players,
+        post: (m) => host.post(m),
         selectSubtitle: (clipId, track) => subtitles.selectStream(clipId, track),
       }),
     });
     undo.add(() => this.playerSession.dispose());
     const savedPage = platform.state.load();
     this.start = new Session.StartTarget({
-      link: platform.launch.link, hostSaved: cfg.savedPos, session: this.playerSession, clock: () => this.report.startClock(),
-      pageSaved: typeof savedPage.clipId === 'string' && typeof savedPage.time === 'number'
-        ? { clipId: savedPage.clipId, seconds: savedPage.time } : null,
+      link: platform.launch.link,
+      hostSaved: cfg.savedPos,
+      session: this.playerSession,
+      clock: () => this.report.startClock(),
+      pageSaved:
+        typeof savedPage.clipId === 'string' && typeof savedPage.time === 'number'
+          ? { clipId: savedPage.clipId, seconds: savedPage.time }
+          : null,
     });
-    this.pendingAutoPlay = this.api.transport.initialAutoplay(this.start.linked, !!cfg.fromAutoNext, !!cfg.prefs?.autoplay);
-    this.probes = !cfg.debug ? INERT_PROBES : widgets.require('VpePlayerProbe').create({
-      S, W, win, doc, cfg, host, engine: this.engine, players: this.players, specs, streams: this.catalog.streams,
-      timeline: this.api.timeline, fallbackFps: this.api.FALLBACK_FPS, playerSession: this.playerSession, clockIdOf,
-      sharedFrameOf: (t: TabState, id: string, frame: number) => read.sharedFrameOf(t, id, frame),
-      targetOf: (t: TabState, id: string, frame?: number) => read.targetOf(t, id, frame),
-      playbackState: this.playback.state, loadOrder: (tiles: readonly string[]) => this.catalog.loadOrder(tiles),
-      sharedContexts: () => (factory ? factory.sharedContexts() : 0),
-      prefsNow: () => read.prefsNow(), loopPref: (pr: ViewPrefs | null) => read.loopPref(pr),
-      log, scheduleTick, loopStats: this.loopStats, tickPending: () => this.tickPending, debugRestored: this.debugRestored,
-      getUi, getAdapter, isDisposed,
-      ...this.tools,
-    });
+    this.pendingAutoPlay = this.api.transport.initialAutoplay(
+      this.start.linked,
+      !!cfg.fromAutoNext,
+      !!cfg.prefs?.autoplay,
+    );
+    this.probes = !cfg.debug
+      ? INERT_PROBES
+      : widgets.require('VpePlayerProbe').create({
+          S,
+          W,
+          win,
+          doc,
+          cfg,
+          host,
+          engine: this.engine,
+          players: this.players,
+          specs,
+          streams: this.catalog.streams,
+          timeline: this.api.timeline,
+          fallbackFps: this.api.FALLBACK_FPS,
+          playerSession: this.playerSession,
+          clockIdOf,
+          sharedFrameOf: (t: TabState, id: string, frame: number) => read.sharedFrameOf(t, id, frame),
+          targetOf: (t: TabState, id: string, frame?: number) => read.targetOf(t, id, frame),
+          playbackState: this.playback.state,
+          loadOrder: (tiles: readonly string[]) => this.catalog.loadOrder(tiles),
+          sharedContexts: () => (factory ? factory.sharedContexts() : 0),
+          prefsNow: () => read.prefsNow(),
+          loopPref: (pr: ViewPrefs | null) => read.loopPref(pr),
+          log,
+          scheduleTick,
+          loopStats: this.loopStats,
+          tickPending: () => this.tickPending,
+          debugRestored: this.debugRestored,
+          getUi,
+          getAdapter,
+          isDisposed,
+          ...this.tools,
+        });
     undo.add(() => this.probes.dispose());
     this.router = new HostRouter(scope, {
-      cfg, sessionApi: Session, platform, session: this.playerSession, catalog: this.catalog, exact, roster: this.roster,
-      overlay: this.overlay, start: this.start, audioTracks: this.audioTracks, playback: this.playback,
-      makesDecoders: typeof createPlayer === 'function', scheduleTick,
+      cfg,
+      sessionApi: Session,
+      platform,
+      session: this.playerSession,
+      catalog: this.catalog,
+      exact,
+      roster: this.roster,
+      overlay: this.overlay,
+      start: this.start,
+      audioTracks: this.audioTracks,
+      playback: this.playback,
+      makesDecoders: typeof createPlayer === 'function',
+      scheduleTick,
     });
 
     // Before the view mounts: the decoders hide before the view pauses, as when the root read setVisible first.
-    undo.add(platform.subscribe((e) => { if (e.type === 'visibility') this.setHidden(!e.visible); }));
+    undo.add(
+      platform.subscribe((e) => {
+        if (e.type === 'visibility') this.setHidden(!e.visible);
+      }),
+    );
     const handle = this.mountView(parts, initial);
     this.view = handle;
     this.ui = handle.api;
@@ -326,7 +478,12 @@ export class UnifiedPage implements UnifiedApp {
     this.probes.start();
     host.connect((m) => this.onHostMessage(m));
     this.undo.add(platform.subscribe((e) => this.onPageEvent(e)));
-    const onResize = () => { if (!this.scope.disposed) { this.subtitles.render(); this.tools.pixelHost.refresh(); } };
+    const onResize = () => {
+      if (!this.scope.disposed) {
+        this.subtitles.render();
+        this.tools.pixelHost.refresh();
+      }
+    };
     if (win && typeof win.addEventListener === 'function') {
       win.addEventListener('resize', onResize);
       this.undo.add(() => win.removeEventListener('resize', onResize));
@@ -361,33 +518,57 @@ export class UnifiedPage implements UnifiedApp {
     const lifetime = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
     this.undo.add(() => lifetime.dispose());
-    const surfaces = this.surfaces = new ClipSurfaces({
-      decoderOf: (id) => this.players.get(id) || null,
-      canvasOf: (id) => { const p = this.players.get(id); return p?.cv || p?.canvas || null; },
-      tiles: () => (scope.view ? scope.tab().tiles : []),
-      feed: this.feed,
-      reader: parts.env.pixelReader || new CanvasPixelReader(doc),
-      preview: this.facade.previewPainter(),
-    }, lifetime.signal);
+    const surfaces = (this.surfaces = new ClipSurfaces(
+      {
+        decoderOf: (id) => this.players.get(id) || null,
+        canvasOf: (id) => {
+          const p = this.players.get(id);
+          return p?.cv || p?.canvas || null;
+        },
+        tiles: () => (scope.view ? scope.tab().tiles : []),
+        feed: this.feed,
+        reader: parts.env.pixelReader || new CanvasPixelReader(doc),
+        preview: this.facade.previewPainter(),
+      },
+      lifetime.signal,
+    ));
     const session = this.playerSession;
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     const webviewUi = parts.widgets.require('VpeWebviewUi') as unknown as SveltePageViewDeps['ui'];
     const view = new SveltePageView({
-      doc, win, cfg, session, sessionApi: this.sessionApi, platform: this.platform, host: this.host,
-      engine: this.engine, transport: this.api.transport, ui: webviewUi, ab: parts.widgets.require('VpeAbLoop').create(),
-      visibility: parts.widgets.get('VpePlayerUiInput') ?? null, initial, audio: this.audioTracks,
-      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost }, ownsKey: svelte.ownsKey, signal: lifetime.signal,
-      onChange: (ws) => this.onChange(ws), onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
-      shownFrame: (id) => this.read.shownFrame(id), presented: (id) => this.roster.isReady(this.players.get(id)),
+      doc,
+      win,
+      cfg,
+      session,
+      sessionApi: this.sessionApi,
+      platform: this.platform,
+      host: this.host,
+      engine: this.engine,
+      transport: this.api.transport,
+      ui: webviewUi,
+      ab: parts.widgets.require('VpeAbLoop').create(),
+      visibility: parts.widgets.get('VpePlayerUiInput') ?? null,
+      initial,
+      audio: this.audioTracks,
+      inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
+      ownsKey: svelte.ownsKey,
+      signal: lifetime.signal,
+      onChange: (ws) => this.onChange(ws),
+      onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
+      shownFrame: (id) => this.read.shownFrame(id),
+      presented: (id) => this.roster.isReady(this.players.get(id)),
     });
     const handle: PageViewApiHandle = { api: view, dispose: () => view.dispose() };
     this.undo.add(() => handle.dispose());
     const sources = view.svelteSources({ audio: this.audioTracks });
     const inspection = sources.inspection
       ? new InspectionSurface({
-        controls: sources.inspection, tools: this.tools as unknown as InspectionToolHosts, canvasOf: (id) => surfaces.canvasOf(id),
-        clockId: () => session.layout.peek().clockId, win: win || globalThis,
-      })
+          controls: sources.inspection,
+          tools: this.tools as unknown as InspectionToolHosts,
+          canvasOf: (id) => surfaces.canvasOf(id),
+          clockId: () => session.layout.peek().clockId,
+          win: win || globalThis,
+        })
       : null;
     const shell = svelte.mount({ session, platform: this.platform, surfaces, scope: lifetime }, sources, inspection);
     this.undo.add(() => shell.dispose());
@@ -396,7 +577,11 @@ export class UnifiedPage implements UnifiedApp {
 
   private toast(text: unknown, ms?: unknown): void {
     if (!this.scope.disposed && this.scope.view && text) {
-      this.playerSession.execute({ type: 'showToast', text: String(text), ...(Number(ms) > 0 ? { ms: Number(ms) } : {}) });
+      this.playerSession.execute({
+        type: 'showToast',
+        text: String(text),
+        ...(Number(ms) > 0 ? { ms: Number(ms) } : {}),
+      });
     }
   }
 
@@ -404,10 +589,16 @@ export class UnifiedPage implements UnifiedApp {
     const { scope } = this;
     const isClock = id === this.read.clockIdOf(scope.tab());
     if (!this.startup.complete) this.startup.notePresented(id);
-    if (shown) { this.overlay.markReady(); scope.view?.clipPresented(id); }
+    if (shown) {
+      this.overlay.markReady();
+      scope.view?.clipPresented(id);
+    }
     if (isClock && shown && !this.start.landed) this.landOn(() => this.start.land());
     if (isClock && shown && this.clockShownAt === null) this.clockShownAt = this.clock.now();
-    const wait = this.pendingAutoPlay && this.clockShownAt !== null ? this.start.autoplayWait(this.clock.now() - this.clockShownAt) : 0;
+    const wait =
+      this.pendingAutoPlay && this.clockShownAt !== null
+        ? this.start.autoplayWait(this.clock.now() - this.clockShownAt)
+        : 0;
     if (this.api.transport.autoplayReady(this.pendingAutoPlay && wait === 0, shown, isClock)) {
       this.pendingAutoPlay = false;
       const ui = scope.view$();
@@ -415,7 +606,10 @@ export class UnifiedPage implements UnifiedApp {
       if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
     } else if (wait > 0 && Number.isFinite(wait) && this.autoplayTimer === null) {
       // A paused page stops ticking: this tick asks again when the wait ends.
-      this.autoplayTimer = this.clock.setTimer(() => { this.autoplayTimer = null; this.scheduleTick(); }, wait);
+      this.autoplayTimer = this.clock.setTimer(() => {
+        this.autoplayTimer = null;
+        this.scheduleTick();
+      }, wait);
     }
     const count = this.api.decoderPort.factsOf(p).shownCount;
     if (count > 0 && count !== this.lastShown.get(id)) {
@@ -459,10 +653,17 @@ export class UnifiedPage implements UnifiedApp {
   private readonly frame = (now: number): void => {
     const { scope } = this;
     this.raf = null;
-    if (scope.disposed || !scope.view) { this.tickPending = false; return; }
+    if (scope.disposed || !scope.view) {
+      this.tickPending = false;
+      return;
+    }
     // A wake from inside the tick asks for nothing more: the check below decides.
     let working: boolean;
-    try { working = this.tick(Number.isFinite(now) ? now : this.clock.now()).busy; } finally { this.tickPending = false; }
+    try {
+      working = this.tick(Number.isFinite(now) ? now : this.clock.now()).busy;
+    } finally {
+      this.tickPending = false;
+    }
     this.loopStats.frames++;
     if (scope.disposed || !scope.view) return;
     // Open scopes keep the loop going: their GPU read finishes on a later frame.
@@ -517,7 +718,11 @@ export class UnifiedPage implements UnifiedApp {
     const p = cid ? this.players.get(cid) : undefined;
     if (!p || !this.api.presented(p)) return;
     let shown = NaN;
-    try { shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN; } catch { shown = NaN; }
+    try {
+      shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN;
+    } catch {
+      shown = NaN;
+    }
     if (shown !== landing.frame) this.playback.reconcile(t, { force: true, frame: landing.frame });
   }
 
@@ -533,7 +738,8 @@ export class UnifiedPage implements UnifiedApp {
     // Shown again: the shares before the decoders read on; hidden: after they stopped.
     if (!hidden) this.syncBudgets();
     this.playback.setHidden(hidden);
-    for (const p of this.players.values()) if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
+    for (const p of this.players.values())
+      if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
     if (hidden) this.syncBudgets();
   }
 
@@ -547,7 +753,15 @@ export class UnifiedPage implements UnifiedApp {
     const spot = this.read.spotlightIdOf(t);
     const tiles: BudgetTile[] = [...this.players.keys()].map((id) => ({
       id,
-      role: this.pageHidden ? 'hidden' : !shown.has(id) ? 'offscreen' : id === clock ? 'clock' : id === spot ? 'spotlight' : 'secondary',
+      role: this.pageHidden
+        ? 'hidden'
+        : !shown.has(id)
+          ? 'offscreen'
+          : id === clock
+            ? 'clock'
+            : id === spot
+              ? 'spotlight'
+              : 'secondary',
     }));
     this.budgets.apply(tiles, t.tiles.length, (id) => this.players.get(id) as BudgetTarget | undefined);
   }
@@ -555,7 +769,9 @@ export class UnifiedPage implements UnifiedApp {
   private onPageEvent(e: PageEvent): void {
     if (e.type === 'pageHide') this.dispose();
     else if (e.type === 'goto') this.landOn(() => this.start.follow(e.link));
-    else if (e.type === 'frameCache') { if (this.budgets.setSetting(e.mb)) this.syncBudgets(); }
+    else if (e.type === 'frameCache') {
+      if (this.budgets.setSetting(e.mb)) this.syncBudgets();
+    }
     // A hidden webview may be discarded without a pagehide: report the position when it hides.
     else if (e.type === 'hidden' && !this.scope.disposed) this.report.reportPos(true);
   }

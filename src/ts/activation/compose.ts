@@ -50,7 +50,9 @@ export interface Activation {
 
 class LinkSimSlot {
   sim: LinkSimulator | null = null;
-  constructor(private readonly log: (msg: string) => void) { this.reset(); }
+  constructor(private readonly log: (msg: string) => void) {
+    this.reset();
+  }
   reset(): void {
     this.sim?.dispose();
     this.sim = linkSimulatorFromEnv(process.env, this.log);
@@ -65,18 +67,32 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
   const startedAt = Date.now();
   const switches = new DebugSwitches(env, process.env, process.platform, process.arch);
   const viewers: ViewerRegistry = new ViewerRegistry({
-    vscode, context, log: (m) => core.log(m), debug: switches.debug,
+    vscode,
+    context,
+    log: (m) => core.log(m),
+    debug: switches.debug,
     framePort: () => engine.framePortForPage(),
     remoteAuthority: (webview) => core.links.remoteAuthority(linkWebview(webview)),
     viewerDeps: () => viewerDeps,
     fullscreen: () => fullscreen,
   });
-  const core = createCore({ vscode, context, modules, switches, pages: viewers.viewers, nativeTransport: () => decoders.nativeTransport() });
+  const core = createCore({
+    vscode,
+    context,
+    modules,
+    switches,
+    pages: viewers.viewers,
+    nativeTransport: () => decoders.nativeTransport(),
+  });
   const { log, out } = core;
   const subs = context.subscriptions;
 
-  const workbench = new VscodeWorkbench(vscode, core.state, viewers.viewers,
-    new Set<string>([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]));
+  const workbench = new VscodeWorkbench(
+    vscode,
+    core.state,
+    viewers.viewers,
+    new Set<string>([...VIEW_TYPES, COMPARE_VIEW_TYPE, URL_VIEW_TYPE, SEQUENCE_VIEW_TYPE]),
+  );
   const fullscreen = new FullscreenController(workbench, (error) => log(`fullscreen: ${String(error)}`));
   const linkSim = new LinkSimSlot(log);
   subs.push(linkSim);
@@ -84,39 +100,74 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
   const tools = new ToolsLookup(core, runner, () => viewers.reloadAll('ffmpeg found'));
   subs.push(runner, tools);
   const machine = new MachineState(core, {
-    viewers, settledTools: () => tools.settled(), refreshTools: () => tools.refresh(), setupFfmpeg: () => setup.setupFfmpeg(),
+    viewers,
+    settledTools: () => tools.settled(),
+    refreshTools: () => tools.refresh(),
+    setupFfmpeg: () => setup.setupFfmpeg(),
   });
   const setup: SetupFlow = new SetupFlow(core, { tools, machine, viewers, notices: () => notices });
   const notices = new Notices(core, {
-    tools, machine, viewers, setupFfmpeg: (o) => setup.setupFfmpeg(o), downloadMB: (here) => setup.downloadMB(here),
+    tools,
+    machine,
+    viewers,
+    setupFfmpeg: (o) => setup.setupFfmpeg(o),
+    downloadMB: (here) => setup.downloadMB(here),
   });
   subs.push(notices);
   onGuessFailed(() => machine.guessFailed());
-  subs.push({ dispose: () => { onGuessFailed(null); setPickHook(null); } });
+  subs.push({
+    dispose: () => {
+      onGuessFailed(null);
+      setPickHook(null);
+    },
+  });
 
-  const engine = new EngineConfig(core, { nativeAllowedHere: () => decoders.nativeAllowedHere(), nativeTransport: () => decoders.nativeTransport() });
+  const engine = new EngineConfig(core, {
+    nativeAllowedHere: () => decoders.nativeAllowedHere(),
+    nativeTransport: () => decoders.nativeTransport(),
+  });
   const decoders: DecoderChoice = new DecoderChoice(core, {
-    tools, machine, notices: () => notices, nativeQueue: () => engine.nativeQueue(),
-    firstBytes: (plan, o) => open.firstBytes(plan, o), netOpts: () => open.netOpts(),
+    tools,
+    machine,
+    notices: () => notices,
+    nativeQueue: () => engine.nativeQueue(),
+    firstBytes: (plan, o) => open.firstBytes(plan, o),
+    netOpts: () => open.netOpts(),
   });
-  const prepare = (uri: ViewerUri, compare: boolean): ReturnType<typeof unifiedViewer.prepareClip> => unifiedViewer.prepareClip(uri, {
-    rotationOf, nativeFor: (file, transport, tile, o) => decoders.nativeFor(file, transport, tile, o),
-    transport: () => decoders.nativeTransport(), log, streams: true, compare,
-  });
+  const prepare = (uri: ViewerUri, compare: boolean): ReturnType<typeof unifiedViewer.prepareClip> =>
+    unifiedViewer.prepareClip(uri, {
+      rotationOf,
+      nativeFor: (file, transport, tile, o) => decoders.nativeFor(file, transport, tile, o),
+      transport: () => decoders.nativeTransport(),
+      log,
+      streams: true,
+      compare,
+    });
   const workspaceFolder = (): vs.Uri | undefined => workspaceFolderOf(vscode);
   const compare = new CompareCommands(core, { viewers, prepare });
   const pages = new PageMessages(core, {
-    machine, notices: () => notices, wcFailed: engine.wcFailed, workspaceFolder,
+    machine,
+    notices: () => notices,
+    wcFailed: engine.wcFailed,
+    workspaceFolder,
     addDropped: (viewer, dropped) => compare.addDropped(viewer, dropped),
   });
   const exports = new ExportCommands(core, { viewers, tools, workspaceFolder });
   const links: Links = new Links(core, {
-    viewers, maxVideos: () => compare.maxVideos(), openCompare: (uris, o) => compare.openCompare(uris, o),
+    viewers,
+    maxVideos: () => compare.maxVideos(),
+    openCompare: (uris, o) => compare.openCompare(uris, o),
   });
   const burst = new BurstCapture(core, { viewers, prepare, maxVideos: () => compare.maxVideos() });
   subs.push(burst);
   burst.watchTabs(subs);
-  const open: OpenFlow = new OpenFlow(core, { viewers, burst: () => burst, links: () => links, pages: () => pages, prepare });
+  const open: OpenFlow = new OpenFlow(core, {
+    viewers,
+    burst: () => burst,
+    links: () => links,
+    pages: () => pages,
+    prepare,
+  });
   const guide = new SetupGuide(core, () => notices);
 
   const provider: vs.CustomReadonlyEditorProvider<vs.CustomDocument> = {
@@ -124,31 +175,61 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
     resolveCustomEditor: (doc, panel) => open.resolveVideo(doc.uri, panel),
   };
   for (const viewType of VIEW_TYPES) {
-    subs.push(vscode.window.registerCustomEditorProvider(viewType, provider, {
-      webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true,
-    }));
+    subs.push(
+      vscode.window.registerCustomEditorProvider(viewType, provider, {
+        webviewOptions: { retainContextWhenHidden: true },
+        supportsMultipleEditorsPerDocument: true,
+      }),
+    );
   }
   subs.push(
     ...registerCommands(core, { viewers, tools, machine, setup, guide, open, compare, exports, links, fullscreen }),
     { dispose: () => machine.flushSpeeds() },
-    { dispose: () => { viewers.disposeAll(); frameserver.stop(); } },
+    {
+      dispose: () => {
+        viewers.disposeAll();
+        frameserver.stop();
+      },
+    },
     out,
   );
   fireAndLog(core.associations.autoDefault(), 'default editor', core.log);
   fireAndLog(core.associations.fileIcons(), 'file icons', core.log);
 
   const viewerDeps: ViewerDeps = createViewerDeps(core, {
-    viewers, tools, machine, notices, setup, decoders, engine, pages, exports, compare, open, fullscreen, linkSim: () => linkSim.sim,
+    viewers,
+    tools,
+    machine,
+    notices,
+    setup,
+    decoders,
+    engine,
+    pages,
+    exports,
+    compare,
+    open,
+    fullscreen,
+    linkSim: () => linkSim.sim,
   });
 
   // DebugViewer is the loose shape the debug commands script against; the registry holds real viewers.
   const debugDeps = {
-    vscode, fs, log, logFile: switches.logFile, viewers: viewers.viewers, remotestream: modules.remotestream, setPickHook,
-    openUrl: (_ctx: unknown, url: string, where: string) => open.openUrl(url, where as Parameters<OpenFlow['openUrl']>[1]),
+    vscode,
+    fs,
+    log,
+    logFile: switches.logFile,
+    viewers: viewers.viewers,
+    remotestream: modules.remotestream,
+    setPickHook,
+    openUrl: (_ctx: unknown, url: string, where: string) =>
+      open.openUrl(url, where as Parameters<OpenFlow['openUrl']>[1]),
     popupShown: () => notices.center.snapshot().kinds.ffmpeg?.shown ?? 0,
     onboardingDecisions: () => notices.center.snapshot().kinds.ffmpeg?.decided ?? 0,
     onboardingPending: () => notices.center.snapshot().showing === 'ffmpeg',
-    resetOffers: () => { notices.center.resetSession(); notices.gpuTestOffer.resetSession(); },
+    resetOffers: () => {
+      notices.center.resetSession();
+      notices.gpuTestOffer.resetSession();
+    },
     resetLinkSimulator: () => linkSim.reset(),
     linkStats: () => linkSim.sim?.stats() ?? null,
     openLink: (uri: vs.Uri) => links.openLink(uri),
@@ -163,10 +244,14 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
   };
   createDebugCommands(debugDeps as unknown as DebugCommandDeps).install(context);
   guide.maybeOpen(); // after the commands above are registered
-  if (switches.debug) log(`activated: module load ${startedAt - env.loadedAt} ms, activate() ${Date.now() - startedAt} ms, pid ${process.pid}`);
+  if (switches.debug)
+    log(
+      `activated: module load ${startedAt - env.loadedAt} ms, activate() ${Date.now() - startedAt} ms, pid ${process.pid}`,
+    );
 
   return {
-    core, viewers,
+    core,
+    viewers,
     async deactivate() {
       await fullscreen.dispose();
       viewers.disposeAll();

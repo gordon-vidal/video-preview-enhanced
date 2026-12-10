@@ -11,14 +11,21 @@ export class ClipLoader {
   private readonly replaceGens = new Map<string, number>();
   private replaceSeq = 0;
 
-  constructor(private readonly core: ViewerCore, private readonly decoders: ClipDecoders) {}
+  constructor(
+    private readonly core: ViewerCore,
+    private readonly decoders: ClipDecoders,
+  ) {}
 
   prepDeps(uri?: ViewerUri, compare = false): PrepareDeps {
     const { deps, log } = this.core;
     return {
-      rotationOf: deps.rotationOf, nativeFor: deps.nativeFor || null, transport: deps.nativeTransport, log,
+      rotationOf: deps.rotationOf,
+      nativeFor: deps.nativeFor || null,
+      transport: deps.nativeTransport,
+      log,
       streams: !!(deps.decoders ? deps.decoders.stream : deps.createStream),
-      skipNative: !!uri && this.decoders.builtIn.has(fileKey(uri)), compare,
+      skipNative: !!uri && this.decoders.builtIn.has(fileKey(uri)),
+      compare,
     };
   }
 
@@ -29,25 +36,36 @@ export class ClipLoader {
     const out: FileClip[] = [];
     const failed: string[] = [];
     for (const u of uris) {
-      try { out.push(await prepareClip(u, this.prepDeps(u, compare))); } catch (e) {
+      try {
+        out.push(await prepareClip(u, this.prepDeps(u, compare)));
+      } catch (e) {
         // The full error (an ENOENT names the path) stays in the host log; the page hears only the file's name.
         core.log(`cannot open ${path.basename(u.fsPath)}: ${messageOf(e)}`);
         failed.push(path.basename(u.fsPath));
       }
     }
     if (failed.length && !core.disposed) {
-      core.toast(failed.length === 1 ? `${failed[0]} cannot be opened.` : `${failed.length} videos cannot be opened.`, 4000);
+      core.toast(
+        failed.length === 1 ? `${failed[0]} cannot be opened.` : `${failed.length} videos cannot be opened.`,
+        4000,
+      );
     }
     return out;
   }
 
   /** Prepares a shown file clip again and swaps it in under a new id; null when it is gone or `onlyIf` says no. */
-  async reprepare(id: string, why: string, onlyIf?: (fresh: FileClip, old: FileClip) => boolean): Promise<string | null> {
+  async reprepare(
+    id: string,
+    why: string,
+    onlyIf?: (fresh: FileClip, old: FileClip) => boolean,
+  ): Promise<string | null> {
     const { core } = this;
     const c = core.clipOf(id);
     if (core.disposed || !c || !isFileClip(c)) return null;
     let fresh: FileClip;
-    try { fresh = await prepareClip(c.uri, this.prepDeps(c.uri, core.session.clips.length >= 2)); } catch (e) {
+    try {
+      fresh = await prepareClip(c.uri, this.prepDeps(c.uri, core.session.clips.length >= 2));
+    } catch (e) {
       core.log(`${c.label}: cannot reload (${why}): ${messageOf(e)}`);
       return null;
     }
@@ -101,7 +119,9 @@ export class ClipLoader {
 
   async pickVideos(): Promise<FileClip[]> {
     const { core } = this;
-    const picked = core.deps.pick ? await core.deps.pick(`Add to ${core.session.title}`, this.firstDir(), true) : undefined;
+    const picked = core.deps.pick
+      ? await core.deps.pick(`Add to ${core.session.title}`, this.firstDir(), true)
+      : undefined;
     return this.prepareAll(picked, true);
   }
 
@@ -113,7 +133,9 @@ export class ClipLoader {
     const current = (): boolean => this.replaceGens.get(oldId) === gen;
     try {
       const old = core.clipOf(oldId);
-      const picked = core.deps.pick ? await core.deps.pick(`Replace ${old ? old.label : 'video'}`, this.firstDir(), false) : undefined;
+      const picked = core.deps.pick
+        ? await core.deps.pick(`Replace ${old ? old.label : 'video'}`, this.firstDir(), false)
+        : undefined;
       if (!current()) return undefined;
       const c = (await this.prepareAll(picked && picked.slice(0, 1), core.session.clips.length >= 2))[0];
       return current() ? c : undefined;

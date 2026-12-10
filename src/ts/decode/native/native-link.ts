@@ -36,7 +36,12 @@ export interface LinkOffer {
 export async function openLink(view: LinkView): Promise<LinkOffer | null> {
   const origin = view.origin;
   if (view.transport === 'message' || !origin) return null;
-  try { await frameserver.start(); } catch (e) { view.log(`native transport: message (frame server could not start: ${(e as Error).message})`); return null; }
+  try {
+    await frameserver.start();
+  } catch (e) {
+    view.log(`native transport: message (frame server could not start: ${(e as Error).message})`);
+    return null;
+  }
   if (view.disposed) return null;
   const ch: frameserver.Channel = new frameserver.Channel({
     origin,
@@ -45,16 +50,23 @@ export async function openLink(view: LinkView): Promise<LinkOffer | null> {
       view.clock.clear(view.connectTimer);
       view.link = 'stream';
       view.frameServerTransport = kind;
-      view.log(`native transport: ${kind} (127.0.0.1:${frameserver.port}, connected after ${view.clock.now() - view.connectFrom} ms)`);
+      view.log(
+        `native transport: ${kind} (127.0.0.1:${frameserver.port}, connected after ${view.clock.now() - view.connectFrom} ms)`,
+      );
       view.settled();
       view.flushWaiting();
     },
-    onLost: (why) => { if (view.channel === ch) view.toMessages(`connection lost: ${why}`); },
+    onLost: (why) => {
+      if (view.channel === ch) view.toMessages(`connection lost: ${why}`);
+    },
   });
   view.channel = ch;
   view.link = 'pending';
   view.connectFrom = view.clock.now();
-  view.connectTimer = view.clock.set(() => view.toMessages(`the editor did not connect within ${CONNECT_MS} ms`), CONNECT_MS);
+  view.connectTimer = view.clock.set(
+    () => view.toMessages(`the editor did not connect within ${CONNECT_MS} ms`),
+    CONNECT_MS,
+  );
   const mode = view.transport === 'ws' ? 'ws' : 'http';
   let url = ch.urls()[mode];
   if (view.transport === 'fail') url = url.replace(/[0-9a-f]{64}$/, '0'.repeat(64)); // tests: a wrong token (403)

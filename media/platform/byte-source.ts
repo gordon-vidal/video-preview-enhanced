@@ -12,7 +12,9 @@ export class ByteSourceError extends Error {
 
 export class ReadAbortedError extends Error {
   override readonly name = 'AbortError';
-  constructor() { super('read aborted'); }
+  constructor() {
+    super('read aborted');
+  }
 }
 
 export function checkRange(size: number, pos: number, len: number): void {
@@ -31,7 +33,9 @@ export class BlobByteSource implements ByteSource {
 
   constructor(private readonly blob: BlobLike) {}
 
-  get size(): number { return this.blob.size; }
+  get size(): number {
+    return this.blob.size;
+  }
 
   async read(pos: number, len: number, signal?: AbortSignal): Promise<Uint8Array> {
     if (this.disposed) throw new ByteSourceError('closed');
@@ -48,5 +52,7 @@ export class BlobByteSource implements ByteSource {
     return new Uint8Array(buffer);
   }
 
-  dispose(): void { this.disposed = true; }
+  dispose(): void {
+    this.disposed = true;
+  }
 }

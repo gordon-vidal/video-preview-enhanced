@@ -89,9 +89,19 @@ export const CHECK_SCALE = `scale=${CHECK_SIZE[0]}:${CHECK_SIZE[1]}:flags=biline
 export const FRAME_BYTES = (CHECK_SIZE[0] * CHECK_SIZE[1] * 3) / 2;
 
 export function fingerprint(tools: BenchTools, hw: BenchHw, gpu = true): string {
-  const gpus = (hw.gpus || []).map((g) => `${g.name}@${g.driver || ''}`).sort().join(';');
-  const text = [PROBE_VERSION, tools.version || '', tools.ffmpeg || '', gpus, hw.nvidiaDriver || '', `${os.platform()} ${os.release()}`,
-    gpu ? 'gpu' : 'cpu'].join('|');
+  const gpus = (hw.gpus || [])
+    .map((g) => `${g.name}@${g.driver || ''}`)
+    .sort()
+    .join(';');
+  const text = [
+    PROBE_VERSION,
+    tools.version || '',
+    tools.ffmpeg || '',
+    gpus,
+    hw.nvidiaDriver || '',
+    `${os.platform()} ${os.release()}`,
+    gpu ? 'gpu' : 'cpu',
+  ].join('|');
   return crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
 }
 
@@ -109,8 +119,17 @@ export function referenceArgs(files: readonly string[], sizes: readonly (readonl
   for (const f of files) args.push('-threads', '1', '-i', f);
   files.forEach((_f, i) => {
     const [w = 0, h = 0] = sizes[i] ?? [];
-    args.push('-map', `${i}:v:0`, '-frames:v', '1', '-vf', `select=eq(n\\,${CHECK_FRAME}),${hwaccel.videoFilter('none', w, h)},${CHECK_SCALE}`,
-      '-f', 'rawvideo', `pipe:${3 + i}`);
+    args.push(
+      '-map',
+      `${i}:v:0`,
+      '-frames:v',
+      '1',
+      '-vf',
+      `select=eq(n\\,${CHECK_FRAME}),${hwaccel.videoFilter('none', w, h)},${CHECK_SCALE}`,
+      '-f',
+      'rawvideo',
+      `pipe:${3 + i}`,
+    );
   });
   return args;
 }
@@ -133,8 +152,13 @@ export function loopList(dir: string, file: string, loops: number): string {
 }
 
 // A concat list, not -stream_loop: a loop seeks back and flushes the decoder (qsv then drops frames and sets up again).
-export function runArgs(method: string, items: readonly BenchItem[], size: readonly [number, number], listDir?: string | null,
-  gpuFilters?: hwaccel.FilterSet | null): string[] {
+export function runArgs(
+  method: string,
+  items: readonly BenchItem[],
+  size: readonly [number, number],
+  listDir?: string | null,
+  gpuFilters?: hwaccel.FilterSet | null,
+): string[] {
   const [w, h] = size;
   const filters = items.map((it) => hwaccel.gpuFilter(method, gpuFilters, it));
   const args = ['-hide_banner', '-nostdin', '-v', 'verbose'];
@@ -145,14 +169,19 @@ export function runArgs(method: string, items: readonly BenchItem[], size: reado
     starts.push(total);
     total += frames;
     const file = it.path || it.file;
-    const input = listDir ? ['-f', 'concat', '-safe', '0', '-i', loopList(listDir, file, loops)] : ['-stream_loop', String(loops - 1), '-i', file];
+    const input = listDir
+      ? ['-f', 'concat', '-safe', '0', '-i', loopList(listDir, file, loops)]
+      : ['-stream_loop', String(loops - 1), '-i', file];
     args.push('-r', String(CHECK_RATE + i), ...hwaccel.inputArgs(method, filters[i]), ...input);
   });
-  const chains = items.map((it, i) =>
-    `[${i}:v:0]${hwaccel.videoFilter(method, w, h, filters[i], it.depth)},setsar=1,metadata=mode=add:key=vpe:value=${i}[s${i}]`);
+  const chains = items.map(
+    (it, i) =>
+      `[${i}:v:0]${hwaccel.videoFilter(method, w, h, filters[i], it.depth)},setsar=1,metadata=mode=add:key=vpe:value=${i}[s${i}]`,
+  );
   const pick = starts.map((s) => `eq(n\\,${s + CHECK_FRAME})`).join('+');
-  const graph = `${chains.join(';')};${items.map((_, i) => `[s${i}]`).join('')}concat=n=${items.length}:v=1:a=0,metadata=mode=print:key=vpe,split=2[out][chk];`
-    + `[chk]select=${pick},${CHECK_SCALE}[k]`;
+  const graph =
+    `${chains.join(';')};${items.map((_, i) => `[s${i}]`).join('')}concat=n=${items.length}:v=1:a=0,metadata=mode=print:key=vpe,split=2[out][chk];` +
+    `[chk]select=${pick},${CHECK_SCALE}[k]`;
   args.push('-filter_complex', graph, '-map', '[out]', '-f', 'null', '-', '-map', '[k]', '-f', 'rawvideo', 'pipe:3');
   return args;
 }
@@ -184,8 +213,13 @@ export function pickMethod<T extends Pick<Tried, 'ok' | 'fps'>>(tried: readonly 
 
 /** The most telling line of an ffmpeg log, without its [context] prefix. */
 export function firstError(stderr: string | null | undefined): string {
-  const lines = String(stderr || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const l = lines.find((x) => /error|fail|cannot|not supported|unsupported|invalid/i.test(x) && !/ 0 decode errors/.test(x))
-    || lines[lines.length - 1] || '';
+  const lines = String(stderr || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const l =
+    lines.find((x) => /error|fail|cannot|not supported|unsupported|invalid/i.test(x) && !/ 0 decode errors/.test(x)) ||
+    lines[lines.length - 1] ||
+    '';
   return l.replace(/^\[[^\]]*\]\s*/g, '').slice(0, 200);
 }

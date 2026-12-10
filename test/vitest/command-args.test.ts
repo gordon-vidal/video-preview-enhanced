@@ -10,7 +10,15 @@ describe('command arguments', () => {
   it('takes a URI and refuses anything else', () => {
     const u = uri('/a.mp4');
     expect(uriArg(u)).toBe(u);
-    for (const bad of [undefined, null, 'file:///a.mp4', 42, {}, { scheme: 'file', path: '/a.mp4' }, { scheme: 1, path: '/a', with: () => null }]) {
+    for (const bad of [
+      undefined,
+      null,
+      'file:///a.mp4',
+      42,
+      {},
+      { scheme: 'file', path: '/a.mp4' },
+      { scheme: 1, path: '/a', with: () => null },
+    ]) {
       expect(uriArg(bad), JSON.stringify(bad)).toBeUndefined();
     }
   });

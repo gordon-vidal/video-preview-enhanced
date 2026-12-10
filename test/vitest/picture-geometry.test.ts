@@ -7,11 +7,26 @@ import { CompareCoordinator } from '../../media/session/CompareCoordinator';
 import { PictureTransformController } from '../../media/session/PictureTransformController';
 import { offsetFrames, offsetSeconds } from '../../media/playback/timeline';
 import {
-  ACTUAL_ZOOM_FLOOR, ZOOM_CEILING, baseSize, clampView, panBy, rectOf, zoomAt, zoomLimits, type FitMode, type PictureGeometry,
+  ACTUAL_ZOOM_FLOOR,
+  ZOOM_CEILING,
+  baseSize,
+  clampView,
+  panBy,
+  rectOf,
+  zoomAt,
+  zoomLimits,
+  type FitMode,
+  type PictureGeometry,
 } from '../../media/playback/picture-geometry';
 
 const wide = { w: 1920, h: 1080 };
-const geo = (over: Partial<PictureGeometry> = {}): PictureGeometry => ({ drawn: wide, source: wide, viewport: { w: 960, h: 960 }, dpr: 1, ...over });
+const geo = (over: Partial<PictureGeometry> = {}): PictureGeometry => ({
+  drawn: wide,
+  source: wide,
+  viewport: { w: 960, h: 960 },
+  dpr: 1,
+  ...over,
+});
 const view = (mode: FitMode, zoom = 1, cx = 0.5, cy = 0.5) => ({ mode, zoom, cx, cy });
 
 describe('picture geometry', () => {
@@ -93,16 +108,29 @@ describe('page script picture.js on the shared geometry', () => {
   const picture = createRequire(import.meta.url)('../../media/picture.js') as {
     baseSize: (mode: string, nat: unknown, src: unknown, view: unknown, o?: unknown) => unknown;
     rectOf: (v: unknown, nat: unknown, src: unknown, view: unknown, o?: unknown) => unknown;
-    zoomAt: (v: unknown, zoom: number, px: number, py: number, nat: unknown, src: unknown, view: unknown, o?: unknown) => unknown;
+    zoomAt: (
+      v: unknown,
+      zoom: number,
+      px: number,
+      py: number,
+      nat: unknown,
+      src: unknown,
+      view: unknown,
+      o?: unknown,
+    ) => unknown;
   };
 
   it('returns what the TypeScript geometry returns', () => {
     const g = geo({ dpr: 2 });
     for (const mode of ['fit', 'fill', 'stretch', 'actual'] as const) {
       expect(picture.baseSize(mode, g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(baseSize(mode, g));
-      expect(picture.rectOf(view(mode, 1.5, 0.4, 0.6), g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(rectOf(view(mode, 1.5, 0.4, 0.6), g));
+      expect(picture.rectOf(view(mode, 1.5, 0.4, 0.6), g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(
+        rectOf(view(mode, 1.5, 0.4, 0.6), g),
+      );
     }
-    expect(picture.zoomAt(view('fit'), 3, 100, 200, g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(zoomAt(view('fit'), 3, 100, 200, g));
+    expect(picture.zoomAt(view('fit'), 3, 100, 200, g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(
+      zoomAt(view('fit'), 3, 100, 200, g),
+    );
   });
 });
 
@@ -142,7 +170,14 @@ describe('offset conversion through the playback timeline', () => {
 
   it('gives a compare tile its offset in seconds from the same helper', () => {
     const compare = new CompareCoordinator(8);
-    compare.load([{ id: 'a', fps: 25 }, { id: 'b', fps: 50 }], ['a', 'b'], 8);
+    compare.load(
+      [
+        { id: 'a', fps: 25 },
+        { id: 'b', fps: 50 },
+      ],
+      ['a', 'b'],
+      8,
+    );
     compare.setOffset('b', { unit: 'frames', value: 10 });
     expect(compare.offsetSeconds('b')).toBeCloseTo(0.2, 9);
     expect(compare.offsetSeconds('a', 30)).toBe(0);

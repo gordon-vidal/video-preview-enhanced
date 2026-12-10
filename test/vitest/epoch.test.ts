@@ -6,7 +6,9 @@ import type { TimerClock } from '../../media/engine/types';
 /** The engine clock seam, on the global timers that vi.useFakeTimers() replaces. */
 const clock: TimerClock = {
   setTimer: (fn, ms) => setTimeout(fn, ms),
-  clearTimer: (id) => { clearTimeout(id as ReturnType<typeof setTimeout>); },
+  clearTimer: (id) => {
+    clearTimeout(id as ReturnType<typeof setTimeout>);
+  },
 };
 
 let tracker: EpochTracker;

@@ -7,12 +7,24 @@ type Lent = { active(): boolean; changed(): void };
 
 function make(view: Partial<InspectionView>) {
   let lent: Lent | null = null;
-  const state = signal<InspectionView>({ scopes: null, inspector: null, stats: false, xray: false, xrayAvailable: true, multi: false, ...view });
+  const state = signal<InspectionView>({
+    scopes: null,
+    inspector: null,
+    stats: false,
+    xray: false,
+    xrayAvailable: true,
+    multi: false,
+    ...view,
+  });
   const controls = { state } as unknown as InspectionControls;
   const tools = {
     scopesHost: { useExternal: () => undefined, adopt: () => null },
     xrayHost: { useExternal: () => undefined, adopt: () => () => undefined },
-    pixelHost: { useExternal: (o: Lent) => { lent = o; } },
+    pixelHost: {
+      useExternal: (o: Lent) => {
+        lent = o;
+      },
+    },
     pixelRead: () => null,
     pixelSize: () => null,
   } as unknown as InspectionToolHosts;

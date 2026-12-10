@@ -4,8 +4,9 @@ import type { AnswerStore } from './ffmpeg-prompt';
 
 /** The GPU test never runs by itself (docs/PRODUCT.md). */
 export const OFFER_KEY = 'videoPreviewEnhanced.gpuTestOffer';
-export const OFFER_TEXT = 'This video is playing slower than normal. '
-  + 'Test ffmpeg on this computer (about 20 seconds) to find the fastest way to play on your GPU?';
+export const OFFER_TEXT =
+  'This video is playing slower than normal. ' +
+  'Test ffmpeg on this computer (about 20 seconds) to find the fastest way to play on your GPU?';
 export const RUN = 'Run test';
 export const LATER = 'Not now';
 export const NEVER = "Don't Show Again";
@@ -53,7 +54,7 @@ export const isSlowEnough = (slowRun: number, ratio: number): boolean =>
   slowRun >= SLOW_SAMPLES || (slowRun >= 1 && ratio > 0 && ratio < HOPELESS);
 
 export function recordAnswer(offer: unknown, answer: NoticeAnswer<OfferActionId>, now: number): OfferRecord {
-  const before = offer && typeof offer === 'object' ? offer as OfferRecord : {};
+  const before = offer && typeof offer === 'object' ? (offer as OfferRecord) : {};
   const next: OfferRecord = { ...before, shownAt: now, answer: answer === 'closed' ? 'dismissed' : LABELS[answer] };
   return answer === 'never' ? { ...next, never: true } : next;
 }
@@ -70,7 +71,11 @@ export class GpuTestOffer<Tools> {
     let tools: Tools | null = null;
     let shown = false;
     return {
-      name: `[${session.name}] GPU test offer`, kind: 'gpuTest', key: 'gpuTest', priority: 'tip', reask: 'once',
+      name: `[${session.name}] GPU test offer`,
+      kind: 'gpuTest',
+      key: 'gpuTest',
+      priority: 'tip',
+      reask: 'once',
       eligible: () => {
         if (!shown) {
           if (!alive()) return 'tab closed';
@@ -89,7 +94,9 @@ export class GpuTestOffer<Tools> {
         shown = true;
         this.shownThisSession = true;
         const decoder = sample.native ? 'native ffmpeg' : 'built-in decoder';
-        this.deps.log(`[${session.name}] ${decoder} at ${sample.ratio.toFixed(2)}x (sample ${session.slowRun}), no GPU test yet: offering it`);
+        this.deps.log(
+          `[${session.name}] ${decoder} at ${sample.ratio.toFixed(2)}x (sample ${session.slowRun}), no GPU test yet: offering it`,
+        );
       },
       answered: async (answer, { stillApplies }) => {
         await this.deps.store.update(OFFER_KEY, recordAnswer(this.deps.store.get(OFFER_KEY), answer, this.now()));

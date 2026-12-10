@@ -32,7 +32,7 @@ export function nativeHeightFor(c: ViewerClip, size: TileBox, perTile: boolean):
   const tw = !size.actual && sw > 0 ? (sw / cols) * factor : Infinity;
   const th = !size.actual && sh > 0 ? (sh / rows) * factor : Infinity;
   const [w, h] = c.rotation % 180 !== 0 ? [th, tw] : [tw, th];
-  const height = Math.min(v.height, d.maxHeight > 0 ? d.maxHeight : Infinity, h, w * v.height / v.width);
+  const height = Math.min(v.height, d.maxHeight > 0 ? d.maxHeight : Infinity, h, (w * v.height) / v.width);
   return Math.max(2, Math.round(height));
 }
 
@@ -42,7 +42,10 @@ export interface BudgetOptions {
   readonly large?: boolean;
 }
 
-export function applyNativeBudget(entries: ReadonlyArray<{ clip: ViewerClip; height: number }>, opts: BudgetOptions = {}): Map<string, number> {
+export function applyNativeBudget(
+  entries: ReadonlyArray<{ clip: ViewerClip; height: number }>,
+  opts: BudgetOptions = {},
+): Map<string, number> {
   const out = new Map<string, number>();
   let bytes = 0;
   let rounding = 0;
@@ -52,7 +55,7 @@ export function applyNativeBudget(entries: ReadonlyArray<{ clip: ViewerClip; hei
     const v = clip.decision?.probed?.video;
     if (!v || !v.width || !v.height || !(height > 0)) continue;
     const fps = fpsOr(v.fps);
-    bytes += 1.5 * height * height * v.width / v.height * fps;
+    bytes += ((1.5 * height * height * v.width) / v.height) * fps;
     // ffmpeg rounds each width up to even: at 16 small tiles that adds up, so leave room for it.
     if (large) rounding += 0.75 * height * fps;
   }
@@ -62,7 +65,7 @@ export function applyNativeBudget(entries: ReadonlyArray<{ clip: ViewerClip; hei
   if (bytes <= budget - rounding) return out;
   const scale = Math.min(1, Math.sqrt(Math.max(0, budget - rounding) / bytes));
   for (const { clip, height } of entries) {
-    if (height > 0) out.set(clip.id, Math.max(2, Math.floor(height * scale / 2) * 2));
+    if (height > 0) out.set(clip.id, Math.max(2, Math.floor((height * scale) / 2) * 2));
   }
   return out;
 }

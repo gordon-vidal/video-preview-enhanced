@@ -25,7 +25,8 @@ const BOM = /^﻿/;
 
 export function decode(bytes: Uint8Array | ArrayBuffer): string {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder('utf-8').decode(b.subarray(3));
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf)
+    return new TextDecoder('utf-8').decode(b.subarray(3));
   if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b.subarray(2));
   if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b.subarray(2));
   // UTF-16 without a BOM: mostly-ASCII text has a zero in every other byte.
@@ -33,9 +34,12 @@ export function decode(bytes: Uint8Array | ArrayBuffer): string {
     let even = 0;
     let odd = 0;
     const n = Math.min(b.length & ~1, 4096);
-    for (let i = 0; i < n; i += 2) { if (b[i] === 0) even++; if (b[i + 1] === 0) odd++; }
-    if (odd > n / 2 * 0.4 && even < n / 2 * 0.05) return new TextDecoder('utf-16le').decode(b);
-    if (even > n / 2 * 0.4 && odd < n / 2 * 0.05) return new TextDecoder('utf-16be').decode(b);
+    for (let i = 0; i < n; i += 2) {
+      if (b[i] === 0) even++;
+      if (b[i + 1] === 0) odd++;
+    }
+    if (odd > (n / 2) * 0.4 && even < (n / 2) * 0.05) return new TextDecoder('utf-16le').decode(b);
+    if (even > (n / 2) * 0.4 && odd < (n / 2) * 0.05) return new TextDecoder('utf-16be').decode(b);
   }
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(b);
@@ -52,15 +56,23 @@ export function parseTime(s: string): number {
 }
 
 const ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '‎', rlm: '‏',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  lrm: '‎',
+  rlm: '‏',
 };
-const unescape = (s: string): string => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
-  if (e[0] === '#') {
-    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-    return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
-  }
-  return ENTITIES[e.toLowerCase()] ?? all;
-});
+const unescape = (s: string): string =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+    }
+    return ENTITIES[e.toLowerCase()] ?? all;
+  });
 
 function toLines(runs: readonly MutableRun[]): StyledRun[][] {
   const lines: StyledRun[][] = [[]];
@@ -76,8 +88,15 @@ function toLines(runs: readonly MutableRun[]): StyledRun[][] {
   return lines;
 }
 
-const textCue = (start: number, end: number, lines: StyledRun[][], an: number, pos: CuePosition | null, scale = 1,
-  layer = 0): TextCue => ({ kind: 'text', start, end, lines, an, pos, scale, layer });
+const textCue = (
+  start: number,
+  end: number,
+  lines: StyledRun[][],
+  an: number,
+  pos: CuePosition | null,
+  scale = 1,
+  layer = 0,
+): TextCue => ({ kind: 'text', start, end, lines, an, pos, scale, layer });
 
 function parseMarkup(text: string, anIn = 2): { runs: StyledRun[]; an: number } {
   let an = anIn;
@@ -88,7 +107,9 @@ function parseMarkup(text: string, anIn = 2): { runs: StyledRun[]; an: number } 
   const re = /<(\/?)([a-zA-Z][\w.-]*|\d+:[\d:.]+)([^<>]*)>|\{(\\[^{}]*)\}/g;
   let last = 0;
   let m: RegExpExecArray | null;
-  const push = (s: string): void => { if (s && !skipRt) runs.push({ text: unescape(s), ...st }); };
+  const push = (s: string): void => {
+    if (s && !skipRt) runs.push({ text: unescape(s), ...st });
+  };
   while ((m = re.exec(text))) {
     push(text.slice(last, m.index));
     last = re.lastIndex;
@@ -101,7 +122,10 @@ function parseMarkup(text: string, anIn = 2): { runs: StyledRun[]; an: number } 
     const tag = (m[2] ?? '').split('.')[0]?.toLowerCase() ?? '';
     if (tag === 'i' || tag === 'b' || tag === 'u' || tag === 's') st[tag] = !close;
     else if (tag === 'font') {
-      if (close) { colors.pop(); st.c = colors[colors.length - 1] ?? ''; } else {
+      if (close) {
+        colors.pop();
+        st.c = colors[colors.length - 1] ?? '';
+      } else {
         const c = /color\s*=\s*["']?\s*(#?[0-9a-z]+)/i.exec(m[3] ?? '');
         let col = c?.[1] ?? st.c;
         if (/^[0-9a-f]{6}$/i.test(col)) col = `#${col}`;
@@ -120,7 +144,9 @@ const normalise = (text: string): string => text.replace(BOM, '').replace(/\r\n?
 export function parseSrt(text: string): TextCue[] {
   const lines = normalise(text).split('\n');
   const timings: number[] = [];
-  lines.forEach((l, i) => { if (ARROW.test(l)) timings.push(i); });
+  lines.forEach((l, i) => {
+    if (ARROW.test(l)) timings.push(i);
+  });
   const cues: TextCue[] = [];
   timings.forEach((ti, k) => {
     const [a = '', b = ''] = (lines[ti] ?? '').split('-->');
@@ -167,7 +193,9 @@ function vttSettings(s: string): { an: number; pos: CuePosition | null } {
     const p = set['position'].split(',');
     x = parseFloat(p[0] ?? '') / 100;
     const pa = p[1];
-    if (pa === 'line-left') h = 0; else if (pa === 'line-right') h = 2; else if (pa === 'center') h = 1;
+    if (pa === 'line-left') h = 0;
+    else if (pa === 'line-right') h = 2;
+    else if (pa === 'center') h = 1;
   }
   let pos: CuePosition | null = null;
   if (y !== null || x !== null) {
@@ -225,12 +253,24 @@ const legacyAn = (a: number): number => {
   return a >= 9 ? 4 + h : a >= 5 ? 7 + h : 1 + h;
 };
 
-interface AssStyle extends Style { readonly an: number; readonly size: number }
-interface AssContext { readonly resX: number; readonly resY: number; readonly wrapStyle: number; readonly styles: Record<string, AssStyle> }
+interface AssStyle extends Style {
+  readonly an: number;
+  readonly size: number;
+}
+interface AssContext {
+  readonly resX: number;
+  readonly resY: number;
+  readonly wrapStyle: number;
+  readonly styles: Record<string, AssStyle>;
+}
 
 const NO_STYLE: AssStyle = { i: false, b: false, u: false, s: false, c: '', an: 2, size: 0 };
 
-function parseAssText(text: string, style: AssStyle, ctx: AssContext): { lines: StyledRun[][]; an: number; pos: CuePosition | null } {
+function parseAssText(
+  text: string,
+  style: AssStyle,
+  ctx: AssContext,
+): { lines: StyledRun[][]; an: number; pos: CuePosition | null } {
   const base: Style = { i: style.i, b: style.b, u: style.u, s: style.s, c: style.c };
   let st: Style = { ...base };
   let an = style.an || 2;
@@ -242,7 +282,10 @@ function parseAssText(text: string, style: AssStyle, ctx: AssContext): { lines: 
   let m: RegExpExecArray | null;
   const push = (raw: string): void => {
     if (!raw || drawing) return;
-    const s = raw.replace(/\\N/g, '\n').replace(/\\n/g, ctx.wrapStyle === 2 ? '\n' : ' ').replace(/\\h/g, ' ');
+    const s = raw
+      .replace(/\\N/g, '\n')
+      .replace(/\\n/g, ctx.wrapStyle === 2 ? '\n' : ' ')
+      .replace(/\\h/g, ' ');
     runs.push({ text: s, ...st });
   };
   while ((m = re.exec(text))) {
@@ -257,25 +300,54 @@ function parseAssText(text: string, style: AssStyle, ctx: AssContext): { lines: 
       const arg = (t[2] ?? '').trim();
       const on = (v: string): boolean | null => (v === '' ? null : Number(v) !== 0);
       switch (name) {
-        case 'i': case 'u': case 's': { const v = on(arg); st[name] = v === null ? base[name] : v; break; }
-        case 'b': { if (arg === '') st.b = base.b; else { const n = Number(arg); st.b = n === 1 || n >= 600; } break; }
-        case 'c': case '1c': st.c = arg ? assColor(arg) || st.c : base.c; break;
+        case 'i':
+        case 'u':
+        case 's': {
+          const v = on(arg);
+          st[name] = v === null ? base[name] : v;
+          break;
+        }
+        case 'b': {
+          if (arg === '') st.b = base.b;
+          else {
+            const n = Number(arg);
+            st.b = n === 1 || n >= 600;
+          }
+          break;
+        }
+        case 'c':
+        case '1c':
+          st.c = arg ? assColor(arg) || st.c : base.c;
+          break;
         case 'r': {
           const s2 = (arg && ctx.styles[arg.toLowerCase()]) || style;
           st = { i: s2.i, b: s2.b, u: s2.u, s: s2.s, c: s2.c };
           break;
         }
-        case 'an': { const n = Number(arg); if (n >= 1 && n <= 9) an = n; break; }
-        case 'a': { const n = Number(arg); if (n >= 1 && n <= 11) an = legacyAn(n); break; }
-        case 'pos': case 'move': {
+        case 'an': {
+          const n = Number(arg);
+          if (n >= 1 && n <= 9) an = n;
+          break;
+        }
+        case 'a': {
+          const n = Number(arg);
+          if (n >= 1 && n <= 11) an = legacyAn(n);
+          break;
+        }
+        case 'pos':
+        case 'move': {
           const p = arg.replace(/[()]/g, '').split(',').map(Number);
           const px = p[0];
           const py = p[1];
-          if (px !== undefined && py !== undefined && Number.isFinite(px) && Number.isFinite(py)) pos = { x: px / ctx.resX, y: py / ctx.resY };
+          if (px !== undefined && py !== undefined && Number.isFinite(px) && Number.isFinite(py))
+            pos = { x: px / ctx.resX, y: py / ctx.resY };
           break;
         }
-        case 'p': drawing = Number(arg) > 0; break;
-        default: break;
+        case 'p':
+          drawing = Number(arg) > 0;
+          break;
+        default:
+          break;
       }
     }
   }
@@ -296,9 +368,31 @@ function splitFields(line: string, n: number): string[] {
   return out;
 }
 
-const STYLE_FORMAT = ['name', 'fontname', 'fontsize', 'primarycolour', 'secondarycolour', 'outlinecolour', 'backcolour', 'bold',
-  'italic', 'underline', 'strikeout', 'scalex', 'scaley', 'spacing', 'angle', 'borderstyle', 'outline', 'shadow', 'alignment',
-  'marginl', 'marginr', 'marginv', 'encoding'];
+const STYLE_FORMAT = [
+  'name',
+  'fontname',
+  'fontsize',
+  'primarycolour',
+  'secondarycolour',
+  'outlinecolour',
+  'backcolour',
+  'bold',
+  'italic',
+  'underline',
+  'strikeout',
+  'scalex',
+  'scaley',
+  'spacing',
+  'angle',
+  'borderstyle',
+  'outline',
+  'shadow',
+  'alignment',
+  'marginl',
+  'marginr',
+  'marginv',
+  'encoding',
+];
 const EVENT_FORMAT = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
 
 export function parseAss(text: string): TextCue[] {
@@ -314,7 +408,11 @@ export function parseAss(text: string): TextCue[] {
     const line = raw.trim();
     if (!line || line[0] === ';') continue;
     const sec = /^\[(.+)\]$/.exec(line);
-    if (sec) { section = (sec[1] ?? '').toLowerCase(); if (section === 'v4 styles') legacy = true; continue; }
+    if (sec) {
+      section = (sec[1] ?? '').toLowerCase();
+      if (section === 'v4 styles') legacy = true;
+      continue;
+    }
     const k = line.indexOf(':');
     if (k < 0) continue;
     const key = line.slice(0, k).trim().toLowerCase();
@@ -332,21 +430,34 @@ export function parseAss(text: string): TextCue[] {
   if (/v4\.00$/i.test(scriptType) && !/\+/.test(scriptType)) legacy = true;
   let resX = Number(info['playresx']) || 0;
   let resY = Number(info['playresy']) || 0;
-  if (!resX && !resY) { resX = 384; resY = 288; } else if (!resY) resY = resX === 1280 ? 1024 : resX * 3 / 4;
-  else if (!resX) resX = resY === 1024 ? 1280 : resY * 4 / 3;
+  if (!resX && !resY) {
+    resX = 384;
+    resY = 288;
+  } else if (!resY) resY = resX === 1280 ? 1024 : (resX * 3) / 4;
+  else if (!resX) resX = resY === 1024 ? 1280 : (resY * 4) / 3;
   const styles: Record<string, AssStyle> = {};
   const ctx: AssContext = { resX, resY, wrapStyle: Number(info['wrapstyle']) || 0, styles };
 
   const sf = styleFormat ?? STYLE_FORMAT;
   for (const r of rawStyles) {
     const f = splitFields(r, sf.length);
-    const get = (n: string): string => { const i = sf.indexOf(n); return i >= 0 ? (f[i] ?? '').trim() : ''; };
-    const flag = (n: string): boolean => { const v = Number(get(n)); return v !== 0 && Number.isFinite(v); };
+    const get = (n: string): string => {
+      const i = sf.indexOf(n);
+      return i >= 0 ? (f[i] ?? '').trim() : '';
+    };
+    const flag = (n: string): boolean => {
+      const v = Number(get(n));
+      return v !== 0 && Number.isFinite(v);
+    };
     const al = Number(get('alignment')) || 2;
     const c = assColor(get('primarycolour'));
     styles[get('name').toLowerCase()] = {
-      i: flag('italic'), b: flag('bold'), u: flag('underline'), s: flag('strikeout'),
-      c: c === '#ffffff' ? '' : c, an: legacy ? legacyAn(al) : (al >= 1 && al <= 9 ? al : 2),
+      i: flag('italic'),
+      b: flag('bold'),
+      u: flag('underline'),
+      s: flag('strikeout'),
+      c: c === '#ffffff' ? '' : c,
+      an: legacy ? legacyAn(al) : al >= 1 && al <= 9 ? al : 2,
       size: Number(get('fontsize')) || 0,
     };
   }
@@ -359,12 +470,15 @@ export function parseAss(text: string): TextCue[] {
   const cues: TextCue[] = [];
   for (const e of events) {
     const f = splitFields(e, ef.length);
-    const get = (n: string): string => { const i = ef.indexOf(n); return i >= 0 ? f[i] ?? '' : ''; };
+    const get = (n: string): string => {
+      const i = ef.indexOf(n);
+      return i >= 0 ? (f[i] ?? '') : '';
+    };
     const start = parseTime(get('start'));
     const end = parseTime(get('end'));
     if (!(end > start)) continue;
     const style = styles[get('style').trim().replace(/^\*/, '').toLowerCase()] ?? def ?? NO_STYLE;
-    const p = parseAssText(ti >= 0 ? f[ti] ?? '' : '', style, ctx);
+    const p = parseAssText(ti >= 0 ? (f[ti] ?? '') : '', style, ctx);
     if (!p.lines.length) continue;
     const scale = ref && style.size ? Math.max(0.5, Math.min(2.5, style.size / ref)) : 1;
     cues.push(textCue(start, end, p.lines, p.an, p.pos, scale, Number(get('layer')) || 0));
@@ -384,15 +498,22 @@ export function embeddedCue(c: EmbeddedTextPacket): TextCue | null {
   if (typeof c.ass === 'string' && c.ass) {
     let s = c.ass.replace(/\r?\n$/, '');
     let n = 9;
-    if (/^Dialogue:\s*/i.test(s)) { s = s.replace(/^Dialogue:\s*/i, ''); n = 10; }
+    if (/^Dialogue:\s*/i.test(s)) {
+      s = s.replace(/^Dialogue:\s*/i, '');
+      n = 10;
+    }
     const f = splitFields(s, n);
-    const body = f.length === n ? f[n - 1] ?? '' : s;
+    const body = f.length === n ? (f[n - 1] ?? '') : s;
     const p = parseAssText(body, NO_STYLE, EMBEDDED_CTX);
     lines = p.lines;
     // Without the track's PlayRes, \pos can't be placed; the alignment stays.
     an = p.an;
   } else {
-    const parsed = parseMarkup(String(c.text ?? '').replace(/\r\n?/g, '\n').replace(/\\N/g, '\n'));
+    const parsed = parseMarkup(
+      String(c.text ?? '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\\N/g, '\n'),
+    );
     lines = toLines(parsed.runs);
     an = parsed.an;
   }

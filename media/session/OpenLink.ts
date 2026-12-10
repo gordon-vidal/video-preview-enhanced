@@ -20,7 +20,8 @@ export function gotoLinkOf(goto: unknown): OpenLink | null {
   if (goto['frame'] !== undefined && goto['frame'] !== null && Number.isInteger(frame) && frame >= 1) {
     return { kind: 'frame', frame: frame - 1, ...withMode };
   }
-  if (goto['t'] !== undefined && goto['t'] !== null && Number.isFinite(t) && t >= 0) return { kind: 'time', seconds: t, ...withMode };
+  if (goto['t'] !== undefined && goto['t'] !== null && Number.isFinite(t) && t >= 0)
+    return { kind: 'time', seconds: t, ...withMode };
   return mode !== undefined ? { kind: 'layout', mode } : null;
 }
 
@@ -32,7 +33,11 @@ function fragmentLinkOf(hash: string | null | undefined): OpenLink | null {
     if (eq < 0) continue;
     const key = part.slice(0, eq).trim().toLowerCase();
     let val = part.slice(eq + 1);
-    try { val = decodeURIComponent(val); } catch { /* keep the raw text */ }
+    try {
+      val = decodeURIComponent(val);
+    } catch {
+      /* keep the raw text */
+    }
     if (key === 't') {
       const t = parseClock(val.replace(/s$/, ''));
       if (Number.isFinite(t) && t >= 0) return { kind: 'time', seconds: t };

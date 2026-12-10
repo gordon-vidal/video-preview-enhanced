@@ -32,7 +32,9 @@ export class SubtitleRouter {
       // The decoder serializes track changes: its reported selection can lag a queued request.
       const request = { id: want };
       this.requests.set(p, request);
-      const finish = () => { if (this.requests.get(p) === request) this.requests.delete(p); };
+      const finish = () => {
+        if (this.requests.get(p) === request) this.requests.delete(p);
+      };
       try {
         Promise.resolve(p.selectSub(want)).catch(this.trackErr('selectSub')).finally(finish);
       } catch (err) {
@@ -52,7 +54,10 @@ export class SubtitleRouter {
     const s = this.session();
     if (this.scope.disposed || !s || !s.onEmbeddedCue(id, c) || this.renderQueued) return;
     this.renderQueued = true;
-    queueMicrotask(() => { this.renderQueued = false; this.render(); });
+    queueMicrotask(() => {
+      this.renderQueued = false;
+      this.render();
+    });
   }
 
   private session(): SubtitleParts | null {
@@ -61,10 +66,16 @@ export class SubtitleRouter {
   }
 
   private tracksOf(p: PageDecoder | undefined) {
-    try { return p && typeof p.tracks === 'function' ? p.tracks() || null : null; } catch { return null; }
+    try {
+      return p && typeof p.tracks === 'function' ? p.tracks() || null : null;
+    } catch {
+      return null;
+    }
   }
 
   private trackErr(what: string): (err: unknown) => void {
-    return (err) => { if (!isRec(err) || !err['disposed']) this.scope.log(`${what} failed: ${messageOf(err)}`); };
+    return (err) => {
+      if (!isRec(err) || !err['disposed']) this.scope.log(`${what} failed: ${messageOf(err)}`);
+    };
   }
 }

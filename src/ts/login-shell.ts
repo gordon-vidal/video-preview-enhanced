@@ -24,11 +24,13 @@ const POSIX_LOOKUP = `unalias ffmpeg ffprobe 2>/dev/null; unset -f ffmpeg ffprob
 function commandFor(shell: string): ShellCommand | null {
   // An interactive login bash or zsh also reads ~/.bashrc / ~/.zshrc, where PATH is often extended.
   if (shell === 'bash' || shell === 'zsh') return { flags: ['-ilc'], lookup: POSIX_LOOKUP };
-  if (['sh', 'dash', 'ash', 'ksh', 'ksh93', 'mksh', 'yash'].includes(shell)) return { flags: ['-lc'], lookup: POSIX_LOOKUP };
+  if (['sh', 'dash', 'ash', 'ksh', 'ksh93', 'mksh', 'yash'].includes(shell))
+    return { flags: ['-lc'], lookup: POSIX_LOOKUP };
   // fish reads config.fish in every shell; its `command -v` only reports files.
   if (shell === 'fish') return { flags: ['-l', '-c'], lookup: `echo ${MARK}; command -v ffmpeg; command -v ffprobe` };
   // csh and tcsh take -l only as their sole flag; a plain -c still reads ~/.cshrc / ~/.tcshrc.
-  if (shell === 'csh' || shell === 'tcsh') return { flags: ['-c'], lookup: `unalias ffmpeg; unalias ffprobe; echo ${MARK}; which ffmpeg; which ffprobe` };
+  if (shell === 'csh' || shell === 'tcsh')
+    return { flags: ['-c'], lookup: `unalias ffmpeg; unalias ffprobe; echo ${MARK}; which ffmpeg; which ffprobe` };
   return null;
 }
 
@@ -48,7 +50,12 @@ export class LoginShellLookup {
     const name = posix.basename(shell);
     const command = commandFor(name);
     if (!command) return { kind: 'none', reason: `unsupported shell ${name} (${shell})` };
-    const r = await this.runner.run({ command: shell, args: [...command.flags, command.lookup], timeoutMs: this.timeoutMs, signal });
+    const r = await this.runner.run({
+      command: shell,
+      args: [...command.flags, command.lookup],
+      timeoutMs: this.timeoutMs,
+      signal,
+    });
     if (r.kind === 'aborted') return { kind: 'none', reason: 'stopped' };
     if (r.kind === 'timedOut') return { kind: 'none', reason: `${shell}: no answer within ${this.timeoutMs / 1000} s` };
     if (r.kind === 'spawnFailed') return { kind: 'none', reason: `${shell}: did not start (${r.error.message})` };
@@ -64,6 +71,9 @@ export class LoginShellLookup {
     if (ffmpeg && ffprobe) return { kind: 'found', pair: { ffmpeg, ffprobe } };
     const missing = [ffmpeg ? '' : 'ffmpeg', ffprobe ? '' : 'ffprobe'].filter((x) => x).join(' or ');
     const other = after.find((l) => !posix.isAbsolute(l));
-    return { kind: 'none', reason: `${shell}: no ${missing} on its PATH${other ? ` (it printed "${other.slice(0, 80)}")` : ''}` };
+    return {
+      kind: 'none',
+      reason: `${shell}: no ${missing} on its PATH${other ? ` (it printed "${other.slice(0, 80)}")` : ''}`,
+    };
   }
 }

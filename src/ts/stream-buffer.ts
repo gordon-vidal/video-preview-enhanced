@@ -123,7 +123,13 @@ export class SeekHistoryBuffer {
   tsInUnit = false;
   tsChunks: Buffer[] = [];
 
-  constructor({ fps = 0, hasAudio, audioEncoder = null, remote = false, cacheBytes = (remote ? 32 : 12) * 1024 ** 2 }: SeekHistoryOptions) {
+  constructor({
+    fps = 0,
+    hasAudio,
+    audioEncoder = null,
+    remote = false,
+    cacheBytes = (remote ? 32 : 12) * 1024 ** 2,
+  }: SeekHistoryOptions) {
     this.remote = remote;
     this.fps = fps;
     this.hasAudio = hasAudio;
@@ -180,11 +186,11 @@ export class SeekHistoryBuffer {
 
   archive(videoEnded: boolean, audioEnded: boolean): void {
     const audio = this.hasAudio && this.wantsAudio;
-    if (!this.configuration || !this.vAll.some((p) => p.key)
-      || (audio && !this.aStore.length)) return;
+    if (!this.configuration || !this.vAll.some((p) => p.key) || (audio && !this.aStore.length)) return;
     const head = this.ogg?.head;
-    const bytes = this.vAll.reduce((n, p) => n + p.data.byteLength, head?.byteLength ?? 0)
-      + this.aStore.reduce((n, p) => n + p.b.byteLength, 0);
+    const bytes =
+      this.vAll.reduce((n, p) => n + p.data.byteLength, head?.byteLength ?? 0) +
+      this.aStore.reduce((n, p) => n + p.b.byteLength, 0);
     if (bytes > this.cacheBytes) return;
     const { base, vBase, frameIndex, vAll, aStore, aEnd } = this;
     this.regions.push({ base, vBase, frameIndex, vAll, aStore, aEnd, head, videoEnded, audioEnded, bytes, audio });
@@ -207,7 +213,11 @@ export class SeekHistoryBuffer {
       const sample = Math.round((t - base) * AUDIO_RATE);
       const firstSample = aStore[0]?.s ?? Infinity;
       // A region kept while the tile was muted has no sound to play from.
-      if (!packet || (this.hasAudio && this.wantsAudio && (!region.audio || sample < 0 || sample < firstSample || sample >= aEnd))) continue;
+      if (
+        !packet ||
+        (this.hasAudio && this.wantsAudio && (!region.audio || sample < 0 || sample < firstSample || sample >= aEnd))
+      )
+        continue;
       this.regions.splice(i, 1);
       this.regionBytes -= region.bytes;
       this.archive(videoEnded, audioEnded);
@@ -235,7 +245,10 @@ export class SeekHistoryBuffer {
   split(final?: boolean): void {
     const buf = this.pending;
     let start = buf.indexOf(AUD);
-    if (start < 0) { if (final) this.pending = Buffer.alloc(0); return; }
+    if (start < 0) {
+      if (final) this.pending = Buffer.alloc(0);
+      return;
+    }
     start = start > 0 && buf[start - 1] === 0 ? start - 1 : start;
     for (;;) {
       let next = buf.indexOf(AUD, start + 4);
@@ -255,7 +268,10 @@ export class SeekHistoryBuffer {
     const at = (i: number): number => buf[i] ?? 0;
     let off = 0;
     while (off + 188 <= buf.length) {
-      if (at(off) !== 0x47) { off++; continue; }
+      if (at(off) !== 0x47) {
+        off++;
+        continue;
+      }
       const pusi = (at(off + 1) & 0x40) !== 0;
       const pid = ((at(off + 1) & 0x1f) << 8) | at(off + 2);
       const afc = (at(off + 3) >> 4) & 3;
@@ -263,7 +279,14 @@ export class SeekHistoryBuffer {
         let p = off + 4;
         if ((afc & 2) !== 0) p += 1 + at(p);
         if (p < off + 188) {
-          if (pusi && p + 9 <= off + 188 && at(p) === 0 && at(p + 1) === 0 && at(p + 2) === 1 && (at(p + 3) & 0xf0) === 0xe0) {
+          if (
+            pusi &&
+            p + 9 <= off + 188 &&
+            at(p) === 0 &&
+            at(p + 1) === 0 &&
+            at(p + 2) === 1 &&
+            (at(p + 3) & 0xf0) === 0xe0
+          ) {
             if (this.tsVideoPid < 0) this.tsVideoPid = pid;
             if (pid === this.tsVideoPid) {
               this.flushTsUnit();
@@ -272,7 +295,8 @@ export class SeekHistoryBuffer {
               let pts = NaN;
               if (flags >= 2 && p + 14 <= off + 188) {
                 const hi = (at(p + 9) >> 1) & 7;
-                const lo = ((at(p + 10) << 22) | ((at(p + 11) >> 1) << 15) | (at(p + 12) << 7) | (at(p + 13) >> 1)) >>> 0;
+                const lo =
+                  ((at(p + 10) << 22) | ((at(p + 11) >> 1) << 15) | (at(p + 12) << 7) | (at(p + 13) >> 1)) >>> 0;
                 pts = (hi * 2 ** 30 + lo) / 90000;
               }
               this.tsPts = pts;
@@ -306,12 +330,21 @@ export class SeekHistoryBuffer {
   pushPacket(data: Buffer, pts?: number): void {
     let key = false;
     for (let i = data.indexOf(AUD_PREFIX); i >= 0 && i + 3 < data.length; i = data.indexOf(AUD_PREFIX, i + 3)) {
-      if (((data[i + 3] ?? 0) & 0x1f) === 5) { key = true; break; }
+      if (((data[i + 3] ?? 0) & 0x1f) === 5) {
+        key = true;
+        break;
+      }
     }
     const t = pts !== undefined && Number.isFinite(pts) ? pts : this.vBase + this.frameIndex / this.fps;
     this.frameIndex++;
-    this.vAll.push({ kind: 'packet', t, key, idr: key, data: new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length)),
-      enc: this.enc });
+    this.vAll.push({
+      kind: 'packet',
+      t,
+      key,
+      idr: key,
+      data: new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length)),
+      enc: this.enc,
+    });
   }
 
   /** @returns whether enough audio is queued to pause the reader. */
@@ -347,9 +380,17 @@ export class SeekHistoryBuffer {
       const firstPacket = packets[0];
       if (!firstPacket) return [];
       this.aNext = batchHi;
-      return [{ kind: 'opus', t: this.base + from / AUDIO_RATE, sampleRate: AUDIO_RATE,
-        head: first.head || this.ogg?.head, packets: packets.map((p) => new Uint8Array(p.b)),
-        skip: from - firstPacket.s, samples: batchN }];
+      return [
+        {
+          kind: 'opus',
+          t: this.base + from / AUDIO_RATE,
+          sampleRate: AUDIO_RATE,
+          head: first.head || this.ogg?.head,
+          packets: packets.map((p) => new Uint8Array(p.b)),
+          skip: from - firstPacket.s,
+          samples: batchN,
+        },
+      ];
     }
     const data = new Uint8Array(n * 4);
     for (const c of this.aStore) {
@@ -391,7 +432,9 @@ export class SeekHistoryBuffer {
     }
     const oldest = this.vAll[0];
     const keepFrom = oldest ? Math.round((oldest.t - this.base) * AUDIO_RATE) : this.aNext;
-    const sMin = Math.max(Math.min(keepFrom, this.aNext), this.aNext - HISTORY_MAX_S * AUDIO_RATE) - (this.audioEncoder ? 4800 : 0);
+    const sMin =
+      Math.max(Math.min(keepFrom, this.aNext), this.aNext - HISTORY_MAX_S * AUDIO_RATE) -
+      (this.audioEncoder ? 4800 : 0);
     while (this.aStore[0] && audioEnd(this.aStore[0]) <= sMin) this.aStore.shift();
   }
 

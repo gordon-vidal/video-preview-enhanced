@@ -5,8 +5,11 @@ export type Cancel = () => void;
 export interface LifetimeSignal {
   readonly aborted: boolean;
   // Loosely typed options: a tighter type makes the DOM's AbortSignal unassignable (the check recurses through it).
-  addEventListener(type: 'abort', listener: () => void,
-    options?: boolean | { readonly once?: boolean; readonly signal?: unknown }): void;
+  addEventListener(
+    type: 'abort',
+    listener: () => void,
+    options?: boolean | { readonly once?: boolean; readonly signal?: unknown },
+  ): void;
   removeEventListener(type: 'abort', listener: () => void): void;
 }
 
@@ -42,8 +45,12 @@ export interface ILifetime {
   readonly signal: LifetimeSignal;
   readonly ended: boolean;
   /** Bound until the lifetime ends (or the returned cancel); a `signal` in the options ends it too. */
-  listen<Listener>(target: ListenTarget<Listener>, type: string, listener: Listener,
-    options?: boolean | ListenOptions): Cancel;
+  listen<Listener>(
+    target: ListenTarget<Listener>,
+    type: string,
+    listener: Listener,
+    options?: boolean | ListenOptions,
+  ): Cancel;
   timeout(callback: () => void, ms: number): Cancel;
   interval(callback: () => void, ms: number): Cancel;
   raf(callback: (now: number) => void): Cancel;
@@ -74,7 +81,10 @@ const FRAME_MS = 1000 / 60;
 class Entry {
   private done = false;
 
-  constructor(private readonly owner: Set<Entry>, private readonly cleanup: () => void) {}
+  constructor(
+    private readonly owner: Set<Entry>,
+    private readonly cleanup: () => void,
+  ) {}
 
   get live(): boolean {
     return !this.done;
@@ -124,9 +134,13 @@ export class Lifetime implements ILifetime {
     return this.isEnded;
   }
 
-  listen<Listener>(target: ListenTarget<Listener>, type: string, listener: Listener,
-    options?: boolean | ListenOptions): Cancel {
-    const base: ListenOptions = typeof options === 'boolean' ? { capture: options } : options ?? {};
+  listen<Listener>(
+    target: ListenTarget<Listener>,
+    type: string,
+    listener: Listener,
+    options?: boolean | ListenOptions,
+  ): Cancel {
+    const base: ListenOptions = typeof options === 'boolean' ? { capture: options } : (options ?? {});
     const outer = base.signal;
     if (this.isEnded || outer?.aborted) return NOOP;
     const scope = outer ? this.child() : this;
@@ -141,8 +155,12 @@ export class Lifetime implements ILifetime {
 
   timeout(callback: () => void, ms: number): Cancel {
     const { scheduler } = this;
-    return this.schedule((fire) => scheduler.setTimeout(fire, ms), (handle) => scheduler.clearTimeout(handle),
-      callback, true);
+    return this.schedule(
+      (fire) => scheduler.setTimeout(fire, ms),
+      (handle) => scheduler.clearTimeout(handle),
+      callback,
+      true,
+    );
   }
 
   interval(callback: () => void, ms: number): Cancel {
@@ -150,7 +168,12 @@ export class Lifetime implements ILifetime {
     if (scheduler.setInterval && scheduler.clearInterval) {
       const set = scheduler.setInterval.bind(scheduler);
       const clear = scheduler.clearInterval.bind(scheduler);
-      return this.schedule((fire) => set(fire, ms), (handle) => clear(handle), callback, false);
+      return this.schedule(
+        (fire) => set(fire, ms),
+        (handle) => clear(handle),
+        callback,
+        false,
+      );
     }
     let cancel: Cancel = NOOP;
     const tick = (): void => {
@@ -167,8 +190,16 @@ export class Lifetime implements ILifetime {
       const request = scheduler.requestAnimationFrame.bind(scheduler);
       const cancel = scheduler.cancelAnimationFrame.bind(scheduler);
       let now = 0;
-      return this.schedule((fire) => request((at) => { now = at; fire(); }), (handle) => cancel(handle),
-        () => callback(now), true);
+      return this.schedule(
+        (fire) =>
+          request((at) => {
+            now = at;
+            fire();
+          }),
+        (handle) => cancel(handle),
+        () => callback(now),
+        true,
+      );
     }
     return this.timeout(() => callback(platform.performance ? platform.performance.now() : Date.now()), FRAME_MS);
   }
@@ -180,14 +211,17 @@ export class Lifetime implements ILifetime {
     }
     return new Promise<Guarded<T>>((resolve, reject) => {
       const off = this.onEnd(() => resolve(DROPPED));
-      Promise.resolve(promise).then((value) => {
-        off();
-        resolve(this.isEnded ? DROPPED : { dropped: false, value });
-      }, (error: unknown) => {
-        off();
-        if (this.isEnded) resolve(DROPPED);
-        else reject(error);
-      });
+      Promise.resolve(promise).then(
+        (value) => {
+          off();
+          resolve(this.isEnded ? DROPPED : { dropped: false, value });
+        },
+        (error: unknown) => {
+          off();
+          if (this.isEnded) resolve(DROPPED);
+          else reject(error);
+        },
+      );
     });
   }
 
@@ -212,7 +246,11 @@ export class Lifetime implements ILifetime {
     this.isEnded = true;
     const errors: unknown[] = [];
     const attempt = (step: () => void): void => {
-      try { step(); } catch (error) { errors.push(error); }
+      try {
+        step();
+      } catch (error) {
+        errors.push(error);
+      }
     };
     const { controller } = this;
     if (controller) attempt(() => controller.abort());
@@ -226,12 +264,18 @@ export class Lifetime implements ILifetime {
     this.end();
   }
 
-  private schedule(start: (fire: () => void) => unknown, stop: (handle: unknown) => void, callback: () => void,
-    once: boolean): Cancel {
+  private schedule(
+    start: (fire: () => void) => unknown,
+    stop: (handle: unknown) => void,
+    callback: () => void,
+    once: boolean,
+  ): Cancel {
     if (this.isEnded) return NOOP;
     let handle: unknown = null;
     let started = false;
-    const entry = new Entry(this.entries, () => { if (started) stop(handle); });
+    const entry = new Entry(this.entries, () => {
+      if (started) stop(handle);
+    });
     this.entries.add(entry);
     const fire = (): void => {
       if (!entry.live) return;

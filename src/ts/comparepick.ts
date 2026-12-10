@@ -33,8 +33,12 @@ export function fileOfKey(key: unknown): number {
 }
 
 let pickHook: PickHook | null = null;
-export function setPickHook(fn: PickHook | null): void { pickHook = typeof fn === 'function' ? fn : null; }
-export function getPickHook(): PickHook | null { return pickHook; }
+export function setPickHook(fn: PickHook | null): void {
+  pickHook = typeof fn === 'function' ? fn : null;
+}
+export function getPickHook(): PickHook | null {
+  return pickHook;
+}
 
 export function pushRecent(recent: readonly string[] | null | undefined, uri: string): string[] {
   return [uri, ...(recent || []).filter((u) => u !== uri)].slice(0, RECENT_MAX);
@@ -48,17 +52,34 @@ export interface PickRowsInput {
 }
 
 export function pickRows({ current, folder, workspace, recent = [] }: PickRowsInput): PickRow[] {
-  const rank = (u: string): number => { const i = recent.indexOf(u); return i < 0 ? Infinity : i; };
+  const rank = (u: string): number => {
+    const i = recent.indexOf(u);
+    return i < 0 ? Infinity : i;
+  };
   const nameOf = (u: string): string => decodeURIComponent(u.slice(u.lastIndexOf('/') + 1));
-  const order = (list: readonly string[]): string[] => [...new Set(list)].filter((u) => u !== current && VIDEO_EXT.test(nameOf(u)))
-    .sort((a, b) => rank(a) - rank(b) || coll.compare(nameOf(a), nameOf(b)) || (a < b ? -1 : a > b ? 1 : 0));
+  const order = (list: readonly string[]): string[] =>
+    [...new Set(list)]
+      .filter((u) => u !== current && VIDEO_EXT.test(nameOf(u)))
+      .sort((a, b) => rank(a) - rank(b) || coll.compare(nameOf(a), nameOf(b)) || (a < b ? -1 : a > b ? 1 : 0));
   const inFolder = order(folder);
   const taken = new Set(inFolder);
   const rest = order(workspace).filter((u) => !taken.has(u));
   const rows: PickRow[] = [];
-  if (inFolder.length) rows.push({ kind: 'sep', label: 'Same folder' }, ...inFolder.map((uri): PickRow => ({ kind: 'file', label: nameOf(uri), uri })));
-  if (rest.length) rows.push({ kind: 'sep', label: 'Workspace' }, ...rest.map((uri): PickRow => ({ kind: 'file', label: nameOf(uri), uri })));
-  rows.push({ kind: 'sep', label: '' }, { kind: 'explorer', label: 'Click videos in the Explorer…' }, { kind: 'browse', label: 'Browse…' });
+  if (inFolder.length)
+    rows.push(
+      { kind: 'sep', label: 'Same folder' },
+      ...inFolder.map((uri): PickRow => ({ kind: 'file', label: nameOf(uri), uri })),
+    );
+  if (rest.length)
+    rows.push(
+      { kind: 'sep', label: 'Workspace' },
+      ...rest.map((uri): PickRow => ({ kind: 'file', label: nameOf(uri), uri })),
+    );
+  rows.push(
+    { kind: 'sep', label: '' },
+    { kind: 'explorer', label: 'Click videos in the Explorer…' },
+    { kind: 'browse', label: 'Browse…' },
+  );
   return rows;
 }
 
@@ -71,18 +92,22 @@ export function droppedVideos(values: readonly unknown[] | null | undefined): st
       try {
         const parsed: unknown = JSON.parse(v);
         parts = Array.isArray(parsed) ? parsed : [];
-      } catch { parts = []; }
+      } catch {
+        parts = [];
+      }
     } else parts = v.split(/\r?\n/);
     for (const p of parts) {
-      if (typeof p === 'string' && p.trim() && !p.startsWith('#') && VIDEO_EXT.test(p.split(/[?#]/)[0] ?? '')) out.push(p.trim());
+      if (typeof p === 'string' && p.trim() && !p.startsWith('#') && VIDEO_EXT.test(p.split(/[?#]/)[0] ?? ''))
+        out.push(p.trim());
     }
   }
   return [...new Set(out)];
 }
 
 export function folderVideos(names: readonly string[]): string[] {
-  return [...new Set(names.filter((n) => VIDEO_EXT.test(n)))]
-    .sort((a, b) => coll.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
+  return [...new Set(names.filter((n) => VIDEO_EXT.test(n)))].sort(
+    (a, b) => coll.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0),
+  );
 }
 
 export interface CollectFolderOptions<T> {
@@ -121,7 +146,11 @@ export async function collectFolderVideos<T>(
   const seenFiles = new Set<string>();
   const canonical = async (uri: T): Promise<string> => {
     if (realPath) {
-      try { return 'real:' + await realPath(uri); } catch (e) { if (log) log(`realpath ${keyOf(uri)}: ${messageOf(e)}`); }
+      try {
+        return 'real:' + (await realPath(uri));
+      } catch (e) {
+        if (log) log(`realpath ${keyOf(uri)}: ${messageOf(e)}`);
+      }
     }
     return 'uri:' + keyOf(uri);
   };
@@ -136,20 +165,31 @@ export async function collectFolderVideos<T>(
       seenDirs.add(id);
       visited++;
       let entries: readonly (readonly [string, number])[] | undefined;
-      try { entries = await readDirectory(folder); } catch (e) {
+      try {
+        entries = await readDirectory(folder);
+      } catch (e) {
         if (log) log(`readDirectory ${keyOf(folder)}: ${messageOf(e)}`);
         continue;
       }
       const fileNames: string[] = [];
       const subDirs: string[] = [];
       for (const [name, type] of entries || []) {
-        if (type & dir) { subDirs.push(name); continue; }
-        if (!(type === 0 || (type & symlink))) { fileNames.push(name); continue; }
-        if (VIDEO_EXT.test(name)) { fileNames.push(name); continue; }
+        if (type & dir) {
+          subDirs.push(name);
+          continue;
+        }
+        if (!(type === 0 || type & symlink)) {
+          fileNames.push(name);
+          continue;
+        }
+        if (VIDEO_EXT.test(name)) {
+          fileNames.push(name);
+          continue;
+        }
         if (!stat) continue;
         try {
           const st = await stat(joinPath(folder, name));
-          if (st && (st.type & dir)) subDirs.push(name);
+          if (st && st.type & dir) subDirs.push(name);
         } catch (e) {
           if (log) log(`stat ${keyOf(joinPath(folder, name))}: ${messageOf(e)}`);
         }
@@ -209,9 +249,13 @@ export interface AddToComparePlan<T, C, P> {
   readonly skipped: number;
 }
 
-export function planAddToCompare<T, C extends { readonly uris: readonly T[] }, P extends { readonly uri: T }>(
-  { videos, compare, player, max, key }: AddToComparePlanInput<T, C, P>,
-): AddToComparePlan<T, C, P> {
+export function planAddToCompare<T, C extends { readonly uris: readonly T[] }, P extends { readonly uri: T }>({
+  videos,
+  compare,
+  player,
+  max,
+  key,
+}: AddToComparePlanInput<T, C, P>): AddToComparePlan<T, C, P> {
   const target = compare || player;
   const existing: readonly T[] = compare ? compare.uris : player ? [player.uri] : [];
   const seen = new Set(existing.map(key));

@@ -35,14 +35,16 @@ export function shouldOpenGuide(ctx: GuideContext): boolean {
 // Only the when-clause shapes the walkthrough uses; throws on anything else so a new clause fails the unit test.
 export function isShown(when: string | null | undefined, remoteName: string | undefined): boolean {
   if (!when) return true;
-  return when.split('||').some((alt) => alt.split('&&').every((term) => {
-    const t = term.trim();
-    if (t === '!remoteName') return !remoteName;
-    if (t === 'remoteName') return !!remoteName;
-    const m = /^remoteName\s*(==|!=)\s*'([^']*)'$/.exec(t);
-    if (!m) throw new Error(`walkthrough: unsupported when-clause term "${t}"`);
-    return (m[1] === '==') === (remoteName === m[2]);
-  }));
+  return when.split('||').some((alt) =>
+    alt.split('&&').every((term) => {
+      const t = term.trim();
+      if (t === '!remoteName') return !remoteName;
+      if (t === 'remoteName') return !!remoteName;
+      const m = /^remoteName\s*(==|!=)\s*'([^']*)'$/.exec(t);
+      if (!m) throw new Error(`walkthrough: unsupported when-clause term "${t}"`);
+      return (m[1] === '==') === (remoteName === m[2]);
+    }),
+  );
 }
 
 export interface WalkthroughStep {

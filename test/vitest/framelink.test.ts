@@ -4,7 +4,10 @@ import type { FrameLinkDeps, GotoTarget, LinkUri, LinkVsCode, LinkWebview } from
 
 function makeUri(scheme: string, authority: string, path: string, fsPath = path): LinkUri {
   return {
-    scheme, authority, path, fsPath,
+    scheme,
+    authority,
+    path,
+    fsPath,
     toString: () => `${scheme}://${authority}${path}`,
     with: (change) => makeUri(change.scheme ?? scheme, change.authority ?? authority, path, fsPath),
   };
@@ -42,7 +45,8 @@ const deps = (env: Env, over: Partial<FrameLinkDeps> = {}): FrameLinkDeps => ({
   parseFragment,
   ...over,
 });
-const make = (env: Partial<Env> = {}, over: Partial<FrameLinkDeps> = {}) => createFrameLink(deps({ uriScheme: 'vscode', ...env }, over));
+const make = (env: Partial<Env> = {}, over: Partial<FrameLinkDeps> = {}) =>
+  createFrameLink(deps({ uriScheme: 'vscode', ...env }, over));
 const ctx = { extension: { id: 'pub.name' } };
 const webviewFor = (host: string): LinkWebview => ({ asWebviewUri: () => ({ authority: host }) });
 
@@ -64,12 +68,19 @@ describe('hlsPlanText', () => {
 
   it('describes a master playlist’s variant choice', () => {
     const variant = { width: 1280, height: 720, bandwidth: 3000000 };
-    expect(hlsPlanText({
-      master: { media: [1, 2], iframes: [1] }, playlist: { encrypted: true }, variant, variants: [variant, variant, variant],
-      auto: true, throughput: 12345678,
-    })).toBe(', 3 variants, auto: 1280x720 3000000 b/s, measured 12.3 Mb/s, 2 renditions, 1 I-frame playlists, AES-128');
-    expect(hlsPlanText({ master: { media: [], iframes: [] }, playlist: {}, variant, variants: [variant] }))
-      .toBe(', 1 variants, chosen: 1280x720 3000000 b/s');
+    expect(
+      hlsPlanText({
+        master: { media: [1, 2], iframes: [1] },
+        playlist: { encrypted: true },
+        variant,
+        variants: [variant, variant, variant],
+        auto: true,
+        throughput: 12345678,
+      }),
+    ).toBe(', 3 variants, auto: 1280x720 3000000 b/s, measured 12.3 Mb/s, 2 renditions, 1 I-frame playlists, AES-128');
+    expect(hlsPlanText({ master: { media: [], iframes: [] }, playlist: {}, variant, variants: [variant] })).toBe(
+      ', 1 variants, chosen: 1280x720 3000000 b/s',
+    );
   });
 });
 
@@ -130,8 +141,12 @@ describe('parseCompareLink', () => {
   });
 
   it.each([
-    ['layout=wipe', 'split'], ['mode=split', 'split'], ['mode=GRID', 'grid'], ['mode=spotlight', 'spotlight'],
-    ['mode=unknown', null], ['', null],
+    ['layout=wipe', 'split'],
+    ['mode=split', 'split'],
+    ['mode=GRID', 'grid'],
+    ['mode=spotlight', 'spotlight'],
+    ['mode=unknown', null],
+    ['', null],
   ])('reads %j as mode %j', (param, mode) => {
     expect(local.parseCompareLink(`${param}&file=/a.mp4&file=/b.mp4`)?.mode).toBe(mode);
   });
@@ -152,24 +167,33 @@ describe('parseCompareLink', () => {
 describe('frameLink and compareLink', () => {
   it('link local files by path', () => {
     const local = make();
-    expect(local.frameLink(ctx, Uri.file('/v/a b.mp4'), 5, 1.5, null)).toBe('vscode://pub.name/open?frame=5&t=1.5&file=%2Fv%2Fa%20b.mp4');
-    expect(local.compareLink(ctx, [Uri.file('/v/a b.mp4'), Uri.file('/v/c.mp4')], { frame: 10, mode: 'split' }))
-      .toBe('vscode://pub.name/compare?frame=10&mode=split&file=%2Fv%2Fa%20b.mp4&file=%2Fv%2Fc.mp4');
+    expect(local.frameLink(ctx, Uri.file('/v/a b.mp4'), 5, 1.5, null)).toBe(
+      'vscode://pub.name/open?frame=5&t=1.5&file=%2Fv%2Fa%20b.mp4',
+    );
+    expect(local.compareLink(ctx, [Uri.file('/v/a b.mp4'), Uri.file('/v/c.mp4')], { frame: 10, mode: 'split' })).toBe(
+      'vscode://pub.name/compare?frame=10&mode=split&file=%2Fv%2Fa%20b.mp4&file=%2Fv%2Fc.mp4',
+    );
   });
 
   it('link other schemes by URI and drop unknown modes', () => {
     const local = make({ uriScheme: 'vscode-insiders' });
-    expect(local.frameLink(ctx, Uri.parse('https://h/v.mp4'), 0, 0, null)).toBe('vscode-insiders://pub.name/open?frame=0&t=0&uri=https%3A%2F%2Fh%2Fv.mp4');
-    expect(local.compareLink(ctx, [Uri.parse('https://h/v.mp4')], { t: 2, mode: 'wipe' }))
-      .toBe('vscode-insiders://pub.name/compare?t=2&uri=https%3A%2F%2Fh%2Fv.mp4');
+    expect(local.frameLink(ctx, Uri.parse('https://h/v.mp4'), 0, 0, null)).toBe(
+      'vscode-insiders://pub.name/open?frame=0&t=0&uri=https%3A%2F%2Fh%2Fv.mp4',
+    );
+    expect(local.compareLink(ctx, [Uri.parse('https://h/v.mp4')], { t: 2, mode: 'wipe' })).toBe(
+      'vscode-insiders://pub.name/compare?t=2&uri=https%3A%2F%2Fh%2Fv.mp4',
+    );
     expect(local.compareLink(ctx, [])).toBe('vscode-insiders://pub.name/compare?');
   });
 
   it('link remote files through the window’s remote authority', () => {
     const remote = make({ remoteName: 'ssh-remote', remoteAuthority: 'ssh-remote+h' });
-    expect(remote.frameLink(ctx, Uri.file('/x.mp4'), 1, 0, null)).toBe('vscode://pub.name/open?frame=1&t=0&uri=vscode-remote%3A%2F%2Fssh-remote%2Bh%2Fx.mp4');
-    expect(remote.compareLink(ctx, [Uri.file('/a.mp4'), Uri.parse('https://h/b.mp4')], { frame: 3 }))
-      .toBe('vscode://pub.name/compare?frame=3&uri=vscode-remote%3A%2F%2Fssh-remote%2Bh%2Fa.mp4&uri=https%3A%2F%2Fh%2Fb.mp4');
+    expect(remote.frameLink(ctx, Uri.file('/x.mp4'), 1, 0, null)).toBe(
+      'vscode://pub.name/open?frame=1&t=0&uri=vscode-remote%3A%2F%2Fssh-remote%2Bh%2Fx.mp4',
+    );
+    expect(remote.compareLink(ctx, [Uri.file('/a.mp4'), Uri.parse('https://h/b.mp4')], { frame: 3 })).toBe(
+      'vscode://pub.name/compare?frame=3&uri=vscode-remote%3A%2F%2Fssh-remote%2Bh%2Fa.mp4&uri=https%3A%2F%2Fh%2Fb.mp4',
+    );
   });
 });
 
@@ -179,10 +203,18 @@ describe('remoteAuthority', () => {
   });
 
   it('decodes the authority from a webview resource host when the proposed API throws', () => {
-    const env = { uriScheme: 'vscode', remoteName: 'ssh-remote', get remoteAuthority(): string { throw new Error('proposed API'); } };
+    const env = {
+      uriScheme: 'vscode',
+      remoteName: 'ssh-remote',
+      get remoteAuthority(): string {
+        throw new Error('proposed API');
+      },
+    };
     const fl = createFrameLink(deps(env));
     expect(fl.remoteAuthority(null)).toBe('');
-    expect(fl.remoteAuthority(webviewFor('vscode-remote+ssh-002dremote-002bmy-002dhost.vscode-resource.example'))).toBe('ssh-remote+my-host');
+    expect(fl.remoteAuthority(webviewFor('vscode-remote+ssh-002dremote-002bmy-002dhost.vscode-resource.example'))).toBe(
+      'ssh-remote+my-host',
+    );
     // Remembered for the window: later calls need no webview.
     expect(fl.remoteAuthority(null)).toBe('ssh-remote+my-host');
   });
@@ -190,7 +222,13 @@ describe('remoteAuthority', () => {
   it('ignores an authority of another remote kind and a failing webview', () => {
     const fl = make({ remoteName: 'wsl' });
     expect(fl.remoteAuthority(webviewFor('vscode-remote+ssh-002dremote-002bh.x'))).toBe('');
-    expect(fl.remoteAuthority({ asWebviewUri: () => { throw new Error('disposed'); } })).toBe('');
+    expect(
+      fl.remoteAuthority({
+        asWebviewUri: () => {
+          throw new Error('disposed');
+        },
+      }),
+    ).toBe('');
     expect(fl.remoteAuthority(webviewFor('https://example.com'))).toBe('');
   });
 
@@ -234,7 +272,9 @@ describe('native frame sizes', () => {
   });
 
   it('caps WSL messages at 720', () => {
-    expect(make({ remoteName: 'wsl' }).nativeHeights({ nativeMaxAuto: false, nativeMaxHeight: 1080 }).message).toBe(720);
+    expect(make({ remoteName: 'wsl' }).nativeHeights({ nativeMaxAuto: false, nativeMaxHeight: 1080 }).message).toBe(
+      720,
+    );
     expect(make({ remoteName: 'wsl' }).nativeHeights({ nativeMaxAuto: false, nativeMaxHeight: 480 }).message).toBe(480);
   });
 
@@ -264,33 +304,58 @@ describe('nativeKey', () => {
   const cfg = { nativeMaxAuto: false, nativeMaxHeight: 720, sizeFramesToView: false };
 
   it('lists everything a native stream depends on', () => {
-    expect(JSON.parse(make().nativeKey(tools, pr, { method: 'auto' }, cfg, 1234)))
-      .toEqual(['f', '7', [0, 'h264', 1, 2, 3], 1, 'auto', 720, 720, false, 'http']);
-    expect(JSON.parse(make().nativeKey(tools, {}, { method: 'none' }, cfg, 0)))
-      .toEqual(['f', '7', null, null, 'none', 720, 720, false, 'message']);
+    expect(JSON.parse(make().nativeKey(tools, pr, { method: 'auto' }, cfg, 1234))).toEqual([
+      'f',
+      '7',
+      [0, 'h264', 1, 2, 3],
+      1,
+      'auto',
+      720,
+      720,
+      false,
+      'http',
+    ]);
+    expect(JSON.parse(make().nativeKey(tools, {}, { method: 'none' }, cfg, 0))).toEqual([
+      'f',
+      '7',
+      null,
+      null,
+      'none',
+      720,
+      720,
+      false,
+      'message',
+    ]);
   });
 
   it('includes the transport only with a frame port', () => {
     const fl = make();
-    expect(fl.nativeKey(tools, pr, { method: 'auto' }, cfg, 1234)).not.toBe(fl.nativeKey(tools, pr, { method: 'auto' }, cfg, 0));
+    expect(fl.nativeKey(tools, pr, { method: 'auto' }, cfg, 1234)).not.toBe(
+      fl.nativeKey(tools, pr, { method: 'auto' }, cfg, 0),
+    );
   });
 });
 
 describe('probeSummary', () => {
   it('counts real-time formats and lists GPU methods and slow formats', () => {
-    const text = make().probeSummary({ results: {
-      'h264/8/ 1080': { fps: 200, method: 'cuda' },
-      'hevc/10/ 2160': { fps: 20, method: 'none' },
-      'av1/8/ 1080': { fps: 36, method: 'd3d11va' },
-      'vp9/8/ 1080': { fps: 50, method: 'cuda' },
-    } });
-    expect(text).toBe('ffmpeg plays 3 of 4 tested formats in real time here (30 fps), decoding on the GPU with cuda, d3d11va '
-      + 'where that is fast enough. Slower: hevc 10-bit  4K: 20 fps.');
+    const text = make().probeSummary({
+      results: {
+        'h264/8/ 1080': { fps: 200, method: 'cuda' },
+        'hevc/10/ 2160': { fps: 20, method: 'none' },
+        'av1/8/ 1080': { fps: 36, method: 'd3d11va' },
+        'vp9/8/ 1080': { fps: 50, method: 'cuda' },
+      },
+    });
+    expect(text).toBe(
+      'ffmpeg plays 3 of 4 tested formats in real time here (30 fps), decoding on the GPU with cuda, d3d11va ' +
+        'where that is fast enough. Slower: hevc 10-bit  4K: 20 fps.',
+    );
   });
 
   it('says CPU when no GPU method is used', () => {
-    expect(make().probeSummary({ results: { 'h264/8/ 720': { fps: 100 } } }))
-      .toBe('ffmpeg plays 1 of 1 tested formats in real time here (30 fps), on the CPU.');
+    expect(make().probeSummary({ results: { 'h264/8/ 720': { fps: 100 } } })).toBe(
+      'ffmpeg plays 1 of 1 tested formats in real time here (30 fps), on the CPU.',
+    );
   });
 });
 

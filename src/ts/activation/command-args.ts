@@ -7,11 +7,17 @@ import { record } from '../../../media/wire/schema';
  * command reads its arguments through these schemas, never through a cast.
  */
 const isUri = (x: unknown): x is vs.Uri =>
-  typeof x === 'object' && x !== null && typeof (x as { readonly scheme?: unknown }).scheme === 'string' &&
-  typeof (x as { readonly path?: unknown }).path === 'string' && typeof (x as { readonly with?: unknown }).with === 'function';
+  typeof x === 'object' &&
+  x !== null &&
+  typeof (x as { readonly scheme?: unknown }).scheme === 'string' &&
+  typeof (x as { readonly path?: unknown }).path === 'string' &&
+  typeof (x as { readonly with?: unknown }).with === 'function';
 
 export const CommandUri = v.custom<vs.Uri>(isUri, 'not a URI');
-const CommandUris = v.pipe(v.array(v.unknown()), v.transform((xs) => xs.filter(isUri)));
+const CommandUris = v.pipe(
+  v.array(v.unknown()),
+  v.transform((xs) => xs.filter(isUri)),
+);
 const SetupStepId = v.pipe(v.string(), v.regex(/^[\w-]{1,40}$/));
 
 /** The AI Tool Video-Link Instructions page's two buttons. */
@@ -28,7 +34,7 @@ export function uriArg(x: unknown): vs.Uri | undefined {
 
 /** A clicked resource: undefined when none was given, null when something that is not a URI was. */
 export function clickedArg(x: unknown): vs.Uri | null | undefined {
-  return x === undefined ? undefined : uriArg(x) ?? null;
+  return x === undefined ? undefined : (uriArg(x) ?? null);
 }
 
 /** An Explorer multi-selection: its URIs, or undefined when there is no list. */

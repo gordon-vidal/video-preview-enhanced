@@ -23,12 +23,19 @@ const tmp = (): string => {
 const serve = async (routes: Record<string, string>): Promise<string> => {
   const server = http.createServer((req, res) => {
     const body = routes[req.url ?? ''];
-    if (body === undefined) { res.writeHead(404); res.end(); return; }
+    if (body === undefined) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'Content-Length': Buffer.byteLength(body) });
     res.end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  cleanups.push(() => { server.closeAllConnections(); server.close(); });
+  cleanups.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 };
 
@@ -48,14 +55,19 @@ interface FakeTar {
 }
 
 /** A fake tar: `-tf` lists members, `-xf` writes the named members as plain files. */
-const fakeTar = ({ listing = ['ffmpeg-x/', 'ffmpeg-x/bin/ffmpeg', 'ffmpeg-x/bin/ffprobe'], list, extract, writes }: FakeTar = {}): { run: RunTool; calls: Call[] } => {
+const fakeTar = ({
+  listing = ['ffmpeg-x/', 'ffmpeg-x/bin/ffmpeg', 'ffmpeg-x/bin/ffprobe'],
+  list,
+  extract,
+  writes,
+}: FakeTar = {}): { run: RunTool; calls: Call[] } => {
   const calls: Call[] = [];
   const run: RunTool = async (cmd, args, _timeoutMs, signal) => {
     calls.push({ cmd, args, signal });
     if (args[0] === '-tf') return list ?? { code: 0, stdout: `${listing.join('\r\n')}\n`, stderr: '' };
     if (extract) return extract;
     const dir = String(args[3]);
-    const members = writes === undefined ? args.slice(args.indexOf('--') + 1) : writes ?? [];
+    const members = writes === undefined ? args.slice(args.indexOf('--') + 1) : (writes ?? []);
     for (const m of members) {
       const p = path.join(dir, ...m.split('/'));
       fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -87,10 +99,16 @@ describe('extractTools', () => {
     const abort = new AbortController();
     const { run, calls } = fakeTar();
     const got = await remoteff.extractTools('/tmp/b.tar.xz', dir, abort.signal, { run, tar: 'mytar' });
-    expect(got).toEqual({ ffmpeg: path.join(dir, 'ffmpeg-x', 'bin', 'ffmpeg'), ffprobe: path.join(dir, 'ffmpeg-x', 'bin', 'ffprobe') });
+    expect(got).toEqual({
+      ffmpeg: path.join(dir, 'ffmpeg-x', 'bin', 'ffmpeg'),
+      ffprobe: path.join(dir, 'ffmpeg-x', 'bin', 'ffprobe'),
+    });
     expect(calls.map((c) => [c.cmd, c.args])).toEqual([
       ['mytar', ['-tf', '/tmp/b.tar.xz']],
-      ['mytar', ['-xf', '/tmp/b.tar.xz', '-C', dir, '--no-same-owner', '--', 'ffmpeg-x/bin/ffmpeg', 'ffmpeg-x/bin/ffprobe']],
+      [
+        'mytar',
+        ['-xf', '/tmp/b.tar.xz', '-C', dir, '--no-same-owner', '--', 'ffmpeg-x/bin/ffmpeg', 'ffmpeg-x/bin/ffprobe'],
+      ],
     ]);
     expect(calls.every((c) => c.signal === abort.signal)).toBe(true);
   });
@@ -98,43 +116,70 @@ describe('extractTools', () => {
   it('unpacks other names on request', async () => {
     const dir = tmp();
     const { run } = fakeTar({ listing: ['bin/ffplay'] });
-    expect(await remoteff.extractTools('a.tar', dir, undefined, { run, tar: 't', names: ['ffplay'] })).toEqual({ ffplay: path.join(dir, 'bin', 'ffplay') });
+    expect(await remoteff.extractTools('a.tar', dir, undefined, { run, tar: 't', names: ['ffplay'] })).toEqual({
+      ffplay: path.join(dir, 'bin', 'ffplay'),
+    });
   });
 
   it('says when the archive cannot be read, hinting at xz', async () => {
-    await expect(remoteff.extractTools('/x/b.tar.xz', tmp(), undefined, { run: fakeTar({ list: { code: 2, stderr: 'tar: xz: Cannot exec\n' } }).run, tar: 't' }))
-      .rejects.toThrow('could not read b.tar.xz: tar: xz: Cannot exec (is xz installed on this host?)');
-    await expect(remoteff.extractTools('/x/b.tar', tmp(), undefined, { run: fakeTar({ list: { code: 1 } }).run, tar: 't' }))
-      .rejects.toThrow(/^could not read b\.tar: exit 1$/);
+    await expect(
+      remoteff.extractTools('/x/b.tar.xz', tmp(), undefined, {
+        run: fakeTar({ list: { code: 2, stderr: 'tar: xz: Cannot exec\n' } }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('could not read b.tar.xz: tar: xz: Cannot exec (is xz installed on this host?)');
+    await expect(
+      remoteff.extractTools('/x/b.tar', tmp(), undefined, { run: fakeTar({ list: { code: 1 } }).run, tar: 't' }),
+    ).rejects.toThrow(/^could not read b\.tar: exit 1$/);
   });
 
   it('fails when a tool is missing from the archive', async () => {
-    await expect(remoteff.extractTools('b.tar', tmp(), undefined, { run: fakeTar({ listing: ['x/ffmpeg', 'x/ffprobe/'] }).run, tar: 't' }))
-      .rejects.toThrow('the archive did not contain ffprobe');
+    await expect(
+      remoteff.extractTools('b.tar', tmp(), undefined, {
+        run: fakeTar({ listing: ['x/ffmpeg', 'x/ffprobe/'] }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('the archive did not contain ffprobe');
   });
 
   it('refuses unsafe member paths before unpacking anything', async () => {
     const { run, calls } = fakeTar({ listing: ['/abs/ffmpeg', 'x/ffprobe'] });
-    await expect(remoteff.extractTools('b.tar', tmp(), undefined, { run, tar: 't' })).rejects.toThrow('unsafe path in the archive: "/abs/ffmpeg"');
+    await expect(remoteff.extractTools('b.tar', tmp(), undefined, { run, tar: 't' })).rejects.toThrow(
+      'unsafe path in the archive: "/abs/ffmpeg"',
+    );
     expect(calls).toHaveLength(1);
-    await expect(remoteff.extractTools('b.tar', tmp(), undefined, { run: fakeTar({ listing: ['ffmpeg', '../x/ffprobe'] }).run, tar: 't' }))
-      .rejects.toThrow('unsafe path in the archive: "../x/ffprobe"');
+    await expect(
+      remoteff.extractTools('b.tar', tmp(), undefined, {
+        run: fakeTar({ listing: ['ffmpeg', '../x/ffprobe'] }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('unsafe path in the archive: "../x/ffprobe"');
   });
 
   it('reports a failed unpack', async () => {
-    await expect(remoteff.extractTools('/a/b.tar', tmp(), undefined, { run: fakeTar({ extract: { code: 2, stderr: ' disk full ' } }).run, tar: 't' }))
-      .rejects.toThrow('could not unpack b.tar: disk full');
-    await expect(remoteff.extractTools('/a/b.tar', tmp(), undefined, { run: fakeTar({ extract: { code: null } }).run, tar: 't' }))
-      .rejects.toThrow('could not unpack b.tar: exit null');
+    await expect(
+      remoteff.extractTools('/a/b.tar', tmp(), undefined, {
+        run: fakeTar({ extract: { code: 2, stderr: ' disk full ' } }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('could not unpack b.tar: disk full');
+    await expect(
+      remoteff.extractTools('/a/b.tar', tmp(), undefined, { run: fakeTar({ extract: { code: null } }).run, tar: 't' }),
+    ).rejects.toThrow('could not unpack b.tar: exit null');
   });
 
   it('checks that each tool landed as a plain file', async () => {
-    await expect(remoteff.extractTools('b.tar', tmp(), undefined, { run: fakeTar({ writes: null }).run, tar: 't' }))
-      .rejects.toThrow('ffmpeg was not unpacked');
+    await expect(
+      remoteff.extractTools('b.tar', tmp(), undefined, { run: fakeTar({ writes: null }).run, tar: 't' }),
+    ).rejects.toThrow('ffmpeg was not unpacked');
     const dir = tmp();
     fs.mkdirSync(path.join(dir, 'ffmpeg-x', 'bin', 'ffmpeg'), { recursive: true });
-    await expect(remoteff.extractTools('b.tar', dir, undefined, { run: fakeTar({ writes: ['ffmpeg-x/bin/ffprobe'] }).run, tar: 't' }))
-      .rejects.toThrow('ffmpeg-x/bin/ffmpeg in the archive is not a plain file');
+    await expect(
+      remoteff.extractTools('b.tar', dir, undefined, {
+        run: fakeTar({ writes: ['ffmpeg-x/bin/ffprobe'] }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('ffmpeg-x/bin/ffmpeg in the archive is not a plain file');
   });
 
   it('refuses a tool that resolves outside the build folder', async () => {
@@ -143,27 +188,40 @@ describe('extractTools', () => {
     const dir = tmp();
     fs.symlinkSync(outside, path.join(dir, 'link'), 'junction');
     const { run } = fakeTar({ listing: ['link/ffmpeg', 'ffprobe'], writes: ['ffprobe'] });
-    await expect(remoteff.extractTools('b.tar', dir, undefined, { run, tar: 't' })).rejects.toThrow('link/ffmpeg would land outside the build folder');
+    await expect(remoteff.extractTools('b.tar', dir, undefined, { run, tar: 't' })).rejects.toThrow(
+      'link/ffmpeg would land outside the build folder',
+    );
   });
 });
 
 const LINES = ['7.1', '8.1', '9.0'];
-const btbn = async (): Promise<string> => serve({
-  '/latest/checksums.sha256': LINES.flatMap((l) => [
-    `${'a'.repeat(64)}  ffmpeg-n${l}-latest-linux64-lgpl-${l}.tar.xz`,
-    `${'b'.repeat(64)}  ffmpeg-n${l}-latest-linuxarm64-lgpl-${l}.tar.xz`,
-  ]).join('\n'),
-});
+const btbn = async (): Promise<string> =>
+  serve({
+    '/latest/checksums.sha256': LINES.flatMap((l) => [
+      `${'a'.repeat(64)}  ffmpeg-n${l}-latest-linux64-lgpl-${l}.tar.xz`,
+      `${'b'.repeat(64)}  ffmpeg-n${l}-latest-linuxarm64-lgpl-${l}.tar.xz`,
+    ]).join('\n'),
+  });
 
 describe('chooseRemoteBuild', () => {
   it('refuses architectures without a download', async () => {
-    await expect(remoteff.chooseRemoteBuild('ia32', { detect: async () => null })).rejects.toThrow('no ffmpeg download for Linux ia32');
+    await expect(remoteff.chooseRemoteBuild('ia32', { detect: async () => null })).rejects.toThrow(
+      'no ffmpeg download for Linux ia32',
+    );
   });
 
   it('chooses the Linux build for the remote GPU and driver', async () => {
     const base = await btbn();
     const b = await remoteff.chooseRemoteBuild('x64', {
-      base, detect: async () => ({ os: 'linux', arch: 'x64', gpus: [{ vendor: 'nvidia', name: 'GeForce', driver: '581.15' }], nvidiaDriver: '581.15', vaapi: true, status: 'detected' }),
+      base,
+      detect: async () => ({
+        os: 'linux',
+        arch: 'x64',
+        gpus: [{ vendor: 'nvidia', name: 'GeForce', driver: '581.15' }],
+        nvidiaDriver: '581.15',
+        vaapi: true,
+        status: 'detected',
+      }),
     });
     expect(b.label).toBe('ffmpeg 8.1 (linux64, LGPL)');
     expect(b.note).toBe('GPU decoding via NVIDIA NVDEC, VA-API');
@@ -175,7 +233,12 @@ describe('chooseRemoteBuild', () => {
 
   it('falls back to a CPU choice when detection fails', async () => {
     const base = await btbn();
-    const b = await remoteff.chooseRemoteBuild('x64', { base, detect: async () => { throw new Error('lspci missing'); } });
+    const b = await remoteff.chooseRemoteBuild('x64', {
+      base,
+      detect: async () => {
+        throw new Error('lspci missing');
+      },
+    });
     expect(b.line).toEqual({ major: 9, minor: 0 });
     expect(b.note).toBe('CPU decoding');
   });
@@ -188,8 +251,13 @@ describe('installRemoteBuild', () => {
     const storage = tmp();
     const { run, calls } = fakeTar();
     const progress: number[] = [];
-    const files = [{ name: 'b.tar.xz', url: `${base}b.tar.xz`, sha256: crypto.createHash('sha256').update(body).digest('hex') }];
-    const got = await remoteff.installRemoteBuild({ files, sizeMB: 1 }, storage, (f) => progress.push(f), undefined, { run, tar: 't' });
+    const files = [
+      { name: 'b.tar.xz', url: `${base}b.tar.xz`, sha256: crypto.createHash('sha256').update(body).digest('hex') },
+    ];
+    const got = await remoteff.installRemoteBuild({ files, sizeMB: 1 }, storage, (f) => progress.push(f), undefined, {
+      run,
+      tar: 't',
+    });
     expect(path.dirname(got.dir)).toBe(path.join(storage, 'ffmpeg-builds'));
     expect(got.ffmpeg).toBe(path.join(got.dir, 'ffmpeg-x', 'bin', 'ffmpeg'));
     expect(got.ffprobe).toBe(path.join(got.dir, 'ffmpeg-x', 'bin', 'ffprobe'));
@@ -202,9 +270,15 @@ describe('installRemoteBuild', () => {
     const body = 'x';
     const base = await serve({ '/b.tar.xz': body });
     const storage = tmp();
-    const files = [{ name: 'b.tar.xz', url: `${base}b.tar.xz`, sha256: crypto.createHash('sha256').update(body).digest('hex') }];
-    await expect(remoteff.installRemoteBuild({ files }, storage, null, undefined, { run: fakeTar({ listing: ['ffmpeg'] }).run, tar: 't' }))
-      .rejects.toThrow('the archive did not contain ffprobe');
+    const files = [
+      { name: 'b.tar.xz', url: `${base}b.tar.xz`, sha256: crypto.createHash('sha256').update(body).digest('hex') },
+    ];
+    await expect(
+      remoteff.installRemoteBuild({ files }, storage, null, undefined, {
+        run: fakeTar({ listing: ['ffmpeg'] }).run,
+        tar: 't',
+      }),
+    ).rejects.toThrow('the archive did not contain ffprobe');
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
   });
 });

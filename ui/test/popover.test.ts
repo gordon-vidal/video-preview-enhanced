@@ -38,10 +38,12 @@ describe('Popover', () => {
     await screen.getByRole('button', { name: 'Quality' }).click();
     const dialog = page.getByRole('dialog', { name: 'Quality' });
     await expect.element(dialog).toBeVisible();
-    await expect.poll(() => {
-      const { left, right, top, bottom } = dialog.element().getBoundingClientRect();
-      return left >= 0 && right <= 480 && top >= 0 && bottom <= 400;
-    }).toBe(true);
+    await expect
+      .poll(() => {
+        const { left, right, top, bottom } = dialog.element().getBoundingClientRect();
+        return left >= 0 && right <= 480 && top >= 0 && bottom <= 400;
+      })
+      .toBe(true);
   });
 
   it('uses the card tokens', async () => {
@@ -61,7 +63,9 @@ describe('Popover', () => {
     await screen.getByRole('button', { name: 'Quality' }).click();
     await expect.element(page.getByRole('dialog', { name: 'Quality' })).toBeVisible();
     const keys: string[] = [];
-    const onKey = (event: KeyboardEvent): void => { keys.push(event.key); };
+    const onKey = (event: KeyboardEvent): void => {
+      keys.push(event.key);
+    };
     document.addEventListener('keydown', onKey);
     try {
       await userEvent.keyboard('k');

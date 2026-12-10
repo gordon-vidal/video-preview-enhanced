@@ -12,8 +12,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "files": [
-    "../media/unified-contracts.d.ts",
-    "../tools/unified-contracts-check.js"
-  ]
+  "files": ["../media/unified-contracts.d.ts", "../tools/unified-contracts-check.js"]
 }

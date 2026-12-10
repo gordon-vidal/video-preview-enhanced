@@ -38,15 +38,19 @@ export class BackLeadPlanner {
   }
 
   /** Consecutive backward misses before the last plan (0 on the first); -1 when no streak is running. */
-  get streak(): number { return this.run; }
+  get streak(): number {
+    return this.run;
+  }
 
   /** Pictures to ask for before `target`: 0 ends the streak (not a paused near step back, or no memory for them). */
   plan(r: BackLeadRequest): number {
     const fps = r.fps;
-    if (!r.eligible || r.shown === null || !(fps > 0) || !Number.isFinite(r.target) || !Number.isFinite(r.shown)) return this.stop();
+    if (!r.eligible || r.shown === null || !(fps > 0) || !Number.isFinite(r.target) || !Number.isFinite(r.shown))
+      return this.stop();
     const steps = Math.ceil((r.shown - r.target) * fps - 1e-6);
     if (steps < 1 || steps > this.policy.nearFrames) return this.stop();
-    const fit = r.frameBytes > 0 && Number.isFinite(r.budgetBytes) ? Math.floor(r.budgetBytes / r.frameBytes) : this.policy.max;
+    const fit =
+      r.frameBytes > 0 && Number.isFinite(r.budgetBytes) ? Math.floor(r.budgetBytes / r.frameBytes) : this.policy.max;
     const cap = Math.min(this.policy.max, fit);
     if (cap < 1) return this.stop();
     this.run = this.run >= 0 && r.target < this.lastTarget ? this.run + 1 : 0;
@@ -55,7 +59,9 @@ export class BackLeadPlanner {
     return Math.max(1, Math.min(cap, Math.max(steps + 1, grown)));
   }
 
-  reset(): void { this.stop(); }
+  reset(): void {
+    this.stop();
+  }
 
   private stop(): 0 {
     this.run = -1;

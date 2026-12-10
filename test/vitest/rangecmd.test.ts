@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONFIRM_FRAMES, MAX_FRAMES, clipFileName, ffmpegRange, frameFileName, nextRangeFrame, parseStride, quote, rangeFrameCount,
-  rangeFrames, rangeProblem, shellKind, strideInputOptions, strideProblem,
+  CONFIRM_FRAMES,
+  MAX_FRAMES,
+  clipFileName,
+  ffmpegRange,
+  frameFileName,
+  nextRangeFrame,
+  parseStride,
+  quote,
+  rangeFrameCount,
+  rangeFrames,
+  rangeProblem,
+  shellKind,
+  strideInputOptions,
+  strideProblem,
 } from '../../src/ts/rangecmd';
 
 const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -26,13 +38,41 @@ describe('file names', () => {
 });
 
 describe('parseStride / strideProblem', () => {
-  it.each<[unknown, number]>([[1, 1], [5, 5], ['1', 1], [' 12 ', 12], ['007', 7]])('parses %j as %d', (value, out) => {
+  it.each<[unknown, number]>([
+    [1, 1],
+    [5, 5],
+    ['1', 1],
+    [' 12 ', 12],
+    ['007', 7],
+  ])('parses %j as %d', (value, out) => {
     expect(parseStride(value)).toBe(out);
     expect(strideProblem(value)).toBeNull();
   });
 
-  it.each<unknown>([0, -1, 1.5, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1, '', '   ', '0', '-3', '2.5', 'abc', '3px',
-    '1e2', '0x4', '99999999999999999999', null, undefined, {}, [], true])('refuses %j', (value) => {
+  it.each<unknown>([
+    0,
+    -1,
+    1.5,
+    NaN,
+    Infinity,
+    -Infinity,
+    Number.MAX_SAFE_INTEGER + 1,
+    '',
+    '   ',
+    '0',
+    '-3',
+    '2.5',
+    'abc',
+    '3px',
+    '1e2',
+    '0x4',
+    '99999999999999999999',
+    null,
+    undefined,
+    {},
+    [],
+    true,
+  ])('refuses %j', (value) => {
     expect(parseStride(value)).toBeNull();
     expect(strideProblem(value)).toMatch(/whole number/);
   });
@@ -187,8 +227,9 @@ describe('ffmpegRange', () => {
   });
 
   it('uses cmd quoting and refuses % in cmd', () => {
-    expect(ffmpegRange('C:\\v\\a b.mp4', { fa: 0, fb: 1, fps: 25 }, 'win32', 'C:\\Windows\\System32\\cmd.exe').exact)
-      .toContain('-i "C:\\v\\a b.mp4" ');
+    expect(
+      ffmpegRange('C:\\v\\a b.mp4', { fa: 0, fb: 1, fps: 25 }, 'win32', 'C:\\Windows\\System32\\cmd.exe').exact,
+    ).toContain('-i "C:\\v\\a b.mp4" ');
     expect(() => ffmpegRange('C:\\v\\50%off.mp4', { fa: 0, fb: 1, fps: 25 }, 'win32', 'cmd.exe')).toThrow();
   });
 
@@ -200,14 +241,16 @@ describe('ffmpegRange', () => {
 
   it('parses POSIX paths on POSIX platforms', () => {
     const c = ffmpegRange("/home/u/it's.mov", { fa: 12, fb: 21, fps: 30000 / 1001 }, 'linux');
-    expect(c.ss).toBe(String(Math.round((11.5 * 1001 / 30000) * 1e4) / 1e4));
-    expect(c.to).toBe(String(Math.round((21.5 * 1001 / 30000) * 1e4) / 1e4));
+    expect(c.ss).toBe(String(Math.round(((11.5 * 1001) / 30000) * 1e4) / 1e4));
+    expect(c.to).toBe(String(Math.round(((21.5 * 1001) / 30000) * 1e4) / 1e4));
     expect(c.exact).toContain(`-i '/home/u/it'\\''s.mov' `);
     expect(c.exact.endsWith(`'./it'\\''s_f000013-f000022.mp4'`)).toBe(true);
   });
 
   it('defaults the copy container to .mkv when the source has no extension', () => {
-    expect(ffmpegRange('/v/raw', { fa: 0, fb: 0, fps: 10 }, 'linux').copy.endsWith("'./raw_f000001-f000001_copy.mkv'")).toBe(true);
+    expect(
+      ffmpegRange('/v/raw', { fa: 0, fb: 0, fps: 10 }, 'linux').copy.endsWith("'./raw_f000001-f000001_copy.mkv'"),
+    ).toBe(true);
   });
 });
 

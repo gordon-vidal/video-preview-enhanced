@@ -26,7 +26,10 @@ function seekBy(target: StageWheelTarget, size: NavSize, dir: 1 | -1): void {
  * adjusts volume with quiet feedback; Shift+wheel always seeks by jump.wheelShift.
  */
 export function onStageWheel(event: WheelEvent, target: StageWheelTarget): void {
-  if (target.dragging) { event.preventDefault(); return; }
+  if (target.dragging) {
+    event.preventDefault();
+    return;
+  }
   const { kind } = target;
   if (kind !== 'empty' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();

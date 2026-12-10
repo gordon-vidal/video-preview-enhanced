@@ -61,7 +61,10 @@ export class Resampler {
 
   /** null: dropped. */
   place(seconds: number): Placement | null {
-    if (!Number.isFinite(seconds)) { this.next++; return { hold: 0 }; }
+    if (!Number.isFinite(seconds)) {
+      this.next++;
+      return { hold: 0 };
+    }
     if (!Number.isFinite(this.first)) {
       this.first = seconds;
       this.next = 1;

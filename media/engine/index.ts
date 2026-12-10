@@ -1,7 +1,16 @@
 export { PacketCache, trimSound } from './packet-cache';
 export type {
-  IncomingPacket, LivePacket, OpusSound, PacketCacheOptions, PacketCacheStats, PacketOrder, PcmSound, ReplayPlan,
-  RunKey, Sound, SoundRun,
+  IncomingPacket,
+  LivePacket,
+  OpusSound,
+  PacketCacheOptions,
+  PacketCacheStats,
+  PacketOrder,
+  PcmSound,
+  ReplayPlan,
+  RunKey,
+  Sound,
+  SoundRun,
 } from './packet-cache';
 export { frameBytes } from './frame-bytes';
 export { resolveFrameBudget } from './frame-budget';
@@ -12,24 +21,59 @@ export type { TileMemoryRequest, TileRole } from './memory-policy';
 export { PlayingTail } from './playing-tail';
 export type { FrameStoreOptions } from './frame-store';
 export type {
-  FrameLike, FrameStorePolicy, FrameStoreStats, FrameTier, InvalidateReason, SpillCopyFn, StoredFrame, TimerClock,
-  TimerId, YuvBacking,
+  FrameLike,
+  FrameStorePolicy,
+  FrameStoreStats,
+  FrameTier,
+  InvalidateReason,
+  SpillCopyFn,
+  StoredFrame,
+  TimerClock,
+  TimerId,
+  YuvBacking,
 } from './types';
 export { FRAME_HEADER, FRAME_MAGIC, FrameStream, openFrameStream, parseFrameHead } from './frame-stream';
 export type {
-  AbortControllerLike, AbortSignalLike, ByobReaderLike, ByobReadResult, FetchLike, FrameRecordHead, FrameStreamHandle,
-  FrameStreamOptions, ResponseLike, WebSocketLike,
+  AbortControllerLike,
+  AbortSignalLike,
+  ByobReaderLike,
+  ByobReadResult,
+  FetchLike,
+  FrameRecordHead,
+  FrameStreamHandle,
+  FrameStreamOptions,
+  ResponseLike,
+  WebSocketLike,
 } from './frame-stream';
 export { NullVideoSink, PresentedEmitter, RendererVideoSink } from './video-sink';
 export type {
-  PictureQuality, PresentationMeta, PresentationReceipt, PresentedListener, RendererLike, VideoSink, YuvFrame,
+  PictureQuality,
+  PresentationMeta,
+  PresentationReceipt,
+  PresentedListener,
+  RendererLike,
+  VideoSink,
+  YuvFrame,
 } from './video-sink';
 export { EpochTracker, TimerSlot } from './epoch';
 export type { DecoderToken, EpochTrackerOptions, RequestEpoch } from './epoch';
 export { DecodePipeline, REBUFFER_MAX_MS, REBUFFER_S } from './decode-pipeline';
 export type {
-  DecodePipelineOptions, FlushOutcome, FlushToken, LiveState, PipelineState, ReadState, RebufferInput, RebufferState,
-  RecoveryState, RereadOutcome, RereadState, Rendition, RenditionRoute, RestoredRead, SoftwareCause,
+  DecodePipelineOptions,
+  FlushOutcome,
+  FlushToken,
+  LiveState,
+  PipelineState,
+  ReadState,
+  RebufferInput,
+  RebufferState,
+  RecoveryState,
+  RereadOutcome,
+  RereadState,
+  Rendition,
+  RenditionRoute,
+  RestoredRead,
+  SoftwareCause,
 } from './decode-pipeline';
 export { contiguousAudioEnd, FOLLOW_HOLD_MS, FollowerHoldTracker } from './follower-audio';
 export type { AudioChunkSpan, FollowerHoldOutcome } from './follower-audio';
@@ -37,5 +81,10 @@ export { BackLeadPlanner, DEFAULT_BACK_LEAD_POLICY } from './back-lead';
 export type { BackLeadPolicy, BackLeadRequest } from './back-lead';
 export { WORKER_COMMAND_TYPES, describeUnknownWorkerMessage, isWorkerCommand } from './worker-protocol';
 export type {
-  RemoteAudioItem, TrackMode, WorkerCommand, WorkerCommandType, WorkerEvent, WorkerEventType,
+  RemoteAudioItem,
+  TrackMode,
+  WorkerCommand,
+  WorkerCommandType,
+  WorkerEvent,
+  WorkerEventType,
 } from './worker-protocol';

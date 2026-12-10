@@ -26,7 +26,11 @@ interface PageMessage {
   readonly [field: string]: unknown;
 }
 
-export interface SubtitleFileData { readonly id: string; readonly name: string | undefined; readonly data: Uint8Array }
+export interface SubtitleFileData {
+  readonly id: string;
+  readonly name: string | undefined;
+  readonly data: Uint8Array;
+}
 
 export interface PageMessagesDeps {
   readonly machine: MachineState;
@@ -41,7 +45,10 @@ export class PageMessages {
   private readonly speedStates = new WeakMap<UnifiedViewer, SpeedState>();
   private readonly positions: PositionStore;
 
-  constructor(private readonly core: Core, private readonly deps: PageMessagesDeps) {
+  constructor(
+    private readonly core: Core,
+    private readonly deps: PageMessagesDeps,
+  ) {
     this.positions = new PositionStore({ state: core.state, log: (m) => core.log(m) });
   }
 
@@ -51,20 +58,30 @@ export class PageMessages {
       case 'wcFailed':
         if (typeof m.codec === 'string' && /^[\w-]{1,16}$/.test(m.codec)) {
           this.deps.wcFailed.add(m.codec);
-          this.core.log(`[${viewer.session.title}] WebCodecs failed for ${m.codec}: ${String(m.reason || '').slice(0, 200)}`);
+          this.core.log(
+            `[${viewer.session.title}] WebCodecs failed for ${m.codec}: ${String(m.reason || '').slice(0, 200)}`,
+          );
         }
         return undefined;
-      case 'decodeSpeed': return this.onSpeed(m, viewer);
+      case 'decodeSpeed':
+        return this.onSpeed(m, viewer);
       // Jump sizes and speed step from the panels: only declared values.
       case 'pref': {
         const key = m.key as PrefKey;
-        const spec = typeof m.key === 'string' && Object.prototype.hasOwnProperty.call(PREFS, m.key) ? PREFS[key] : undefined;
-        return spec && spec.values.includes(m.value as never) ? this.core.settings.setSetting(key, m.value, this.core.settings.prefTarget(key)) : undefined;
+        const spec =
+          typeof m.key === 'string' && Object.prototype.hasOwnProperty.call(PREFS, m.key) ? PREFS[key] : undefined;
+        return spec && spec.values.includes(m.value as never)
+          ? this.core.settings.setSetting(key, m.value, this.core.settings.prefTarget(key))
+          : undefined;
       }
-      case 'compareDrop': return Array.isArray(m.uris) ? this.deps.addDropped(viewer, m.uris) : undefined;
-      case 'addMode': return viewer.session.setCapture(!viewer.session.capture);
-      case 'stopAddMode': return viewer.session.setCapture(false);
-      default: return undefined;
+      case 'compareDrop':
+        return Array.isArray(m.uris) ? this.deps.addDropped(viewer, m.uris) : undefined;
+      case 'addMode':
+        return viewer.session.setCapture(!viewer.session.capture);
+      case 'stopAddMode':
+        return viewer.session.setCapture(false);
+      default:
+        return undefined;
     }
   }
 
@@ -73,8 +90,12 @@ export class PageMessages {
     if (!st) {
       st = {
         slowRun: 0,
-        get name() { return viewer.session.title; },
-        get disposed() { return viewer.disposed; },
+        get name() {
+          return viewer.session.title;
+        },
+        get disposed() {
+          return viewer.disposed;
+        },
         reload: (why) => viewer.reloadAll(why),
         useOriginalVideo: () => viewer.useOriginalVideo(),
       };
@@ -88,15 +109,27 @@ export class PageMessages {
     const clip = typeof m.clipId === 'string' ? viewer.session.clipOf(m.clipId) : viewer.session.clips[0];
     if (!clip) return;
     if (clip.transcode || viewer.decoderKind(clip.id) === 'stream') return;
-    const nd = viewer.decoderKind(clip.id) === 'native' ? viewer.decoderOf(clip.id) as (ReturnType<UnifiedViewer['decoderOf']> & {
-      readonly method?: string; hostKeepsUp?(): boolean;
-    }) | null : null;
+    const nd =
+      viewer.decoderKind(clip.id) === 'native'
+        ? (viewer.decoderOf(clip.id) as
+            | (ReturnType<UnifiedViewer['decoderOf']> & {
+                readonly method?: string;
+                hostKeepsUp?(): boolean;
+              })
+            | null)
+        : null;
     const native = !!nd || !!(clip.native && clip.decision && clip.decision.tools);
     const method = nd ? nd.method : native ? clip.decision?.method : '';
     if (!!m.native !== native) return;
     const sample = {
-      codec: String(m.codec || ''), depth: Number(m.depth) || 8, width: Number(m.width) || 0, height: Number(m.height) || 0,
-      fps: Number(m.fps) || 0, ratio: Number(m.ratio) || 0, realtime: !!m.realtime, native,
+      codec: String(m.codec || ''),
+      depth: Number(m.depth) || 8,
+      width: Number(m.width) || 0,
+      height: Number(m.height) || 0,
+      fps: Number(m.fps) || 0,
+      ratio: Number(m.ratio) || 0,
+      realtime: !!m.realtime,
+      native,
     };
     if (!sample.codec || !sample.width || !sample.height || !(sample.ratio > 0)) return;
     const st = this.speedStateOf(viewer);
@@ -105,36 +138,59 @@ export class PageMessages {
     const name = viewer.session.title;
     const { log } = this.core;
     if (native) {
-      if (!sample.realtime && was === 0) log(`[${name}] native ffmpeg below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)}, ${String(method)})`);
+      if (!sample.realtime && was === 0)
+        log(
+          `[${name}] native ffmpeg below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)}, ${String(method)})`,
+        );
       // A transfer bottleneck (the host keeps up, the page does not) is no reason for a GPU decode test.
       const hostKeepsUp = nd && typeof nd.hostKeepsUp === 'function' ? nd.hostKeepsUp() : false;
       if (!sample.realtime && !hostKeepsUp) this.offerGpuTest(viewer, st, sample);
       return;
     }
     this.deps.machine.recordSpeed(sample);
-    if (!sample.realtime && was === 0) log(`[${name}] built-in decoder below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)})`);
+    if (!sample.realtime && was === 0)
+      log(`[${name}] built-in decoder below real time: ${sample.ratio.toFixed(2)}x (${decide.describe(sample)})`);
     if (sample.realtime && was > 0) log(`[${name}] built-in decoder back to real time`);
     if (!sample.realtime) this.offerGpuTest(viewer, st, sample);
   }
 
-  private offerGpuTest(viewer: UnifiedViewer, st: SpeedState, sample: { readonly ratio: number; readonly native: boolean }): void {
+  private offerGpuTest(
+    viewer: UnifiedViewer,
+    st: SpeedState,
+    sample: { readonly ratio: number; readonly native: boolean },
+  ): void {
     const { center, gpuTestOffer } = this.deps.notices();
-    center.request(gpuTestOffer.request(st, sample, () => !viewer.disposed))
+    center
+      .request(gpuTestOffer.request(st, sample, () => !viewer.disposed))
       .catch((e: unknown) => this.core.log(`GPU test offer failed: ${messageOf(e)}`));
   }
 
-  async loadSubtitles(c: ViewerClip | null, viewer: UnifiedViewer & { testPickSubtitles?: unknown }): Promise<SubtitleFileData[] | undefined> {
+  async loadSubtitles(
+    c: ViewerClip | null,
+    viewer: UnifiedViewer & { testPickSubtitles?: unknown },
+  ): Promise<SubtitleFileData[] | undefined> {
     const { vscode } = this.core;
     const kind = c ? c.kind || 'file' : 'file';
     const source = c?.source as { readonly dir?: string } | undefined;
-    const folder = !c ? this.deps.workspaceFolder() : kind === 'sequence' ? vscode.Uri.file(source?.dir ?? '')
-      : kind === 'url' ? this.deps.workspaceFolder() : c.uri ? vscode.Uri.joinPath(toUri(c.uri), '..') : undefined;
+    const folder = !c
+      ? this.deps.workspaceFolder()
+      : kind === 'sequence'
+        ? vscode.Uri.file(source?.dir ?? '')
+        : kind === 'url'
+          ? this.deps.workspaceFolder()
+          : c.uri
+            ? vscode.Uri.joinPath(toUri(c.uri), '..')
+            : undefined;
     const testPicked = viewer.testPickSubtitles as readonly ViewerUri[] | undefined;
     viewer.testPickSubtitles = undefined;
-    const picked = testPicked || await vscode.window.showOpenDialog({
-      defaultUri: folder ? toUri(folder) : undefined, canSelectMany: true, openLabel: 'Load subtitles',
-      filters: { Subtitles: ['srt', 'vtt', 'ass', 'ssa'], 'All files': ['*'] },
-    });
+    const picked =
+      testPicked ||
+      (await vscode.window.showOpenDialog({
+        defaultUri: folder ? toUri(folder) : undefined,
+        canSelectMany: true,
+        openLabel: 'Load subtitles',
+        filters: { Subtitles: ['srt', 'vtt', 'ass', 'ssa'], 'All files': ['*'] },
+      }));
     if (!picked || viewer.disposed) return undefined;
     const files: SubtitleFileData[] = [];
     for (const raw of picked) {
@@ -145,7 +201,11 @@ export class PageMessages {
         if (st.size > MAX_SUB_BYTES) throw new Error('file is larger than 20 MB');
         files.push({ id: uri.toString(), name, data: new Uint8Array(await vscode.workspace.fs.readFile(uri)) });
       } catch (e) {
-        fireAndLog(vscode.window.showWarningMessage(`Video Preview: cannot load ${String(name)}: ${messageOf(e)}`), 'toast', this.core.log);
+        fireAndLog(
+          vscode.window.showWarningMessage(`Video Preview: cannot load ${String(name)}: ${messageOf(e)}`),
+          'toast',
+          this.core.log,
+        );
       }
     }
     return files;
@@ -164,18 +224,31 @@ export class PageMessages {
     return c.uri && c.uri.scheme === 'file' ? vscode.env.openExternal(toUri(c.uri)) : undefined;
   }
 
-  resumeAt(file: string): Promise<SavedPos | null> { return this.positions.resumeAt(file); }
+  resumeAt(file: string): Promise<SavedPos | null> {
+    return this.positions.resumeAt(file);
+  }
 
-  savePos(file: string, pos: SavedPos): Promise<void> { return this.positions.save(file, pos); }
+  savePos(file: string, pos: SavedPos): Promise<void> {
+    return this.positions.save(file, pos);
+  }
 
-  dispose(): Promise<void> { return this.positions.dispose(); }
+  dispose(): Promise<void> {
+    return this.positions.dispose();
+  }
 
   async setTranscodePref(raw: unknown): Promise<void> {
-    const { vscode, settings, modules: { transcodePolicy } } = this.core;
+    const {
+      vscode,
+      settings,
+      modules: { transcodePolicy },
+    } = this.core;
     const m = (raw && typeof raw === 'object' ? raw : {}) as PageMessage;
     const global = vscode.ConfigurationTarget.Global;
-    if (m.mode !== undefined && transcodePolicy.MODES.includes(m.mode as never)) await settings.setSetting('transcode', m.mode, global);
-    if (m.maxBitrateMbps !== undefined) await settings.setSetting('transcodeMaxBitrate', Math.max(0, Number(m.maxBitrateMbps) || 0), global);
-    if (m.resolution !== undefined) await settings.setSetting('transcodeResolution', transcodePolicy.resolutionOf(m.resolution), global);
+    if (m.mode !== undefined && transcodePolicy.MODES.includes(m.mode as never))
+      await settings.setSetting('transcode', m.mode, global);
+    if (m.maxBitrateMbps !== undefined)
+      await settings.setSetting('transcodeMaxBitrate', Math.max(0, Number(m.maxBitrateMbps) || 0), global);
+    if (m.resolution !== undefined)
+      await settings.setSetting('transcodeResolution', transcodePolicy.resolutionOf(m.resolution), global);
   }
 }

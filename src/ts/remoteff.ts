@@ -25,7 +25,12 @@ export function supported(platform: string = process.platform, arch: string = pr
   return platform === 'linux' && !!ARCHES[arch];
 }
 
-export function extractTools(archive: string, dir: string, signal?: AbortSignal, opts: ExtractOptions = {}): Promise<Record<string, string>> {
+export function extractTools(
+  archive: string,
+  dir: string,
+  signal?: AbortSignal,
+  opts: ExtractOptions = {},
+): Promise<Record<string, string>> {
   return extractMembers(archive, dir, opts.names || ['ffmpeg', 'ffprobe'], { run: opts.run, tar: opts.tar, signal });
 }
 
@@ -34,14 +39,30 @@ export async function chooseRemoteBuild(arch: string = process.arch, opts: Choos
   // The NVIDIA driver picks the release line: an n9.0 build needs driver 610+ for NVENC.
   const detect = opts.detect || (process.platform === 'linux' ? hardware.detect : null);
   let hw: HardwareInfo | null = null;
-  try { hw = detect ? await detect() : null; } catch { hw = null; }
-  return chooseBuild({
-    os: 'linux', arch, gpus: (hw && hw.gpus) || [], vaapi: !!(hw && hw.vaapi), nvidiaDriver: (hw && hw.nvidiaDriver) || null,
-  }, opts.base ? { base: opts.base } : {});
+  try {
+    hw = detect ? await detect() : null;
+  } catch {
+    hw = null;
+  }
+  return chooseBuild(
+    {
+      os: 'linux',
+      arch,
+      gpus: (hw && hw.gpus) || [],
+      vaapi: !!(hw && hw.vaapi),
+      nvidiaDriver: (hw && hw.nvidiaDriver) || null,
+    },
+    opts.base ? { base: opts.base } : {},
+  );
 }
 
-export function installRemoteBuild(build: InstallableBuild, storageDir: string, onProgress?: ProgressFn | null,
-  signal?: AbortSignal, opts: ExtractOptions = {}): Promise<InstalledBuild> {
+export function installRemoteBuild(
+  build: InstallableBuild,
+  storageDir: string,
+  onProgress?: ProgressFn | null,
+  signal?: AbortSignal,
+  opts: ExtractOptions = {},
+): Promise<InstalledBuild> {
   return installBuild(build, storageDir, onProgress, signal, {
     extract: (archive, dir, sig) => extractTools(archive, dir, sig, opts),
   });

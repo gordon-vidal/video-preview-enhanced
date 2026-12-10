@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CLASS_PIXELS, TYPICAL_BPP, bitrateFactor, checkFallback, classOf, depthOf, fallbackReason, gpuFilter, inputArgs,
-  inputPixFmt, methodMayDecode, methodOrder, previewMethods, psnr, videoBpp, videoFilter,
+  CLASS_PIXELS,
+  TYPICAL_BPP,
+  bitrateFactor,
+  checkFallback,
+  classOf,
+  depthOf,
+  fallbackReason,
+  gpuFilter,
+  inputArgs,
+  inputPixFmt,
+  methodMayDecode,
+  methodOrder,
+  previewMethods,
+  psnr,
+  videoBpp,
+  videoFilter,
 } from '../../src/ts/hwaccel';
 
 const gpus = (...vendors: string[]) => vendors.map((vendor) => ({ vendor }));
@@ -10,7 +24,13 @@ const graphLine = (pixFmt: string) =>
 
 describe('methodOrder', () => {
   it('tries d3d11va first on Windows, then the vendors, then dxva2 and software', () => {
-    expect(methodOrder({ os: 'win32', gpus: gpus('intel', 'nvidia') })).toEqual(['d3d11va', 'qsv', 'cuda', 'dxva2', 'none']);
+    expect(methodOrder({ os: 'win32', gpus: gpus('intel', 'nvidia') })).toEqual([
+      'd3d11va',
+      'qsv',
+      'cuda',
+      'dxva2',
+      'none',
+    ]);
     expect(methodOrder({ os: 'win32', gpus: gpus('amd') })).toEqual(['d3d11va', 'dxva2', 'none']);
     expect(methodOrder({ os: 'win32' })).toEqual(['d3d11va', 'dxva2', 'none']);
   });
@@ -111,19 +131,24 @@ describe('videoFilter', () => {
   });
 
   it('runs the GPU scaler and downloads its result', () => {
-    expect(videoFilter('cuda', 640, 360, 'scale_cuda'))
-      .toBe('scale_cuda=w=640:h=360:format=yuv420p:interp_algo=bilinear,hwdownload,format=yuv420p');
+    expect(videoFilter('cuda', 640, 360, 'scale_cuda')).toBe(
+      'scale_cuda=w=640:h=360:format=yuv420p:interp_algo=bilinear,hwdownload,format=yuv420p',
+    );
     expect(videoFilter('qsv', 640, 360)).toBe('vpp_qsv=w=640:h=360:format=nv12,hwdownload,format=nv12,format=yuv420p');
   });
 
   it('downloads QSV surfaces in the right bit depth without vpp_qsv', () => {
     expect(videoFilter('qsv', 640, 360, '')).toBe('hwdownload,format=nv12,scale=640:360:flags=bilinear,format=yuv420p');
-    expect(videoFilter('qsv', 640, 360, '', 10)).toBe('hwdownload,format=p010le,scale=640:360:flags=bilinear,format=yuv420p');
+    expect(videoFilter('qsv', 640, 360, '', 10)).toBe(
+      'hwdownload,format=p010le,scale=640:360:flags=bilinear,format=yuv420p',
+    );
   });
 
   it('converts to another output format on the CPU', () => {
     expect(videoFilter('cuda', 64, 36, 'scale_cuda', 8, 'rgb24')).toBe('scale=64:36:flags=bilinear,format=rgb24');
-    expect(videoFilter('qsv', 64, 36, 'vpp_qsv', 10, 'gray')).toBe('hwdownload,format=p010le,scale=64:36:flags=bilinear,format=gray');
+    expect(videoFilter('qsv', 64, 36, 'vpp_qsv', 10, 'gray')).toBe(
+      'hwdownload,format=p010le,scale=64:36:flags=bilinear,format=gray',
+    );
   });
 });
 
@@ -135,7 +160,8 @@ describe('inputPixFmt', () => {
   });
 
   it('matches a stream by its frame rate when the graph prefix is missing', () => {
-    const log = 'w:1920 h:1080 pixfmt:yuv420p tb:1/25 fr:25/1 sar:1/1\nw:1920 h:1080 pixfmt:p010le tb:1/30 fr:30/1 sar:1/1\n';
+    const log =
+      'w:1920 h:1080 pixfmt:yuv420p tb:1/25 fr:25/1 sar:1/1\nw:1920 h:1080 pixfmt:p010le tb:1/30 fr:30/1 sar:1/1\n';
     expect(inputPixFmt(log, 30)).toBe('p010le');
     expect(inputPixFmt(log, 25)).toBe('yuv420p');
     expect(inputPixFmt(log, 60)).toBe('');
@@ -151,13 +177,17 @@ describe('checkFallback', () => {
   it('takes the reason from a fallback line without its [tag] prefix', () => {
     const log = `[hevc @ 0000abc] Failed setup for format d3d11: hwaccel initialisation returned error.\n${graphLine('yuv420p10le')}`;
     expect(checkFallback('d3d11va', log)).toEqual({
-      hw: false, pixFmt: 'yuv420p10le', reason: 'Failed setup for format d3d11: hwaccel initialisation returned error.',
+      hw: false,
+      pixFmt: 'yuv420p10le',
+      reason: 'Failed setup for format d3d11: hwaccel initialisation returned error.',
     });
   });
 
   it('treats planar YUV frames as software decoding', () => {
     expect(checkFallback('d3d11va', graphLine('yuv420p'))).toEqual({
-      hw: false, pixFmt: 'yuv420p', reason: 'frames arrived as yuv420p (software decoding)',
+      hw: false,
+      pixFmt: 'yuv420p',
+      reason: 'frames arrived as yuv420p (software decoding)',
     });
   });
 
@@ -170,21 +200,31 @@ describe('checkFallback', () => {
     expect(checkFallback('cuda', 'nothing here')).toEqual({ hw: false, pixFmt: '', reason: 'no frame was decoded' });
   });
 
-  it('blames the tested decoder\'s own line in a multi-stream run', () => {
+  it("blames the tested decoder's own line in a multi-stream run", () => {
     const log = [
       '[h264 @ 01] No device available for decoder',
       '[av1 @ 02] Failed setup for format dxva2_vld',
       'w:1920 h:1080 pixfmt:yuv420p tb:1/24 fr:24/1 sar:1/1',
     ].join('\n');
-    expect(checkFallback('dxva2', log, { codec: 'av1', rate: 24 }))
-      .toEqual({ hw: false, pixFmt: 'yuv420p', reason: 'Failed setup for format dxva2_vld' });
-    expect(checkFallback('dxva2', log, { codec: 'vp9', rate: 24 }))
-      .toEqual({ hw: false, pixFmt: 'yuv420p', reason: 'No device available for decoder' });
+    expect(checkFallback('dxva2', log, { codec: 'av1', rate: 24 })).toEqual({
+      hw: false,
+      pixFmt: 'yuv420p',
+      reason: 'Failed setup for format dxva2_vld',
+    });
+    expect(checkFallback('dxva2', log, { codec: 'vp9', rate: 24 })).toEqual({
+      hw: false,
+      pixFmt: 'yuv420p',
+      reason: 'No device available for decoder',
+    });
   });
 
-  it('ignores other streams\' fallback lines when its own frames came from the GPU', () => {
+  it("ignores other streams' fallback lines when its own frames came from the GPU", () => {
     const log = '[h264 @ 01] Failed setup for format d3d11\nw:1920 h:1080 pixfmt:nv12 tb:1/30 fr:30/1 sar:1/1\n';
-    expect(checkFallback('d3d11va', log, { codec: 'hevc', rate: 30 })).toEqual({ hw: true, pixFmt: 'nv12', reason: '' });
+    expect(checkFallback('d3d11va', log, { codec: 'hevc', rate: 30 })).toEqual({
+      hw: true,
+      pixFmt: 'nv12',
+      reason: '',
+    });
   });
 });
 

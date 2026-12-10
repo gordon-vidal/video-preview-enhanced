@@ -4,7 +4,6 @@ import { render } from 'vitest-browser-svelte';
 import libraryCss from '../src/styles/theme.css?inline';
 import Workbench from '../src/workbench/Workbench.svelte';
 
-
 describe('Workbench', () => {
   afterEach(() => {
     document.body.querySelectorAll('[data-vpe-message-stack="fallback"]').forEach((n) => n.remove());
@@ -52,7 +51,10 @@ describe('Workbench', () => {
   it('keeps a clip after removing the clock tile and exiting Compare', async () => {
     const screen = await render(Workbench);
     const stage = () => screen.container.querySelector<HTMLElement>('[data-stage]')!;
-    await screen.getByRole('navigation', { name: 'Scenarios' }).getByRole('button', { name: '3-up Grid', exact: true }).click();
+    await screen
+      .getByRole('navigation', { name: 'Scenarios' })
+      .getByRole('button', { name: '3-up Grid', exact: true })
+      .click();
     await screen.getByRole('button', { name: 'Remove A from compare' }).click();
     await expect.poll(() => stage().querySelectorAll('[data-tile]').length).toBe(2);
     expect(stage().querySelectorAll('[data-tile-primary]')).toHaveLength(1);
@@ -75,8 +77,12 @@ describe('Workbench', () => {
     document.body.dataset['initialScenario'] = 'no-such-scenario';
     document.body.dataset['initialTheme'] = 'no-such-theme';
     const fallback = await render(Workbench);
-    await expect.poll(() => fallback.container.querySelector('[data-stage]')?.getAttribute('data-stage')).toBe('single');
-    expect(fallback.container.querySelector('[data-vpe-overlay-root]')?.closest('.vpe-theme-vscode-dark')).not.toBeNull();
+    await expect
+      .poll(() => fallback.container.querySelector('[data-stage]')?.getAttribute('data-stage'))
+      .toBe('single');
+    expect(
+      fallback.container.querySelector('[data-vpe-overlay-root]')?.closest('.vpe-theme-vscode-dark'),
+    ).not.toBeNull();
     fallback.unmount();
   });
 

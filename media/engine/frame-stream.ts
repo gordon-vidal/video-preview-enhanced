@@ -79,8 +79,14 @@ export function parseFrameHead(dv: DataView): FrameRecordHead | null {
   const word = dv.getInt32(36, true);
   const len = dv.getUint32(32, true);
   return {
-    kind: dv.getUint32(4, true), gen: dv.getUint32(8, true), w: dv.getUint32(12, true), h: dv.getUint32(16, true),
-    ys: dv.getUint32(20, true), t, len, src: word === SRC_UNKNOWN ? null : t + word / 1e6,
+    kind: dv.getUint32(4, true),
+    gen: dv.getUint32(8, true),
+    w: dv.getUint32(12, true),
+    h: dv.getUint32(16, true),
+    ys: dv.getUint32(20, true),
+    t,
+    len,
+    src: word === SRC_UNKNOWN ? null : t + word / 1e6,
   };
 }
 
@@ -98,7 +104,7 @@ class BufferPool {
 
   take(len: number): ArrayBuffer | null {
     const i = this.bufs.findIndex((b) => b.byteLength === len);
-    return i < 0 ? null : this.bufs.splice(i, 1)[0] ?? null;
+    return i < 0 ? null : (this.bufs.splice(i, 1)[0] ?? null);
   }
 
   give(buf: ArrayBuffer): void {
@@ -107,7 +113,9 @@ class BufferPool {
     this.bufs.push(buf);
   }
 
-  clear(): void { this.bufs.length = 0; }
+  clear(): void {
+    this.bufs.length = 0;
+  }
 }
 
 class HttpFrameStream implements FrameStreamHandle {
@@ -115,7 +123,11 @@ class HttpFrameStream implements FrameStreamHandle {
   private readonly pool = new BufferPool();
   private readonly ctl: AbortControllerLike;
 
-  constructor(private readonly opts: FrameStreamOptions, fetchFn: FetchLike, ctl: AbortControllerLike) {
+  constructor(
+    private readonly opts: FrameStreamOptions,
+    fetchFn: FetchLike,
+    ctl: AbortControllerLike,
+  ) {
     this.ctl = ctl;
     this.read(fetchFn).catch((err: unknown) => {
       if (this.closed) return;
@@ -164,7 +176,9 @@ class HttpFrameStream implements FrameStreamHandle {
       hb = await fill(hb, FRAME_HEADER);
       const head = parseFrameHead(new DataView(hb));
       if (!head) throw badHeader();
-      const buf = head.len ? await fill(this.pool.take(head.len) ?? new ArrayBuffer(head.len), head.len) : new ArrayBuffer(0);
+      const buf = head.len
+        ? await fill(this.pool.take(head.len) ?? new ArrayBuffer(head.len), head.len)
+        : new ArrayBuffer(0);
       if (this.closed) return;
       this.opts.onRecord(head, new Uint8Array(buf), true);
     }
@@ -174,9 +188,14 @@ class HttpFrameStream implements FrameStreamHandle {
 class WsFrameStream implements FrameStreamHandle {
   private closed = false;
 
-  constructor(private readonly opts: FrameStreamOptions, private readonly ws: WebSocketLike) {
+  constructor(
+    private readonly opts: FrameStreamOptions,
+    private readonly ws: WebSocketLike,
+  ) {
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { if (!this.closed) opts.onOpen(); };
+    ws.onopen = () => {
+      if (!this.closed) opts.onOpen();
+    };
     ws.onmessage = (e) => {
       if (this.closed) return;
       try {
@@ -191,7 +210,10 @@ class WsFrameStream implements FrameStreamHandle {
         this.finish(asError(err));
       }
     };
-    ws.onerror = () => { this.shut(); this.finish(new Error('WebSocket error')); };
+    ws.onerror = () => {
+      this.shut();
+      this.finish(new Error('WebSocket error'));
+    };
     ws.onclose = (e) => this.finish(new Error(`WebSocket closed (${e.code})`));
   }
 
@@ -203,7 +225,11 @@ class WsFrameStream implements FrameStreamHandle {
   recycle(): void {}
 
   private shut(): void {
-    try { this.ws.close(); } catch { /* already closed */ }
+    try {
+      this.ws.close();
+    } catch {
+      /* already closed */
+    }
   }
 
   private finish(err: Error): void {
@@ -217,14 +243,17 @@ class WsFrameStream implements FrameStreamHandle {
 export function openFrameStream(opts: FrameStreamOptions): FrameStreamHandle {
   const g = globalThis as unknown as Globals;
   if (opts.mode === 'ws') {
-    const create = opts.createWebSocket ?? ((url: string) => {
-      if (!g.WebSocket) throw new Error('WebSocket is not available');
-      return new g.WebSocket(url);
-    });
+    const create =
+      opts.createWebSocket ??
+      ((url: string) => {
+        if (!g.WebSocket) throw new Error('WebSocket is not available');
+        return new g.WebSocket(url);
+      });
     return new WsFrameStream(opts, create(opts.url));
   }
   const globalFetch = g.fetch;
-  const fetchFn = opts.fetch ?? (globalFetch ? (url: string, init: Parameters<FetchLike>[1]) => globalFetch(url, init) : null);
+  const fetchFn =
+    opts.fetch ?? (globalFetch ? (url: string, init: Parameters<FetchLike>[1]) => globalFetch(url, init) : null);
   if (!fetchFn) throw new Error('fetch is not available');
   const ctl = opts.createAbortController?.() ?? (g.AbortController ? new g.AbortController() : null);
   if (!ctl) throw new Error('AbortController is not available');

@@ -9,7 +9,11 @@ export interface TileMemoryRequest {
 }
 
 export const TILE_WEIGHTS: { readonly [R in TileRole]: number } = {
-  clock: 3, spotlight: 3, secondary: 1, offscreen: 0, hidden: 0,
+  clock: 3,
+  spotlight: 3,
+  secondary: 1,
+  offscreen: 0,
+  hidden: 0,
 };
 
 /** Two 1080p 4:2:0 pictures. */
@@ -27,7 +31,8 @@ export function allocateTileMemory(totalBytes: number, tiles: readonly TileMemor
   const total = Number.isFinite(totalBytes) && totalBytes > 0 ? Math.floor(totalBytes) : 0;
   const visible = tiles.filter((t) => TILE_WEIGHTS[t.role] > 0);
   if (!total || !visible.length) return out;
-  const floorOf = (t: TileMemoryRequest): number => (t.minBytes === undefined ? DEFAULT_TILE_FLOOR_BYTES : finitePos(t.minBytes));
+  const floorOf = (t: TileMemoryRequest): number =>
+    t.minBytes === undefined ? DEFAULT_TILE_FLOOR_BYTES : finitePos(t.minBytes);
   const floors = visible.reduce((n, t) => n + floorOf(t), 0);
   if (floors >= total) {
     for (const t of visible) out.set(t.id, floors > 0 ? Math.floor((total * floorOf(t)) / floors) : 0);
@@ -44,7 +49,10 @@ export function allocateTileMemory(totalBytes: number, tiles: readonly TileMemor
       for (const t of free) share.set(t.id, (left * TILE_WEIGHTS[t.role]) / weight);
       break;
     }
-    for (const t of pinned) { share.set(t.id, floorOf(t)); left -= floorOf(t); }
+    for (const t of pinned) {
+      share.set(t.id, floorOf(t));
+      left -= floorOf(t);
+    }
     free = free.filter((t) => !pinned.includes(t));
     if (!free.length) break;
   }

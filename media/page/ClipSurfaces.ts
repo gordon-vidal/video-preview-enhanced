@@ -9,12 +9,23 @@ export interface PixelReader {
 }
 
 export const STOPPED_CLOCK: PlaybackClockSnapshot = Object.freeze({
-  time: 0, frame: 0, duration: 0, frames: 0, fps: 0, playing: false, bufferedEnd: 0,
+  time: 0,
+  frame: 0,
+  duration: 0,
+  frames: 0,
+  fps: 0,
+  playing: false,
+  bufferedEnd: 0,
 });
 
 const sameClock = (a: PlaybackClockSnapshot, b: PlaybackClockSnapshot): boolean =>
-  a.time === b.time && a.frame === b.frame && a.duration === b.duration && a.frames === b.frames && a.fps === b.fps
-  && a.playing === b.playing && a.bufferedEnd === b.bufferedEnd;
+  a.time === b.time &&
+  a.frame === b.frame &&
+  a.duration === b.duration &&
+  a.frames === b.frames &&
+  a.fps === b.fps &&
+  a.playing === b.playing &&
+  a.bufferedEnd === b.bufferedEnd;
 
 /** The page's playback clock as one signal: set from playback events and ticks only, so it rests when they do. */
 export class PlaybackClockFeed {
@@ -50,7 +61,10 @@ export interface ClipSurfacesDeps {
 export class ClipSurfaces implements ClipSurfacePort {
   private readonly generations: ClipGenerations;
 
-  constructor(private readonly deps: ClipSurfacesDeps, private readonly mountSignal: AbortSignal) {
+  constructor(
+    private readonly deps: ClipSurfacesDeps,
+    private readonly mountSignal: AbortSignal,
+  ) {
     this.generations = new ClipGenerations(deps.tiles);
   }
 
@@ -69,7 +83,8 @@ export class ClipSurfaces implements ClipSurfacePort {
 
   drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
     const painter = this.deps.preview;
-    if (!painter || this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId)) return false;
+    if (!painter || this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId))
+      return false;
     return painter.show(clipId, Math.max(0, seconds), target);
   }
 
@@ -85,7 +100,9 @@ export class ClipSurfaces implements ClipSurfacePort {
     const still = () => ticket.live() && this.deps.decoderOf(clipId) === decoder;
     const signal = this.mountSignal;
     let end = (): void => {};
-    const ended = new Promise<null>((resolve) => { end = () => resolve(null); });
+    const ended = new Promise<null>((resolve) => {
+      end = () => resolve(null);
+    });
     signal.addEventListener('abort', end, { once: true });
     let pixels: ImageData | null = null;
     try {
@@ -106,7 +123,8 @@ export class CanvasPixelReader implements PixelReader {
   async read(canvas: HTMLCanvasElement, signal: AbortSignal): Promise<ImageData | null> {
     const { width, height } = canvas;
     if (!(width > 0 && height > 0) || signal.aborted) return null;
-    const source: CanvasImageSource = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas) : canvas;
+    const source: CanvasImageSource =
+      typeof createImageBitmap === 'function' ? await createImageBitmap(canvas) : canvas;
     try {
       if (signal.aborted) return null;
       const scratch = this.doc.createElement('canvas');

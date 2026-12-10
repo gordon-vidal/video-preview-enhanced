@@ -19,7 +19,9 @@ export class CaptureTicket {
     return this.holds() ? 'live' : 'stale';
   }
 
-  live(): boolean { return this.state() === 'live'; }
+  live(): boolean {
+    return this.state() === 'live';
+  }
 }
 
 /** A clip that leaves the tab and comes back is a new generation: tickets of the old one are stale. */
@@ -27,7 +29,9 @@ export class ClipGenerations {
   private readonly generations = new Map<ClipId, number>();
   private next = 1;
 
-  constructor(private readonly tiles: () => readonly ClipId[]) { this.sync(); }
+  constructor(private readonly tiles: () => readonly ClipId[]) {
+    this.sync();
+  }
 
   sync(): void {
     const tiles = this.tiles();
@@ -40,6 +44,9 @@ export class ClipGenerations {
     this.sync();
     const generation = this.generations.get(clipId);
     if (generation === undefined) return null;
-    return new CaptureTicket(clipId, signals, () => { this.sync(); return this.generations.get(clipId) === generation; });
+    return new CaptureTicket(clipId, signals, () => {
+      this.sync();
+      return this.generations.get(clipId) === generation;
+    });
   }
 }

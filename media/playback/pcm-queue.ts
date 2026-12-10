@@ -10,13 +10,22 @@ export interface PcmBuffer {
 }
 
 export class PcmBlock implements PcmBuffer {
-  constructor(readonly planes: readonly Float32Array[], readonly sampleRate: number) {}
+  constructor(
+    readonly planes: readonly Float32Array[],
+    readonly sampleRate: number,
+  ) {}
 
-  get numberOfChannels(): number { return this.planes.length; }
+  get numberOfChannels(): number {
+    return this.planes.length;
+  }
 
-  get length(): number { return this.planes[0]?.length ?? 0; }
+  get length(): number {
+    return this.planes[0]?.length ?? 0;
+  }
 
-  get duration(): number { return this.length / this.sampleRate; }
+  get duration(): number {
+    return this.length / this.sampleRate;
+  }
 
   getChannelData(channel: number): Float32Array {
     return this.planes[channel] ?? this.planes[0] ?? new Float32Array(0);
@@ -42,11 +51,17 @@ const CONTIGUOUS_S = 0.005;
 export class PcmQueue {
   chunks: PcmChunk[] = [];
 
-  get length(): number { return this.chunks.length; }
+  get length(): number {
+    return this.chunks.length;
+  }
 
-  first(): PcmChunk | undefined { return this.chunks[0]; }
+  first(): PcmChunk | undefined {
+    return this.chunks[0];
+  }
 
-  last(): PcmChunk | undefined { return this.chunks[this.chunks.length - 1]; }
+  last(): PcmChunk | undefined {
+    return this.chunks[this.chunks.length - 1];
+  }
 
   /** Where the decoded sound ends (media s), or undefined with none. */
   end(): number | undefined {
@@ -63,8 +78,14 @@ export class PcmQueue {
     if (!n) return null;
     const prev = this.last();
     if (prev && Math.abs(t - (prev.t + prev.dur)) < SNAP_S) t = prev.t + prev.dur;
-    if (prev && !prev.src && t === prev.t + prev.dur && prev.dur < JOIN_BELOW_S && prev.buf.sampleRate === sampleRate
-      && prev.buf.numberOfChannels === planes.length) {
+    if (
+      prev &&
+      !prev.src &&
+      t === prev.t + prev.dur &&
+      prev.dur < JOIN_BELOW_S &&
+      prev.buf.sampleRate === sampleRate &&
+      prev.buf.numberOfChannels === planes.length
+    ) {
       const n0 = prev.buf.length;
       const joined = planes.map((p, c) => {
         const d = new Float32Array(n0 + p.length);
@@ -104,7 +125,9 @@ export class PcmQueue {
     if (i) this.chunks.splice(0, i);
   }
 
-  clear(): void { this.chunks = []; }
+  clear(): void {
+    this.chunks = [];
+  }
 
   /** Replays `chunks` (a loop's cached sound): none of them is scheduled any more. */
   replace(chunks: readonly PcmChunk[]): void {

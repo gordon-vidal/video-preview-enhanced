@@ -20,23 +20,37 @@ export interface VsCodeWebviewPortOptions {
 const MAX_TOAST_MS = 10000;
 
 type Rec = { readonly [key: string]: unknown };
-const isMessage = (v: unknown): v is WireMessage => typeof v === 'object' && v !== null && typeof (v as Rec)['type'] === 'string';
+const isMessage = (v: unknown): v is WireMessage =>
+  typeof v === 'object' && v !== null && typeof (v as Rec)['type'] === 'string';
 
 function capToast(m: Rec): WireMessage {
   const n = Number(m['ms']);
   const { ms: _ms, ...rest } = m;
-  return { ...rest, type: 'toast', text: String(m['text'] || ''), ...(n > 0 ? { ms: Math.min(MAX_TOAST_MS, Math.round(n)) } : {}) };
+  return {
+    ...rest,
+    type: 'toast',
+    text: String(m['text'] || ''),
+    ...(n > 0 ? { ms: Math.min(MAX_TOAST_MS, Math.round(n)) } : {}),
+  };
 }
 
 class VsCodeStorage implements WebviewState {
   constructor(private readonly vscode: VsCodeApi) {}
 
   getState(): unknown {
-    try { return typeof this.vscode.getState === 'function' ? this.vscode.getState() : undefined; } catch { return undefined; }
+    try {
+      return typeof this.vscode.getState === 'function' ? this.vscode.getState() : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   setState(state: unknown): void {
-    try { if (typeof this.vscode.setState === 'function') this.vscode.setState(state); } catch { /* the panel is closing */ }
+    try {
+      if (typeof this.vscode.setState === 'function') this.vscode.setState(state);
+    } catch {
+      /* the panel is closing */
+    }
   }
 }
 
@@ -69,12 +83,19 @@ export class VsCodeWebviewPort implements WirePort {
   /** Never throws. A toast goes straight back to the page. */
   post(message: WireMessage): void {
     if (this.disposed || !isMessage(message)) return;
-    if (message.type === 'toast') { this.deliver(capToast(message)); return; }
+    if (message.type === 'toast') {
+      this.deliver(capToast(message));
+      return;
+    }
     try {
       this.vscode.postMessage({
-        ...message, ...(this.page !== undefined ? { page: this.page } : {}), ...(this.boot !== undefined ? { boot: this.boot } : {}),
+        ...message,
+        ...(this.page !== undefined ? { page: this.page } : {}),
+        ...(this.boot !== undefined ? { boot: this.boot } : {}),
       });
-    } catch { /* the panel is closing */ }
+    } catch {
+      /* the panel is closing */
+    }
   }
 
   connect(listener: ((message: WireMessage) => void) | null): void {

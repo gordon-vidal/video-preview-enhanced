@@ -7,29 +7,59 @@ import type { EncoderTools } from '../../transcode_probe';
 import type { StreamView } from './stream-view';
 
 // Opus budget includes the 80 ms seek preroll repeated in each half-second batch.
-export const PCM_KBPS = AUDIO_RATE * 4 * 8 / 1000;
+export const PCM_KBPS = (AUDIO_RATE * 4 * 8) / 1000;
 export const OPUS_KBPS = 128;
-interface AudioProbe { readonly probe: Promise<string | null>; until: number }
+interface AudioProbe {
+  readonly probe: Promise<string | null>;
+  until: number;
+}
 const audioEncoders = new Map<string, AudioProbe>();
 const transientStreaks = new Map<string, number>();
 const TRANSIENT_LIMIT = 2;
 const TRANSIENT_BACKOFF_MS = 5 * 60_000;
 
 export function opusArgs(encoder: string): string[] {
-  return ['-c:a', encoder, '-strict', '-2', '-b:a', '96k',
-    ...(encoder === 'libopus' ? ['-vbr', 'off', '-frame_duration', '20'] : [])];
+  return [
+    '-c:a',
+    encoder,
+    '-strict',
+    '-2',
+    '-b:a',
+    '96k',
+    ...(encoder === 'libopus' ? ['-vbr', 'off', '-frame_duration', '20'] : []),
+  ];
 }
 
 /** The Opus encoder this ffmpeg has ('libopus' or the native 'opus'), or null; probed once per installation (a hung ffmpeg: null for TRANSIENT_BACKOFF_MS after TRANSIENT_LIMIT timeouts in a row). */
-export async function audioEncoderFor(tools: EncoderTools, exec: RunTool = run, now: () => number = Date.now): Promise<string | null> {
+export async function audioEncoderFor(
+  tools: EncoderTools,
+  exec: RunTool = run,
+  now: () => number = Date.now,
+): Promise<string | null> {
   const key = encoderCacheKey(tools);
   const cached = audioEncoders.get(key);
   if (cached && cached.until > now()) return cached.probe;
   let transient = false;
   const probe = (async () => {
     for (const encoder of ['libopus', 'opus']) {
-      const r = await exec(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
-        'anullsrc=r=48000:cl=stereo', '-t', '0.04', ...opusArgs(encoder), '-f', 'null', '-'], 10000);
+      const r = await exec(
+        tools.ffmpeg,
+        [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'anullsrc=r=48000:cl=stereo',
+          '-t',
+          '0.04',
+          ...opusArgs(encoder),
+          '-f',
+          'null',
+          '-',
+        ],
+        10000,
+      );
       if (r.code === 0) return encoder;
       if (r.code === null || r.code === -1) transient = true;
     }
@@ -37,16 +67,22 @@ export async function audioEncoderFor(tools: EncoderTools, exec: RunTool = run, 
   })();
   const entry: AudioProbe = { probe, until: Infinity };
   audioEncoders.set(key, entry);
-  probe.then((encoder) => {
-    if (audioEncoders.get(key) !== entry) return;
-    if (encoder || !transient) { transientStreaks.delete(key); return; }
-    const streak = (transientStreaks.get(key) ?? 0) + 1;
-    transientStreaks.set(key, streak);
-    if (streak < TRANSIENT_LIMIT) audioEncoders.delete(key);
-    else entry.until = now() + TRANSIENT_BACKOFF_MS;
-  }, () => {
-    if (audioEncoders.get(key) === entry) audioEncoders.delete(key);
-  });
+  probe.then(
+    (encoder) => {
+      if (audioEncoders.get(key) !== entry) return;
+      if (encoder || !transient) {
+        transientStreaks.delete(key);
+        return;
+      }
+      const streak = (transientStreaks.get(key) ?? 0) + 1;
+      transientStreaks.set(key, streak);
+      if (streak < TRANSIENT_LIMIT) audioEncoders.delete(key);
+      else entry.until = now() + TRANSIENT_BACKOFF_MS;
+    },
+    () => {
+      if (audioEncoders.get(key) === entry) audioEncoders.delete(key);
+    },
+  );
   return probe;
 }
 
@@ -65,11 +101,20 @@ export function spawnAudio(s: StreamView, t: number, exact = false): void {
     s.stopProcess(old);
   }
   let proc;
-  try { proc = s.launch(t, true, { exactAudio: exact }); } catch (e) { s.audioFailed((e as Error).message); return; }
+  try {
+    proc = s.launch(t, true, { exactAudio: exact });
+  } catch (e) {
+    s.audioFailed((e as Error).message);
+    return;
+  }
   s.audioProc = proc;
   proc.stdout.on('data', (d) => {
     if (proc !== s.audioProc) return;
-    try { s.addAudio(d); } catch (e) { s.audioFailed((e as Error).message); }
+    try {
+      s.addAudio(d);
+    } catch (e) {
+      s.audioFailed((e as Error).message);
+    }
     s.answer();
   });
   s.onExit(proc, (code, signal) => {
@@ -119,7 +164,10 @@ export function setWantsAudio(s: StreamView, on: boolean, t?: number): void {
 }
 
 export function audioFailed(s: StreamView, why: string): void {
-  if (s.audioEncoder) { s.audioFallback(why); return; }
+  if (s.audioEncoder) {
+    s.audioFallback(why);
+    return;
+  }
   dropAudioProc(s);
   s.buf.hasAudio = false;
   s.buf.setConfiguration('');

@@ -1,24 +1,55 @@
-#main { position: relative; flex: 1; min-height: 0; display: flex; }
-#main > #stage { min-width: 0; }
+#main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+#main > #stage {
+  min-width: 0;
+}
 
 .rail {
   --rail-w: 218px;
-  width: var(--rail-w); min-width: 176px; max-width: 360px; box-sizing: border-box;
-  display: flex; flex-direction: column; min-height: 0;
-  color: var(--vpe-panel-fg); font-size: 12px;
+  width: var(--rail-w);
+  min-width: 176px;
+  max-width: 360px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--vpe-panel-fg);
+  font-size: 12px;
   border-left: 1px solid var(--vpe-panel-border);
-  z-index: 5; user-select: none;
+  z-index: 5;
+  user-select: none;
 }
-.rail[hidden] { display: none; }
-.rail.dock { position: relative; flex: none; background: var(--vpe-widget-bg); }
+.rail[hidden] {
+  display: none;
+}
+.rail.dock {
+  position: relative;
+  flex: none;
+  background: var(--vpe-widget-bg);
+}
 .rail.overlay {
-  position: absolute; top: 0; right: 0; bottom: 0;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   background: var(--vpe-surface-float);
-  backdrop-filter: var(--vpe-card-blur); -webkit-backdrop-filter: var(--vpe-card-blur);
+  backdrop-filter: var(--vpe-card-blur);
+  -webkit-backdrop-filter: var(--vpe-card-blur);
   box-shadow: -8px 0 28px var(--vpe-shadow-color, rgba(0, 0, 0, 0.35));
 }
 
-
 @media (max-width: 560px) {
-  .rail.dock { position: absolute; top: 0; right: 0; bottom: 0; background: var(--vpe-surface-float); backdrop-filter: var(--vpe-card-blur); -webkit-backdrop-filter: var(--vpe-card-blur); }
+  .rail.dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--vpe-surface-float);
+    backdrop-filter: var(--vpe-card-blur);
+    -webkit-backdrop-filter: var(--vpe-card-blur);
+  }
 }

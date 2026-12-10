@@ -22,8 +22,11 @@ function* boxes(buf: Buffer, start: number, end: number): Generator<Box> {
     let size = buf.readUInt32BE(p);
     const type = buf.toString('latin1', p + 4, p + 8);
     let hdr = 8;
-    if (size === 1) { if (p + 16 > end) break; size = Number(buf.readBigUInt64BE(p + 8)); hdr = 16; }
-    else if (size === 0) size = end - p;
+    if (size === 1) {
+      if (p + 16 > end) break;
+      size = Number(buf.readBigUInt64BE(p + 8));
+      hdr = 16;
+    } else if (size === 0) size = end - p;
     if (size < hdr || p + size > end) break;
     yield { type, start: p + hdr, end: p + size };
     p += size;
@@ -37,8 +40,7 @@ function topLevelBoxSize(h: Buffer, remaining: number): number {
     if (h.length < 16) return 0;
     size = Number(h.readBigUInt64BE(8));
     if (size < 16) return 0;
-  }
-  else if (size === 0) size = remaining;
+  } else if (size === 0) size = remaining;
   return size >= 8 && size <= remaining ? size : 0;
 }
 
@@ -92,11 +94,15 @@ export async function rotationOf(file: string): Promise<number> {
       const oldest = rotationCache.keys().next();
       if (!oldest.done) rotationCache.delete(oldest.value);
     }
-    try { return await result; } catch (e) {
+    try {
+      return await result;
+    } catch (e) {
       if (rotationCache.get(file) === entry) rotationCache.delete(file);
       throw e;
     }
-  } catch { return 0; }
+  } catch {
+    return 0;
+  }
 }
 
 async function readRotation(file: string, size: number): Promise<number> {
@@ -123,8 +129,8 @@ async function readRotation(file: string, size: number): Promise<number> {
       if (mat + 16 > tkhd.end) return 0;
       const a = moov.readInt32BE(mat);
       const b = moov.readInt32BE(mat + 4);
-      const deg = Math.round(Math.atan2(b, a) * 180 / Math.PI);
-      return ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+      const deg = Math.round((Math.atan2(b, a) * 180) / Math.PI);
+      return (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
     }
   } finally {
     await fd.close();

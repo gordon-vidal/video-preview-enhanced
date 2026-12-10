@@ -51,9 +51,13 @@ export function launch(s: StreamView, t: number, audio = false, opts?: ArgsOptio
     proc.admission = s.gpuAdmission;
   }
   proc.err = { text: '' };
-  proc.on('error', (e) => { proc.err.text += String(e); });
+  proc.on('error', (e) => {
+    proc.err.text += String(e);
+  });
   if (!proc.stdout || !proc.stderr) throw new Error('ffmpeg could not open its output pipes');
-  proc.stderr.on('data', (d) => { proc.err.text = (proc.err.text + String(d)).slice(-2000); });
+  proc.stderr.on('data', (d) => {
+    proc.err.text = (proc.err.text + String(d)).slice(-2000);
+  });
   return proc;
 }
 
@@ -87,15 +91,21 @@ export function spawnVideo(s: StreamView): boolean {
         proc.firstKeyBits = firstKeyBits;
       }
     }
-  } catch (e) { s.fail((e as Error).message); return false; }
+  } catch (e) {
+    s.fail((e as Error).message);
+    return false;
+  }
   s.proc = proc;
   s.spawns++;
   s.lastSpawnAt = s.hostClock.now();
   s.watchVideo(proc);
-  if (atSeekTarget && slowStart && !proc.firstKeyBits && s.quickHook !== false && s.pipelineMode !== 'direct-stream') s.startQuick(t);
+  if (atSeekTarget && slowStart && !proc.firstKeyBits && s.quickHook !== false && s.pipelineMode !== 'direct-stream')
+    s.startQuick(t);
   const cap = s.activeCapKbps();
   const v = s.pr.video;
-  s.log(`remote stream from ${t.toFixed(3)} s: ${v?.codec} ${v?.pixFmt} ${v?.width}x${v?.height} -> H.264 ${s.w}x${s.h} (${s.videoEncoder}, ${s.pipelineMode}${s.gpuDecode ? ', GPU decode' : ''}${s.hdr && s.tonemapKind ? `, ${s.tonemapKind} tone-mapping` : ''}${cap ? `, ${cap} kb/s cap` : ''}${firstKeyBits ? `, first keyframe ~${Math.round(firstKeyBits / 8192)} KiB for a fast first picture` : ''}${proc.warm ? ', kept-running decoder' : ''})`);
+  s.log(
+    `remote stream from ${t.toFixed(3)} s: ${v?.codec} ${v?.pixFmt} ${v?.width}x${v?.height} -> H.264 ${s.w}x${s.h} (${s.videoEncoder}, ${s.pipelineMode}${s.gpuDecode ? ', GPU decode' : ''}${s.hdr && s.tonemapKind ? `, ${s.tonemapKind} tone-mapping` : ''}${cap ? `, ${cap} kb/s cap` : ''}${firstKeyBits ? `, first keyframe ~${Math.round(firstKeyBits / 8192)} KiB for a fast first picture` : ''}${proc.warm ? ', kept-running decoder' : ''})`,
+  );
   return true;
 }
 
@@ -108,15 +118,17 @@ export function fastFirstBits(s: StreamView): number {
 }
 
 export function fullKeyOnLink(s: StreamView): { key: number; ms: number } {
-  const key = s.keyBytes > 0 && s.keyBytesFor === `${s.w}x${s.h}` ? s.keyBytes
-    : Math.round(s.w * s.h * KEY_BYTES_PER_PIXEL);
+  const key =
+    s.keyBytes > 0 && s.keyBytesFor === `${s.w}x${s.h}` ? s.keyBytes : Math.round(s.w * s.h * KEY_BYTES_PER_PIXEL);
   const kbps = Math.min(s.link.fastKbps || 0, s.link.slowKbps || s.link.fastKbps || 0);
   return { key, ms: kbps > 0 ? (key * 8) / kbps : Infinity }; // bits / (kb/s) = ms
 }
 
 /** A failed child's paused stdout is destroyed at 'exit', or 'close' would wait for a reader that never comes. */
 export function onExit(proc: FfmpegProc, finish: (code: number | null, signal: string | null) => void): void {
-  proc.on('exit', (code, signal) => { if ((code !== 0 || signal) && proc.stdout.isPaused()) proc.stdout.destroy(); });
+  proc.on('exit', (code, signal) => {
+    if ((code !== 0 || signal) && proc.stdout.isPaused()) proc.stdout.destroy();
+  });
   proc.on('close', finish);
 }
 
@@ -150,7 +162,10 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
       buf.split(false);
       const head = buf.vAll[0];
       if (head) {
-        if (!spliceKeyframe(head)) { s.overlapFallback('replacement did not start with SPS/PPS and IDR'); return; }
+        if (!spliceKeyframe(head)) {
+          s.overlapFallback('replacement did not start with SPS/PPS and IDR');
+          return;
+        }
         proc.stdout.pause();
         s.spliceVideo();
       }
@@ -168,7 +183,10 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
       if (!checkDirectStart()) return;
     } else s.buf.split(!!proc.warm); // the kept-running decoder hands over whole access units
     const head = s.vAll[first];
-    if (proc.firstKeyBits && !proc.markedSmall && head) { proc.markedSmall = true; Object.assign(head, { small: true }); }
+    if (proc.firstKeyBits && !proc.markedSmall && head) {
+      proc.markedSmall = true;
+      Object.assign(head, { small: true });
+    }
     if (s.spliceVideo()) return;
     if (s.vAll.length - s.vNext > MAX_QUEUED_SECONDS * s.fps) proc.stdout.pause();
     s.answer();
@@ -180,7 +198,10 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
     }
     if (proc !== s.proc) return;
     s.proc = null;
-    if (code !== 0 || signal) { videoFailed(s, proc, s.exitReason(proc, code, signal), !!signal); return; }
+    if (code !== 0 || signal) {
+      videoFailed(s, proc, s.exitReason(proc, code, signal), !!signal);
+      return;
+    }
     s.buf.enc = enc;
     if (proc.directStream) {
       s.buf.splitMpegTs(true);
@@ -201,12 +222,16 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
 
 function firstOutput(s: StreamView, proc: StreamProc, t0: number): void {
   const now = s.hostClock.now();
-  s.log(`live transcode: first bytes ${now - t0} ms after start${proc.adopted ? ' (prepared at the end)' : ''}${proc.warm ? ' (kept-running decoder)' : ''}`);
+  s.log(
+    `live transcode: first bytes ${now - t0} ms after start${proc.adopted ? ' (prepared at the end)' : ''}${proc.warm ? ' (kept-running decoder)' : ''}`,
+  );
   if (proc.gpuToken) proc.gpuToken.spawned();
   const adm = s.gpuAdmission;
   if (adm && proc.admission === adm) {
-    s.log(`live transcode seek timeline: role=${s.clockTile ? 'clock' : s.priorityTile ? 'spotlight' : 'tile'} priority=${s.gpuPriority} admission=${adm.outcome} `
-      + `wait=${adm.waitMs}ms preempted=${adm.preempted} encoder=${s.videoEncoder} first-keyframe=${now - t0}ms`);
+    s.log(
+      `live transcode seek timeline: role=${s.clockTile ? 'clock' : s.priorityTile ? 'spotlight' : 'tile'} priority=${s.gpuPriority} admission=${adm.outcome} ` +
+        `wait=${adm.waitMs}ms preempted=${adm.preempted} encoder=${s.videoEncoder} first-keyframe=${now - t0}ms`,
+    );
   }
   s.link.noteFirstOutput(now);
   if (s.spawns > 1) s.post({ type: 'transcodeInfo', transcode: s.transcodeInfo() });
@@ -216,10 +241,15 @@ function firstOutput(s: StreamView, proc: StreamProc, t0: number): void {
 function videoFailed(s: StreamView, proc: StreamProc, why: string, signalled: boolean): void {
   if (proc.warm) {
     // Slow, not broken (a busy machine): no tone-mapper or the decoder is blamed for it for good.
-    if (proc.stalled) { s.warmStalled(why); return; }
+    if (proc.stalled) {
+      s.warmStalled(why);
+      return;
+    }
     // An unproven hardware tone-mapper is the likelier cause: drop it but keep the warm process.
     if (s.tonemapUnproven()) {
-      s.log(`live transcode: ${s.tonemapKind} HDR tone-mapping failed in the kept-running decoder (${why}); trying the next tone-mapping path`);
+      s.log(
+        `live transcode: ${s.tonemapKind} HDR tone-mapping failed in the kept-running decoder (${why}); trying the next tone-mapping path`,
+      );
       s.badTonemap.add(String(s.tonemapKind));
       s.disposeWarm('tone-mapping failed');
       s.restartVideo(s.nextVideoTime(), true);

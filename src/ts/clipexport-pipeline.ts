@@ -106,15 +106,29 @@ async function probe<T>(tools: ClipTools, file: string, args: readonly string[],
   return JSON.parse(json) as T;
 }
 
-async function videoFrames(tools: ClipTools, file: string, index: number, interval: string | null, signal?: AbortSignal): Promise<ProbedFrame[]> {
-  const args = ['-select_streams', String(index), '-show_frames',
-    '-show_entries', 'frame=best_effort_timestamp_time,duration_time,pkt_duration_time,key_frame'];
+async function videoFrames(
+  tools: ClipTools,
+  file: string,
+  index: number,
+  interval: string | null,
+  signal?: AbortSignal,
+): Promise<ProbedFrame[]> {
+  const args = [
+    '-select_streams',
+    String(index),
+    '-show_frames',
+    '-show_entries',
+    'frame=best_effort_timestamp_time,duration_time,pkt_duration_time,key_frame',
+  ];
   if (interval) args.push('-read_intervals', interval);
   const data = await probe<{ readonly frames?: readonly ProbeFrame[] }>(tools, file, args, signal);
-  return (data.frames || []).map((f) => ({
-    t: Number(f.best_effort_timestamp_time), duration: Number(f.duration_time ?? f.pkt_duration_time),
-    key: f.key_frame === 1,
-  })).filter((f) => Number.isFinite(f.t));
+  return (data.frames || [])
+    .map((f) => ({
+      t: Number(f.best_effort_timestamp_time),
+      duration: Number(f.duration_time ?? f.pkt_duration_time),
+      key: f.key_frame === 1,
+    }))
+    .filter((f) => Number.isFinite(f.t));
 }
 
 function streamTick(stream: Pick<ProbeStream, 'time_base'>): number {
@@ -122,21 +136,35 @@ function streamTick(stream: Pick<ProbeStream, 'time_base'>): number {
   return (num ?? NaN) / (den ?? NaN);
 }
 
-
 const isRange = (range: ExportRange | null | undefined): range is ExportRange & ClipRange => validRange(range);
 
-export async function inspectSource(tools: ClipTools, file: string, range: ExportRange | null | undefined, signal?: AbortSignal): Promise<ClipSource> {
+export async function inspectSource(
+  tools: ClipTools,
+  file: string,
+  range: ExportRange | null | undefined,
+  signal?: AbortSignal,
+): Promise<ClipSource> {
   if (!isRange(range)) throw new Error('Set an A-B loop first with A and B');
   if (range.native) {
-    throw new Error('Exact clip export is unavailable for ranges marked or mapped with native playback or Live transcode. '
-      + 'Switch to a built-in decoder (or turn off Live transcode) and set A and B again.');
+    throw new Error(
+      'Exact clip export is unavailable for ranges marked or mapped with native playback or Live transcode. ' +
+        'Switch to a built-in decoder (or turn off Live transcode) and set A and B again.',
+    );
   }
-  if (!path.isAbsolute(file) || /^[/\\]{2}/.test(file) || !(await fs.stat(file)).isFile()
-      || await isPlaylistFile(file)) {
+  if (
+    !path.isAbsolute(file) ||
+    /^[/\\]{2}/.test(file) ||
+    !(await fs.stat(file)).isFile() ||
+    (await isPlaylistFile(file))
+  ) {
     throw new Error('Clip export requires a regular video file on this host');
   }
   const { streams, format } = await probe<{ readonly streams: readonly ProbeStream[]; readonly format: ProbeFormat }>(
-    tools, file, ['-show_streams', '-show_format'], signal);
+    tools,
+    file,
+    ['-show_streams', '-show_format'],
+    signal,
+  );
   const { video, audio, subtitles } = streamsForClip(streams);
   if (!video) throw new Error('There is no video stream to export');
   const tick = streamTick(video);
@@ -144,13 +172,12 @@ export async function inspectSource(tools: ClipTools, file: string, range: Expor
   const declaredStart = Number(video.start_time);
   const scanStart = Number.isFinite(declaredStart) ? declaredStart : origin;
   // Some demuxers expose an earlier stream start than the first picture (e.g. AVI with B-frames).
-  const head = await videoFrames(tools, file, video.index,
-    `%${seconds(scanStart + PROBE_MARGIN)}`, signal);
+  const head = await videoFrames(tools, file, video.index, `%${seconds(scanStart + PROBE_MARGIN)}`, signal);
   const videoStart = head[0]?.t;
-  if (videoStart === undefined || !Number.isFinite(videoStart)) throw new Error('Could not find the first video timestamp');
-  const videoEnd = Number(video.duration) > 0
-    ? scanStart + Number(video.duration)
-    : origin + (Number(format.duration) || Infinity);
+  if (videoStart === undefined || !Number.isFinite(videoStart))
+    throw new Error('Could not find the first video timestamp');
+  const videoEnd =
+    Number(video.duration) > 0 ? scanStart + Number(video.duration) : origin + (Number(format.duration) || Infinity);
   if (range.a < -tick / 2 || range.b + videoStart >= videoEnd) {
     throw new Error('the mapped range falls outside the video');
   }
@@ -171,16 +198,35 @@ export async function inspectSource(tools: ClipTools, file: string, range: Expor
 }
 
 // Hash boundary pictures too: on CFR a shifted sequence can have the right count and spacing from the wrong GOP.
-async function boundaryHashes(tools: ClipTools, file: string, index: number, seek: number, times: readonly number[], signal?: AbortSignal): Promise<string[]> {
+async function boundaryHashes(
+  tools: ClipTools,
+  file: string,
+  index: number,
+  seek: number,
+  times: readonly number[],
+  signal?: AbortSignal,
+): Promise<string[]> {
   const unique = [...new Set(times)];
   const args = ['-v', 'error', '-xerror', '-nostdin', '-copyts', '-noaccurate_seek', '-noautorotate'];
   if (seek > 0) args.push('-ss', seconds(seek));
-  args.push(...inputArgs(file), '-map', `0:${index}`,
-    '-vf', `select='${unique.map((t) => `lt(abs(t-(${seconds(t)})),0.000003)`).join('+')}'`,
-    '-frames:v', String(unique.length), ...(tools.legacy ? ['-vsync', '0'] : ['-fps_mode', 'passthrough']),
-    '-f', 'framemd5', '-');
+  args.push(
+    ...inputArgs(file),
+    '-map',
+    `0:${index}`,
+    '-vf',
+    `select='${unique.map((t) => `lt(abs(t-(${seconds(t)})),0.000003)`).join('+')}'`,
+    '-frames:v',
+    String(unique.length),
+    ...(tools.legacy ? ['-vsync', '0'] : ['-fps_mode', 'passthrough']),
+    '-f',
+    'framemd5',
+    '-',
+  );
   const md5 = await run(tools.ffmpeg, args, signal);
-  return md5.split(/\r?\n/).filter((line) => /^\d+,/.test(line)).map((line) => (line.split(',').at(-1) ?? '').trim());
+  return md5
+    .split(/\r?\n/)
+    .filter((line) => /^\d+,/.test(line))
+    .map((line) => (line.split(',').at(-1) ?? '').trim());
 }
 
 interface Cue {
@@ -189,15 +235,36 @@ interface Cue {
   readonly hash: string;
 }
 
-async function verifyTracks(tools: ClipTools, file: string, output: string, src: readonly ProbeStream[], copied: readonly ProbeStream[],
-  start: number, duration: number, signal?: AbortSignal): Promise<void> {
+async function verifyTracks(
+  tools: ClipTools,
+  file: string,
+  output: string,
+  src: readonly ProbeStream[],
+  copied: readonly ProbeStream[],
+  start: number,
+  duration: number,
+  signal?: AbortSignal,
+): Promise<void> {
   const inputText = src.filter((s) => s.codec_type === 'subtitle');
   const outputText = copied.filter((s) => s.codec_type === 'subtitle');
   async function cues(input: string, track: ProbeStream): Promise<Cue[]> {
-    const { packets = [] } = await probe<{ readonly packets?: readonly ProbePacket[] }>(tools, input, ['-select_streams', String(track.index),
-      '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=pts_time,duration_time,size,flags,data_hash'], signal);
+    const { packets = [] } = await probe<{ readonly packets?: readonly ProbePacket[] }>(
+      tools,
+      input,
+      [
+        '-select_streams',
+        String(track.index),
+        '-show_packets',
+        '-show_data_hash',
+        'sha256',
+        '-show_entries',
+        'packet=pts_time,duration_time,size,flags,data_hash',
+      ],
+      signal,
+    );
     // Empty mov_text samples clear a cue during gaps and are regenerated by the muxer.
-    return packets.filter((p) => !p.flags.includes('D') && !(track.codec_name === 'mov_text' && Number(p.size) === 2))
+    return packets
+      .filter((p) => !p.flags.includes('D') && !(track.codec_name === 'mov_text' && Number(p.size) === 2))
       .map((p) => {
         const start = Number(p.pts_time);
         const end = start + Number(p.duration_time);
@@ -212,15 +279,26 @@ async function verifyTracks(tools: ClipTools, file: string, output: string, src:
   for (let i = 0; i < inputText.length; i++) {
     const inputTrack = must(inputText[i], 'a subtitle track');
     const outputTrack = must(outputText[i], 'a copied subtitle track');
-    const expected = (await cues(file, inputTrack)).filter((cue) => cue.end > start + CUE_EPS && cue.start < start + duration - CUE_EPS)
-      .map((cue) => ({ start: Math.max(0, cue.start - start), end: Math.min(duration, cue.end - start), hash: cue.hash }));
+    const expected = (await cues(file, inputTrack))
+      .filter((cue) => cue.end > start + CUE_EPS && cue.start < start + duration - CUE_EPS)
+      .map((cue) => ({
+        start: Math.max(0, cue.start - start),
+        end: Math.min(duration, cue.end - start),
+        hash: cue.hash,
+      }));
     const actual = await cues(output, outputTrack);
     const eps = Math.max(0.000002, streamTick(inputTrack), streamTick(outputTrack));
-    if (actual.length !== expected.length || actual.some((cue, j) => {
-      const want = expected[j];
-      return !want || cue.hash !== want.hash
-        || !(Math.abs(cue.start - want.start) <= eps && Math.abs(cue.end - want.end) <= eps);
-    })) {
+    if (
+      actual.length !== expected.length ||
+      actual.some((cue, j) => {
+        const want = expected[j];
+        return (
+          !want ||
+          cue.hash !== want.hash ||
+          !(Math.abs(cue.start - want.start) <= eps && Math.abs(cue.end - want.end) <= eps)
+        );
+      })
+    ) {
       throw new Error('Copied subtitle cue timing did not match the marked interval');
     }
   }
@@ -228,8 +306,18 @@ async function verifyTracks(tools: ClipTools, file: string, output: string, src:
   const outputAudio = copied.filter((s) => s.codec_type === 'audio');
   for (let i = 0; i < outputAudio.length; i++) {
     const stream = must(outputAudio[i], 'a copied audio track');
-    const { frames = [] } = await probe<{ readonly frames?: readonly ProbeFrame[] }>(tools, output, ['-select_streams', String(stream.index), '-show_frames',
-      '-show_entries', 'frame=best_effort_timestamp_time,nb_samples'], signal);
+    const { frames = [] } = await probe<{ readonly frames?: readonly ProbeFrame[] }>(
+      tools,
+      output,
+      [
+        '-select_streams',
+        String(stream.index),
+        '-show_frames',
+        '-show_entries',
+        'frame=best_effort_timestamp_time,nb_samples',
+      ],
+      signal,
+    );
     const rate = Number(stream.sample_rate);
     const eps = 0.5 / rate + 0.000001;
     // A millisecond source clock (e.g. MKV) can round the first decoded sample slightly before zero.
@@ -250,7 +338,14 @@ async function verifyTracks(tools: ClipTools, file: string, output: string, src:
   }
 }
 
-export async function makeClip(tools: ClipTools, file: string, output: string, source: ClipSource, options: ClipOptions, signal?: AbortSignal): Promise<ClipResult> {
+export async function makeClip(
+  tools: ClipTools,
+  file: string,
+  output: string,
+  source: ClipSource,
+  options: ClipOptions,
+  signal?: AbortSignal,
+): Promise<ClipResult> {
   const start = source.start - source.origin;
   try {
     return await copyClip(tools, file, output, source, start, options, signal);
@@ -277,8 +372,15 @@ export async function makeClip(tools: ClipTools, file: string, output: string, s
   return copyClip(tools, file, output, source, 0, options, signal);
 }
 
-async function copyClip(tools: ClipTools, file: string, output: string, source: ClipSource, seek: number, options: ClipOptions,
-  signal?: AbortSignal): Promise<ClipResult> {
+async function copyClip(
+  tools: ClipTools,
+  file: string,
+  output: string,
+  source: ClipSource,
+  seek: number,
+  options: ClipOptions,
+  signal?: AbortSignal,
+): Promise<ClipResult> {
   const { exact, dropAudio, dropSubtitles } = options;
   const { video, audio, subtitles, origin, tick, frames, first, last, start, end } = source;
   const kept = [...(dropAudio ? [] : audio), ...(dropSubtitles ? [] : subtitles)];
@@ -286,19 +388,41 @@ async function copyClip(tools: ClipTools, file: string, output: string, source: 
   if (firstCopied < 0) throw new Error('Could not find a preceding keyframe');
   const copyStart = must(frames[firstCopied], 'the first copied frame').t;
   const duration = end - start;
-  await run(tools.ffmpeg, copyArgs(file, output, {
-    video: video.index, streams: kept.map((s) => s.index), start: start - origin, seek,
-    duration, exact, audio: dropAudio ? [] : audio, subtitles: dropSubtitles ? [] : subtitles,
-    attachments: !exact && !dropSubtitles && source.format.includes('matroska') && path.extname(output) === '.mkv',
-  }), signal);
+  await run(
+    tools.ffmpeg,
+    copyArgs(file, output, {
+      video: video.index,
+      streams: kept.map((s) => s.index),
+      start: start - origin,
+      seek,
+      duration,
+      exact,
+      audio: dropAudio ? [] : audio,
+      subtitles: dropSubtitles ? [] : subtitles,
+      attachments: !exact && !dropSubtitles && source.format.includes('matroska') && path.extname(output) === '.mkv',
+    }),
+    signal,
+  );
   if (exact) await trimMovie(output, duration, seek !== start - origin);
-  const { streams } = await probe<{ readonly streams: readonly ProbeStream[] }>(tools, output, ['-show_streams'], signal);
-  const codecs = (tracks: readonly ProbeStream[]): string => tracks.map((s) => `${s.codec_type}:${s.codec_name}`).sort().join(',');
+  const { streams } = await probe<{ readonly streams: readonly ProbeStream[] }>(
+    tools,
+    output,
+    ['-show_streams'],
+    signal,
+  );
+  const codecs = (tracks: readonly ProbeStream[]): string =>
+    tracks
+      .map((s) => `${s.codec_type}:${s.codec_name}`)
+      .sort()
+      .join(',');
   const copied = streams.filter((s) => ['video', 'audio', 'subtitle'].includes(s.codec_type ?? ''));
   if (codecs(copied) !== codecs([video, ...kept])) {
     throw new Error('The output did not retain all selected streams');
   }
-  const outputVideo = must(copied.find((s) => s.codec_type === 'video'), 'the copied video').index;
+  const outputVideo = must(
+    copied.find((s) => s.codec_type === 'video'),
+    'the copied video',
+  ).index;
   let out: ProbedFrame[];
   try {
     out = await videoFrames(tools, output, outputVideo, null, signal);
@@ -308,15 +432,17 @@ async function copyClip(tools: ClipTools, file: string, output: string, source: 
   const eps = Math.max(0.000005, tick + 0.000001);
   const offset = out[0]?.t ?? NaN;
   let lastCopied = firstCopied - 1;
-  const timelineMatches = out.length > 0 && out.every((f, i) => {
-    const t = f.t - offset + copyStart;
-    lastCopied++;
-    // A packet-order cut may omit pictures near B. Measure those gaps along with the last picture.
-    if (!exact && i > 0) {
-      while (lastCopied < frames.length && (frames[lastCopied]?.t ?? NaN) < t - eps) lastCopied++;
-    }
-    return Math.abs(t - (frames[lastCopied]?.t ?? NaN)) <= eps;
-  });
+  const timelineMatches =
+    out.length > 0 &&
+    out.every((f, i) => {
+      const t = f.t - offset + copyStart;
+      lastCopied++;
+      // A packet-order cut may omit pictures near B. Measure those gaps along with the last picture.
+      if (!exact && i > 0) {
+        while (lastCopied < frames.length && (frames[lastCopied]?.t ?? NaN) < t - eps) lastCopied++;
+      }
+      return Math.abs(t - (frames[lastCopied]?.t ?? NaN)) <= eps;
+    });
   if (!timelineMatches || (exact && (Math.abs(offset) > 0.000005 || out.length !== last - first + 1))) {
     throw new ClipVideoError('Decoded clip did not match the marked presentation interval');
   }
@@ -333,7 +459,14 @@ async function copyClip(tools: ClipTools, file: string, output: string, source: 
   }
   let clipHashes: string[];
   try {
-    clipHashes = await boundaryHashes(tools, output, outputVideo, 0, [offset, must(out.at(-1), 'the last clip frame').t], signal);
+    clipHashes = await boundaryHashes(
+      tools,
+      output,
+      outputVideo,
+      0,
+      [offset, must(out.at(-1), 'the last clip frame').t],
+      signal,
+    );
   } catch (e) {
     throw new ClipVideoError(messageOf(e), { cause: e });
   }

@@ -7,7 +7,9 @@ import * as timeline from './timeline';
 export class TabTime {
   constructor(private readonly options: Options) {}
 
-  clockFpsOf(t: TabIntent): number { return fpsOr(t.fps); }
+  clockFpsOf(t: TabIntent): number {
+    return fpsOr(t.fps);
+  }
 
   clockSecOf(t: TabIntent): timeline.TimelineSec {
     return timeline.clockFrameToSec(timeline.clockFrame(t.frame), this.clockFpsOf(t));
@@ -43,9 +45,13 @@ export class TabTime {
 
   predictForTile(t: TabIntent, id: string, p: Decoder, deltaSec: timeline.TimelineSec) {
     const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
-    const tileRange = info && info.fps > 0
-      ? { timing: { fps: info.fps, frames: info.frames > 0 ? info.frames : null }, offset: this.options.offsetOf(t, id) }
-      : undefined;
+    const tileRange =
+      info && info.fps > 0
+        ? {
+            timing: { fps: info.fps, frames: info.frames > 0 ? info.frames : null },
+            offset: this.options.offsetOf(t, id),
+          }
+        : undefined;
     const pred = timeline.predictTimeline(this.clockSecOf(t), deltaSec, {
       durationSec: this.durationSecOf(t),
       loop: this.loopOf(t),

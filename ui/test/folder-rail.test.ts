@@ -15,7 +15,6 @@ async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder(), s
   return { session, folder, screen };
 }
 
-
 describe('FolderRail gating', () => {
   it('renders nothing without the folderRail capability, even when the chrome says open', async () => {
     const base = fakeSession({ folderRail: true });
@@ -40,7 +39,13 @@ describe('FolderRail without a folder', () => {
     const session = fakeSession({ folderRail: false });
     const toggles: number[] = [];
     const screen = await render(FolderRail, {
-      session, showTools: true, toolsOnly: true, toolsOpen: true, onToggle: () => { toggles.push(1); },
+      session,
+      showTools: true,
+      toolsOnly: true,
+      toolsOpen: true,
+      onToggle: () => {
+        toggles.push(1);
+      },
     });
     expect(screen.getByRole('tab', { name: 'Tools' }).query()).not.toBeNull();
     expect(screen.getByRole('tab', { name: 'Folder' }).query()).toBeNull();
@@ -54,10 +59,28 @@ describe('FolderRail without a folder', () => {
     const session = fakeSession({ folderRail: true });
     const ran: string[] = [];
     const abActions = [
-      { id: 'export-frames-ab', label: 'Export frames A–B…', run: () => { ran.push('frames'); } },
-      { id: 'ffmpeg-ab', label: 'Copy ffmpeg command for A–B', run: () => { ran.push('ffmpeg'); } },
+      {
+        id: 'export-frames-ab',
+        label: 'Export frames A–B…',
+        run: () => {
+          ran.push('frames');
+        },
+      },
+      {
+        id: 'ffmpeg-ab',
+        label: 'Copy ffmpeg command for A–B',
+        run: () => {
+          ran.push('ffmpeg');
+        },
+      },
     ];
-    const screen = await render(FolderRail, { session, folder: fakeFolder(), showTools: true, abActions, openSection: { tab: 'tools', tool: 'ab', seq: 1 } });
+    const screen = await render(FolderRail, {
+      session,
+      folder: fakeFolder(),
+      showTools: true,
+      abActions,
+      openSection: { tab: 'tools', tool: 'ab', seq: 1 },
+    });
     await screen.getByRole('button', { name: 'Export frames A–B…' }).click();
     await screen.getByRole('button', { name: 'Copy ffmpeg command for A–B' }).click();
     expect(ran).toEqual(['frames', 'ffmpeg']);
@@ -66,7 +89,9 @@ describe('FolderRail without a folder', () => {
 
 describe('FolderRail keyboard', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('keeps every key typed in the filter away from the player hotkeys', async () => {
@@ -164,7 +189,9 @@ describe('FolderRail keyboard', () => {
   });
 
   it('scrolls the active row into view when End jumps to the bottom of a long list', async () => {
-    const many = Array.from({ length: 30 }, (_, i) => row(`clip-${i}`, `clip-${String(i).padStart(2, '0')}.mp4`, { active: i === 0 }));
+    const many = Array.from({ length: 30 }, (_, i) =>
+      row(`clip-${i}`, `clip-${String(i).padStart(2, '0')}.mp4`, { active: i === 0 }),
+    );
     const { screen } = await mountRail(true, fakeFolder(many));
     const rail = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!;
     rail.style.height = '200px';
@@ -195,7 +222,8 @@ describe('FolderRail pointer', () => {
     expect(screen.container.querySelector<HTMLElement>('[data-folder-rail]')!.dataset['folderRail']).toBe('grid');
     await screen.getByRole('button', { name: 'Show as list' }).click();
     expect(session.commands).toEqual<SessionCommand[]>([
-      { type: 'setRailLayout', layout: 'grid' }, { type: 'setRailLayout', layout: 'list' },
+      { type: 'setRailLayout', layout: 'grid' },
+      { type: 'setRailLayout', layout: 'list' },
     ]);
   });
 
@@ -205,10 +233,18 @@ describe('FolderRail pointer', () => {
     const handle = screen.getByRole('separator', { name: 'Folder width' }).element() as HTMLElement;
     const left = rail.getBoundingClientRect().left;
     const pointer = (type: string, x: number, pointerId = 1): void => {
-      handle.dispatchEvent(new PointerEvent(type, {
-        clientX: left + x, clientY: 50, button: 0, pointerId, pointerType: 'mouse', isPrimary: pointerId === 1,
-        bubbles: true, cancelable: true,
-      }));
+      handle.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: left + x,
+          clientY: 50,
+          button: 0,
+          pointerId,
+          pointerType: 'mouse',
+          isPrimary: pointerId === 1,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     };
     pointer('pointerdown', 240, 1);
     pointer('pointerdown', 400, 2);
@@ -222,7 +258,9 @@ describe('FolderRail pointer', () => {
       { type: 'setRailWidth', width: 300 },
       { type: 'setRailWidth', width: 160 },
     ]);
-    await expect.element(screen.getByRole('separator', { name: 'Folder width' })).toHaveAttribute('aria-valuenow', '160');
+    await expect
+      .element(screen.getByRole('separator', { name: 'Folder width' }))
+      .toHaveAttribute('aria-valuenow', '160');
   });
 
   it('starts a new drag after the rail closed in the middle of one', async () => {
@@ -230,10 +268,18 @@ describe('FolderRail pointer', () => {
     const press = (x: number): void => {
       const handle = screen.container.querySelector<HTMLElement>('[data-rail-resize]')!;
       const left = screen.container.querySelector<HTMLElement>('[data-folder-rail]')!.getBoundingClientRect().left;
-      handle.dispatchEvent(new PointerEvent('pointerdown', {
-        clientX: left + x, clientY: 50, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-        bubbles: true, cancelable: true,
-      }));
+      handle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          clientX: left + x,
+          clientY: 50,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     };
     press(250);
     session.execute({ type: 'toggleRail' });
@@ -242,25 +288,32 @@ describe('FolderRail pointer', () => {
     await tick();
     press(300);
     expect(session.commands.filter((c) => c.type === 'setRailWidth')).toEqual<SessionCommand[]>([
-      { type: 'setRailWidth', width: 250 }, { type: 'setRailWidth', width: 300 },
+      { type: 'setRailWidth', width: 250 },
+      { type: 'setRailWidth', width: 300 },
     ]);
   });
 });
 
 describe('FolderRail grid columns', () => {
-  it.each([[1, 1], [2, 2], [3, 3], [4, 4], [0, 1], [9, 4]])(
-    'chrome.rail.columns %i lays the grid out in %i columns',
-    async (columns, expected) => {
-      const session = fakeSession({ folderRail: true, railColumns: columns });
-      session.apply({ type: 'setRailLayout', layout: 'grid' });
-      session.apply({ type: 'setRailWidth', width: 400 });
-      const screen = await render(FolderRail, { session, folder: fakeFolder() });
-      const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
-      expect(getComputedStyle(list).gridTemplateColumns.split(' ')).toHaveLength(expected);
-      const tops = [...list.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => Math.round(o.getBoundingClientRect().top));
-      expect(tops.filter((t) => t === tops[0])).toHaveLength(Math.min(expected, tops.length));
-    },
-  );
+  it.each([
+    [1, 1],
+    [2, 2],
+    [3, 3],
+    [4, 4],
+    [0, 1],
+    [9, 4],
+  ])('chrome.rail.columns %i lays the grid out in %i columns', async (columns, expected) => {
+    const session = fakeSession({ folderRail: true, railColumns: columns });
+    session.apply({ type: 'setRailLayout', layout: 'grid' });
+    session.apply({ type: 'setRailWidth', width: 400 });
+    const screen = await render(FolderRail, { session, folder: fakeFolder() });
+    const list = screen.getByRole('listbox', { name: 'Files' }).element() as HTMLElement;
+    expect(getComputedStyle(list).gridTemplateColumns.split(' ')).toHaveLength(expected);
+    const tops = [...list.querySelectorAll<HTMLElement>('[role="option"]')].map((o) =>
+      Math.round(o.getBoundingClientRect().top),
+    );
+    expect(tops.filter((t) => t === tops[0])).toHaveLength(Math.min(expected, tops.length));
+  });
 
   it('keeps the list a single column outside grid layout', async () => {
     const session = fakeSession({ folderRail: true, railColumns: 3 });
@@ -285,7 +338,9 @@ describe('FolderRail Tools tab: Compare', () => {
     await expect.element(screen.getByRole('radio', { name: 'Split' })).not.toBeInTheDocument();
     await start.click();
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'toggleCapture' }]);
-    await expect.element(screen.getByRole('button', { name: /Adding to Compare/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .element(screen.getByRole('button', { name: /Adding to Compare/ }))
+      .toHaveAttribute('aria-pressed', 'true');
   });
 
   it('runs layout, sync, swap, add and exit from the compact Tools Compare drawer', async () => {
@@ -316,7 +371,9 @@ describe('FolderRail Tools tab: Compare', () => {
     await tools.getByRole('button', { name: /Compare/ }).click();
     const card = screen.container.querySelector<HTMLElement>('[data-compare-card]')!;
     const add = card.querySelector<HTMLButtonElement>('[data-add-videos]')!;
-    const exit = [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Exit compare')!;
+    const exit = [...card.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === 'Exit compare',
+    )!;
     const layout = card.querySelector<HTMLElement>('[role="radiogroup"]')!;
     const before = (a: Node, b: Node): boolean => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(add, layout)).toBe(true);
@@ -366,7 +423,13 @@ describe('FolderRail Folder-to-Compare', () => {
   it('adds a video row through the folder source, and marks rows already in Compare', async () => {
     const added: string[] = [];
     const base = fakeFolder();
-    const folder: FakeFolder = { ...base, compare: (id) => { added.push(id); }, inCompare: new Set(['v1']) };
+    const folder: FakeFolder = {
+      ...base,
+      compare: (id) => {
+        added.push(id);
+      },
+      inCompare: new Set(['v1']),
+    };
     const { session, screen } = await mountRail(true, folder);
     const add = screen.getByRole('button', { name: 'Add city.mkv to Compare' });
     await add.click({ force: true });
@@ -380,7 +443,11 @@ describe('FolderRail Folder-to-Compare', () => {
   });
 
   it('asks the session to pick a video when the folder cannot add one, and honours row.inCompare', async () => {
-    const rows = [row('v1', 'beach.mp4', { active: true }), row('v2', 'city.mkv'), row('v3', 'dusk.mp4', { inCompare: true })];
+    const rows = [
+      row('v1', 'beach.mp4', { active: true }),
+      row('v2', 'city.mkv'),
+      row('v3', 'dusk.mp4', { inCompare: true }),
+    ];
     const { session, screen } = await mountRail(true, fakeFolder(rows));
     await screen.getByRole('button', { name: 'Add city.mkv to Compare' }).click({ force: true });
     expect(session.commands).toEqual<SessionCommand[]>([{ type: 'pickVideo' }]);
@@ -402,7 +469,7 @@ describe('FolderRail Folder-to-Compare', () => {
 });
 
 describe('FolderRail playable filter', () => {
-  it('follows the folder\'s own Playable videos only switch, so the rows it reports are the rows it lists', async () => {
+  it("follows the folder's own Playable videos only switch, so the rows it reports are the rows it lists", async () => {
     const all = [row('v1', 'beach.mp4'), row('f1', 'notes.txt', { kind: 'file', col: null }), row('v2', 'city.mkv')];
     const base = fakeFolder(all);
     const toggles: number[] = [];
@@ -426,8 +493,10 @@ describe('FolderRail playable filter', () => {
     expect(screen.getByRole('option').elements()).toHaveLength(3);
   });
 
-  it('reports the folder\'s own row range while it filters locally', async () => {
-    const files = Array.from({ length: 40 }, (_, i) => row(`f${i}`, `doc-${String(i).padStart(2, '0')}.txt`, { kind: 'file', col: null }));
+  it("reports the folder's own row range while it filters locally", async () => {
+    const files = Array.from({ length: 40 }, (_, i) =>
+      row(`f${i}`, `doc-${String(i).padStart(2, '0')}.txt`, { kind: 'file', col: null }),
+    );
     const videos = Array.from({ length: 40 }, (_, i) => row(`v${i}`, `clip-${String(i).padStart(2, '0')}.mp4`));
     const { folder, screen } = await mountRail(true, fakeFolder([...files, ...videos]));
     await tick();
@@ -442,7 +511,9 @@ describe('FolderRail playable filter', () => {
 
 describe('FolderRail list keys', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('browses up on Backspace in the focused list, keeping it local', async () => {
@@ -523,10 +594,18 @@ describe('FolderRail side and dock', () => {
     const handle = screen.getByRole('separator', { name: 'Folder width' }).element() as HTMLElement;
     const right = rail.getBoundingClientRect().right;
     const pointer = (type: string, x: number): void => {
-      handle.dispatchEvent(new PointerEvent(type, {
-        clientX: right - x, clientY: 50, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-        bubbles: true, cancelable: true,
-      }));
+      handle.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: right - x,
+          clientY: 50,
+          button: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     };
     pointer('pointerdown', 240);
     pointer('pointermove', 300);
@@ -556,7 +635,11 @@ describe('FolderRail hover card and visible rows', () => {
     await tick();
     expect(folder.hovers).toEqual(['v2']);
     const card = screen.container.querySelector<HTMLElement>('[role="tooltip"]')!;
-    expect([...card.querySelectorAll('span')].map((x) => x.textContent)).toEqual(['city.mkv', '0:10 · 1920×1080', 'h264 · 24 fps']);
+    expect([...card.querySelectorAll('span')].map((x) => x.textContent)).toEqual([
+      'city.mkv',
+      '0:10 · 1920×1080',
+      'h264 · 24 fps',
+    ]);
     const cardBox = card.getBoundingClientRect();
     expect(cardBox.right).toBeLessThanOrEqual(rail.getBoundingClientRect().left);
     expect(cardBox.top).toBeGreaterThanOrEqual(rail.getBoundingClientRect().top);
@@ -610,8 +693,15 @@ describe('FolderRail hover card and visible rows', () => {
       const base = fakeFolder();
       const enter = base.hoverEnter!;
       const view = signal(base.view.peek());
-      base.view.subscribe((v) => { view.value = { ...v, rows: [...v.rows] }; });
-      const folder = Object.assign(base, { view, hoverEnter: (id: string) => { enter(id); } });
+      base.view.subscribe((v) => {
+        view.value = { ...v, rows: [...v.rows] };
+      });
+      const folder = Object.assign(base, {
+        view,
+        hoverEnter: (id: string) => {
+          enter(id);
+        },
+      });
       const { screen } = await mountRail(true, folder);
       await tick();
       const before = made;

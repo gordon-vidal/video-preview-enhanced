@@ -46,7 +46,7 @@ function shortenMovie(buf: Buffer, duration: number, singleVideoSync: boolean): 
   const scaleAt = movie.start + (mv64 ? 20 : 12);
   const limit = Math.round(duration * buf.readUInt32BE(scaleAt));
   if (limit < 1) throw new Error('Invalid clip duration');
-  const read = (at: number, wide: boolean): number => wide ? Number(buf.readBigUInt64BE(at)) : buf.readUInt32BE(at);
+  const read = (at: number, wide: boolean): number => (wide ? Number(buf.readBigUInt64BE(at)) : buf.readUInt32BE(at));
   const write = (at: number, wide: boolean, value: number): number =>
     wide ? buf.writeBigUInt64BE(BigInt(value), at) : buf.writeUInt32BE(value, at);
   let longest = 0;
@@ -87,7 +87,7 @@ export async function trimMovie(file: string, duration: number, singleVideoSync 
   try {
     const size = (await fd.stat()).size;
     const header = Buffer.alloc(16);
-    for (let pos = 0; pos + 8 <= size;) {
+    for (let pos = 0; pos + 8 <= size; ) {
       const { bytesRead } = await fd.read(header, 0, 16, pos);
       const n = header.readUInt32BE();
       const prefix = n === 1 ? 16 : 8;

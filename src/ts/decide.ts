@@ -145,7 +145,14 @@ export const FAILED_KEY = 'videoPreviewEnhanced.nativeRejectedMedia';
 export const FAILED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const CODEC_NAMES: Readonly<Record<string, string>> = {
-  h264: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', prores: 'ProRes', mpeg2video: 'MPEG-2', vvc: 'VVC',
+  h264: 'H.264',
+  hevc: 'HEVC',
+  av1: 'AV1',
+  vp9: 'VP9',
+  vp8: 'VP8',
+  prores: 'ProRes',
+  mpeg2video: 'MPEG-2',
+  vvc: 'VVC',
 };
 
 const positive = (n: number | null | undefined): n is number => n !== undefined && n !== null && n > 0;
@@ -160,8 +167,10 @@ export function streamHeight(v: VideoSize | null | undefined): number {
   if (!v || !positive(v.height)) return FRAME_SERVER_HEIGHT;
   const fps = positive(v.fps) ? v.fps : 30;
   // (transportFps counts the size actually sent: a 1080p video at "2160" is sent at 1080p.)
-  return FRAME_SERVER_HEIGHTS.find((h) => h === LOWEST_STREAM_HEIGHT || transportFps(v, h, 'stream') >= fps * 0.98)
-    ?? LOWEST_STREAM_HEIGHT;
+  return (
+    FRAME_SERVER_HEIGHTS.find((h) => h === LOWEST_STREAM_HEIGHT || transportFps(v, h, 'stream') >= fps * 0.98) ??
+    LOWEST_STREAM_HEIGHT
+  );
 }
 
 export function videoClass(v: VideoInfo): string {
@@ -178,10 +187,13 @@ export function probeEntry(record: ProbeRecord | null | undefined, v: VideoInfo)
   const px = Math.max(1, v.width * v.height);
   const other = res === '1080' ? '2160' : '1080';
   const candidates = [cls];
-  for (const f of fams) for (const r of [res, other]) for (const d of [depth, depth === '8' ? '10' : '8']) candidates.push(`${f}/${d}/${r}`);
+  for (const f of fams)
+    for (const r of [res, other])
+      for (const d of [depth, depth === '8' ? '10' : '8']) candidates.push(`${f}/${d}/${r}`);
   for (const c of candidates) {
     const e = results[c];
-    if (e && e.method) return { cls, from: c, scale: (hwaccel.CLASS_PIXELS[c.split('/')[2] ?? ''] ?? NaN) / px, entry: e };
+    if (e && e.method)
+      return { cls, from: c, scale: (hwaccel.CLASS_PIXELS[c.split('/')[2] ?? ''] ?? NaN) / px, entry: e };
   }
   return null;
 }
@@ -194,15 +206,25 @@ function pickMethod(ok: readonly RatedMethod[], fps: number): RatedMethod | unde
   return pick;
 }
 
-export function nativeEstimate(record: ProbeRecord | null | undefined, v: VideoInfo, gpu = true): NativeEstimate | null {
+export function nativeEstimate(
+  record: ProbeRecord | null | undefined,
+  v: VideoInfo,
+  gpu = true,
+): NativeEstimate | null {
   const p = probeEntry(record, v);
   if (!p) return null;
   const fps = v.fps || 30;
-  const ok = p.entry.tried.filter((t) => t.ok && t.fps > 0 && (gpu || t.method === 'none'))
+  const ok = p.entry.tried
+    .filter((t) => t.ok && t.fps > 0 && (gpu || t.method === 'none'))
     .map((t) => ({ method: t.method, fps: t.fps * p.scale * hwaccel.bitrateFactor(t.method, p.entry.bpp, v) }));
   const pick = pickMethod(ok, fps);
   if (!pick) return null;
-  return { method: pick.method, fps: Math.round(pick.fps), factor: Math.round((pick.fps / fps) * 100) / 100, from: p.from };
+  return {
+    method: pick.method,
+    fps: Math.round(pick.fps),
+    factor: Math.round((pick.fps / fps) * 100) / 100,
+    from: p.from,
+  };
 }
 
 // Not qsv: it can't fall back.
@@ -248,7 +270,10 @@ export function vendorMethod(hw: HardwareInfo | null | undefined): string {
 }
 
 export function nativeMethod(
-  record: ProbeRecord | null | undefined, v: VideoInfo | null | undefined, gpu: boolean | undefined, hw?: HardwareInfo | null,
+  record: ProbeRecord | null | undefined,
+  v: VideoInfo | null | undefined,
+  gpu: boolean | undefined,
+  hw?: HardwareInfo | null,
 ): NativeChoice {
   if (!gpu) return { method: 'none', est: null };
   if (!record || !record.results) return { method: vendorMethod(hw), est: null, guessed: true };
@@ -265,7 +290,8 @@ export function decide(ctx: DecideContext): Decision {
   if (!ctx.tools) return builtin('ffmpeg not installed');
   if (ctx.failed) return builtin('native ffmpeg failed on this file before');
   // Raw frames cross from the extension host: fine locally and in WSL, too much over SSH.
-  if (ctx.remote && ctx.remote !== 'wsl') return builtin(`remote window (${ctx.remote}): raw frames would cross the network`);
+  if (ctx.remote && ctx.remote !== 'wsl')
+    return builtin(`remote window (${ctx.remote}): raw frames would cross the network`);
   const gpu = ctx.gpu !== false;
   const v = ctx.video;
   if (ctx.setting === 'ffmpeg') {
@@ -273,16 +299,26 @@ export function decide(ctx: DecideContext): Decision {
     return { use: 'native', method: n.method, guessed: !!n.guessed, reason: 'setting: ffmpeg' };
   }
   if (!v) return builtin('no video stream');
-  if (webcodecsPlays(v)) return builtin(`${v.codec === 'vp8' ? 'VP8' : '8-bit H.264'}: the editor's GPU decoder (WebCodecs)`);
+  if (webcodecsPlays(v))
+    return builtin(`${v.codec === 'vp8' ? 'VP8' : '8-bit H.264'}: the editor's GPU decoder (WebCodecs)`);
   const { method, est, guessed } = nativeMethod(ctx.probe, v, gpu, ctx.hw);
   if (!est) {
-    const why = !gpu ? 'gpuDecoding off' : !ctx.probe ? `GPU test not run yet: ${method === 'auto' ? "ffmpeg's own pick" : `${method} for this GPU`}` : `${videoClass(v)} not probed`;
+    const why = !gpu
+      ? 'gpuDecoding off'
+      : !ctx.probe
+        ? `GPU test not run yet: ${method === 'auto' ? "ffmpeg's own pick" : `${method} for this GPU`}`
+        : `${videoClass(v)} not probed`;
     return { use: 'native', method, guessed: !!guessed, reason: `${videoClass(v)}: ffmpeg (${why})` };
   }
   const cap = transportFps(v, ctx.maxHeight, ctx.transport);
   const fps = Math.min(est.fps, cap);
-  const capped = cap < est.fps ? `, capped by sending ${Math.min(v.height, ctx.maxHeight || 1080)}p frames to the editor` : '';
-  return { use: 'native', method, reason: `${videoClass(v)}: ffmpeg ${method} ~${fps} fps (probe ${est.from}${capped})` };
+  const capped =
+    cap < est.fps ? `, capped by sending ${Math.min(v.height, ctx.maxHeight || 1080)}p frames to the editor` : '';
+  return {
+    use: 'native',
+    method,
+    reason: `${videoClass(v)}: ffmpeg ${method} ~${fps} fps (probe ${est.from}${capped})`,
+  };
 }
 
 // Real-time samples count as 1: it kept up and may well be faster.
@@ -303,17 +339,40 @@ export function describe(s: StreamLabel): string {
   return `${CODEC_NAMES[s.codec ?? ''] || String(s.codec).toUpperCase()} ${s.depth > 8 ? `${s.depth}-bit ` : ''}${res}`;
 }
 
-export function failedBefore(list: FailedList | null | undefined, file: string, st: FileStat | null | undefined,
-  build?: string, now = Date.now()): boolean {
+export function failedBefore(
+  list: FailedList | null | undefined,
+  file: string,
+  st: FileStat | null | undefined,
+  build?: string,
+  now = Date.now(),
+): boolean {
   const e = list && list[file];
-  return !!e && !!st && e.size === st.size && e.mtime === st.mtimeMs
-    && now - e.at < FAILED_TTL_MS && (build === undefined || e.build === build);
+  return (
+    !!e &&
+    !!st &&
+    e.size === st.size &&
+    e.mtime === st.mtimeMs &&
+    now - e.at < FAILED_TTL_MS &&
+    (build === undefined || e.build === build)
+  );
 }
 
-export function addFailed(list: FailedList | null | undefined, file: string, st: FileStat, error: unknown, now = Date.now(),
-  build?: string): FailedList {
+export function addFailed(
+  list: FailedList | null | undefined,
+  file: string,
+  st: FileStat,
+  error: unknown,
+  now = Date.now(),
+  build?: string,
+): FailedList {
   const all: Record<string, FailedEntry> = { ...(list || {}) };
-  all[file] = { size: st.size, mtime: st.mtimeMs, at: now, error: String(error || '').slice(0, 300), ...(build === undefined ? {} : { build }) };
+  all[file] = {
+    size: st.size,
+    mtime: st.mtimeMs,
+    at: now,
+    error: String(error || '').slice(0, 300),
+    ...(build === undefined ? {} : { build }),
+  };
   const keys = Object.keys(all).sort((a, b) => (all[b]?.at ?? 0) - (all[a]?.at ?? 0));
   for (const k of keys.slice(100)) delete all[k];
   return all;

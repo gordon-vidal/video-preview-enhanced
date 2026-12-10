@@ -1,9 +1,17 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const isFileAsync = (f: string): Promise<boolean> => fs.promises.stat(f).then((st) => st.isFile(), () => false);
+const isFileAsync = (f: string): Promise<boolean> =>
+  fs.promises.stat(f).then(
+    (st) => st.isFile(),
+    () => false,
+  );
 const isFileSync = (f: string): boolean => {
-  try { return fs.statSync(f).isFile(); } catch { return false; }
+  try {
+    return fs.statSync(f).isFile();
+  } catch {
+    return false;
+  }
 };
 
 /** The file spawn() would run for `cmd`: an absolute path as is, a bare name from PATH; null when there is none. */
@@ -16,11 +24,14 @@ export async function whichFile(cmd: string): Promise<string | null> {
   const all = dirs.flatMap((dir) => exts.map((ext) => path.join(dir, cmd + ext)));
   const found = await Promise.all(all.map(isFileAsync)); // in parallel: PATH often has 50 folders
   const i = found.indexOf(true);
-  return i < 0 ? null : all[i] ?? null;
+  return i < 0 ? null : (all[i] ?? null);
 }
 
-const subdirs = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
-  .filter((e) => e.isDirectory()).map((e) => path.join(d, e.name));
+const subdirs = (d: string): string[] =>
+  fs
+    .readdirSync(d, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => path.join(d, e.name));
 
 function scoopTarget(dir: string, name: string): string | null {
   // Scoop: ffmpeg.shim beside ffmpeg.exe holds `path = C:\...\ffmpeg.exe`.
@@ -43,7 +54,13 @@ function chocolateyTarget(dir: string, name: string): string | null {
   if (isFileSync(direct)) return path.normalize(direct);
   try {
     const level1 = subdirs(tools);
-    const level2 = level1.flatMap((d) => { try { return subdirs(d); } catch { return []; } });
+    const level2 = level1.flatMap((d) => {
+      try {
+        return subdirs(d);
+      } catch {
+        return [];
+      }
+    });
     for (const d of [...level1, ...level2]) {
       const f = path.join(d, 'bin', name);
       if (isFileSync(f)) return path.normalize(f);

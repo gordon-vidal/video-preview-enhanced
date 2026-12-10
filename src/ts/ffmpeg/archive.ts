@@ -19,7 +19,10 @@ export interface ExtractArchiveOptions {
 const TAR_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** bsdtar on Windows (reads zip and 7z too); Git's GNU tar, often first on PATH, reads "C:" as a remote host. */
-export function systemTar(platform: string = process.platform, systemRoot: string | undefined = process.env['SystemRoot']): string {
+export function systemTar(
+  platform: string = process.platform,
+  systemRoot: string | undefined = process.env['SystemRoot'],
+): string {
   return platform === 'win32' ? path.win32.join(systemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 }
 
@@ -36,8 +39,11 @@ export function safeMember(name: string | null | undefined): boolean {
 }
 
 export function pickMember(names: readonly string[], base: string): string | null {
-  return names.filter((n) => !n.endsWith('/') && path.posix.basename(n) === base)
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0] || null;
+  return (
+    names
+      .filter((n) => !n.endsWith('/') && path.posix.basename(n) === base)
+      .sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0] || null
+  );
 }
 
 const unsafe = (name: string): Error => new Error(`unsafe path in the archive: ${JSON.stringify(name.slice(0, 200))}`);
@@ -47,14 +53,31 @@ const inside = (root: string, p: string): boolean => {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
-async function listMembers(archive: string, runFn: RunTar, tar: string, signal: AbortSignal | undefined, verbose = false): Promise<string[]> {
+async function listMembers(
+  archive: string,
+  runFn: RunTar,
+  tar: string,
+  signal: AbortSignal | undefined,
+  verbose = false,
+): Promise<string[]> {
   const list = await runFn(tar, [verbose ? '-tvf' : '-tf', archive], TAR_TIMEOUT_MS, signal);
-  if (list.code !== 0) throw new Error(`could not read ${path.basename(archive)}: ${(list.stderr || '').trim() || `exit ${list.code}`}${/xz/i.test(list.stderr || '') ? ' (is xz installed on this host?)' : ''}`);
-  return (list.stdout || '').split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean);
+  if (list.code !== 0)
+    throw new Error(
+      `could not read ${path.basename(archive)}: ${(list.stderr || '').trim() || `exit ${list.code}`}${/xz/i.test(list.stderr || '') ? ' (is xz installed on this host?)' : ''}`,
+    );
+  return (list.stdout || '')
+    .split('\n')
+    .map((l) => l.replace(/\r$/, ''))
+    .filter(Boolean);
 }
 
 // Case-folded, trailing dots and spaces dropped: Windows and macOS file systems map those spellings onto one file.
-const fsKey = (name: string): string => name.split('/').filter((p) => p && p !== '.').map((p) => p.replace(/[. ]+$/, '').toLowerCase()).join('/');
+const fsKey = (name: string): string =>
+  name
+    .split('/')
+    .filter((p) => p && p !== '.')
+    .map((p) => p.replace(/[. ]+$/, '').toLowerCase())
+    .join('/');
 
 /** Refuses hard links and any member beneath a symlink member: bsdtar on Windows writes through such a link. */
 function refuseLinkedMembers(names: readonly string[], modes: readonly string[]): void {
@@ -70,15 +93,26 @@ function refuseLinkedMembers(names: readonly string[], modes: readonly string[])
     const parts = fsKey(name).split('/');
     for (let n = 1; n < parts.length; n++) {
       const link = links.get(parts.slice(0, n).join('/'));
-      if (link !== undefined) throw new Error(`${JSON.stringify(name.slice(0, 200))} in the archive goes through the link ${JSON.stringify(link.slice(0, 200))}`);
+      if (link !== undefined)
+        throw new Error(
+          `${JSON.stringify(name.slice(0, 200))} in the archive goes through the link ${JSON.stringify(link.slice(0, 200))}`,
+        );
     }
   }
 }
 
-async function untar(archive: string, dir: string, members: readonly string[], runFn: RunTar, tar: string, signal: AbortSignal | undefined): Promise<void> {
+async function untar(
+  archive: string,
+  dir: string,
+  members: readonly string[],
+  runFn: RunTar,
+  tar: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   const args = ['-xf', archive, '-C', dir, '--no-same-owner', ...(members.length ? ['--', ...members] : [])];
   const x = await runFn(tar, args, TAR_TIMEOUT_MS, signal);
-  if (x.code !== 0) throw new Error(`could not unpack ${path.basename(archive)}: ${(x.stderr || '').trim() || `exit ${x.code}`}`);
+  if (x.code !== 0)
+    throw new Error(`could not unpack ${path.basename(archive)}: ${(x.stderr || '').trim() || `exit ${x.code}`}`);
 }
 
 /** Throws when a link under `dir` resolves outside it; links are never followed while walking. */
@@ -89,12 +123,20 @@ export async function assertContained(dir: string): Promise<void> {
   for (let d = stack.pop(); d !== undefined; d = stack.pop()) {
     for (const e of await fs.promises.readdir(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) { stack.push(p); continue; }
+      if (e.isDirectory()) {
+        stack.push(p);
+        continue;
+      }
       if (!e.isSymbolicLink()) continue;
       let real: string | null = null;
-      try { real = await fs.promises.realpath(p); } catch { real = null; }
+      try {
+        real = await fs.promises.realpath(p);
+      } catch {
+        real = null;
+      }
       const ok = real === null ? inside(top, path.resolve(d, await fs.promises.readlink(p))) : inside(root, real);
-      if (!ok) throw new Error(`${path.relative(top, p).split(path.sep).join('/')} in the archive links outside the folder`);
+      if (!ok)
+        throw new Error(`${path.relative(top, p).split(path.sep).join('/')} in the archive links outside the folder`);
     }
   }
 }
@@ -112,7 +154,12 @@ export async function extractArchive(archive: string, dir: string, opts: Extract
 }
 
 /** Unpacks only the members whose base names are `want`, each of which must land as a plain file inside `dir`. */
-export async function extractMembers(archive: string, dir: string, want: readonly string[], opts: ExtractArchiveOptions = {}): Promise<Record<string, string>> {
+export async function extractMembers(
+  archive: string,
+  dir: string,
+  want: readonly string[],
+  opts: ExtractArchiveOptions = {},
+): Promise<Record<string, string>> {
   const runFn = opts.run || run;
   const tar = opts.tar || systemTar();
   const names = await listMembers(archive, runFn, tar, opts.signal);
@@ -129,7 +176,11 @@ export async function extractMembers(archive: string, dir: string, want: readonl
     const name = want[i] ?? m;
     const p = path.join(dir, ...m.split('/'));
     let st: fs.Stats;
-    try { st = await fs.promises.lstat(p); } catch { throw new Error(`${name} was not unpacked`); }
+    try {
+      st = await fs.promises.lstat(p);
+    } catch {
+      throw new Error(`${name} was not unpacked`);
+    }
     if (!st.isFile()) throw new Error(`${m} in the archive is not a plain file`);
     const real = await fs.promises.realpath(p);
     if (!real.startsWith(realDir + path.sep)) throw new Error(`${m} would land outside the build folder`);

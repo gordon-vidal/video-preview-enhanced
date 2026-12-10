@@ -29,7 +29,9 @@ export class CanvasSlots {
         sizeObserver?.disconnect();
         sizeObserver = null;
         if (!canvas) return;
-        sizeObserver = new MutationObserver(() => { this.version += 1; });
+        sizeObserver = new MutationObserver(() => {
+          this.version += 1;
+        });
         sizeObserver.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
       };
       const off = $effect.root(() => {

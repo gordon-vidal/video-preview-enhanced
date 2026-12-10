@@ -99,12 +99,23 @@ export class DecodePipeline {
   private readonly rebufferS: number;
   private readonly rebufferMaxMs: number;
 
-  constructor(private readonly epochs: EpochTracker, options: DecodePipelineOptions = {}) {
+  constructor(
+    private readonly epochs: EpochTracker,
+    options: DecodePipelineOptions = {},
+  ) {
     this.rebufferS = options.rebufferS ?? REBUFFER_S;
     this.rebufferMaxMs = options.rebufferMaxMs ?? REBUFFER_MAX_MS;
-    this.live = epochs.disposed ? null : Object.freeze({
-      kind: 'live', read: IDLE, reread: NO_REREAD, recovery: NO_RECOVERY, rebuffer: FLOWING, rendition: null, rewinds: 0,
-    });
+    this.live = epochs.disposed
+      ? null
+      : Object.freeze({
+          kind: 'live',
+          read: IDLE,
+          reread: NO_REREAD,
+          recovery: NO_RECOVERY,
+          rebuffer: FLOWING,
+          rendition: null,
+          rewinds: 0,
+        });
   }
 
   get state(): PipelineState {
@@ -206,7 +217,10 @@ export class DecodePipeline {
     const live = this.live;
     if (!live || this.disposed || !this.epochs.isPresentation(token.gen)) return 'stale';
     if (live.read.kind !== 'flushing' || live.read.flush !== token) return 'stale';
-    if (token.rewinds !== live.rewinds) { this.set({ read: IDLE }); return 'rewound'; }
+    if (token.rewinds !== live.rewinds) {
+      this.set({ read: IDLE });
+      return 'rewound';
+    }
     if (this.rereading && live.reread.kind === 'rereading') {
       this.set({ read: IDLE, reread: Object.freeze({ ...live.reread, eofHeld: true }) });
       return 'held';
@@ -253,10 +267,14 @@ export class DecodePipeline {
   /** The worker's answer to a re-read: on 'eof', the end it held back is reached after all (flush again). */
   rereadDone(gen: unknown, rewound: boolean): RereadOutcome {
     const live = this.live;
-    if (!live || !this.epochs.isPresentation(gen) || !this.rereading || live.reread.kind !== 'rereading') return 'stale';
+    if (!live || !this.epochs.isPresentation(gen) || !this.rereading || live.reread.kind !== 'rereading')
+      return 'stale';
     const held = live.reread.eofHeld;
     this.set({ reread: NO_REREAD });
-    if (rewound) { this.rewound(); return 'rewound'; }
+    if (rewound) {
+      this.rewound();
+      return 'rewound';
+    }
     return held ? 'eof' : 'resumed';
   }
 

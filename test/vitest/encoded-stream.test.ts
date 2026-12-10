@@ -5,7 +5,15 @@ import type { DecoderReply } from '../../src/ts/decode/contracts';
 import { opusArgs } from '../../src/ts/decode/stream/audio-track';
 import { limitFrames, spliceKeyframe } from '../../src/ts/decode/stream/encode-args';
 import { EncodedStream } from '../../src/ts/decode/stream/encoded-stream';
-import { REMOTE_STEP_BACK_LEAD_S, STEP_BACK_LEAD_S, STEP_BACK_SPAN_S, fitSizeOf, quickSize, stepBackStart, viewCapOf } from '../../src/ts/decode/stream/output-size';
+import {
+  REMOTE_STEP_BACK_LEAD_S,
+  STEP_BACK_LEAD_S,
+  STEP_BACK_SPAN_S,
+  fitSizeOf,
+  quickSize,
+  stepBackStart,
+  viewCapOf,
+} from '../../src/ts/decode/stream/output-size';
 import type { EncodedStreamOptions, StreamProbe, StreamTools } from '../../src/ts/decode/stream/stream-view';
 import { TranscodeHostState, transcodeHostState } from '../../src/ts/decode/stream/transcode-host-state';
 import { createGpuSessions } from '../../src/ts/gpu-session-arbiter';
@@ -28,19 +36,25 @@ const units = (...u: Buffer[]): Buffer => Buffer.concat([...u, Buffer.from(AUD)]
 
 describe('output-size', () => {
   it('fits even sizes within the source, the lock or every cap, at the source aspect', () => {
-    prop(fc.property(
-      fc.integer({ min: 64, max: 8192 }), fc.integer({ min: 64, max: 4320 }), fc.integer({ min: 144, max: 4320 }),
-      fc.constantFrom(0, 360, 720, 1080), fc.constantFrom(540, 1080, Infinity), fc.constantFrom(360, 720, Infinity),
-      (width, height, maxHeight, lockHeight, viewCap, tierHeight) => {
-        const s = fitSizeOf({ width, height }, { lockHeight, maxHeight, viewCap, tierHeight });
-        expect(s.w % 2).toBe(0);
-        expect(s.h % 2).toBe(0);
-        expect(s.h).toBeLessThanOrEqual(height);
-        if (lockHeight) expect(s.h).toBeLessThanOrEqual(lockHeight);
-        else expect(s.h).toBeLessThanOrEqual(Math.min(maxHeight, viewCap, tierHeight));
-        if (s.h >= 64) expect(Math.abs(s.w / s.h - width / height)).toBeLessThan(0.02 * (width / height) + 4 / s.h);
-      },
-    ));
+    prop(
+      fc.property(
+        fc.integer({ min: 64, max: 8192 }),
+        fc.integer({ min: 64, max: 4320 }),
+        fc.integer({ min: 144, max: 4320 }),
+        fc.constantFrom(0, 360, 720, 1080),
+        fc.constantFrom(540, 1080, Infinity),
+        fc.constantFrom(360, 720, Infinity),
+        (width, height, maxHeight, lockHeight, viewCap, tierHeight) => {
+          const s = fitSizeOf({ width, height }, { lockHeight, maxHeight, viewCap, tierHeight });
+          expect(s.w % 2).toBe(0);
+          expect(s.h % 2).toBe(0);
+          expect(s.h).toBeLessThanOrEqual(height);
+          if (lockHeight) expect(s.h).toBeLessThanOrEqual(lockHeight);
+          else expect(s.h).toBeLessThanOrEqual(Math.min(maxHeight, viewCap, tierHeight));
+          if (s.h >= 64) expect(Math.abs(s.w / s.h - width / height)).toBeLessThan(0.02 * (width / height) + 4 / s.h);
+        },
+      ),
+    );
   });
 
   it('caps to the standard height covering the view, either orientation, and not without a view', () => {
@@ -53,28 +67,39 @@ describe('output-size', () => {
   });
 
   it('makes quick pictures a quarter size, even and at least 2', () => {
-    prop(fc.property(fc.integer({ min: 0, max: 8192 }), (x) => {
-      const q = quickSize(x);
-      expect(q % 2).toBe(0);
-      expect(q).toBeGreaterThanOrEqual(2);
-      expect(Math.abs(q - x / 2)).toBeLessThanOrEqual(2);
-    }));
+    prop(
+      fc.property(fc.integer({ min: 0, max: 8192 }), (x) => {
+        const q = quickSize(x);
+        expect(q % 2).toBe(0);
+        expect(q).toBeGreaterThanOrEqual(2);
+        expect(Math.abs(q - x / 2)).toBeLessThanOrEqual(2);
+      }),
+    );
   });
 
   it('starts a step back early, on the frame grid, only just before the held packets', () => {
-    prop(fc.property(
-      fc.integer({ min: 0, max: 36000 }), fc.integer({ min: 0, max: 600 }), fc.constantFrom(24, 25, 30, 60), fc.boolean(), fc.boolean(),
-      (frame, gapFrames, fps, hasPackets, remote) => {
-        const t = frame / fps;
-        const from = (frame + gapFrames) / fps;
-        const start = stepBackStart(t, { from, base: from, hasPackets, fps, remote });
-        const near = hasPackets && t < from && from - t <= STEP_BACK_SPAN_S;
-        if (!near) { expect(start).toBe(t); return; }
-        expect(start).toBeLessThanOrEqual(t);
-        expect(t - start).toBeLessThanOrEqual((remote ? REMOTE_STEP_BACK_LEAD_S : STEP_BACK_LEAD_S) + 1 / fps + 1e-9);
-        expect(Math.abs(start * fps - Math.round(start * fps))).toBeLessThan(1e-6);
-      },
-    ));
+    prop(
+      fc.property(
+        fc.integer({ min: 0, max: 36000 }),
+        fc.integer({ min: 0, max: 600 }),
+        fc.constantFrom(24, 25, 30, 60),
+        fc.boolean(),
+        fc.boolean(),
+        (frame, gapFrames, fps, hasPackets, remote) => {
+          const t = frame / fps;
+          const from = (frame + gapFrames) / fps;
+          const start = stepBackStart(t, { from, base: from, hasPackets, fps, remote });
+          const near = hasPackets && t < from && from - t <= STEP_BACK_SPAN_S;
+          if (!near) {
+            expect(start).toBe(t);
+            return;
+          }
+          expect(start).toBeLessThanOrEqual(t);
+          expect(t - start).toBeLessThanOrEqual((remote ? REMOTE_STEP_BACK_LEAD_S : STEP_BACK_LEAD_S) + 1 / fps + 1e-9);
+          expect(Math.abs(start * fps - Math.round(start * fps))).toBeLessThan(1e-6);
+        },
+      ),
+    );
   });
 });
 
@@ -89,7 +114,18 @@ describe('encode-args', () => {
 
   it('limits frames just before the output and tunes libopus for 20 ms packets', () => {
     expect(limitFrames(['-i', 'a', 'pipe:1'], 3)).toEqual(['-i', 'a', '-frames:v', '3', 'pipe:1']);
-    expect(opusArgs('libopus')).toEqual(['-c:a', 'libopus', '-strict', '-2', '-b:a', '96k', '-vbr', 'off', '-frame_duration', '20']);
+    expect(opusArgs('libopus')).toEqual([
+      '-c:a',
+      'libopus',
+      '-strict',
+      '-2',
+      '-b:a',
+      '96k',
+      '-vbr',
+      'off',
+      '-frame_duration',
+      '20',
+    ]);
     expect(opusArgs('opus')).not.toContain('-vbr');
   });
 
@@ -106,16 +142,24 @@ describe('encode-args', () => {
 });
 
 describe('SeekHistoryBuffer under the stream', () => {
-  it('reads and writes the history under the stream\'s own names', () => {
+  it("reads and writes the history under the stream's own names", () => {
     const { s } = rig();
-    prop(fc.property(fc.integer({ min: 0, max: 1e6 }), fc.integer({ min: 0, max: 1e6 }), fc.integer({ min: 0, max: 1e3 }), (a, b, c) => {
-      s.vBase = a / 30;
-      s.aNext = b;
-      s.frameIndex = c;
-      expect([s.buf.vBase, s.buf.aNext, s.buf.frameIndex]).toEqual([a / 30, b, c]);
-      s.buf.reset(a / 30);
-      expect([s.base, s.vBase, s.vNext, s.aNext, s.vAll.length]).toEqual([a / 30, a / 30, 0, 0, 0]);
-    }), 50);
+    prop(
+      fc.property(
+        fc.integer({ min: 0, max: 1e6 }),
+        fc.integer({ min: 0, max: 1e6 }),
+        fc.integer({ min: 0, max: 1e3 }),
+        (a, b, c) => {
+          s.vBase = a / 30;
+          s.aNext = b;
+          s.frameIndex = c;
+          expect([s.buf.vBase, s.buf.aNext, s.buf.frameIndex]).toEqual([a / 30, b, c]);
+          s.buf.reset(a / 30);
+          expect([s.base, s.vBase, s.vNext, s.aNext, s.vAll.length]).toEqual([a / 30, a / 30, 0, 0, 0]);
+        },
+      ),
+      50,
+    );
   });
 
   it('keeps sound and picture of one start together: a seek into the held picture starts no process', async () => {
@@ -138,10 +182,21 @@ describe('SeekHistoryBuffer under the stream', () => {
 class FakeStream extends EventEmitter {
   paused = false;
   destroyed = false;
-  isPaused(): boolean { return this.paused; }
-  pause(): this { this.paused = true; return this; }
-  resume(): this { this.paused = false; return this; }
-  destroy(): this { this.destroyed = true; return this; }
+  isPaused(): boolean {
+    return this.paused;
+  }
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+  resume(): this {
+    this.paused = false;
+    return this;
+  }
+  destroy(): this {
+    this.destroyed = true;
+    return this;
+  }
 }
 
 class FakeProcess extends EventEmitter {
@@ -154,9 +209,18 @@ class FakeProcess extends EventEmitter {
   killed = false;
   readonly kills: (NodeJS.Signals | number | undefined)[] = [];
   readonly startedAt = 0;
-  constructor(readonly spec: MediaSpawnSpec, readonly pid: number) { super(); }
+  constructor(
+    readonly spec: MediaSpawnSpec,
+    readonly pid: number,
+  ) {
+    super();
+  }
 
-  kill(signal?: NodeJS.Signals | number): boolean { this.kills.push(signal); this.killed = true; return true; }
+  kill(signal?: NodeJS.Signals | number): boolean {
+    this.kills.push(signal);
+    this.killed = true;
+    return true;
+  }
   exit(code: number | null, signal: NodeJS.Signals | null = null): void {
     this.exitCode = code;
     this.signalCode = signal;
@@ -184,15 +248,21 @@ class FakeClock implements HostClock {
   t = 0;
   private next = 1;
   private readonly timers = new Map<number, { at: number; fn: () => void }>();
-  now(): number { return this.t; }
+  now(): number {
+    return this.t;
+  }
   set(fn: () => void, ms: number): TimerHandle {
     const id = this.next++;
     this.timers.set(id, { at: this.t + ms, fn });
     return id as unknown as TimerHandle;
   }
 
-  clear(handle: TimerHandle | null | undefined): void { this.timers.delete(handle as unknown as number); }
-  pending(): number { return this.timers.size; }
+  clear(handle: TimerHandle | null | undefined): void {
+    this.timers.delete(handle as unknown as number);
+  }
+  pending(): number {
+    return this.timers.size;
+  }
   advance(ms: number): void {
     const until = this.t + ms;
     for (;;) {
@@ -207,8 +277,13 @@ class FakeClock implements HostClock {
 }
 
 function probe(o: Partial<StreamProbe> = {}, video: Partial<NonNullable<StreamProbe['video']>> = {}): StreamProbe {
-  return { duration: 60, formatName: 'matroska,webm', audio: null, ...o,
-    video: { index: 0, codec: 'hevc', width: 1920, height: 1080, pixFmt: 'yuv420p', fps: 30, ...video } };
+  return {
+    duration: 60,
+    formatName: 'matroska,webm',
+    audio: null,
+    ...o,
+    video: { index: 0, codec: 'hevc', width: 1920, height: 1080, pixFmt: 'yuv420p', fps: 30, ...video },
+  };
 }
 
 interface Rig {
@@ -229,21 +304,37 @@ function rig(o: Partial<EncodedStreamOptions> = {}, shared: { host?: FakeHost; c
   const logs: string[] = [];
   const fails: string[] = [];
   const s = new EncodedStream({
-    tools: TOOLS, file: '/v/clip.mkv', probed: probe(), post: (m) => posted.push(m), log: (l) => logs.push(l),
-    onFail: (why) => fails.push(why), encoder: 'libx264', remote: false, warm: false, fitView: false,
-    processHost: host, hostClock: clock, hostState: new TranscodeHostState(), ...o,
+    tools: TOOLS,
+    file: '/v/clip.mkv',
+    probed: probe(),
+    post: (m) => posted.push(m),
+    log: (l) => logs.push(l),
+    onFail: (why) => fails.push(why),
+    encoder: 'libx264',
+    remote: false,
+    warm: false,
+    fitView: false,
+    processHost: host,
+    hostClock: clock,
+    hostState: new TranscodeHostState(),
+    ...o,
   });
   return { s, host, clock, posted, logs, fails };
 }
 
-const arbiter = (clock: FakeClock, limit: number): GpuSessionArbiter => createGpuSessions(limit, {
-  clock: { now: () => clock.now(), setTimeout: (fn, ms) => clock.set(fn, ms), clearTimeout: (h) => clock.clear(h as TimerHandle) },
-});
+const arbiter = (clock: FakeClock, limit: number): GpuSessionArbiter =>
+  createGpuSessions(limit, {
+    clock: {
+      now: () => clock.now(),
+      setTimeout: (fn, ms) => clock.set(fn, ms),
+      clearTimeout: (h) => clock.clear(h as TimerHandle),
+    },
+  });
 
 const batches = (r: Rig): DecoderReply[] => r.posted.filter((m) => m.type === 'batch');
 
 describe('EncodedStream late callbacks', () => {
-  it('drops a replaced encode\'s output and exit after a seek', async () => {
+  it("drops a replaced encode's output and exit after a seek", async () => {
     const r = rig();
     await r.s.handle({ type: 'open' });
     const first = r.host.last();
@@ -266,7 +357,12 @@ describe('EncodedStream late callbacks', () => {
     expect(r.s.proc).toBe(next);
     await r.s.handle({ type: 'more', gen: 1 });
     next.stdout.emit('data', units(keyUnit(), deltaUnit()));
-    expect(batches(r)).toEqual([expect.objectContaining({ gen: 1, video: [expect.objectContaining({ key: true, t: 30 }), expect.objectContaining({ key: false })] })]);
+    expect(batches(r)).toEqual([
+      expect.objectContaining({
+        gen: 1,
+        video: [expect.objectContaining({ key: true, t: 30 }), expect.objectContaining({ key: false })],
+      }),
+    ]);
     expect(r.fails).toEqual([]);
   });
 
@@ -319,7 +415,7 @@ describe('EncodedStream overlap', () => {
     return { ...r, live, overlap };
   }
 
-  it('drains a failed replacement\'s paused stdout and restarts once, keeping the live encode until then', async () => {
+  it("drains a failed replacement's paused stdout and restarts once, keeping the live encode until then", async () => {
     const r = await playingWithOverlap();
     // Its first keyframe arrives long before the live encode reaches the splice point: it waits, paused.
     r.overlap.stdout.emit('data', units(keyUnit()));
@@ -358,9 +454,15 @@ describe('EncodedStream GPU admission', () => {
     rig({ encoder: 'h264_nvenc', cpuEncoder: 'libx264', gpuSessions: gpu, ...o }, { clock });
 
   // Every session is held by a paused job: the start stops it and waits for its process to exit.
-  const heldByJob = (gpu: GpuSessionArbiter): { token: ReturnType<GpuSessionArbiter['acquire']>; stopped: () => boolean } => {
+  const heldByJob = (
+    gpu: GpuSessionArbiter,
+  ): { token: ReturnType<GpuSessionArbiter['acquire']>; stopped: () => boolean } => {
     let stopped = false;
-    const token = gpu.acquire('fill', { preempt: () => { stopped = true; } });
+    const token = gpu.acquire('fill', {
+      preempt: () => {
+        stopped = true;
+      },
+    });
     return { token, stopped: () => stopped };
   };
 
@@ -449,11 +551,18 @@ describe('TranscodeHostState budgets', () => {
   it('skips a failed tone-mapper on every later stream of the same ffmpeg, not on another host state', async () => {
     const clock = new FakeClock();
     const gpu = arbiter(clock, 8);
-    const tools: StreamTools = { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', gpuFilters: new Set(['libplacebo', 'zscale', 'tonemap']) };
+    const tools: StreamTools = {
+      ffmpeg: 'ffmpeg',
+      ffprobe: 'ffprobe',
+      gpuFilters: new Set(['libplacebo', 'zscale', 'tonemap']),
+    };
     const hdr = probe({}, { colorTransfer: 'smpte2084', pixFmt: 'yuv420p10le' });
     const hostState = new TranscodeHostState();
     const make = (state: TranscodeHostState): Rig =>
-      rig({ tools, probed: hdr, encoder: 'h264_nvenc', cpuEncoder: 'libx264', gpuSessions: gpu, hostState: state }, { clock });
+      rig(
+        { tools, probed: hdr, encoder: 'h264_nvenc', cpuEncoder: 'libx264', gpuSessions: gpu, hostState: state },
+        { clock },
+      );
     const a = make(hostState);
     await a.s.handle({ type: 'open' });
     const first = a.host.last();
@@ -472,11 +581,14 @@ describe('TranscodeHostState budgets', () => {
     expect(c.host.last().spec.args.join(' ')).toContain('libplacebo');
   });
 
-  it('starts CPU sharp frames up to its slots, the priority tile\'s first, skipping cancelled ones', () => {
+  it("starts CPU sharp frames up to its slots, the priority tile's first, skipping cancelled ones", () => {
     const state = new TranscodeHostState(2, 1);
     const ran: string[] = [];
-    const job = (name: string, priority = false): { priority: boolean; run: () => void; cancelled: boolean } =>
-      ({ priority, cancelled: false, run: () => ran.push(name) });
+    const job = (name: string, priority = false): { priority: boolean; run: () => void; cancelled: boolean } => ({
+      priority,
+      cancelled: false,
+      run: () => ran.push(name),
+    });
     state.queueCpuSharp(job('a'));
     const b = job('b');
     state.queueCpuSharp(b);
@@ -507,8 +619,16 @@ describe('TranscodeHostState budgets', () => {
     const pipelessHost: MediaProcessHost = {
       spawn: () => {
         const child = Object.assign(em, {
-          pid: undefined, stdin: null, stdout: null, stderr: null, stdio: [null, null, null],
-          exitCode: null, signalCode: null, killed: false, startedAt: 0, kill: () => false,
+          pid: undefined,
+          stdin: null,
+          stdout: null,
+          stderr: null,
+          stdio: [null, null, null],
+          exitCode: null,
+          signalCode: null,
+          killed: false,
+          startedAt: 0,
+          kill: () => false,
         }) as unknown as MediaProcess;
         queueMicrotask(() => em.emit('error', new Error('spawn EMFILE')));
         return child;

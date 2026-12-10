@@ -2,9 +2,25 @@ import type { ReadonlySignal } from '@preact/signals-core';
 import type { PageToHost } from '../wire/pageToHost';
 import { fireAndLog } from './release';
 import {
-  InspectionStatePort, MediaInfoPort, QualityPort, QuickActionListPort, SourcePort, ToolListPort, TrackPort, TranscodePort,
-  type AudioTrackSource, type HostActions, type HostQuickAction, type HostToolAction, type InspectionView, type InspectorMode,
-  type MediaFacts, type ScopeMode, type StreamQualityView, type SubtitleTrackSource, type TranscodeStatus,
+  InspectionStatePort,
+  MediaInfoPort,
+  QualityPort,
+  QuickActionListPort,
+  SourcePort,
+  ToolListPort,
+  TrackPort,
+  TranscodePort,
+  type AudioTrackSource,
+  type HostActions,
+  type HostQuickAction,
+  type HostToolAction,
+  type InspectionView,
+  type InspectorMode,
+  type MediaFacts,
+  type ScopeMode,
+  type StreamQualityView,
+  type SubtitleTrackSource,
+  type TranscodeStatus,
 } from './HostPorts';
 
 /** The page view's Live transcode prefs; the bridge writes them as the user picks. */
@@ -62,8 +78,14 @@ export class LiveTranscode {
     const tc = this.live();
     const first = this.d.tiles()[0];
     return {
-      mode: prefs.transcodeMode, maxBitrateMbps: prefs.transcodeMaxBitrate, active: !!tc,
-      resolution: Number(tc?.transcode?.locked) || (this.picked.key === this.key() ? this.picked.height : 0) || prefs.transcodeRes || 0,
+      mode: prefs.transcodeMode,
+      maxBitrateMbps: prefs.transcodeMaxBitrate,
+      active: !!tc,
+      resolution:
+        Number(tc?.transcode?.locked) ||
+        (this.picked.key === this.key() ? this.picked.height : 0) ||
+        prefs.transcodeRes ||
+        0,
       defaultResolution: prefs.transcodeRes || 0,
       sourceHeight: Number(tc?.stream?.sourceHeight) || (first ? this.d.clipHeight(first) : 0) || 2160,
     };
@@ -73,8 +95,12 @@ export class LiveTranscode {
     const v = this.view();
     const enc = this.live()?.transcode;
     return {
-      active: v.active, height: Number(enc?.h) || 0, resolution: v.resolution, defaultResolution: v.defaultResolution,
-      sourceHeight: v.sourceHeight, maxBitrateMbps: Number(v.maxBitrateMbps) || 0,
+      active: v.active,
+      height: Number(enc?.h) || 0,
+      resolution: v.resolution,
+      defaultResolution: v.defaultResolution,
+      sourceHeight: v.sourceHeight,
+      maxBitrateMbps: Number(v.maxBitrateMbps) || 0,
       ...(typeof enc?.label === 'string' && enc.label ? { pipeline: enc.label } : {}),
     };
   }
@@ -130,7 +156,12 @@ export interface InspectToolRow {
 export interface InspectionToolsApi {
   cycleScopes(): void;
   cycleInspector(): void;
-  getState(): { readonly scopes: unknown; readonly inspector: unknown; readonly stats: boolean; readonly xray: boolean };
+  getState(): {
+    readonly scopes: unknown;
+    readonly inspector: unknown;
+    readonly stats: boolean;
+    readonly xray: boolean;
+  };
   available(): { readonly xray: boolean };
   setScopes(mode: ScopeMode | null): void;
   setInspectorMode(mode: InspectorMode | null): void;
@@ -143,13 +174,23 @@ export interface InspectionToolsApi {
 /** The Inspect rows over the inspection tools; Compare has no pixel inspector. */
 export function inspectToolRows(insp: InspectionToolsApi, multi: boolean): InspectToolRow[] {
   const st = insp.getState();
-  const tool = (id: string, label: string, title: string, key: string, on: boolean, run: () => void): InspectToolRow =>
-    ({ id, label, title, key, group: 'inspect', on, run });
+  const tool = (
+    id: string,
+    label: string,
+    title: string,
+    key: string,
+    on: boolean,
+    run: () => void,
+  ): InspectToolRow => ({ id, label, title, key, group: 'inspect', on, run });
   return [
     tool('scopes', 'Scopes', 'Scopes', 'W', !!st.scopes, () => insp.cycleScopes()),
-    ...(multi ? [] : [tool('pixel-inspector', 'Inspector', 'Pixel inspector', 'X', !!st.inspector, () => insp.cycleInspector())]),
+    ...(multi
+      ? []
+      : [tool('pixel-inspector', 'Inspector', 'Pixel inspector', 'X', !!st.inspector, () => insp.cycleInspector())]),
     tool('stats', 'Stats', 'Stats', 'Shift+I', st.stats, () => insp.toggleStats()),
-    tool('xray', 'Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => { void insp.toggleXray(); }),
+    tool('xray', 'Codec X-ray', 'Codec X-ray', 'Shift+X', st.xray, () => {
+      void insp.toggleXray();
+    }),
   ];
 }
 
@@ -181,7 +222,13 @@ export interface PlayerViewAccess {
   /** The page copies the tile's PNG itself, the host having no image clipboard; where it cannot, the host saves it. */
   canSnapshot(): boolean;
   saveShownFrame(clipId: string): void;
-  readonly act: { copyFrame(): void; saveFrame(): void; copyTime(): void; copyLink(): void; copyTileTime(clipId: string): void };
+  readonly act: {
+    copyFrame(): void;
+    saveFrame(): void;
+    copyTime(): void;
+    copyLink(): void;
+    copyTileTime(clipId: string): void;
+  };
 }
 
 /** What media/page/SvelteShell.ts SvelteSources takes from the page view's ports. */
@@ -210,7 +257,10 @@ export class PlayerViewPorts {
   readonly actions: HostActions;
   private disposed = false;
 
-  constructor(private readonly v: PlayerViewAccess, audio: AudioTrackSource | null) {
+  constructor(
+    private readonly v: PlayerViewAccess,
+    audio: AudioTrackSource | null,
+  ) {
     const tc = v.transcode;
     this.transcode = new TranscodePort({
       status: () => tc.status(),
@@ -227,9 +277,15 @@ export class PlayerViewPorts {
         if (tiles.length === 1) v.post({ type: 'loadSubs', clipId: tiles[0] });
       },
     });
-    this.tools = new ToolListPort(() => this.inspectRows().map((x) => ({
-      id: x.id, label: x.title, shortcut: x.key, active: !!x.on, run: () => x.run(),
-    })));
+    this.tools = new ToolListPort(() =>
+      this.inspectRows().map((x) => ({
+        id: x.id,
+        label: x.title,
+        shortcut: x.key,
+        active: !!x.on,
+        run: () => x.run(),
+      })),
+    );
     this.quick = new QuickActionListPort(() => this.quickActions());
     this.actions = {
       copyFrame: () => v.act.copyFrame(),
@@ -237,7 +293,8 @@ export class PlayerViewPorts {
       copyTimestamp: () => v.act.copyTime(),
       copyTileFrame: (id) => {
         const fx = v.frameExport();
-        if (fx && v.canSnapshot()) fireAndLog(fx.copyFrame(id), 'copy tile frame', (line) => v.post({ type: 'log', msg: line }));
+        if (fx && v.canSnapshot())
+          fireAndLog(fx.copyFrame(id), 'copy tile frame', (line) => v.post({ type: 'log', msg: line }));
         else v.saveShownFrame(id);
       },
       copyTileTime: (id) => v.act.copyTileTime(id),
@@ -250,11 +307,17 @@ export class PlayerViewPorts {
         const sel = Math.min(v.infoIndex(), tiles.length - 1);
         const id = tiles[sel] ?? '';
         return {
-          facts: v.facts(id), tabs: tiles.length >= 2 ? tiles.map((_id, i) => v.tileKeys[i] ?? '') : null, sel, transcoded: v.transcoded(id),
+          facts: v.facts(id),
+          tabs: tiles.length >= 2 ? tiles.map((_id, i) => v.tileKeys[i] ?? '') : null,
+          sel,
+          transcoded: v.transcoded(id),
         };
       },
       select: (i) => v.selectInfo(i),
-      copy: (facts) => { v.post({ type: 'copyText', text: v.copyInfoText(facts) }); v.toast('Details copied'); },
+      copy: (facts) => {
+        v.post({ type: 'copyText', text: v.copyInfoText(facts) });
+        v.toast('Details copied');
+      },
       useOriginal: () => tc.useOriginal(this.infoTile()),
     });
     this.quality = new QualityPort({
@@ -278,15 +341,31 @@ export class PlayerViewPorts {
   /** Re-reads every polled port; cheap when nothing changed, so the view calls it with each redraw. */
   refresh(): void {
     if (this.disposed) return;
-    for (const port of [this.transcode, this.tracks, this.tools, this.quick, this.inspection, this.mediaInfo, this.quality, this.source]) {
+    for (const port of [
+      this.transcode,
+      this.tracks,
+      this.tools,
+      this.quick,
+      this.inspection,
+      this.mediaInfo,
+      this.quality,
+      this.source,
+    ]) {
       port.refresh();
     }
   }
 
   sources(): PlayerPortSources {
     return {
-      tracks: this.tracks, transcode: this.transcode, extraTools: this.tools.state, extraQuickActions: this.quick.state,
-      inspection: this.inspection, mediaInfo: this.mediaInfo, quality: this.quality, sourceActions: this.source, actions: this.actions,
+      tracks: this.tracks,
+      transcode: this.transcode,
+      extraTools: this.tools.state,
+      extraQuickActions: this.quick.state,
+      inspection: this.inspection,
+      mediaInfo: this.mediaInfo,
+      quality: this.quality,
+      sourceActions: this.source,
+      actions: this.actions,
     };
   }
 
@@ -312,23 +391,47 @@ export class PlayerViewPorts {
     const c0 = tiles[0] ? v.clipKind(tiles[0]) : {};
     const isUrl = tiles.length < 2 && (c0.sourceKind === 'url' || c0.kind === 'url');
     const fx = v.frameExport();
-    const ab = (id: string, label: string, kind: 'exportRange' | 'clipRange' | 'ffmpegRange'): HostQuickAction =>
-      ({ id, group: 'A–B range', label, run: () => { void v.frameExport()?.exportAb(kind); } });
+    const ab = (id: string, label: string, kind: 'exportRange' | 'clipRange' | 'ffmpegRange'): HostQuickAction => ({
+      id,
+      group: 'A–B range',
+      label,
+      run: () => {
+        void v.frameExport()?.exportAb(kind);
+      },
+    });
     return [
       { id: 'copy-frame', group: 'Frame', label: 'Copy frame', run: () => v.act.copyFrame() },
       { id: 'save-frame', group: 'Frame', label: 'Save frame as PNG…', shortcut: 'S', run: () => v.act.saveFrame() },
       { id: 'copy-time', group: 'Frame', label: 'Copy timestamp', shortcut: 'T', run: () => v.act.copyTime() },
-      { id: 'copy-link', group: 'Frame', label: 'Copy link to this frame', shortcut: 'Shift+C', run: () => v.act.copyLink() },
-      ...(fx ? [
-        ab('export-frames-ab', 'Export frames A–B…', 'exportRange'),
-        ...(isUrl ? [] : [ab('export-clip-ab', 'Export A–B clip…', 'clipRange'), ab('ffmpeg-ab', 'Copy ffmpeg command for A–B', 'ffmpegRange')]),
-      ] : []),
+      {
+        id: 'copy-link',
+        group: 'Frame',
+        label: 'Copy link to this frame',
+        shortcut: 'Shift+C',
+        run: () => v.act.copyLink(),
+      },
+      ...(fx
+        ? [
+            ab('export-frames-ab', 'Export frames A–B…', 'exportRange'),
+            ...(isUrl
+              ? []
+              : [
+                  ab('export-clip-ab', 'Export A–B clip…', 'clipRange'),
+                  ab('ffmpeg-ab', 'Copy ffmpeg command for A–B', 'ffmpegRange'),
+                ]),
+          ]
+        : []),
     ];
   }
 
   private inspectionSource(): {
-    view(): InspectionView; setScopes(m: ScopeMode | null): void; setInspector(m: InspectorMode | null): void; toggleStats(): void;
-    toggleXray(): void; stepKey(d: 1 | -1): void; pickAt(x: number, y: number): boolean;
+    view(): InspectionView;
+    setScopes(m: ScopeMode | null): void;
+    setInspector(m: InspectorMode | null): void;
+    toggleStats(): void;
+    toggleXray(): void;
+    stepKey(d: 1 | -1): void;
+    pickAt(x: number, y: number): boolean;
   } | null {
     const tools = this.v.inspection();
     if (!tools) return null;
@@ -336,15 +439,23 @@ export class PlayerViewPorts {
       view: () => {
         const st = tools.getState();
         return {
-          scopes: st.scopes as ScopeMode | null, inspector: st.inspector as InspectorMode | null, stats: st.stats, xray: st.xray,
-          xrayAvailable: tools.available().xray, multi: this.v.tiles().length >= 2,
+          scopes: st.scopes as ScopeMode | null,
+          inspector: st.inspector as InspectorMode | null,
+          stats: st.stats,
+          xray: st.xray,
+          xrayAvailable: tools.available().xray,
+          multi: this.v.tiles().length >= 2,
         };
       },
       setScopes: (m) => tools.setScopes(m),
       setInspector: (m) => tools.setInspectorMode(m),
       toggleStats: () => tools.toggleStats(),
-      toggleXray: () => { void tools.toggleXray(); },
-      stepKey: (d) => { void tools.stepKey(d); },
+      toggleXray: () => {
+        void tools.toggleXray();
+      },
+      stepKey: (d) => {
+        void tools.stepKey(d);
+      },
       pickAt: (x, y) => tools.pickAt(x, y),
     };
   }

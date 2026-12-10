@@ -27,13 +27,17 @@ export class PageStateStore implements IPageStateStore {
     private readonly debounceMs = SAVE_DEBOUNCE_MS,
   ) {}
 
-  get pending(): boolean { return this.timer !== null; }
+  get pending(): boolean {
+    return this.timer !== null;
+  }
 
   load(): SavedPage {
     try {
       const s = this.state.getState();
       return isRec(s) ? (s as SavedPage) : {};
-    } catch { return {}; }
+    } catch {
+      return {};
+    }
   }
 
   merge(fields: SavedPage): void {
@@ -45,7 +49,10 @@ export class PageStateStore implements IPageStateStore {
     if (this.disposed) return;
     this.waiting = snapshot;
     if (this.timer !== null) this.timers.clearTimeout(this.timer);
-    this.timer = this.timers.setTimeout(() => { this.timer = null; this.saveNow(); }, this.debounceMs);
+    this.timer = this.timers.setTimeout(() => {
+      this.timer = null;
+      this.saveNow();
+    }, this.debounceMs);
   }
 
   saveNow(snapshot?: SavedPage): boolean {
@@ -80,6 +87,10 @@ export class PageStateStore implements IPageStateStore {
 
   private write(next: SavedPage): void {
     this.lastSaved = JSON.stringify(next);
-    try { this.state.setState(next); } catch { /* the panel is closing */ }
+    try {
+      this.state.setState(next);
+    } catch {
+      /* the panel is closing */
+    }
   }
 }

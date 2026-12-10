@@ -10,17 +10,26 @@ import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import type { IPagePlatform } from '../../media/session/contracts';
 
-type Listen = [target: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null, capture: boolean];
+type Listen = [
+  target: EventTarget,
+  type: string,
+  listener: EventListenerOrEventListenerObject | null,
+  capture: boolean,
+];
 
 /** Timeouts and intervals set after it started and neither run nor cleared. */
 function trackTimers() {
   const pending = new Set<number>();
   const { setTimeout: set, clearTimeout: clear, setInterval: every, clearInterval: stop } = window;
   window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
-    const id = set((...a: unknown[]) => {
-      pending.delete(id);
-      if (typeof handler === 'function') handler(...a);
-    }, ms, ...args);
+    const id = set(
+      (...a: unknown[]) => {
+        pending.delete(id);
+        if (typeof handler === 'function') handler(...a);
+      },
+      ms,
+      ...args,
+    );
     pending.add(id);
     return id;
   }) as typeof window.setTimeout;
@@ -39,7 +48,8 @@ function trackTimers() {
   }) as typeof window.clearInterval;
   return {
     pending: () => pending.size,
-    restore: () => Object.assign(window, { setTimeout: set, clearTimeout: clear, setInterval: every, clearInterval: stop }),
+    restore: () =>
+      Object.assign(window, { setTimeout: set, clearTimeout: clear, setInterval: every, clearInterval: stop }),
   };
 }
 
@@ -68,7 +78,10 @@ function trackListeners(watched: readonly EventTarget[]) {
     return remove.call(this, type, listener, options);
   };
   return {
-    live: () => live.map(([target, type]) => `${target === window ? 'window' : target === document ? 'document' : 'root'}:${type}`),
+    live: () =>
+      live.map(
+        ([target, type]) => `${target === window ? 'window' : target === document ? 'document' : 'root'}:${type}`,
+      ),
     restore: () => {
       proto.addEventListener = add;
       proto.removeEventListener = remove;
@@ -128,7 +141,11 @@ describe('mountSvelte', () => {
     const tracker = trackListeners([window, document, root]);
     const timers = trackTimers();
     try {
-      const { ctx, session, sessionDispose, platformDispose, surfaces } = context({ tiles: 2, layout: 'grid', panel: 'settings' });
+      const { ctx, session, sessionDispose, platformDispose, surfaces } = context({
+        tiles: 2,
+        layout: 'grid',
+        panel: 'settings',
+      });
       const handle = mountSvelte(ctx);
       await expect.element(page.getByRole('dialog', { name: 'Player settings' })).toBeVisible();
       expect(escapeIsClaimed()).toBe(true);
@@ -209,7 +226,12 @@ describe('mountSvelte', () => {
       const dpr = window.devicePixelRatio || 1;
       const tile = root.querySelector('[data-tile="clip-0"]')!.getBoundingClientRect();
       expect(read()).toEqual({
-        w: Math.round(tile.width * dpr), h: Math.round(tile.height * dpr), n: 2, layout: 'grid', zoom: 1, rate: 1,
+        w: Math.round(tile.width * dpr),
+        h: Math.round(tile.height * dpr),
+        n: 2,
+        layout: 'grid',
+        zoom: 1,
+        rate: 1,
         actual: false,
         tiles: [
           { clipId: 'clip-0', w: Math.round(tile.width * dpr), h: Math.round(tile.height * dpr) },
@@ -267,10 +289,12 @@ describe('mountSvelte', () => {
     const c = surfaces.canvasOf('clip-0')!;
     c.width = 160;
     c.height = 90;
-    await expect.poll(() => {
-      const r = reportTileSize.mock.lastCall![0]()!;
-      return r.w > r.h;
-    }).toBe(true);
+    await expect
+      .poll(() => {
+        const r = reportTileSize.mock.lastCall![0]()!;
+        return r.w > r.h;
+      })
+      .toBe(true);
     reportTileSize.mockClear();
     c.width = 90;
     c.height = 160;

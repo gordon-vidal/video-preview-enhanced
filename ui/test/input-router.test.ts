@@ -66,7 +66,10 @@ describe('InputRouter opt-in predicates and OverlayRoot guard', () => {
     const panel = document.createElement('div');
     panel.setAttribute('data-vpe-panel', '');
     document.body.append(plain, panel);
-    cleanups.push(() => { plain.remove(); panel.remove(); });
+    cleanups.push(() => {
+      plain.remove();
+      panel.remove();
+    });
 
     const stageWheel = new WheelEvent('wheel', { deltaY: 100 });
     Object.defineProperty(stageWheel, 'target', { value: plain });

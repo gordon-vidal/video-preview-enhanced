@@ -28,11 +28,16 @@ export class TileBudgets {
   private setting: FrameCacheSetting;
   private readonly sent = new Map<string, number | undefined>();
 
-  constructor(setting: unknown, private readonly autoTileBytes: AutoTileBytes) {
+  constructor(
+    setting: unknown,
+    private readonly autoTileBytes: AutoTileBytes,
+  ) {
     this.setting = frameCacheSettingOf(setting);
   }
 
-  get current(): FrameCacheSetting { return this.setting; }
+  get current(): FrameCacheSetting {
+    return this.setting;
+  }
 
   /** True when the setting changed. */
   setSetting(v: unknown): boolean {
@@ -51,7 +56,11 @@ export class TileBudgets {
   }
 
   /** `tileCount`: the tiles of the shown tab (the grid's size), whatever their roles. */
-  apply(tiles: readonly BudgetTile[], tileCount: number, decoderOf: (id: string) => BudgetTarget | null | undefined): Map<string, number | undefined> {
+  apply(
+    tiles: readonly BudgetTile[],
+    tileCount: number,
+    decoderOf: (id: string) => BudgetTarget | null | undefined,
+  ): Map<string, number | undefined> {
     const total = this.totalBytes(tileCount);
     const shares = new Map<string, number | undefined>();
     if (total === undefined) for (const t of tiles) shares.set(t.id, TILE_WEIGHTS[t.role] > 0 ? undefined : 0);
@@ -67,5 +76,7 @@ export class TileBudgets {
     return shares;
   }
 
-  forget(id: string): void { this.sent.delete(id); }
+  forget(id: string): void {
+    this.sent.delete(id);
+  }
 }

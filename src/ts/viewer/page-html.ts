@@ -18,10 +18,16 @@ export function renderHtml(core: ViewerCore, media: ViewerUri, s: ViewerSession)
   const folder = !!deps.rail && isFileClip(first);
   const target = s.openTarget;
   const cfg: Record<string, unknown> = {
-    page: ++core.page, debug: !!deps.debug, engine: ec,
-    clips: s.clips.map((c) => ({ ...clipDescriptor(c), id: c.id })), tiles: s.order,
+    page: ++core.page,
+    debug: !!deps.debug,
+    engine: ec,
+    clips: s.clips.map((c) => ({ ...clipDescriptor(c), id: c.id })),
+    tiles: s.order,
     prefs: deps.prefs(),
-    rail: deps.rail && folder ? { ...folderRail.sanitizeRailPrefs(deps.rail.prefs.get()), layout: deps.rail.layout() } : null,
+    rail:
+      deps.rail && folder
+        ? { ...folderRail.sanitizeRailPrefs(deps.rail.prefs.get()), layout: deps.rail.layout() }
+        : null,
     sourceKind: first ? sourceKindOf(first) : 'file',
   };
   if (target && target.goto) cfg['goto'] = target.goto;
@@ -29,11 +35,22 @@ export function renderHtml(core: ViewerCore, media: ViewerUri, s: ViewerSession)
   if (target && target.railCarry) cfg['railCarry'] = target.railCarry;
   if (target && target.fromAutoNext) cfg['fromAutoNext'] = true;
   const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT, debug: !!deps.debug });
-  const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, { cssFiles, scriptFiles, inlineScripts: !!deps.remote });
+  const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, {
+    cssFiles,
+    scriptFiles,
+    inlineScripts: !!deps.remote,
+  });
   return {
-    cspSource: webview.cspSource, uri, base: webview.asWebviewUri(build.dir).toString(), loader: build.loader,
-    nonce: crypto.randomBytes(16).toString('base64'), cfg,
-    framePort: deps.framePort, transport: deps.nativeTransport ? deps.nativeTransport() : 'message', debug: !!deps.debug,
-    inlineCss, inlineScripts,
+    cspSource: webview.cspSource,
+    uri,
+    base: webview.asWebviewUri(build.dir).toString(),
+    loader: build.loader,
+    nonce: crypto.randomBytes(16).toString('base64'),
+    cfg,
+    framePort: deps.framePort,
+    transport: deps.nativeTransport ? deps.nativeTransport() : 'message',
+    debug: !!deps.debug,
+    inlineCss,
+    inlineScripts,
   };
 }

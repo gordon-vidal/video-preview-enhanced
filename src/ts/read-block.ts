@@ -10,11 +10,23 @@ export interface BlockReader {
 
 // A negative start reaches fs as "read at the current position" (-1); a fraction or NaN throws a RangeError.
 export function isValidRange(pos: unknown, len: unknown): boolean {
-  return typeof pos === 'number' && Number.isSafeInteger(pos) && pos >= 0
-    && typeof len === 'number' && Number.isSafeInteger(len) && len >= 0;
+  return (
+    typeof pos === 'number' &&
+    Number.isSafeInteger(pos) &&
+    pos >= 0 &&
+    typeof len === 'number' &&
+    Number.isSafeInteger(len) &&
+    len >= 0
+  );
 }
 
-export async function readFileBlock(fh: BlockReader, size: number, pos: number, len: number, max: number): Promise<Uint8Array> {
+export async function readFileBlock(
+  fh: BlockReader,
+  size: number,
+  pos: number,
+  len: number,
+  max: number,
+): Promise<Uint8Array> {
   if (!isValidRange(pos, len)) return new Uint8Array(0);
   const n = Math.max(0, Math.min(len, max, size - pos));
   if (!n) return new Uint8Array(0);

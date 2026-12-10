@@ -10,7 +10,15 @@ import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import { clipIdOf, prepareClip, sourceClip } from '../../src/ts/viewer/clip-prepare';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor, nativeQueuePerTile } from '../../src/ts/viewer/native-budget';
 import type {
-  ClipDecision, DecoderFactory, DecoderIo, PanelPort, StreamStartOptions, UnifiedViewer, ViewerClip, ViewerDeps, ViewerUri,
+  ClipDecision,
+  DecoderFactory,
+  DecoderIo,
+  PanelPort,
+  StreamStartOptions,
+  UnifiedViewer,
+  ViewerClip,
+  ViewerDeps,
+  ViewerUri,
   VscodePort,
 } from '../../src/ts/viewer/ports';
 import { createUnifiedViewer } from '../../src/ts/viewer/unified-viewer';
@@ -20,17 +28,37 @@ type Msg = Record<string, unknown>;
 
 class Uri implements ViewerUri {
   readonly path: string;
-  constructor(readonly scheme: string, readonly fsPath: string, readonly authority = '') { this.path = fsPath.replace(/\\/g, '/'); }
-  static file(p: string): Uri { return new Uri('file', p); }
-  static joinPath(base: ViewerUri, ...parts: string[]): Uri { return new Uri(base.scheme, path.join(base.fsPath, ...parts), base.authority); }
-  with(change: { readonly path?: string }): Uri { return change.path !== undefined ? new Uri(this.scheme, change.path, this.authority) : this; }
-  toString(): string { return `${this.scheme}://${this.authority}${this.path.startsWith('/') ? '' : '/'}${this.path}`; }
+  constructor(
+    readonly scheme: string,
+    readonly fsPath: string,
+    readonly authority = '',
+  ) {
+    this.path = fsPath.replace(/\\/g, '/');
+  }
+  static file(p: string): Uri {
+    return new Uri('file', p);
+  }
+  static joinPath(base: ViewerUri, ...parts: string[]): Uri {
+    return new Uri(base.scheme, path.join(base.fsPath, ...parts), base.authority);
+  }
+  with(change: { readonly path?: string }): Uri {
+    return change.path !== undefined ? new Uri(this.scheme, change.path, this.authority) : this;
+  }
+  toString(): string {
+    return `${this.scheme}://${this.authority}${this.path.startsWith('/') ? '' : '/'}${this.path}`;
+  }
 }
 
 const copied: string[] = [];
 const vscode: VscodePort = {
   Uri,
-  env: { clipboard: { writeText: async (text) => { copied.push(text); } } },
+  env: {
+    clipboard: {
+      writeText: async (text) => {
+        copied.push(text);
+      },
+    },
+  },
   commands: { executeCommand: async () => undefined },
 };
 
@@ -39,13 +67,17 @@ class FakeClock implements HostClock {
   private t = 1000;
   private seq = 0;
   private readonly timers = new Map<number, { at: number; fn: () => void }>();
-  now(): number { return this.t; }
+  now(): number {
+    return this.t;
+  }
   set(fn: () => void, ms: number): TimerHandle {
     const id = ++this.seq;
     this.timers.set(id, { at: this.t + ms, fn });
     return id as unknown as TimerHandle;
   }
-  clear(handle: TimerHandle | null | undefined): void { if (handle != null) this.timers.delete(handle as unknown as number); }
+  clear(handle: TimerHandle | null | undefined): void {
+    if (handle != null) this.timers.delete(handle as unknown as number);
+  }
   advance(ms: number): void {
     this.t += ms;
     for (const [id, x] of [...this.timers].sort((a, b) => a[1].at - b[1].at)) {
@@ -53,7 +85,9 @@ class FakeClock implements HostClock {
       x.fn();
     }
   }
-  get pending(): number { return this.timers.size; }
+  get pending(): number {
+    return this.timers.size;
+  }
 }
 
 class FakeDecoder {
@@ -61,56 +95,110 @@ class FakeDecoder {
   readonly hidden: boolean[] = [];
   readonly resolutions: number[] = [];
   disposed = 0;
-  constructor(readonly kind: 'native' | 'stream' | 'source', readonly opts: unknown, private readonly isLossy = false) {}
-  handle(m: unknown): unknown { this.handled.push(m as Msg); return undefined; }
-  dispose(): void { this.disposed++; }
-  setHidden(on: boolean): void { this.hidden.push(on); }
-  lossy(): boolean { return this.isLossy; }
-  setResolution(h: number): void { this.resolutions.push(h); }
-  async readBlock(pos: number, len: number): Promise<Uint8Array> { return new Uint8Array(len).fill(pos); }
+  constructor(
+    readonly kind: 'native' | 'stream' | 'source',
+    readonly opts: unknown,
+    private readonly isLossy = false,
+  ) {}
+  handle(m: unknown): unknown {
+    this.handled.push(m as Msg);
+    return undefined;
+  }
+  dispose(): void {
+    this.disposed++;
+  }
+  setHidden(on: boolean): void {
+    this.hidden.push(on);
+  }
+  lossy(): boolean {
+    return this.isLossy;
+  }
+  setResolution(h: number): void {
+    this.resolutions.push(h);
+  }
+  async readBlock(pos: number, len: number): Promise<Uint8Array> {
+    return new Uint8Array(len).fill(pos);
+  }
 }
 
 function fakeFactory(): { factory: DecoderFactory; made: FakeDecoder[] } {
   const made: FakeDecoder[] = [];
   const factory: DecoderFactory = {
-    native: (opts: NativeDecoderOptions) => { const d = new FakeDecoder('native', opts, true); made.push(d); return d; },
-    stream: (_c: ViewerClip, opts: StreamStartOptions) => { const d = new FakeDecoder('stream', opts); made.push(d); return d; },
+    native: (opts: NativeDecoderOptions) => {
+      const d = new FakeDecoder('native', opts, true);
+      made.push(d);
+      return d;
+    },
+    stream: (_c: ViewerClip, opts: StreamStartOptions) => {
+      const d = new FakeDecoder('stream', opts);
+      made.push(d);
+      return d;
+    },
     fitsOwnView: false,
   };
   return { factory, made };
 }
 
-function fakePanel(): { panel: PanelPort & { visible: boolean }; posts: Msg[]; send(m: Msg): Promise<unknown>; close(): void; show(on: boolean): void } {
+function fakePanel(): {
+  panel: PanelPort & { visible: boolean };
+  posts: Msg[];
+  send(m: Msg): Promise<unknown>;
+  close(): void;
+  show(on: boolean): void;
+} {
   const posts: Msg[] = [];
   let onMessage: ((m: unknown) => unknown) | null = null;
   let onDispose: (() => void) | null = null;
   let onView: (() => void) | null = null;
   const panel = {
-    title: '', active: true, visible: true,
+    title: '',
+    active: true,
+    visible: true,
     webview: {
-      html: '', options: null, cspSource: 'vscode-webview://test',
+      html: '',
+      options: null,
+      cspSource: 'vscode-webview://test',
       asWebviewUri: (u: ViewerUri) => ({ toString: () => `https://webview.test/${path.basename(u.fsPath)}` }),
-      postMessage: (m: unknown) => { posts.push(m as Msg); return true; },
-      onDidReceiveMessage: (fn: (m: unknown) => unknown) => { onMessage = fn; },
+      postMessage: (m: unknown) => {
+        posts.push(m as Msg);
+        return true;
+      },
+      onDidReceiveMessage: (fn: (m: unknown) => unknown) => {
+        onMessage = fn;
+      },
     },
-    onDidDispose: (fn: () => void) => { onDispose = fn; },
-    onDidChangeViewState: (fn: () => void) => { onView = fn; },
+    onDidDispose: (fn: () => void) => {
+      onDispose = fn;
+    },
+    onDidChangeViewState: (fn: () => void) => {
+      onView = fn;
+    },
   };
   return {
-    panel, posts,
+    panel,
+    posts,
     send: async (m) => onMessage?.(m),
     close: () => onDispose?.(),
-    show: (on) => { panel.visible = on; onView?.(); },
+    show: (on) => {
+      panel.visible = on;
+      onView?.();
+    },
   };
 }
 
 const video = { index: 0, codec: 'hevc', width: 1920, height: 1080, fps: 25 };
 const nativeDecision: ClipDecision = {
-  tools: { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }, method: 'cpu', maxHeight: 1080, messageMaxHeight: 720,
-  probed: { video, audio: null, duration: 10 }, reason: 'test',
+  tools: { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' },
+  method: 'cpu',
+  maxHeight: 1080,
+  messageMaxHeight: 720,
+  probed: { video, audio: null, duration: 10 },
+  reason: 'test',
 };
 const streamDecision: ClipDecision = { ...nativeDecision, stream: { encoder: 'libx264' } };
-const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
+};
 
 let dir = '';
 let fileA = '';
@@ -124,7 +212,9 @@ beforeAll(() => {
   fs.mkdirSync(path.join(dir, 'sub'));
   fs.writeFileSync(path.join(dir, 'sub', 'c.mp4'), Buffer.from([1]));
 });
-afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 interface Harness {
   viewer: UnifiedViewer;
@@ -145,18 +235,27 @@ async function open(decision: ClipDecision | null, more: Partial<ViewerDeps> = {
   const base = await prepareClip(Uri.file(fileA), {});
   const clip: ViewerClip = decision ? { ...base, native: true, transcode: !!decision.stream, decision } : base;
   const viewer = createUnifiedViewer({
-    vscode, context: { extensionUri: Uri.file(ROOT) }, panel: page.panel, clip, deps: {
+    vscode,
+    context: { extensionUri: Uri.file(ROOT) },
+    panel: page.panel,
+    clip,
+    deps: {
       log: (m) => logs.push(m),
       engineCfg: () => ({}),
       libavBuild: () => ({ dir: Uri.file(path.join(ROOT, 'media', 'libav-vpe')), loader: 'libav.js' }),
       prefs: () => ({ jump: {} }),
       maxVideos: () => 4,
-      decoders: factory, clock,
+      decoders: factory,
+      clock,
       nativeFor: async () => nativeDecision,
       watchFile: (file, onChange) => {
         const w = { file, fire: onChange, closed: false };
         watchers.push(w);
-        return { close: () => { w.closed = true; } };
+        return {
+          close: () => {
+            w.closed = true;
+          },
+        };
       },
       watchDelayMs: 100,
       ...more,
@@ -250,10 +349,20 @@ describe('decoder routing', () => {
     const d = new FakeDecoder('source', null);
     const clip = sourceClip('url', 'https://example.test/v.mp4', { label: 'v.mp4' });
     const viewer = createUnifiedViewer({
-      vscode, context: { extensionUri: Uri.file(ROOT) }, panel: page.panel, clip, deps: {
-        log: () => {}, engineCfg: () => ({}), prefs: () => ({}), clock: new FakeClock(),
+      vscode,
+      context: { extensionUri: Uri.file(ROOT) },
+      panel: page.panel,
+      clip,
+      deps: {
+        log: () => {},
+        engineCfg: () => ({}),
+        prefs: () => ({}),
+        clock: new FakeClock(),
         libavBuild: () => ({ dir: Uri.file(path.join(ROOT, 'media', 'libav-vpe')), loader: 'libav.js' }),
-        openUrlStream: (_c, io) => { opened.push(io); return d; },
+        openUrlStream: (_c, io) => {
+          opened.push(io);
+          return d;
+        },
       },
     });
     viewer.show();
@@ -276,7 +385,9 @@ describe('decoder routing', () => {
 describe('native budget', () => {
   it('mirrors media/compare-grid.js LARGE and nativeQueuePerTile', () => {
     const grid = createRequire(import.meta.url)('../../media/compare-grid.js') as {
-      LARGE: number; isLarge(n: number): boolean; nativeQueuePerTile(q: number, n: number): number;
+      LARGE: number;
+      isLarge(n: number): boolean;
+      nativeQueuePerTile(q: number, n: number): number;
     };
     for (let n = 0; n <= 16; n++) {
       expect(isLargeGrid(n)).toBe(grid.isLarge(n));
@@ -286,28 +397,52 @@ describe('native budget', () => {
 
   it('never raises a tile and keeps scaled heights even', () => {
     const clipOf = (i: number, w: number, h: number, fps: number): ViewerClip => ({
-      id: `c${i}`, label: `c${i}`, fsPath: '', size: 0, rotation: 0, native: true,
+      id: `c${i}`,
+      label: `c${i}`,
+      fsPath: '',
+      size: 0,
+      rotation: 0,
+      native: true,
       decision: { ...nativeDecision, probed: { video: { ...video, width: w, height: h, fps }, audio: null } },
     });
-    fc.assert(fc.property(
-      fc.array(fc.record({ w: fc.integer({ min: 16, max: 7680 }), h: fc.integer({ min: 16, max: 4320 }), fps: fc.integer({ min: 1, max: 240 }),
-        height: fc.integer({ min: 2, max: 4320 }) }), { minLength: 1, maxLength: 16 }),
-      fc.boolean(), fc.constantFrom(0.5, 1, 4),
-      (tiles, onMessages, rate) => {
-        const entries = tiles.map((t, i) => ({ clip: clipOf(i, t.w, t.h, t.fps), height: t.height }));
-        const out = applyNativeBudget(entries, { onMessages, rate, large: isLargeGrid(entries.length) });
-        const scaled = entries.some((e) => out.get(e.clip.id) !== e.height);
-        for (const e of entries) {
-          const got = out.get(e.clip.id) ?? 0;
-          expect(got).toBeLessThanOrEqual(Math.max(2, e.height));
-          if (scaled) expect(got % 2).toBe(0);
-        }
-      },
-    ), { seed: 0x5eed, numRuns: 200 });
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            w: fc.integer({ min: 16, max: 7680 }),
+            h: fc.integer({ min: 16, max: 4320 }),
+            fps: fc.integer({ min: 1, max: 240 }),
+            height: fc.integer({ min: 2, max: 4320 }),
+          }),
+          { minLength: 1, maxLength: 16 },
+        ),
+        fc.boolean(),
+        fc.constantFrom(0.5, 1, 4),
+        (tiles, onMessages, rate) => {
+          const entries = tiles.map((t, i) => ({ clip: clipOf(i, t.w, t.h, t.fps), height: t.height }));
+          const out = applyNativeBudget(entries, { onMessages, rate, large: isLargeGrid(entries.length) });
+          const scaled = entries.some((e) => out.get(e.clip.id) !== e.height);
+          for (const e of entries) {
+            const got = out.get(e.clip.id) ?? 0;
+            expect(got).toBeLessThanOrEqual(Math.max(2, e.height));
+            if (scaled) expect(got % 2).toBe(0);
+          }
+        },
+      ),
+      { seed: 0x5eed, numRuns: 200 },
+    );
   });
 
   it('sizes a tile by its share of the stage, rotated tiles across', () => {
-    const c: ViewerClip = { id: 'c', label: 'c', fsPath: '', size: 0, rotation: 90, native: true, decision: nativeDecision };
+    const c: ViewerClip = {
+      id: 'c',
+      label: 'c',
+      fsPath: '',
+      size: 0,
+      rotation: 90,
+      native: true,
+      decision: nativeDecision,
+    };
     expect(nativeHeightFor({ ...c, rotation: 0 }, { w: 1920, h: 1080, cols: 2, rows: 1 }, false)).toBe(540);
     expect(nativeHeightFor(c, { w: 1920, h: 1080, cols: 2, rows: 1 }, false)).toBe(608);
     expect(nativeHeightFor(c, { w: 1920, h: 1080, actual: true }, true)).toBe(1080);
@@ -315,7 +450,7 @@ describe('native budget', () => {
 });
 
 describe('Compare and folder rail', () => {
-  it('adds a tile, then closes a removed tile\'s decoder and watcher; a second clip budgets both natives', async () => {
+  it("adds a tile, then closes a removed tile's decoder and watcher; a second clip budgets both natives", async () => {
     const h = await open(nativeDecision);
     expect(await h.viewer.addUri(Uri.file(fileB))).toBe(true);
     await settle();
@@ -336,7 +471,13 @@ describe('Compare and folder rail', () => {
   it('lists the folder on rail open and hands an open rail over to a new folder without throwing', async () => {
     const prefs: unknown[] = [];
     const h = await open(null, {
-      rail: { cache: createMetaCache(), probe: async () => null, prefs: { get: () => ({}), set: (v) => prefs.push(v) }, layout: () => 'dock', caseless: false },
+      rail: {
+        cache: createMetaCache(),
+        probe: async () => null,
+        prefs: { get: () => ({}), set: (v) => prefs.push(v) },
+        layout: () => 'dock',
+        caseless: false,
+      },
     });
     await h.page.send({ type: 'rail', page: 1, op: 'open' });
     await settle();
@@ -362,7 +503,10 @@ describe('prefs, frame requests and block reads', () => {
     await h.page.send({ type: 'readBlock', page: 1, clipId: h.clip.id, pos: 20, len: 4 });
     await settle();
     const blocks = h.page.posts.filter((m) => m['type'] === 'block');
-    expect(blocks.map((m) => [m['pos'], [...(m['data'] as Uint8Array)]])).toEqual([[2, [2, 3, 4, 5]], [20, []]]);
+    expect(blocks.map((m) => [m['pos'], [...(m['data'] as Uint8Array)]])).toEqual([
+      [2, [2, 3, 4, 5]],
+      [20, []],
+    ]);
     expect(blocks.every((m) => m['clipId'] === h.clip.id && m['page'] === 1)).toBe(true);
     h.page.close();
   });
@@ -371,7 +515,9 @@ describe('prefs, frame requests and block reads', () => {
     const saved: number[] = [];
     const h = await open(nativeDecision, {
       grabExactFrame: async ({ t }) => ({ png: new Uint8Array([1, 2]), w: 2, h: 1, matrix: `t${t}` }),
-      savePos: (_c, p) => { saved.push(p.t); },
+      savePos: (_c, p) => {
+        saved.push(p.t);
+      },
     });
     const id = h.clip.id;
     await h.page.send({ type: 'grabExactFrame', page: 1, clipId: id, reqId: 1, t: 1 });
@@ -380,7 +526,8 @@ describe('prefs, frame requests and block reads', () => {
     await settle();
     const exact = h.page.posts.filter((m) => m['type'] === 'exactFrame');
     expect(exact.map((m) => [m['reqId'], m['error'] ?? m['matrix']])).toEqual([
-      [1, 'exact frames are for Live transcode or downscaled native ffmpeg of a video file'], [2, 't2'],
+      [1, 'exact frames are for Live transcode or downscaled native ffmpeg of a video file'],
+      [2, 't2'],
     ]);
     for (const t of [10, 11, 12]) await h.page.send({ type: 'pos', page: 1, clipId: id, t, d: 60 });
     h.clock.advance(30000);
@@ -392,7 +539,11 @@ describe('prefs, frame requests and block reads', () => {
   });
 
   it('logs a position save that fails asynchronously, on close too', async () => {
-    const h = await open(null, { savePos: async () => { throw new Error('disk full'); } });
+    const h = await open(null, {
+      savePos: async () => {
+        throw new Error('disk full');
+      },
+    });
     await h.page.send({ type: 'pos', page: 1, clipId: h.clip.id, t: 10, d: 60 });
     await settle();
     expect(h.logs.filter((m) => m.endsWith('cannot save the position: disk full'))).toHaveLength(1);
@@ -404,7 +555,10 @@ describe('prefs, frame requests and block reads', () => {
 
   it('acts on notices and settings: a hidden notice replays on the next page', async () => {
     const set: unknown[] = [];
-    const h = await open(null, { setSetting: (k, v) => set.push([k, v]), hiddenNotices: () => ['hideSlowPlaybackNotice', 'nope'] });
+    const h = await open(null, {
+      setSetting: (k, v) => set.push([k, v]),
+      hiddenNotices: () => ['hideSlowPlaybackNotice', 'nope'],
+    });
     expect(h.page.posts.filter((m) => m['type'] === 'hideSlowPlaybackNotice')).toHaveLength(1);
     await h.page.send({ type: 'whenSlow', page: 1, value: 'skip' });
     await h.page.send({ type: 'action', page: 1, id: 'hideReducedResNotice' });

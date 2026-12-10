@@ -64,7 +64,8 @@ export class StageGeometry {
     if (own && stage.contains(own)) return own.dataset['tile'] ?? null;
     for (const tile of shown) {
       const box = this.tileEl(tile.clipId)?.getBoundingClientRect();
-      if (box && clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom) return tile.clipId;
+      if (box && clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom)
+        return tile.clipId;
     }
     return null;
   }
@@ -76,7 +77,9 @@ export class StageGeometry {
     const canvas = this.#host.canvasOf(clipId);
     const own = clipId !== this.#host.view.clockId && canvas && canvas.width > 0 && canvas.height > 0;
     this.#host.execute({
-      type: 'setViewport', size: { w: box.width, h: box.height }, dpr: window.devicePixelRatio || 1,
+      type: 'setViewport',
+      size: { w: box.width, h: box.height },
+      dpr: window.devicePixelRatio || 1,
       ...(own ? { source: { w: canvas.width, h: canvas.height } } : {}),
     });
     return box;
@@ -89,7 +92,9 @@ export class StageGeometry {
     const raw = Math.exp(-Math.max(-300, Math.min(300, Number(event.deltaY) || 0)) * 0.002);
     const factor = Math.min(raw, ZOOM_MAX / (this.#host.zoom || 1));
     this.#host.execute({
-      type: 'zoomBy', factor, ...(box ? { at: { x: event.clientX - box.left, y: event.clientY - box.top } } : {}),
+      type: 'zoomBy',
+      factor,
+      ...(box ? { at: { x: event.clientX - box.left, y: event.clientY - box.top } } : {}),
     });
   }
 
@@ -99,7 +104,8 @@ export class StageGeometry {
     for (let i = 0; i < shown.length; i++) {
       const t = shown[i]!;
       const box = this.tileEl(t.clipId)?.getBoundingClientRect();
-      if (box) out.push({ clipId: t.clipId, index: i, left: box.left, top: box.top, right: box.right, bottom: box.bottom });
+      if (box)
+        out.push({ clipId: t.clipId, index: i, left: box.left, top: box.top, right: box.right, bottom: box.bottom });
     }
     return out;
   }
@@ -110,7 +116,10 @@ export class StageGeometry {
     const fx = (clientX - box.left) / box.width;
     const fy = (clientY - box.top) / box.height;
     const near = [
-      ['top', fy], ['bottom', 1 - fy], ['left', fx], ['right', 1 - fx],
+      ['top', fy],
+      ['bottom', 1 - fy],
+      ['left', fx],
+      ['right', 1 - fx],
     ] as const;
     const best = near.reduce((a, b) => (b[1] < a[1] ? b : a));
     return best[1] <= EDGE_DOCK ? best[0] : null;
@@ -132,7 +141,13 @@ export class StageGeometry {
     const first = tiles[0];
     if (!first) return null;
     return {
-      w: first.w, h: first.h, n: shown.length, layout: kind, zoom, rate, actual: pictureMode === 'actual',
+      w: first.w,
+      h: first.h,
+      n: shown.length,
+      layout: kind,
+      zoom,
+      rate,
+      actual: pictureMode === 'actual',
       ...(comparing ? { tiles } : {}),
     };
   };

@@ -46,7 +46,10 @@ export type NativeCommand =
   | { readonly type: 'fillMore' | 'sharpMore'; readonly id: number }
   | { readonly type: 'fillStop' | 'sharpStop' };
 
-export interface PictureArea { readonly w: number; readonly h: number }
+export interface PictureArea {
+  readonly w: number;
+  readonly h: number;
+}
 
 export type HostThumbMode = 'key' | 'near' | 'exact' | 'run' | 'sweep';
 
@@ -61,7 +64,10 @@ export interface HostThumbAsk {
   readonly gpu?: boolean;
 }
 
-export interface HostThumbPicture { readonly rel: number; readonly data: Uint8Array }
+export interface HostThumbPicture {
+  readonly rel: number;
+  readonly data: Uint8Array;
+}
 
 export interface HostThumb {
   readonly rel: number | undefined;
@@ -81,18 +87,28 @@ export interface HostThumb {
 
 type Fields = { readonly [field: string]: unknown };
 
-export type NativeMessage = Fields & (
-  | { readonly type: 'streams'; readonly info: unknown }
-  | { readonly type: 'link'; readonly mode: string; readonly url: string }
-  | { readonly type: 'transport' | 'size'; readonly width: number; readonly height: number }
-  | { readonly type: 'configured'; readonly video: string; readonly audio: string }
-  | { readonly type: 'seeked' | 'batch'; readonly gen: number }
-  | { readonly type: 'transcodeInfo'; readonly transcode: unknown }
-  | { readonly type: 'log'; readonly msg: string }
-  | { readonly type: 'error'; readonly where: string; readonly message: string; readonly gen?: number }
-  | { readonly type: 'refresh' | 'fillBatch' | 'sharpFrame' | 'quickFrame' | 'subs' | 'videoMode' | 'videoReread'
-      | 'remoteNotice' }
-);
+export type NativeMessage = Fields &
+  (
+    | { readonly type: 'streams'; readonly info: unknown }
+    | { readonly type: 'link'; readonly mode: string; readonly url: string }
+    | { readonly type: 'transport' | 'size'; readonly width: number; readonly height: number }
+    | { readonly type: 'configured'; readonly video: string; readonly audio: string }
+    | { readonly type: 'seeked' | 'batch'; readonly gen: number }
+    | { readonly type: 'transcodeInfo'; readonly transcode: unknown }
+    | { readonly type: 'log'; readonly msg: string }
+    | { readonly type: 'error'; readonly where: string; readonly message: string; readonly gen?: number }
+    | {
+        readonly type:
+          | 'refresh'
+          | 'fillBatch'
+          | 'sharpFrame'
+          | 'quickFrame'
+          | 'subs'
+          | 'videoMode'
+          | 'videoReread'
+          | 'remoteNotice';
+      }
+  );
 
 /** One raw frame: Y, then U and V at `ys` and `ys * 5 / 4` (8-bit, or 16-bit words for HDR). */
 export interface NativeVideoFrame {

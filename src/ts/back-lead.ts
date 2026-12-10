@@ -46,12 +46,19 @@ export class LeadResampler {
   private first = NaN;
   private anchor = 0;
 
-  constructor(fps: number, private readonly leadSlots: number, private readonly target: number) {
+  constructor(
+    fps: number,
+    private readonly leadSlots: number,
+    private readonly target: number,
+  ) {
     this.fps = fpsOr(fps);
   }
 
   place(seconds: number, src: number): SlotPlacement | null {
-    if (!Number.isFinite(seconds)) { this.next++; return { hold: 0 }; }
+    if (!Number.isFinite(seconds)) {
+      this.next++;
+      return { hold: 0 };
+    }
     if (Number.isFinite(this.first)) return this.take(this.anchor + slotOf(seconds - this.first, this.fps));
     const known = Number.isFinite(src) && Number.isFinite(this.target);
     if (known && src < this.target - 0.0005) {

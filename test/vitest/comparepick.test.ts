@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  MAX_TILES, RECENT_MAX, TILE_KEYS, VIDEO_EXT, collectFolderVideos, compareTargets, droppedVideos, fileOfKey, folderVideos,
-  getPickHook, pickRows, planAddToCompare, pushRecent, setPickHook,
+  MAX_TILES,
+  RECENT_MAX,
+  TILE_KEYS,
+  VIDEO_EXT,
+  collectFolderVideos,
+  compareTargets,
+  droppedVideos,
+  fileOfKey,
+  folderVideos,
+  getPickHook,
+  pickRows,
+  planAddToCompare,
+  pushRecent,
+  setPickHook,
 } from '../../src/ts/comparepick';
 import type { CollectFolderOptions, PickHook } from '../../src/ts/comparepick';
 import { TILE_KEYS as WIRE_TILE_KEYS } from '../../media/wire/tileKeys';
@@ -18,7 +30,8 @@ describe('fileOfKey', () => {
   });
 
   it('answers -1 for anything malformed, never file A', () => {
-    for (const k of ['', 'AB', 'sC', 'SA', 'a', 'Q', 'sAB', 'xA', undefined, null, 0, {}, ['A']]) expect(fileOfKey(k), String(k)).toBe(-1);
+    for (const k of ['', 'AB', 'sC', 'SA', 'a', 'Q', 'sAB', 'xA', undefined, null, 0, {}, ['A']])
+      expect(fileOfKey(k), String(k)).toBe(-1);
   });
 });
 
@@ -56,7 +69,11 @@ describe('pushRecent', () => {
 });
 
 describe('pickRows', () => {
-  const tail = [{ kind: 'sep', label: '' }, { kind: 'explorer', label: 'Click videos in the Explorer…' }, { kind: 'browse', label: 'Browse…' }];
+  const tail = [
+    { kind: 'sep', label: '' },
+    { kind: 'explorer', label: 'Click videos in the Explorer…' },
+    { kind: 'browse', label: 'Browse…' },
+  ];
 
   it('with nothing to offer shows the explorer and browse rows only', () => {
     expect(pickRows({ current: 'file:///a.mp4', folder: [], workspace: [] })).toEqual(tail);
@@ -81,7 +98,9 @@ describe('pickRows', () => {
 
   it('ranks recent files first, then orders numerically', () => {
     const rows = pickRows({
-      current: '', folder: ['file:///d/clip10.mp4', 'file:///d/clip9.mp4', 'file:///d/clip2.mp4'], workspace: [],
+      current: '',
+      folder: ['file:///d/clip10.mp4', 'file:///d/clip9.mp4', 'file:///d/clip2.mp4'],
+      workspace: [],
       recent: ['file:///d/clip10.mp4', 'file:///d/clip2.mp4'],
     });
     expect(rows.filter((r) => r.kind === 'file').map((r) => r.label)).toEqual(['clip10.mp4', 'clip2.mp4', 'clip9.mp4']);
@@ -90,7 +109,9 @@ describe('pickRows', () => {
   it('decodes escaped names, drops duplicates and does not mutate its input', () => {
     const folder = ['file:///d/my%20clip.mp4', 'file:///d/my%20clip.mp4'];
     const rows = pickRows({ current: '', folder, workspace: [] });
-    expect(rows.filter((r) => r.kind === 'file')).toEqual([{ kind: 'file', label: 'my clip.mp4', uri: 'file:///d/my%20clip.mp4' }]);
+    expect(rows.filter((r) => r.kind === 'file')).toEqual([
+      { kind: 'file', label: 'my clip.mp4', uri: 'file:///d/my%20clip.mp4' },
+    ]);
     expect(folder).toHaveLength(2);
   });
 
@@ -102,25 +123,35 @@ describe('pickRows', () => {
 
 describe('VIDEO_EXT', () => {
   it('matches video extensions at the end, case-insensitively', () => {
-    for (const n of ['a.mp4', 'a.MKV', 'a.webm', 'a.mpg', 'a.mpeg', 'a.m2ts', 'a.y4m']) expect(VIDEO_EXT.test(n), n).toBe(true);
+    for (const n of ['a.mp4', 'a.MKV', 'a.webm', 'a.mpg', 'a.mpeg', 'a.m2ts', 'a.y4m'])
+      expect(VIDEO_EXT.test(n), n).toBe(true);
     for (const n of ['a.txt', 'a.mp4.txt', 'mp4', 'a.mp3', 'a.srt']) expect(VIDEO_EXT.test(n), n).toBe(false);
   });
 });
 
 describe('droppedVideos', () => {
   it('reads one uri per line, skipping comments, blanks and non-videos', () => {
-    expect(droppedVideos(['# c\nfile:///a.mp4\n\r\n  file:///b.mkv\nfile:///c.txt\r\nfile:///d.mov?x=1#t']))
-      .toEqual(['file:///a.mp4', 'file:///b.mkv', 'file:///d.mov?x=1#t']);
+    expect(droppedVideos(['# c\nfile:///a.mp4\n\r\n  file:///b.mkv\nfile:///c.txt\r\nfile:///d.mov?x=1#t'])).toEqual([
+      'file:///a.mp4',
+      'file:///b.mkv',
+      'file:///d.mov?x=1#t',
+    ]);
   });
 
   it('reads a JSON array of uris and survives bad JSON and other JSON shapes', () => {
-    expect(droppedVideos(['["file:///a.mp4", 3, null, "file:///b.txt", " file:///c.webm"]'])).toEqual(['file:///a.mp4', 'file:///c.webm']);
+    expect(droppedVideos(['["file:///a.mp4", 3, null, "file:///b.txt", " file:///c.webm"]'])).toEqual([
+      'file:///a.mp4',
+      'file:///c.webm',
+    ]);
     expect(droppedVideos(['[not json'])).toEqual([]);
     expect(droppedVideos(['[{"a":1}]'])).toEqual([]);
   });
 
   it('merges several values, removes duplicates and ignores non-strings', () => {
-    expect(droppedVideos(['file:///a.mp4', 5, null, ['x'], 'file:///a.mp4\nfile:///b.mp4'])).toEqual(['file:///a.mp4', 'file:///b.mp4']);
+    expect(droppedVideos(['file:///a.mp4', 5, null, ['x'], 'file:///a.mp4\nfile:///b.mp4'])).toEqual([
+      'file:///a.mp4',
+      'file:///b.mp4',
+    ]);
     expect(droppedVideos(undefined)).toEqual([]);
     expect(droppedVideos(null)).toEqual([]);
     expect(droppedVideos([])).toEqual([]);
@@ -129,18 +160,29 @@ describe('droppedVideos', () => {
 
 describe('folderVideos', () => {
   it('keeps videos, removes duplicates and sorts numerically', () => {
-    expect(folderVideos(['b10.mp4', 'a.txt', 'b9.mp4', 'B9.mp4', 'b10.mp4', 'c.MKV'])).toEqual(['B9.mp4', 'b9.mp4', 'b10.mp4', 'c.MKV']);
+    expect(folderVideos(['b10.mp4', 'a.txt', 'b9.mp4', 'B9.mp4', 'b10.mp4', 'c.MKV'])).toEqual([
+      'B9.mp4',
+      'b9.mp4',
+      'b10.mp4',
+      'c.MKV',
+    ]);
     expect(folderVideos([])).toEqual([]);
   });
 });
 
 describe('collectFolderVideos', () => {
-  interface Dir { [name: string]: Dir | null }
+  interface Dir {
+    [name: string]: Dir | null;
+  }
   const DIR = 2;
   const LINK = 64;
 
   /** Paths are '/'-joined strings; a null leaf is a file; `links` maps a symlink path to the path it points at. */
-  const harness = (tree: Dir, links: Readonly<Record<string, string>> = {}, failDir: ReadonlySet<string> = new Set()): {
+  const harness = (
+    tree: Dir,
+    links: Readonly<Record<string, string>> = {},
+    failDir: ReadonlySet<string> = new Set(),
+  ): {
     collect: (opts?: CollectFolderOptions<string>) => Promise<string[]>;
     reads: string[];
     logs: string[];
@@ -164,7 +206,9 @@ describe('collectFolderVideos', () => {
       if (failDir.has(dir)) throw new Error('EACCES');
       const node = resolve(dir);
       if (!node) throw new Error('ENOENT');
-      return Object.entries(node).map(([name, child]): [string, number] => (`${dir}/${name}` in links ? [name, LINK] : [name, child ? DIR : 1]));
+      return Object.entries(node).map(([name, child]): [string, number] =>
+        `${dir}/${name}` in links ? [name, LINK] : [name, child ? DIR : 1],
+      );
     };
     const stat = async (uri: string): Promise<{ type: number }> => {
       const node = resolve(uri);
@@ -173,20 +217,42 @@ describe('collectFolderVideos', () => {
     };
     const realPath = async (uri: string): Promise<string> => links[uri] ?? uri;
     return {
-      collect: (opts = {}) => collectFolderVideos<string>('/r', readDirectory, (d, n) => `${d}/${n}`, { stat, realPath, log: (m) => logs.push(m), ...opts }),
+      collect: (opts = {}) =>
+        collectFolderVideos<string>('/r', readDirectory, (d, n) => `${d}/${n}`, {
+          stat,
+          realPath,
+          log: (m) => logs.push(m),
+          ...opts,
+        }),
       reads,
       logs,
     };
   };
 
   it('walks breadth first, a folder files before its children, names sorted numerically', async () => {
-    const h = harness({ r: { 'b10.mp4': null, 'b9.mp4': null, 'notes.txt': null, z: { 'deep.mkv': null, y: { 'deeper.mp4': null } }, a: { 'in.webm': null } } });
-    expect(await h.collect()).toEqual(['/r/b9.mp4', '/r/b10.mp4', '/r/a/in.webm', '/r/z/deep.mkv', '/r/z/y/deeper.mp4']);
+    const h = harness({
+      r: {
+        'b10.mp4': null,
+        'b9.mp4': null,
+        'notes.txt': null,
+        z: { 'deep.mkv': null, y: { 'deeper.mp4': null } },
+        a: { 'in.webm': null },
+      },
+    });
+    expect(await h.collect()).toEqual([
+      '/r/b9.mp4',
+      '/r/b10.mp4',
+      '/r/a/in.webm',
+      '/r/z/deep.mkv',
+      '/r/z/y/deeper.mp4',
+    ]);
   });
 
   it('follows a symlink that points at a folder and ignores one that points at a file', async () => {
-    const h = harness({ r: { real: { 'in.mp4': null }, 'file.txt': null, linkdir: {}, linkfile: null }, other: { 'x.mkv': null } },
-      { '/r/linkdir': '/other', '/r/linkfile': '/r/file.txt' });
+    const h = harness(
+      { r: { real: { 'in.mp4': null }, 'file.txt': null, linkdir: {}, linkfile: null }, other: { 'x.mkv': null } },
+      { '/r/linkdir': '/other', '/r/linkfile': '/r/file.txt' },
+    );
     expect(await h.collect()).toEqual(['/r/linkdir/x.mkv', '/r/real/in.mp4']);
   });
 
@@ -211,42 +277,86 @@ describe('collectFolderVideos', () => {
 
   it('falls back to the uri key when the real path fails, and logs it', async () => {
     const logs: string[] = [];
-    const out = await collectFolderVideos('/r', async () => [['a.mp4', 1]], (d, n) => `${d}/${n}`, {
-      realPath: async () => { throw new Error('ELOOP'); }, log: (m) => logs.push(m),
-    });
+    const out = await collectFolderVideos(
+      '/r',
+      async () => [['a.mp4', 1]],
+      (d, n) => `${d}/${n}`,
+      {
+        realPath: async () => {
+          throw new Error('ELOOP');
+        },
+        log: (m) => logs.push(m),
+      },
+    );
     expect(out).toEqual(['/r/a.mp4']);
     expect(logs).toEqual(['realpath /r: ELOOP']);
   });
 
   it('logs a stat failure and goes on, and needs no stat when none is given', async () => {
     const logs: string[] = [];
-    const entries: [string, number][] = [['maybe', 64], ['a.mp4', 1]];
+    const entries: [string, number][] = [
+      ['maybe', 64],
+      ['a.mp4', 1],
+    ];
     const join = (d: string, n: string): string => `${d}/${n}`;
-    expect(await collectFolderVideos('/r', async () => entries, join, { stat: async () => { throw new Error('EPERM'); }, log: (m) => logs.push(m) }))
-      .toEqual(['/r/a.mp4']);
+    expect(
+      await collectFolderVideos('/r', async () => entries, join, {
+        stat: async () => {
+          throw new Error('EPERM');
+        },
+        log: (m) => logs.push(m),
+      }),
+    ).toEqual(['/r/a.mp4']);
     expect(logs).toEqual(['stat /r/maybe: EPERM']);
     expect(await collectFolderVideos('/r', async () => entries, join)).toEqual(['/r/a.mp4']);
   });
 
   it('stats only unknown-type and symlinked non-video entries', async () => {
     const statted: string[] = [];
-    const entries: [string, number][] = [['u', 0], ['notes.txt', 1], ['v.mp4', 0], ['sub', 64]];
-    const out = await collectFolderVideos('/r', async (d) => (d === '/r' ? entries : []), (d, n) => `${d}/${n}`, {
-      stat: async (u) => { statted.push(u); return { type: u.endsWith('sub') ? DIR : 1 }; },
-    });
+    const entries: [string, number][] = [
+      ['u', 0],
+      ['notes.txt', 1],
+      ['v.mp4', 0],
+      ['sub', 64],
+    ];
+    const out = await collectFolderVideos(
+      '/r',
+      async (d) => (d === '/r' ? entries : []),
+      (d, n) => `${d}/${n}`,
+      {
+        stat: async (u) => {
+          statted.push(u);
+          return { type: u.endsWith('sub') ? DIR : 1 };
+        },
+      },
+    );
     expect(out).toEqual(['/r/v.mp4']);
     expect(statted).toEqual(['/r/u', '/r/sub']);
   });
 
   it('collapses a uri reached twice by its key, and honours a custom directory bit', async () => {
-    const out = await collectFolderVideos('/r', async (d) => (d === '/r' ? [['A.mp4', 1], ['a.mp4', 1], ['s', 8]] : [['A.mp4', 1]]),
-      (d, n) => `${d}/${n}`, { key: (u) => (u.split('/').pop() ?? '').toLowerCase(), dir: 8 });
+    const out = await collectFolderVideos(
+      '/r',
+      async (d) =>
+        d === '/r'
+          ? [
+              ['A.mp4', 1],
+              ['a.mp4', 1],
+              ['s', 8],
+            ]
+          : [['A.mp4', 1]],
+      (d, n) => `${d}/${n}`,
+      { key: (u) => (u.split('/').pop() ?? '').toLowerCase(), dir: 8 },
+    );
     expect(out).toEqual(['/r/A.mp4']);
   });
 });
 
 describe('compareTargets', () => {
-  const tab = (u: string | undefined, isSelected = true): { isSelected: boolean; input?: { uri?: string } } => ({ isSelected, input: u === undefined ? undefined : { uri: u } });
+  const tab = (u: string | undefined, isSelected = true): { isSelected: boolean; input?: { uri?: string } } => ({
+    isSelected,
+    input: u === undefined ? undefined : { uri: u },
+  });
   const isVideo = (u: string): boolean => u.toLowerCase().endsWith('.mp4');
 
   it('uses an explicit second list as is', () => {
@@ -254,7 +364,10 @@ describe('compareTargets', () => {
   });
 
   it('takes every selected video tab of the group the clicked one is in', () => {
-    const groups = [{ tabs: [tab('x.mp4'), tab('y.mp4')] }, { tabs: [tab('a.mp4'), tab('b.mp4'), tab('c.mp4', false), tab('d.txt')] }];
+    const groups = [
+      { tabs: [tab('x.mp4'), tab('y.mp4')] },
+      { tabs: [tab('a.mp4'), tab('b.mp4'), tab('c.mp4', false), tab('d.txt')] },
+    ];
     expect(compareTargets('b.mp4', undefined, groups, isVideo)).toEqual(['a.mp4', 'b.mp4']);
   });
 
@@ -262,7 +375,9 @@ describe('compareTargets', () => {
     expect(compareTargets('a.mp4', null, [{ tabs: [tab('a.mp4')] }], isVideo)).toEqual(['a.mp4']);
     expect(compareTargets('c.mp4', null, [{ tabs: [tab('a.mp4'), tab('b.mp4')] }], isVideo)).toEqual(['c.mp4']);
     expect(compareTargets('a.mp4', [], null, isVideo)).toEqual(['a.mp4']);
-    expect(compareTargets('a.mp4', undefined, [{}, { tabs: [tab(undefined), tab('a.mp4'), tab('b.mp4')] }], isVideo)).toEqual(['a.mp4', 'b.mp4']);
+    expect(
+      compareTargets('a.mp4', undefined, [{}, { tabs: [tab(undefined), tab('a.mp4'), tab('b.mp4')] }], isVideo),
+    ).toEqual(['a.mp4', 'b.mp4']);
   });
 
   it('compares through the key function', () => {
@@ -276,12 +391,22 @@ describe('planAddToCompare', () => {
 
   it('appends the new files to an open compare, skipping the ones it holds', () => {
     const compare = { uris: ['a', 'B'] };
-    expect(planAddToCompare({ videos: ['b', 'c', 'C', 'd'], compare, max: 16, key })).toEqual({ target: compare, append: true, files: ['c', 'd'], skipped: 0 });
+    expect(planAddToCompare({ videos: ['b', 'c', 'C', 'd'], compare, max: 16, key })).toEqual({
+      target: compare,
+      append: true,
+      files: ['c', 'd'],
+      skipped: 0,
+    });
   });
 
   it('starts from the player file when there is no compare', () => {
     const player = { uri: 'a' };
-    expect(planAddToCompare({ videos: ['a', 'b'], player, max: 16, key })).toEqual({ target: player, append: false, files: ['b'], skipped: 0 });
+    expect(planAddToCompare({ videos: ['a', 'b'], player, max: 16, key })).toEqual({
+      target: player,
+      append: false,
+      files: ['b'],
+      skipped: 0,
+    });
   });
 
   it('prefers the compare over the player', () => {
@@ -290,11 +415,22 @@ describe('planAddToCompare', () => {
   });
 
   it('plans from nothing when neither is open', () => {
-    expect(planAddToCompare({ videos: ['a', 'b'], max: 16, key })).toEqual({ target: undefined, append: false, files: ['a', 'b'], skipped: 0 });
+    expect(planAddToCompare({ videos: ['a', 'b'], max: 16, key })).toEqual({
+      target: undefined,
+      append: false,
+      files: ['a', 'b'],
+      skipped: 0,
+    });
   });
 
   it('counts what does not fit as skipped, never below zero', () => {
-    expect(planAddToCompare({ videos: ['c', 'd', 'e'], compare: { uris: ['a', 'b'] }, max: 3, key })).toMatchObject({ files: ['c'], skipped: 2 });
-    expect(planAddToCompare({ videos: ['c', 'd'], compare: { uris: ['a', 'b', 'x'] }, max: 2, key })).toMatchObject({ files: [], skipped: 2 });
+    expect(planAddToCompare({ videos: ['c', 'd', 'e'], compare: { uris: ['a', 'b'] }, max: 3, key })).toMatchObject({
+      files: ['c'],
+      skipped: 2,
+    });
+    expect(planAddToCompare({ videos: ['c', 'd'], compare: { uris: ['a', 'b', 'x'] }, max: 2, key })).toMatchObject({
+      files: [],
+      skipped: 2,
+    });
   });
 });

@@ -1,7 +1,14 @@
 import { effect, untracked, type ReadonlySignal } from '@preact/signals-core';
 import type { FolderRail } from '../session/FolderRail';
 import type {
-  HostActions, HostQuickAction, HostToolAction, InspectionControls, MediaInfoControls, QualityControls, SourceActions, TrackControls,
+  HostActions,
+  HostQuickAction,
+  HostToolAction,
+  InspectionControls,
+  MediaInfoControls,
+  QualityControls,
+  SourceActions,
+  TrackControls,
   TranscodeControls,
 } from '../session/HostPorts';
 import type { InspectionPort } from '../ui/inspectionPort';
@@ -81,7 +88,9 @@ export interface SeekJumps {
 }
 
 /** SvelteSources as createSvelteMount takes them: only the ones present, with the page's own inspection. */
-export type SvelteMountOptions = { readonly [K in Exclude<keyof SvelteSources, 'inspection'>]?: NonNullable<SvelteSources[K]> } & {
+export type SvelteMountOptions = {
+  readonly [K in Exclude<keyof SvelteSources, 'inspection'>]?: NonNullable<SvelteSources[K]>;
+} & {
   readonly inspection?: InspectionPort;
 };
 
@@ -98,7 +107,10 @@ const SVELTE_ROOT_ID = 'vpe-svelte';
  * SveltePageView bridges the workspace to the session and owns the hotkeys, which ask the Svelte overlays first.
  */
 export class SvelteShell {
-  private constructor(private readonly api: SvelteUiApi, private readonly root: HTMLElement) {}
+  private constructor(
+    private readonly api: SvelteUiApi,
+    private readonly root: HTMLElement,
+  ) {}
 
   /** The page cannot run without the player: a missing bundle or root fails the boot (autoBoot says so on the page). */
   static open(doc: Document, api: SvelteUiApi | null | undefined): SvelteShell {
@@ -111,7 +123,11 @@ export class SvelteShell {
     this.api.ownsPlayerKey(event, this.root.ownerDocument.defaultView ?? undefined);
 
   /** `inspection`: the page's InspectionSurface over `sources.inspection`. */
-  mount(ctx: Omit<PageViewContext, 'root'>, sources: SvelteSources | null, inspection: InspectionPort | null = null): PageViewHandle {
+  mount(
+    ctx: Omit<PageViewContext, 'root'>,
+    sources: SvelteSources | null,
+    inspection: InspectionPort | null = null,
+  ): PageViewHandle {
     const folder = sources?.folder ?? null;
     const options = presentOnly({ ...sources, inspection });
     // The session opens the sidebar; the rail asks the host for its listing only once it hears so.
@@ -137,7 +153,9 @@ export class SvelteShell {
 }
 
 function presentOnly<T extends object>(o: T): { [K in keyof T]?: NonNullable<T[K]> } {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as { [K in keyof T]?: NonNullable<T[K]> };
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as {
+    [K in keyof T]?: NonNullable<T[K]>;
+  };
 }
 
 function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): () => void {
@@ -149,7 +167,10 @@ function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): 
         if (!available) return;
         seeded = true;
         // A rail carried open across folder navigation must open the session, not be closed by it.
-        if (folder.isOpenNow && !open) { session.execute({ type: 'toggleRail' }); return; }
+        if (folder.isOpenNow && !open) {
+          session.execute({ type: 'toggleRail' });
+          return;
+        }
       }
       folder.setOpen(open);
     });
@@ -161,5 +182,8 @@ function syncRailOpen(session: PageViewContext['session'], folder: FolderRail): 
       if (rail.available && rail.open !== open) session.execute({ type: 'toggleRail' });
     });
   });
-  return () => { toSession(); toRail(); };
+  return () => {
+    toSession();
+    toRail();
+  };
 }

@@ -10,7 +10,12 @@ export interface RunOutput {
   readonly stderr: string;
 }
 
-export type RunTool = (cmd: string, args: readonly string[], timeoutMs?: number, signal?: AbortSignal) => Promise<RunOutput>;
+export type RunTool = (
+  cmd: string,
+  args: readonly string[],
+  timeoutMs?: number,
+  signal?: AbortSignal,
+) => Promise<RunOutput>;
 
 /** Drops user info, query and fragment from every URL in an error text: signed links carry secrets there. */
 export function redactErrorUrls(text: string): string {
@@ -25,11 +30,15 @@ export function redactErrorUrls(text: string): string {
 /** The ProcessRunner outcome as the legacy { code, stdout, stderr } triple, with URLs redacted from stderr. */
 export function toRunOutput(r: RunResult): RunOutput {
   switch (r.kind) {
-    case 'exited': return { code: r.code, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
-    case 'spawnFailed': return { code: -1, stdout: r.stdout, stderr: redactErrorUrls(String(r.error)) };
-    case 'aborted': return { code: -1, stdout: r.stdout, stderr: 'AbortError: The operation was aborted' };
+    case 'exited':
+      return { code: r.code, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
+    case 'spawnFailed':
+      return { code: -1, stdout: r.stdout, stderr: redactErrorUrls(String(r.error)) };
+    case 'aborted':
+      return { code: -1, stdout: r.stdout, stderr: 'AbortError: The operation was aborted' };
     case 'timedOut':
-    case 'outputLimit': return { code: null, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
+    case 'outputLimit':
+      return { code: null, stdout: r.stdout, stderr: redactErrorUrls(r.stderr) };
   }
 }
 
@@ -42,6 +51,11 @@ export function activateRunner(): ProcessRunner {
   return runner;
 }
 
-export async function run(cmd: string, args: readonly string[], timeoutMs = 30000, signal?: AbortSignal): Promise<RunOutput> {
+export async function run(
+  cmd: string,
+  args: readonly string[],
+  timeoutMs = 30000,
+  signal?: AbortSignal,
+): Promise<RunOutput> {
   return toRunOutput(await runner.run({ command: cmd, args, timeoutMs, signal }));
 }

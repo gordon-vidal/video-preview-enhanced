@@ -5,7 +5,9 @@ import { render } from 'vitest-browser-svelte';
 import IconButton from '../src/primitives/IconButton.svelte';
 import IconButtonHarness from './fixtures/IconButtonHarness.svelte';
 
-const glyph = createRawSnippet(() => ({ render: () => '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle></svg>' }));
+const glyph = createRawSnippet(() => ({
+  render: () => '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle></svg>',
+}));
 
 const style = (el: Element): CSSStyleDeclaration => getComputedStyle(el);
 

@@ -1,11 +1,26 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import {
-  COLUMN_LABEL, FOLDER_COLUMNS, capsuleShown, clampWidth, colText, filterEntries, hoverLines, posText,
-  type FolderColumn, type FolderEntry, type FolderEntryKind, type FolderMeta,
+  COLUMN_LABEL,
+  FOLDER_COLUMNS,
+  capsuleShown,
+  clampWidth,
+  colText,
+  filterEntries,
+  hoverLines,
+  posText,
+  type FolderColumn,
+  type FolderEntry,
+  type FolderEntryKind,
+  type FolderMeta,
 } from './FolderRailFormat';
 import {
-  folderRailEventOf, type FolderDirection, type FolderMetaPatch, type FolderRailCarry, type FolderRailEvent,
-  type FolderRailLayout, type IFolderRailPort,
+  folderRailEventOf,
+  type FolderDirection,
+  type FolderMetaPatch,
+  type FolderRailCarry,
+  type FolderRailEvent,
+  type FolderRailLayout,
+  type IFolderRailPort,
 } from './FolderRailWire';
 
 export interface FolderRailConfig {
@@ -109,16 +124,28 @@ export class FolderRail {
     this.playableOnly.value = cfg.playable !== false;
     this.layoutMode.value = cfg.layout === 'overlay' ? 'overlay' : 'dock';
     this.inCompare.value = deps.compare === true;
-    this.shown = computed(() => filterEntries(this.listing.value.entries, { q: this.filterText.value, playable: this.playableOnly.value }));
+    this.shown = computed(() =>
+      filterEntries(this.listing.value.entries, { q: this.filterText.value, playable: this.playableOnly.value }),
+    );
     this.view = computed(() => this.project());
   }
 
-  get isOpenNow(): boolean { return this.isOpen.peek(); }
+  get isOpenNow(): boolean {
+    return this.isOpen.peek();
+  }
   /** Whether the rail is open, however it opened: the session, the host's `show` or a folder handoff (`adopt`). */
-  get openState(): ReadonlySignal<boolean> { return this.isOpen; }
-  get cursor(): string | null { return this.cursorId.peek(); }
-  get current(): string | null { return this.listing.peek().current; }
-  rowIds(): readonly string[] { return this.shown.peek().map((e) => e.id); }
+  get openState(): ReadonlySignal<boolean> {
+    return this.isOpen;
+  }
+  get cursor(): string | null {
+    return this.cursorId.peek();
+  }
+  get current(): string | null {
+    return this.listing.peek().current;
+  }
+  rowIds(): readonly string[] {
+    return this.shown.peek().map((e) => e.id);
+  }
 
   /** A `{ type: 'rail' }` host message; null when it is none of the rail's. */
   receiveMessage(message: unknown): FolderRailEvent | null {
@@ -130,17 +157,27 @@ export class FolderRail {
   receive(event: FolderRailEvent): void {
     batch(() => {
       switch (event.type) {
-        case 'list': this.onList(event); return;
-        case 'meta': this.onMeta(event.gen, event.patches); return;
-        case 'pos': this.setPlace(event.index, event.count); return;
+        case 'list':
+          this.onList(event);
+          return;
+        case 'meta':
+          this.onMeta(event.gen, event.patches);
+          return;
+        case 'pos':
+          this.setPlace(event.index, event.count);
+          return;
         case 'members':
           if (event.gen !== this.listing.peek().gen) return;
           this.members.value = new Set(event.ids);
           this.memberCount.value = event.count;
           this.showCount();
           return;
-        case 'layout': this.layoutMode.value = event.layout; return;
-        case 'show': if (event.open) this.setOpen(true); return;
+        case 'layout':
+          this.layoutMode.value = event.layout;
+          return;
+        case 'show':
+          if (event.open) this.setOpen(true);
+          return;
       }
     });
   }
@@ -152,7 +189,8 @@ export class FolderRail {
       this.isOpen.value = open;
       this.hoverId.value = null;
     });
-    if (open) this.port.opened(); else this.port.closed();
+    if (open) this.port.opened();
+    else this.port.closed();
     return true;
   }
 
@@ -172,12 +210,16 @@ export class FolderRail {
   }
 
   setFilter(text: string): void {
-    this.changeRows(() => { this.filterText.value = text; });
+    this.changeRows(() => {
+      this.filterText.value = text;
+    });
     if (this.inCompare.peek()) this.port.filter(text);
   }
 
   togglePlayable(): void {
-    this.changeRows(() => { this.playableOnly.value = !this.playableOnly.peek(); });
+    this.changeRows(() => {
+      this.playableOnly.value = !this.playableOnly.peek();
+    });
     this.sendPrefs();
   }
 
@@ -185,16 +227,27 @@ export class FolderRail {
   setColumn(name: string): void {
     const column = FOLDER_COLUMNS.find((c) => c === name);
     if (!column) return;
-    this.changeRows(() => { this.columnKind.value = column; });
+    this.changeRows(() => {
+      this.columnKind.value = column;
+    });
     this.sendPrefs();
   }
 
   /** While a drag resizes the rail; `commitWidth` tells the host when it ends. */
-  previewWidth(width: number): void { this.widthPx.value = clampWidth(width); }
-  commitWidth(): void { this.sendPrefs(); }
+  previewWidth(width: number): void {
+    this.widthPx.value = clampWidth(width);
+  }
+  commitWidth(): void {
+    this.sendPrefs();
+  }
 
   carry(): FolderRailCarry {
-    return { open: this.isOpen.peek(), width: this.widthPx.peek(), filter: this.filterText.peek(), onEnd: this.deps.onEnd() };
+    return {
+      open: this.isOpen.peek(),
+      width: this.widthPx.peek(),
+      filter: this.filterText.peek(),
+      onEnd: this.deps.onEnd(),
+    };
   }
 
   adopt(carry: { readonly [key: string]: unknown } | null | undefined): void {
@@ -202,7 +255,10 @@ export class FolderRail {
     batch(() => {
       if (carry['width']) this.widthPx.value = clampWidth(carry['width']);
       const q = typeof carry['filter'] === 'string' ? carry['filter'] : '';
-      if (this.filterText.peek() !== q) this.changeRows(() => { this.filterText.value = q; });
+      if (this.filterText.peek() !== q)
+        this.changeRows(() => {
+          this.filterText.value = q;
+        });
     });
     this.setOpen(!!carry['open']);
   }
@@ -215,9 +271,15 @@ export class FolderRail {
     const e = this.entryShown(id);
     if (!e) return;
     const gen = this.listing.peek().gen;
-    if (e.kind === 'file') { this.deps.toast('Not a video file'); return; }
+    if (e.kind === 'file') {
+      this.deps.toast('Not a video file');
+      return;
+    }
     if (e.id === this.listing.peek().current) return;
-    if (e.kind === 'up' || e.kind === 'dir') { this.port.browse(gen, id); return; }
+    if (e.kind === 'up' || e.kind === 'dir') {
+      this.port.browse(gen, id);
+      return;
+    }
     this.port.activate(gen, id, this.carry());
   }
 
@@ -233,8 +295,14 @@ export class FolderRail {
     const id = this.cursorId.peek();
     const e = id ? this.entryShown(id) : null;
     if (!e) return false;
-    if (e.kind === 'dir') { this.port.compareFolder(this.listing.peek().gen, e.id); return true; }
-    if (e.kind === 'video' && e.id !== this.listing.peek().current) { this.port.compare(this.listing.peek().gen, e.id, this.deps.time()); return true; }
+    if (e.kind === 'dir') {
+      this.port.compareFolder(this.listing.peek().gen, e.id);
+      return true;
+    }
+    if (e.kind === 'video' && e.id !== this.listing.peek().current) {
+      this.port.compare(this.listing.peek().gen, e.id, this.deps.time());
+      return true;
+    }
     return false;
   }
 
@@ -355,29 +423,50 @@ export class FolderRail {
       const active = e.id === l.current;
       const folder = e.kind === 'dir';
       return {
-        id: e.id, name: e.name, kind: e.kind, active, inCompare: members.has(e.id), cursor: e.id === cursor,
+        id: e.id,
+        name: e.name,
+        kind: e.kind,
+        active,
+        inCompare: members.has(e.id),
+        cursor: e.id === cursor,
         col: column !== 'none' && e.kind !== 'up' ? colText(e, metas.get(e.id), column) : null,
         canCompare: (e.kind === 'video' && !active && !compare) || folder,
         compareTitle: folder ? 'Compare all videos in folder' : 'Compare with the playing video',
         compareLabel: folder ? `Compare all videos in folder ${e.name}` : `Compare with ${e.name}`,
       };
     });
-    const empty = l.error || !shown.length ? (l.error || (l.entries.length ? 'No matching files' : l.gen ? 'Empty folder' : 'Loading…')) : null;
+    const empty =
+      l.error || !shown.length
+        ? l.error || (l.entries.length ? 'No matching files' : l.gen ? 'Empty folder' : 'Loading…')
+        : null;
     const p = this.place.value;
     const capText = posText(p.index, p.count);
     const hid = this.hoverId.value;
     const he = hid ? shown.find((e) => e.id === hid) : undefined;
-    const hover = he ? (() => {
-      const [line1, line2] = hoverLines(he.kind, metas.get(he.id) ?? {});
-      return { id: he.id, name: he.name, line1, line2 };
-    })() : null;
+    const hover = he
+      ? (() => {
+          const [line1, line2] = hoverLines(he.kind, metas.get(he.id) ?? {});
+          return { id: he.id, name: he.name, line1, line2 };
+        })()
+      : null;
     return {
-      open: this.isOpen.value, layout: this.layoutMode.value, width: this.widthPx.value, column,
-      columnLabel: column === 'none' ? 'Column' : COLUMN_LABEL[column], playable: this.playableOnly.value,
-      filter: this.filterText.value, gen: l.gen, crumb: l.crumb, rows, empty, cursor, compare,
+      open: this.isOpen.value,
+      layout: this.layoutMode.value,
+      width: this.widthPx.value,
+      column,
+      columnLabel: column === 'none' ? 'Column' : COLUMN_LABEL[column],
+      playable: this.playableOnly.value,
+      filter: this.filterText.value,
+      gen: l.gen,
+      crumb: l.crumb,
+      rows,
+      empty,
+      cursor,
+      compare,
       footer: this.footerText.value,
       capsule: {
-        shown: !compare && capsuleShown(p.index, p.count), text: capText,
+        shown: !compare && capsuleShown(p.index, p.count),
+        text: capText,
         label: capText ? `Folder rail, video ${p.index + 1} of ${p.count}` : 'Folder rail',
       },
       hover,

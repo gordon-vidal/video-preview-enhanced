@@ -27,7 +27,10 @@ export class ToolsLookup {
       set: (rec: ToolsRecord) => state.update(TOOLS_KEY, rec),
     };
     this.locator = new FfmpegLocator<FfmpegTools>({
-      host: core.host, env: process.env, fs: nodeLocatorFs, uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
+      host: core.host,
+      env: process.env,
+      fs: nodeLocatorFs,
+      uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
       check: (ffmpeg, ffprobe) => ff.locateTools(ffmpeg, ffprobe, cache, { log }),
       setting: () => core.config().ffmpegPath,
       // Remote windows: this host's build; an older install there may still be under the shared key.
@@ -41,11 +44,21 @@ export class ToolsLookup {
     });
   }
 
-  get state(): LocatorState<FfmpegTools> { return this.locator.state; }
-  tools(): Promise<Tools | null> { return this.locator.tools(); }
-  settled(): Promise<Tools | null> { return this.locator.settled(); }
-  refresh(): void { this.locator.refresh(); }
-  dispose(): void { this.locator.dispose(); }
+  get state(): LocatorState<FfmpegTools> {
+    return this.locator.state;
+  }
+  tools(): Promise<Tools | null> {
+    return this.locator.tools();
+  }
+  settled(): Promise<Tools | null> {
+    return this.locator.settled();
+  }
+  refresh(): void {
+    this.locator.refresh();
+  }
+  dispose(): void {
+    this.locator.dispose();
+  }
 }
 
 export const toolsName = (t: { readonly version: string }): string => t.version.replace(/ Copyright.*/, '');

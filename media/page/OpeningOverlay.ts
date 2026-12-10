@@ -41,7 +41,10 @@ export class OpeningOverlay {
     if (o) o.showError({ message, hint: hint ? String(hint) : '' });
     else {
       const el = this.element();
-      if (el) { el.textContent = message; el.hidden = false; }
+      if (el) {
+        el.textContent = message;
+        el.hidden = false;
+      }
     }
   }
 

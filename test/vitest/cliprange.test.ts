@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { containerFor, copyArgs, fallbackFor, seconds, selectRange, streamsForClip, validRange } from '../../src/ts/cliprange';
+import {
+  containerFor,
+  copyArgs,
+  fallbackFor,
+  seconds,
+  selectRange,
+  streamsForClip,
+  validRange,
+} from '../../src/ts/cliprange';
 import type { ClipFrame, ClipStream } from '../../src/ts/cliprange';
 
 const frames: ClipFrame[] = [10, 10.04, 10.11, 10.14].map((t) => ({ t, duration: 0.04 }));
@@ -53,7 +61,10 @@ describe('fallbackFor', () => {
 describe('streamsForClip', () => {
   it('picks the first non-cover video and every audio and subtitle stream', () => {
     const cover: ClipStream = { index: 0, codec_type: 'video', disposition: { attached_pic: 1 } };
-    const audio: ClipStream[] = [{ index: 1, codec_type: 'audio' }, { index: 2, codec_type: 'audio' }];
+    const audio: ClipStream[] = [
+      { index: 1, codec_type: 'audio' },
+      { index: 2, codec_type: 'audio' },
+    ];
     const video: ClipStream = { index: 3, codec_type: 'video' };
     const second: ClipStream = { index: 5, codec_type: 'video', disposition: { attached_pic: 0 } };
     const subtitles: ClipStream[] = [{ index: 4, codec_type: 'subtitle' }];
@@ -96,8 +107,12 @@ describe('validRange', () => {
 describe('selectRange', () => {
   it('maps player time to the marked source frames', () => {
     expect(selectRange({ a: 0.04, b: 0.11, early: 0 }, frames, 10, 0.001, 10.18)).toEqual({
-      first: 1, last: 2, start: 10.04, end: 10.14,
-      startDelta: 10.04 - 10 - 0.04, endDelta: 10.11 - 10 - 0.11,
+      first: 1,
+      last: 2,
+      start: 10.04,
+      end: 10.14,
+      startDelta: 10.04 - 10 - 0.04,
+      endDelta: 10.11 - 10 - 0.11,
     });
   });
 
@@ -143,10 +158,29 @@ describe('seconds', () => {
 
 describe('copyArgs', () => {
   it('builds an exact stream copy with an edit list', () => {
-    const args = copyArgs('a b.mkv', 'target.mp4', { video: 3, streams: [1, 2], start: 0.04, duration: 0.1, exact: true });
+    const args = copyArgs('a b.mkv', 'target.mp4', {
+      video: 3,
+      streams: [1, 2],
+      start: 0.04,
+      duration: 0.1,
+      exact: true,
+    });
     expect(args.slice(0, 5)).toEqual(['-v', 'error', '-xerror', '-nostdin', '-n']);
-    expect(args.slice(5, 18)).toEqual(
-      ['-ss', '0.040000', '-protocol_whitelist', 'file', '-i', 'a b.mkv', '-map', '0:3', '-map', '0:1', '-map', '0:2', '-map_chapters']);
+    expect(args.slice(5, 18)).toEqual([
+      '-ss',
+      '0.040000',
+      '-protocol_whitelist',
+      'file',
+      '-i',
+      'a b.mkv',
+      '-map',
+      '0:3',
+      '-map',
+      '0:1',
+      '-map',
+      '0:2',
+      '-map_chapters',
+    ]);
     expect(after(args, '-c')).toBe('copy');
     expect(after(args, '-t')).toBe('0.100000');
     expect(after(args, '-avoid_negative_ts')).toBe('disabled');
@@ -166,7 +200,14 @@ describe('copyArgs', () => {
   });
 
   it('seeks to the preroll and offsets the input for an exact cut', () => {
-    const args = copyArgs('in.mp4', 'out.mp4', { video: 0, streams: [], start: 2, seek: 1.5, duration: 1, exact: true });
+    const args = copyArgs('in.mp4', 'out.mp4', {
+      video: 0,
+      streams: [],
+      start: 2,
+      seek: 1.5,
+      duration: 1,
+      exact: true,
+    });
     expect(after(args, '-ss')).toBe('1.500000');
     expect(after(args, '-itsoffset')).toBe('-0.500000');
   });
@@ -178,18 +219,35 @@ describe('copyArgs', () => {
   });
 
   it('maps attachments when asked', () => {
-    expect(copyArgs('in.mkv', 'o.mkv', { video: 0, streams: [], start: 0, duration: 1, attachments: true })).toContain('0:t?');
+    expect(copyArgs('in.mkv', 'o.mkv', { video: 0, streams: [], start: 0, duration: 1, attachments: true })).toContain(
+      '0:t?',
+    );
     expect(copyArgs('in.mkv', 'o.mkv', { video: 0, streams: [], start: 0, duration: 1 })).not.toContain('0:t?');
   });
 
   it('reads exact subtitles from a second, unseeked input and clips their cues', () => {
     const args = copyArgs('in.mkv', 'out.mp4', {
-      video: 0, streams: [1, 2], start: 3, seek: 2, duration: 1.25, exact: true, subtitles: [{ index: 2 }],
+      video: 0,
+      streams: [1, 2],
+      start: 3,
+      seek: 2,
+      duration: 1.25,
+      exact: true,
+      subtitles: [{ index: 2 }],
     });
     const inputs = args.flatMap((a, i) => (a === '-i' ? [i] : []));
     expect(inputs).toHaveLength(2);
     const second = inputs[1] ?? -1;
-    expect(args.slice(second - 6, second + 2)).toEqual(['-itsoffset', '-3.000000', '-vn', '-an', '-protocol_whitelist', 'file', '-i', 'in.mkv']);
+    expect(args.slice(second - 6, second + 2)).toEqual([
+      '-itsoffset',
+      '-3.000000',
+      '-vn',
+      '-an',
+      '-protocol_whitelist',
+      'file',
+      '-i',
+      'in.mkv',
+    ]);
     const maps = args.flatMap((a, i) => (a === '-map' ? [args[i + 1]] : []));
     expect(maps).toEqual(['0:0', '0:1', '1:2']);
     const bsf = after(args, '-bsf:s') ?? '';
@@ -198,7 +256,13 @@ describe('copyArgs', () => {
   });
 
   it('ignores subtitles for a plain copy', () => {
-    const args = copyArgs('in.mkv', 'out.mkv', { video: 0, streams: [2], start: 0, duration: 1, subtitles: [{ index: 2 }] });
+    const args = copyArgs('in.mkv', 'out.mkv', {
+      video: 0,
+      streams: [2],
+      start: 0,
+      duration: 1,
+      subtitles: [{ index: 2 }],
+    });
     expect(args.filter((a) => a === '-i')).toHaveLength(1);
     expect(args).toContain('0:2');
     expect(args).not.toContain('-bsf:s');
@@ -206,7 +270,11 @@ describe('copyArgs', () => {
 
   it('trims PCM audio tracks for an exact cut and leaves others as copies', () => {
     const args = copyArgs('in.mov', 'out.mov', {
-      video: 0, streams: [1, 2, 3, 4], start: 0, duration: 0.5, exact: true,
+      video: 0,
+      streams: [1, 2, 3, 4],
+      start: 0,
+      duration: 0.5,
+      exact: true,
       audio: [{ codec_name: 'aac' }, { codec_name: 'pcm_s16le' }, { codec_name: 'pcm_f32be' }, {}],
     });
     expect(after(args, '-c:a:1')).toBe('pcm_s16le');
@@ -217,17 +285,36 @@ describe('copyArgs', () => {
   });
 
   it.each(['pcm_s24le', 'pcm_u8', 'pcm_s16be', 'pcm_f64le'])('recognises %s as PCM', (codec) => {
-    const args = copyArgs('in.mov', 'o.mov', { video: 0, streams: [1], start: 0, duration: 1, exact: true, audio: [{ codec_name: codec }] });
+    const args = copyArgs('in.mov', 'o.mov', {
+      video: 0,
+      streams: [1],
+      start: 0,
+      duration: 1,
+      exact: true,
+      audio: [{ codec_name: codec }],
+    });
     expect(after(args, '-c:a:0')).toBe(codec);
   });
 
   it.each(['pcm_alaw', 'pcm_mulaw', 'pcm_bluray', 'mp3'])('does not trim %s', (codec) => {
-    const args = copyArgs('in.mov', 'o.mov', { video: 0, streams: [1], start: 0, duration: 1, exact: true, audio: [{ codec_name: codec }] });
+    const args = copyArgs('in.mov', 'o.mov', {
+      video: 0,
+      streams: [1],
+      start: 0,
+      duration: 1,
+      exact: true,
+      audio: [{ codec_name: codec }],
+    });
     expect(args).not.toContain('-c:a:0');
   });
 
   it('passes URL inputs through ffmpeg’s URL arguments', () => {
-    const args = copyArgs({ url: 'https://example.com/v.mp4' }, 'o.mp4', { video: 0, streams: [], start: 0, duration: 1 });
+    const args = copyArgs({ url: 'https://example.com/v.mp4' }, 'o.mp4', {
+      video: 0,
+      streams: [],
+      start: 0,
+      duration: 1,
+    });
     expect(after(args, '-i')).toBe('https://example.com/v.mp4');
     expect(args).toContain('-rw_timeout');
   });

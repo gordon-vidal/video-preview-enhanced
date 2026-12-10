@@ -113,11 +113,23 @@ export interface FrameLink {
   parseCompareLink(query: string | null | undefined): ParsedCompareLink | null;
   remoteAuthority(webview: LinkWebview | null | undefined): string;
   localTarget(target: LinkUri): LinkUri | null;
-  frameLink(context: LinkContext, uri: LinkUri, frame: number, t: number, webview: LinkWebview | null | undefined): string;
+  frameLink(
+    context: LinkContext,
+    uri: LinkUri,
+    frame: number,
+    t: number,
+    webview: LinkWebview | null | undefined,
+  ): string;
   compareLink(context: LinkContext, uris: readonly LinkUri[], opts?: CompareLinkOptions): string;
   nativeHeights(c?: NativeSizeConfig, v?: NativeVideo | null): NativeHeights;
   fitsView(c?: NativeSizeConfig): boolean | undefined;
-  nativeKey(t: NativeTools, pr: NativeProbe, d: { readonly method?: string }, c: NativeSizeConfig, framePort: unknown): string;
+  nativeKey(
+    t: NativeTools,
+    pr: NativeProbe,
+    d: { readonly method?: string },
+    c: NativeSizeConfig,
+    framePort: unknown,
+  ): string;
   nativeHeight(c?: NativeSizeConfig, v?: NativeVideo | null): number;
   probeSummary(rec: ProbeRecord): string;
   urlBase(url: string): string;
@@ -146,13 +158,13 @@ export interface HlsPlaylist {
 export type HlsPlan =
   | { readonly master: null | undefined; readonly playlist: HlsPlaylist }
   | {
-    readonly master: HlsMaster;
-    readonly playlist: HlsPlaylist;
-    readonly variant: HlsVariant;
-    readonly variants: readonly HlsVariant[];
-    readonly auto?: boolean;
-    readonly throughput?: number;
-  };
+      readonly master: HlsMaster;
+      readonly playlist: HlsPlaylist;
+      readonly variant: HlsVariant;
+      readonly variants: readonly HlsVariant[];
+      readonly auto?: boolean;
+      readonly throughput?: number;
+    };
 
 export function sameFile(a: FileStamp | null | undefined, b: FileStamp | null | undefined): boolean {
   return !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs;
@@ -162,8 +174,10 @@ export function hlsPlanText(plan: HlsPlan): string {
   if (!plan.master) return plan.playlist.encrypted ? ', AES-128' : '';
   const v = plan.variant;
   const rate = plan.throughput ? `, measured ${(plan.throughput / 1e6).toFixed(1)} Mb/s` : '';
-  return `, ${plan.variants.length} variants, ${plan.auto ? 'auto' : 'chosen'}: ${v.width}x${v.height} ${v.bandwidth} b/s${rate}` +
-    `${plan.master.media.length ? `, ${plan.master.media.length} renditions` : ''}${plan.master.iframes.length ? `, ${plan.master.iframes.length} I-frame playlists` : ''}${plan.playlist.encrypted ? ', AES-128' : ''}`;
+  return (
+    `, ${plan.variants.length} variants, ${plan.auto ? 'auto' : 'chosen'}: ${v.width}x${v.height} ${v.bandwidth} b/s${rate}` +
+    `${plan.master.media.length ? `, ${plan.master.media.length} renditions` : ''}${plan.master.iframes.length ? `, ${plan.master.iframes.length} I-frame playlists` : ''}${plan.playlist.encrypted ? ', AES-128' : ''}`
+  );
 }
 
 export function gotoFrom(text: string, parseFragment: FragmentParser): GotoTarget | null {
@@ -198,7 +212,11 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
       if (!v) continue;
       if (k === 'file') targets.push(vscode.Uri.file(v));
       else if (k === 'uri') {
-        try { targets.push(vscode.Uri.parse(v)); } catch { /* an unparsable URI is skipped */ }
+        try {
+          targets.push(vscode.Uri.parse(v));
+        } catch {
+          /* an unparsable URI is skipped */
+        }
       } else if (k === 'frame' || k === 't') gotoParts.push(part);
       else if (k === 'mode' || k === 'layout') {
         const lower = v.toLowerCase();
@@ -218,13 +236,20 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
     if (!name) return '';
     if (windowAuthority) return windowAuthority;
     let a = '';
-    try { a = vscode.env.remoteAuthority || ''; } catch { a = ''; }
+    try {
+      a = vscode.env.remoteAuthority || '';
+    } catch {
+      a = '';
+    }
     if (!a && webview) {
       try {
         const host = String(webview.asWebviewUri(vscode.Uri.file('/')).authority || '');
         const m = /^vscode-remote\+((?:[A-Za-z0-9]|-[0-9a-f]{4})+)\./.exec(host);
-        if (m) a = (m[1] ?? '').replace(/-([0-9a-f]{4})/g, (_: string, h: string) => String.fromCharCode(parseInt(h, 16)));
-      } catch { a = ''; }
+        if (m)
+          a = (m[1] ?? '').replace(/-([0-9a-f]{4})/g, (_: string, h: string) => String.fromCharCode(parseInt(h, 16)));
+      } catch {
+        a = '';
+      }
     }
     if (a && a.startsWith(`${name}+`)) windowAuthority = a;
     return windowAuthority;
@@ -243,7 +268,13 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
   const linkPart = (uri: LinkUri): string =>
     uri.scheme === 'file' ? `file=${encodeURIComponent(uri.fsPath)}` : `uri=${encodeURIComponent(uri.toString())}`;
 
-  function frameLink(context: LinkContext, uri: LinkUri, frame: number, t: number, webview: LinkWebview | null | undefined): string {
+  function frameLink(
+    context: LinkContext,
+    uri: LinkUri,
+    frame: number,
+    t: number,
+    webview: LinkWebview | null | undefined,
+  ): string {
     const auth = uri.scheme === 'file' ? remoteAuthority(webview) : '';
     const target = auth ? vscode.Uri.from({ scheme: 'vscode-remote', authority: auth, path: uri.path }) : uri;
     return `${vscode.env.uriScheme}://${context.extension.id}/open?frame=${frame}&t=${t}&${linkPart(target)}`;
@@ -256,7 +287,10 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
     if (opts.mode === 'grid' || opts.mode === 'spotlight' || opts.mode === 'split') parts.push(`mode=${opts.mode}`);
     const auth = remoteAuthority(opts.webview || null);
     for (const uri of uris) {
-      const target = uri.scheme === 'file' && auth ? vscode.Uri.from({ scheme: 'vscode-remote', authority: auth, path: uri.path }) : uri;
+      const target =
+        uri.scheme === 'file' && auth
+          ? vscode.Uri.from({ scheme: 'vscode-remote', authority: auth, path: uri.path })
+          : uri;
       parts.push(linkPart(target));
     }
     return `${vscode.env.uriScheme}://${context.extension.id}/compare?${parts.join('&')}`;
@@ -271,9 +305,25 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
     return c.nativeMaxAuto && c.sizeFramesToView;
   }
 
-  function nativeKey(t: NativeTools, pr: NativeProbe, d: { readonly method?: string }, c: NativeSizeConfig, framePort: unknown): string {
+  function nativeKey(
+    t: NativeTools,
+    pr: NativeProbe,
+    d: { readonly method?: string },
+    c: NativeSizeConfig,
+    framePort: unknown,
+  ): string {
     const h = nativeHeights(c, pr.video);
-    return JSON.stringify([t.ffmpeg, t.version, pr.video ? [pr.video.index, pr.video.codec, pr.video.width, pr.video.height, pr.video.fps] : null, pr.audio ? pr.audio.index : null, d.method, h.stream, h.message, fitsView(c), framePort ? nativeTransport() : 'message']);
+    return JSON.stringify([
+      t.ffmpeg,
+      t.version,
+      pr.video ? [pr.video.index, pr.video.codec, pr.video.width, pr.video.height, pr.video.fps] : null,
+      pr.audio ? pr.audio.index : null,
+      d.method,
+      h.stream,
+      h.message,
+      fitsView(c),
+      framePort ? nativeTransport() : 'message',
+    ]);
   }
 
   function nativeHeight(c: NativeSizeConfig = config(), v: NativeVideo | null = null): number {
@@ -285,19 +335,45 @@ export function createFrameLink(deps: FrameLinkDeps): FrameLink {
     const all = Object.entries(rec.results);
     const rt = all.filter(([, r]) => r.fps >= probe.CLIP_FPS * 1.2);
     const methods = [...new Set(all.map(([, r]) => r.method).filter((m): m is string => !!m && m !== 'none'))];
-    const slow = all.filter(([, r]) => r.fps < probe.CLIP_FPS * 1.2)
-      .map(([c, r]) => `${c.replace(/\/(\d+)\//, ' $1-bit ').replace(/ 2160$/, ' 4K').replace(/ 1080$/, ' 1080p')}: ${r.fps} fps`);
-    return `ffmpeg plays ${rt.length} of ${all.length} tested formats in real time here (30 fps)` +
-      `${methods.length ? `, decoding on the GPU with ${methods.join(', ')} where that is fast enough` : ', on the CPU'}.${slow.length ? ` Slower: ${slow.join('; ')}.` : ''}`;
+    const slow = all
+      .filter(([, r]) => r.fps < probe.CLIP_FPS * 1.2)
+      .map(
+        ([c, r]) =>
+          `${c
+            .replace(/\/(\d+)\//, ' $1-bit ')
+            .replace(/ 2160$/, ' 4K')
+            .replace(/ 1080$/, ' 1080p')}: ${r.fps} fps`,
+      );
+    return (
+      `ffmpeg plays ${rt.length} of ${all.length} tested formats in real time here (30 fps)` +
+      `${methods.length ? `, decoding on the GPU with ${methods.join(', ')} where that is fast enough` : ', on the CPU'}.${slow.length ? ` Slower: ${slow.join('; ')}.` : ''}`
+    );
   }
 
   function urlBase(url: string): string {
-    return urlsource.displayName(url).replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'video';
+    return (
+      urlsource
+        .displayName(url)
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^\w.-]+/g, '_')
+        .slice(0, 60) || 'video'
+    );
   }
 
   return {
-    gotoFrom: gotoOf, parseLink, parseCompareLink, remoteAuthority, localTarget, frameLink, compareLink,
-    nativeHeights, fitsView, nativeKey, nativeHeight, probeSummary, urlBase,
+    gotoFrom: gotoOf,
+    parseLink,
+    parseCompareLink,
+    remoteAuthority,
+    localTarget,
+    frameLink,
+    compareLink,
+    nativeHeights,
+    fitsView,
+    nativeKey,
+    nativeHeight,
+    probeSummary,
+    urlBase,
   };
 }
 

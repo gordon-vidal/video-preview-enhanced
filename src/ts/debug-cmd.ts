@@ -6,11 +6,22 @@ import { fireAndLog } from './best-effort';
 
 // Opening files and closing editors only: never commands that change settings or install things.
 export const DEBUG_COMMANDS: ReadonlySet<string> = new Set([
-  'videoPreviewEnhanced.openWith', 'videoPreviewEnhanced.playSequence', 'videoPreviewEnhanced.compareWith',
+  'videoPreviewEnhanced.openWith',
+  'videoPreviewEnhanced.playSequence',
+  'videoPreviewEnhanced.compareWith',
   'videoPreviewEnhanced.addToCompareFromPlayer',
-  'videoPreviewEnhanced.showLog', 'workbench.action.closeActiveEditor', 'workbench.action.closeAllEditors', 'workbench.action.reloadWindow',
-  'videoPreviewEnhanced.loadSubtitles', 'notifications.clearAll', 'videoPreviewEnhanced.exportRange', 'videoPreviewEnhanced.addFromExplorer', 'videoPreviewEnhanced.stopAddFromExplorer', 'workbench.files.action.refreshFilesExplorer',
-  'videoPreviewEnhanced.exportVideoRange', 'videoPreviewEnhanced.exportCompareVideoRange',
+  'videoPreviewEnhanced.showLog',
+  'workbench.action.closeActiveEditor',
+  'workbench.action.closeAllEditors',
+  'workbench.action.reloadWindow',
+  'videoPreviewEnhanced.loadSubtitles',
+  'notifications.clearAll',
+  'videoPreviewEnhanced.exportRange',
+  'videoPreviewEnhanced.addFromExplorer',
+  'videoPreviewEnhanced.stopAddFromExplorer',
+  'workbench.files.action.refreshFilesExplorer',
+  'videoPreviewEnhanced.exportVideoRange',
+  'videoPreviewEnhanced.exportCompareVideoRange',
 ]);
 
 /** A vscode.Uri as this module sees it: only ever created by `Uri.file` / `Uri.parse` and handed on. */
@@ -130,18 +141,32 @@ const listOf = (value: unknown, what: string): unknown[] => {
 };
 
 export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
-  const { vscode, fs, log, logFile, viewers, remotestream, setPickHook, openUrl, openLink, resetTools, setCompareFiles } = deps;
+  const {
+    vscode,
+    fs,
+    log,
+    logFile,
+    viewers,
+    remotestream,
+    setPickHook,
+    openUrl,
+    openLink,
+    resetTools,
+    setCompareFiles,
+  } = deps;
   const fileUri = (path: unknown): DebugUri => {
     if (typeof path !== 'string') throw new TypeError('a file path was expected');
     return vscode.Uri.file(path);
   };
   const fileUris = (paths: unknown, what: string): DebugUri[] => listOf(paths, what).map(fileUri);
-  const nameOf = (v: DebugViewer): string => String(v.session && v.session.title || '');
+  const nameOf = (v: DebugViewer): string => String((v.session && v.session.title) || '');
   const named = (c: DebugCommand): DebugViewer[] =>
     [...viewers].filter((v) => !v.disposed && (!c.name || nameOf(v).includes(String(c.name))));
   const comparing = (): DebugViewer[] => [...viewers].filter((v) => !v.disposed && v.session.clips.length >= 2);
   const tabLists = (): { label: string; active: boolean; viewType: unknown }[][] =>
-    (vscode.window.tabGroups?.all ?? []).map((g) => g.tabs.map((t) => ({ label: t.label, active: t.isActive, viewType: viewTypeOf(t.input) })));
+    (vscode.window.tabGroups?.all ?? []).map((g) =>
+      g.tabs.map((t) => ({ label: t.label, active: t.isActive, viewType: viewTypeOf(t.input) })),
+    );
 
   function install(context: DebugContext): void {
     if (!logFile) return;
@@ -162,15 +187,21 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
         return;
       }
       if (c.command) {
-        if (typeof c.command === 'string' && DEBUG_COMMANDS.has(c.command)) fireAndLog(vscode.commands.executeCommand(c.command, c.arg ? fileUri(c.arg) : undefined), 'command', log);
+        if (typeof c.command === 'string' && DEBUG_COMMANDS.has(c.command))
+          fireAndLog(vscode.commands.executeCommand(c.command, c.arg ? fileUri(c.arg) : undefined), 'command', log);
         else log(`debug command not allowed: ${c.command}`);
         return;
       }
       if (c.openUrl) {
-        openUrl(context, String(c.openUrl), c.where === 'side' || c.where === 'window' ? c.where : 'active').catch((e: unknown) => log(`debug openUrl: ${stackOf(e)}`));
+        openUrl(context, String(c.openUrl), c.where === 'side' || c.where === 'window' ? c.where : 'active').catch(
+          (e: unknown) => log(`debug openUrl: ${stackOf(e)}`),
+        );
         return;
       }
-      if (c.openLink) { openLink(vscode.Uri.parse(String(c.openLink))).catch((e: unknown) => log(`debug openLink: ${stackOf(e)}`)); return; }
+      if (c.openLink) {
+        openLink(vscode.Uri.parse(String(c.openLink))).catch((e: unknown) => log(`debug openLink: ${stackOf(e)}`));
+        return;
+      }
       if (c.compareFiles) {
         const list = fileUris(c.compareFiles, 'compareFiles');
         fireAndLog(vscode.commands.executeCommand('videoPreviewEnhanced.compare', list[0], list), 'command', log);
@@ -179,8 +210,12 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
       if (c.startCompare || c.addToCompare) {
         const action = c.startCompare ? 'startCompare' : 'addToCompare';
         const list = fileUris(c[action], action);
-        vscode.commands.executeCommand(`videoPreviewEnhanced.${action}`, list[0], list.length > 1 ? list : undefined)
-          .then(() => log(`debug done ${c.id || ''} ${action}`), (e: unknown) => log(`debug ${action} failed: ${messageOf(e)}`));
+        vscode.commands
+          .executeCommand(`videoPreviewEnhanced.${action}`, list[0], list.length > 1 ? list : undefined)
+          .then(
+            () => log(`debug done ${c.id || ''} ${action}`),
+            (e: unknown) => log(`debug ${action} failed: ${messageOf(e)}`),
+          );
         return;
       }
       if (c.pickCompare) {
@@ -193,13 +228,24 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
         return;
       }
       if (c.openFile) {
-        vscode.commands.executeCommand('vscode.open', fileUri(c.openFile), { preview: c.preview !== false, preserveFocus: c.preserveFocus !== false })
-          .then(() => log(`debug done ${c.id || ''} openFile`), (e: unknown) => log(`debug openFile failed: ${messageOf(e)}`));
+        vscode.commands
+          .executeCommand('vscode.open', fileUri(c.openFile), {
+            preview: c.preview !== false,
+            preserveFocus: c.preserveFocus !== false,
+          })
+          .then(
+            () => log(`debug done ${c.id || ''} openFile`),
+            (e: unknown) => log(`debug openFile failed: ${messageOf(e)}`),
+          );
         return;
       }
       if (c.openWithBurst) {
         for (const f of listOf(c.openWithBurst, 'openWithBurst')) {
-          vscode.commands.executeCommand('vscode.openWith', fileUri(f), c.viewType || 'videoPreviewEnhanced.player', { preview: false, preserveFocus: true })
+          vscode.commands
+            .executeCommand('vscode.openWith', fileUri(f), c.viewType || 'videoPreviewEnhanced.player', {
+              preview: false,
+              preserveFocus: true,
+            })
             .then(undefined, (e: unknown) => log(`debug openWithBurst failed: ${messageOf(e)}`));
         }
         return;
@@ -207,20 +253,32 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
       if (c.compareAdd) {
         const files = fileUris(c.compareAdd, 'compareAdd');
         for (const v of comparing()) {
-          for (const f of files) v.addUri(f, { allowDuplicate: true }).catch((e: unknown) => log(`debug compareAdd failed: ${messageOf(e)}`));
+          for (const f of files)
+            v.addUri(f, { allowDuplicate: true }).catch((e: unknown) =>
+              log(`debug compareAdd failed: ${messageOf(e)}`),
+            );
         }
         return;
       }
       if (c.settings) {
         if (!isRecord(c.settings)) throw new TypeError('settings: an object was expected');
         const cfg = vscode.workspace.getConfiguration();
-        Promise.all(Object.entries(c.settings).map(([k, v]) => cfg.update(k, v === null ? undefined : v, vscode.ConfigurationTarget.Global)))
-          .then(() => log(`debug done ${c.id} settings`), (e: unknown) => log(`debug done ${c.id} settings failed: ${messageOf(e)}`));
+        Promise.all(
+          Object.entries(c.settings).map(([k, v]) =>
+            cfg.update(k, v === null ? undefined : v, vscode.ConfigurationTarget.Global),
+          ),
+        ).then(
+          () => log(`debug done ${c.id} settings`),
+          (e: unknown) => log(`debug done ${c.id} settings failed: ${messageOf(e)}`),
+        );
         return;
       }
       if (c.env) {
         if (!isRecord(c.env)) throw new TypeError('env: an object was expected');
-        for (const [k, v] of Object.entries(c.env)) { if (v === null) delete process.env[k]; else process.env[k] = String(v); }
+        for (const [k, v] of Object.entries(c.env)) {
+          if (v === null) delete process.env[k];
+          else process.env[k] = String(v);
+        }
         resetTools();
         if ('VPE_SIMULATE_LINK' in c.env) deps.resetLinkSimulator?.();
         log(`debug done ${c.id} env`);
@@ -238,21 +296,28 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
             await restoreClipboard();
             deps.resetOffers?.();
           }
-          const stores = [context.globalState, full ? context.workspaceState : undefined].filter((s): s is DebugMemento => !!s);
+          const stores = [context.globalState, full ? context.workspaceState : undefined].filter(
+            (s): s is DebugMemento => !!s,
+          );
           const cfg = vscode.workspace.getConfiguration();
           const keys = full && Array.isArray(options.settingsKeys) ? options.settingsKeys.map(String) : [];
           await Promise.all([
             ...stores.flatMap((store) => store.keys().map((k) => store.update(k, undefined))),
-            ...keys.filter((k) => !cfg.inspect || cfg.inspect(k)?.globalValue !== undefined)
+            ...keys
+              .filter((k) => !cfg.inspect || cfg.inspect(k)?.globalValue !== undefined)
               .map((k) => cfg.update(k, undefined, vscode.ConfigurationTarget.Global)),
           ]);
         };
-        reset().then(() => log(`debug done ${c.id} resetState`),
-          (e: unknown) => log(`debug done ${c.id} resetState failed: ${messageOf(e)}`));
+        reset().then(
+          () => log(`debug done ${c.id} resetState`),
+          (e: unknown) => log(`debug done ${c.id} resetState failed: ${messageOf(e)}`),
+        );
         return;
       }
       if (c.tabs) {
-        const tabs = tabLists().map((g) => g.map((t) => ({ label: t.label, active: t.active, viewType: t.viewType ? String(t.viewType) : '' })));
+        const tabs = tabLists().map((g) =>
+          g.map((t) => ({ label: t.label, active: t.active, viewType: t.viewType ? String(t.viewType) : '' })),
+        );
         log(`tabs ${JSON.stringify(tabs)}`);
         return;
       }
@@ -261,17 +326,22 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
         const { replaceClip } = deps;
         if (replaceClip) {
           for (const v of comparing()) {
-            replaceClip(v, Number(replace.index), fileUri(replace.file)).catch((e: unknown) => log(`debug compareReplace failed: ${messageOf(e)}`));
+            replaceClip(v, Number(replace.index), fileUri(replace.file)).catch((e: unknown) =>
+              log(`debug compareReplace failed: ${messageOf(e)}`),
+            );
           }
         }
         return;
       }
       if (c.compareWith) {
         const files = fileUris(c.compareWith, 'compareWith');
-        const from = named(c).map((v) => v.session.clips.find((x) => x.uri && (!x.kind || x.kind === 'file'))).find(Boolean);
+        const from = named(c)
+          .map((v) => v.session.clips.find((x) => x.uri && (!x.kind || x.kind === 'file')))
+          .find(Boolean);
         if (from) {
           setCompareFiles(files);
-          vscode.commands.executeCommand('videoPreviewEnhanced.compareWith', from.uri, { t: Number(c.t) || 0 })
+          vscode.commands
+            .executeCommand('videoPreviewEnhanced.compareWith', from.uri, { t: Number(c.t) || 0 })
             .then(undefined, (e: unknown) => log(`debug compareWith failed: ${messageOf(e)}`));
         }
         return;
@@ -286,27 +356,41 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
             await restoreClipboard();
           } else if (c.clipboard === 'verify' && savedClipboard !== undefined) {
             const current = await vscode.env.clipboard.readText();
-            return current.startsWith('vscode://')
-              && current.includes(encodeURIComponent(String(c.expected)));
+            return current.startsWith('vscode://') && current.includes(encodeURIComponent(String(c.expected)));
           } else {
             throw new Error('invalid clipboard check');
           }
           return true;
         };
-        action().then((matched) => log(`debug clipboard ${JSON.stringify({ id: c.id, matched })}`),
-          () => log(`debug clipboard ${JSON.stringify({ id: c.id, error: 'clipboard operation failed' })}`));
+        action().then(
+          (matched) => log(`debug clipboard ${JSON.stringify({ id: c.id, matched })}`),
+          () => log(`debug clipboard ${JSON.stringify({ id: c.id, error: 'clipboard operation failed' })}`),
+        );
         return;
       }
       if (c.hostState) {
         const tabs = tabLists().flat();
-        log(`debug host ${JSON.stringify({ id: c.id, tabs, hostPid: process.pid, popupShown: deps.popupShown?.() ?? 0,
-          onboardingDecisions: deps.onboardingDecisions?.() ?? 0,
-          onboardingPending: deps.onboardingPending?.() ?? false,
-          restoredTabs: tabs.filter((t) => typeof t.viewType === 'string' && t.viewType.startsWith('videoPreviewEnhanced.')).map((t) => t.label),
-          link: deps.linkStats?.() ?? null, viewers: named(c).map((v) => v.debugState()) })}`);
+        log(
+          `debug host ${JSON.stringify({
+            id: c.id,
+            tabs,
+            hostPid: process.pid,
+            popupShown: deps.popupShown?.() ?? 0,
+            onboardingDecisions: deps.onboardingDecisions?.() ?? 0,
+            onboardingPending: deps.onboardingPending?.() ?? false,
+            restoredTabs: tabs
+              .filter((t) => typeof t.viewType === 'string' && t.viewType.startsWith('videoPreviewEnhanced.'))
+              .map((t) => t.label),
+            link: deps.linkStats?.() ?? null,
+            viewers: named(c).map((v) => v.debugState()),
+          })}`,
+        );
         return;
       }
-      if (c.compare) { for (const v of comparing()) v.post({ ...c, type: 'debug' }); return; }
+      if (c.compare) {
+        for (const v of comparing()) v.post({ ...c, type: 'debug' });
+        return;
+      }
       if (c.pickSubtitles) {
         const files = fileUris(c.pickSubtitles, 'pickSubtitles');
         const name = c.name === undefined || c.name === null ? undefined : String(c.name);
@@ -332,10 +416,13 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
             const ed = vscode.window.activeTextEditor;
             const text = ed ? ed.document.getText() : '';
             const found: { key: string; command: string; when: string }[] = [];
-            for (const m of text.matchAll(/\{\s*"key":\s*"([^"]+)",\s*"command":\s*"([^"]+)"(?:,\s*"when":\s*"((?:[^"\\]|\\.)*)")?/g)) {
+            for (const m of text.matchAll(
+              /\{\s*"key":\s*"([^"]+)",\s*"command":\s*"([^"]+)"(?:,\s*"when":\s*"((?:[^"\\]|\\.)*)")?/g,
+            )) {
               const [, key, command, when] = m;
               if (key === undefined || command === undefined) continue;
-              if (wanted.has(key.toLowerCase()) || [...wanted].some((w) => key.toLowerCase().startsWith(`${w} `))) found.push({ key, command, when: when || '' });
+              if (wanted.has(key.toLowerCase()) || [...wanted].some((w) => key.toLowerCase().startsWith(`${w} `)))
+                found.push({ key, command, when: when || '' });
             }
             log(`debug keybindings ${JSON.stringify({ id: c.id, size: text.length, found })}`);
             await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
@@ -357,18 +444,28 @@ export function createDebugCommands(deps: DebugCommandDeps): DebugCommands {
     fs.watchFile(cmdFile, { interval: 300 }, () => {
       fs.readFile(cmdFile, 'utf8', (err, text) => {
         if (err) return;
-        const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+        const lines = text
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
         for (const line of lines.slice(seen)) {
           try {
             const parsed: unknown = JSON.parse(line);
             if (!isRecord(parsed)) throw new TypeError('a JSON object was expected');
             run(parsed);
-          } catch { log(`bad debug command: ${line}`); }
+          } catch {
+            log(`bad debug command: ${line}`);
+          }
         }
         seen = lines.length;
       });
     });
-    context.subscriptions.push({ dispose: () => { lifetime.abort(); fs.unwatchFile(cmdFile); } });
+    context.subscriptions.push({
+      dispose: () => {
+        lifetime.abort();
+        fs.unwatchFile(cmdFile);
+      },
+    });
   }
 
   return { install };

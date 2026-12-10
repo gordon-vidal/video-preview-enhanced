@@ -7,7 +7,8 @@ import { stillRunning } from '../../platform/process/media-process-host';
 import type { ExitState, MediaStdioSlot } from '../../platform/process/media-process-host';
 import type { DecoderInput, DecoderTools, ProbedAudio, ProbedVideo } from '../contracts';
 
-export const STAMP_FAILURE = /metadata|No such filter|No option name|Error (?:parsing|initializing|reinitializing) (?:a )?filter|Bad file descriptor|pipe:4/i;
+export const STAMP_FAILURE =
+  /metadata|No such filter|No option name|Error (?:parsing|initializing|reinitializing) (?:a )?filter|Bad file descriptor|pipe:4/i;
 
 interface KeyedVideo {
   readonly codec?: string | undefined;
@@ -31,32 +32,48 @@ class ToolMemory {
   private guessFailed: GuessFailed = () => {};
 
   onGuessFailed(fn: unknown): void {
-    this.guessFailed = typeof fn === 'function' ? fn as GuessFailed : () => {};
+    this.guessFailed = typeof fn === 'function' ? (fn as GuessFailed) : () => {};
   }
 
-  gpuFilterFailed(tools: DecoderTools, key: string): boolean { return !!this.failedGpuFilters.get(tools)?.has(key); }
-  methodFailed(tools: DecoderTools, key: string): boolean { return !!this.failedMethods.get(tools)?.has(key); }
-  stampsFailed(tools: DecoderTools): boolean { return this.noStampTools.has(tools); }
+  gpuFilterFailed(tools: DecoderTools, key: string): boolean {
+    return !!this.failedGpuFilters.get(tools)?.has(key);
+  }
+  methodFailed(tools: DecoderTools, key: string): boolean {
+    return !!this.failedMethods.get(tools)?.has(key);
+  }
+  stampsFailed(tools: DecoderTools): boolean {
+    return this.noStampTools.has(tools);
+  }
 
-  failGpuFilter(tools: DecoderTools, key: string): void { setOf(this.failedGpuFilters, tools).add(key); }
-  failStamps(tools: DecoderTools): void { this.noStampTools.add(tools); }
+  failGpuFilter(tools: DecoderTools, key: string): void {
+    setOf(this.failedGpuFilters, tools).add(key);
+  }
+  failStamps(tools: DecoderTools): void {
+    this.noStampTools.add(tools);
+  }
 
   /** A guessed method failed: later files of this class start with ffmpeg's own pick, and the guess's owner hears. */
   failGuessedMethod(tools: DecoderTools, method: string, v: ProbedVideo): void {
     setOf(this.failedMethods, tools).add(gpuFilterKey(method, v));
-    try { this.guessFailed(method); } catch { /* the listener's fault is not the decode's */ }
+    try {
+      this.guessFailed(method);
+    } catch {
+      /* the listener's fault is not the decode's */
+    }
   }
 }
 
 function setOf(map: WeakMap<DecoderTools, Set<string>>, tools: DecoderTools): Set<string> {
   let set = map.get(tools);
-  if (!set) map.set(tools, set = new Set());
+  if (!set) map.set(tools, (set = new Set()));
   return set;
 }
 
 export const toolMemory = new ToolMemory();
 
-export function onGuessFailed(fn: unknown): void { toolMemory.onGuessFailed(fn); }
+export function onGuessFailed(fn: unknown): void {
+  toolMemory.onGuessFailed(fn);
+}
 
 export interface LaunchPlan {
   readonly tools: DecoderTools;
@@ -105,10 +122,25 @@ export function launchCommand(p: LaunchPlan, memory: ToolMemory = toolMemory): L
   if (v) args.push('-noautorotate');
   args.push(...ffmpeg.inputArgs(p.input));
   if (v) {
-    const filters = hw.videoFilter(p.method, p.width, p.height, gpuFilter, hw.depthOf(v.pixFmt, v.codec), p.deep ? 'yuv420p10le' : 'yuv420p');
-    args.push('-map', `0:${v.index}`, '-vf', stamped ? `${filters},${stamps.STAMP_FILTER}` : filters,
+    const filters = hw.videoFilter(
+      p.method,
+      p.width,
+      p.height,
+      gpuFilter,
+      hw.depthOf(v.pixFmt, v.codec),
+      p.deep ? 'yuv420p10le' : 'yuv420p',
+    );
+    args.push(
+      '-map',
+      `0:${v.index}`,
+      '-vf',
+      stamped ? `${filters},${stamps.STAMP_FILTER}` : filters,
       ...(stamped ? ['-fps_mode', 'passthrough'] : modern ? ['-fps_mode', 'cfr'] : ['-vsync', 'cfr']),
-      ...(stamped ? [] : ['-r', String(p.fps)]), '-f', 'rawvideo', 'pipe:1');
+      ...(stamped ? [] : ['-r', String(p.fps)]),
+      '-f',
+      'rawvideo',
+      'pipe:1',
+    );
   }
   if (a) args.push('-map', `0:${a.index}`, '-ac', '2', '-ar', String(p.rate), '-f', 'f32le', 'pipe:3');
   const stdio: MediaStdioSlot[] = ['ignore', 'pipe', 'pipe', 'pipe', ...(stamped ? ['pipe' as const] : [])];
@@ -137,6 +169,13 @@ export interface RunWanted {
 
 /** A prepared ffmpeg is adopted only when still running and started for exactly this decode. */
 export function canAdopt(sb: PreparedRun, want: RunWanted, memory: ToolMemory = toolMemory): boolean {
-  return sb.t === want.t && sb.method === want.method && sb.w === want.w && sb.h === want.h && sb.deep === want.deep &&
-    stillRunning(sb) && !(sb.gpuFilter && memory.gpuFilterFailed(want.tools, sb.gpuFilterKey));
+  return (
+    sb.t === want.t &&
+    sb.method === want.method &&
+    sb.w === want.w &&
+    sb.h === want.h &&
+    sb.deep === want.deep &&
+    stillRunning(sb) &&
+    !(sb.gpuFilter && memory.gpuFilterFailed(want.tools, sb.gpuFilterKey))
+  );
 }

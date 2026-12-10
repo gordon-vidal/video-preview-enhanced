@@ -3,10 +3,28 @@ import { LINK_SETTLE_MS, LINK_TIERS, LinkAdaptController, LinkSessionMemory } fr
 import type { LinkDecision, LinkSample } from '../../src/ts/stream-adapt';
 
 const last = LINK_TIERS.length - 1;
-const bad = (kbps: number, more: Partial<LinkSample> = {}): LinkSample =>
-  ({ kbps, videoKbps: 8000, mediaRate: 0.6, buffer: 0.05, starved: true, behind: false, readMs: 1500, hostWaitMs: 0, ...more });
-const good = (kbps: number, more: Partial<LinkSample> = {}): LinkSample =>
-  ({ kbps, videoKbps: 2000, mediaRate: 1, buffer: 1, starved: false, behind: false, readMs: 800, hostWaitMs: 0, ...more });
+const bad = (kbps: number, more: Partial<LinkSample> = {}): LinkSample => ({
+  kbps,
+  videoKbps: 8000,
+  mediaRate: 0.6,
+  buffer: 0.05,
+  starved: true,
+  behind: false,
+  readMs: 1500,
+  hostWaitMs: 0,
+  ...more,
+});
+const good = (kbps: number, more: Partial<LinkSample> = {}): LinkSample => ({
+  kbps,
+  videoKbps: 2000,
+  mediaRate: 1,
+  buffer: 1,
+  starved: false,
+  behind: false,
+  readMs: 800,
+  hostWaitMs: 0,
+  ...more,
+});
 
 /** A controller past its settle window; each sample advances the clock 2 s. */
 function settled(start?: ConstructorParameters<typeof LinkAdaptController>[0]) {
@@ -25,8 +43,17 @@ describe('LinkAdaptController', () => {
   it('starts at the top tier and waits for ffmpeg output', () => {
     const c = new LinkAdaptController();
     expect(c.state()).toEqual({
-      tier: 0, topKbps: 0, topPeak: 0, fastKbps: 0, slowKbps: 0, linkRun: 0, upRun: 4,
-      lastUpgradeAt: -Infinity, lastLinkSample: 0, settleAt: Infinity, noticed: [],
+      tier: 0,
+      topKbps: 0,
+      topPeak: 0,
+      fastKbps: 0,
+      slowKbps: 0,
+      linkRun: 0,
+      upRun: 4,
+      lastUpgradeAt: -Infinity,
+      lastLinkSample: 0,
+      settleAt: Infinity,
+      noticed: [],
     });
     expect(c.onSample(bad(100), 1e9, 0)).toBeNull();
     expect(c.state().lastLinkSample).toBe(1e9);
@@ -176,7 +203,9 @@ describe('LinkAdaptController', () => {
   it('describes the window', () => {
     const { feed } = settled();
     expect(feed(good(1234.4)).detail).toBe('1234 kb/s delivered, 1.00 s buffered');
-    expect(feed(bad(100, { hostWaitMs: 200 })).detail).toBe('100 kb/s delivered, 0.05 s buffered, 200 of 1500 ms waiting for ffmpeg');
+    expect(feed(bad(100, { hostWaitMs: 200 })).detail).toBe(
+      '100 kb/s delivered, 0.05 s buffered, 200 of 1500 ms waiting for ffmpeg',
+    );
   });
 
   it('shows each notice once', () => {
@@ -251,7 +280,11 @@ describe('LinkAdaptController ladder', () => {
     expect(settled().feed(bad(4000, { buffer: 0.05, mediaRate: 0.5 }))).toMatchObject({ panic: false, change: 'none' });
     expect(settled().feed(bad(4000, { buffer: 0.1, mediaRate: 0.2 }))).toMatchObject({ panic: false, change: 'none' });
     const enc = settled();
-    expect(enc.feed(bad(500, { buffer: 0.01, mediaRate: 0.1, readMs: 1500, hostWaitMs: 1200 }))).toMatchObject({ linkLimited: false, panic: false, change: 'none' });
+    expect(enc.feed(bad(500, { buffer: 0.01, mediaRate: 0.1, readMs: 1500, hostWaitMs: 1200 }))).toMatchObject({
+      linkLimited: false,
+      panic: false,
+      change: 'none',
+    });
     expect(enc.c.tier).toBe(0);
   });
 

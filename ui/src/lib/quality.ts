@@ -33,22 +33,31 @@ export function resolutionLabel(height: number, playing?: number): string {
  * One Quality for the ⚙ panel and the bar: a remote stream's variants when it has several (keeping a Live transcode's
  * cap when one also runs), else the Live transcode resolution while transcoding can run, else nothing.
  */
-export function unifyQuality(remote: StreamQualityView | null, tc: TranscodeStatus | null, mode: TranscodeMode | 'off'): QualityView {
+export function unifyQuality(
+  remote: StreamQualityView | null,
+  tc: TranscodeStatus | null,
+  mode: TranscodeMode | 'off',
+): QualityView {
   const transcoding = !!tc && mode !== 'off';
   if (remote && remote.variants.length > 1) {
     const rows = qualityRows(remote);
     const current = rows.find((r) => r.id !== 'auto' && r.id === remote.current) ?? null;
     return {
-      kind: 'remote', label: qualityLabel(remote), rows, transcodeCap: transcoding && !!tc?.active,
+      kind: 'remote',
+      label: qualityLabel(remote),
+      rows,
+      transcodeCap: transcoding && !!tc?.active,
       chip: current?.label ?? (remote.pick === 'auto' ? 'Auto' : null),
     };
   }
   if (transcoding && tc) {
     return {
-      kind: 'transcode', label: resolutionLabel(tc.resolution, tc.active ? tc.height : undefined), rows: [], transcodeCap: false,
+      kind: 'transcode',
+      label: resolutionLabel(tc.resolution, tc.active ? tc.height : undefined),
+      rows: [],
+      transcodeCap: false,
       chip: tc.active ? (tc.height ? `${tc.height}p` : 'Live') : null,
     };
   }
   return NONE;
 }
-

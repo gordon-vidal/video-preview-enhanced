@@ -31,7 +31,10 @@ export function coarseToFine(n: number): number[] {
   for (let div = 1; out.length < n && div <= 2 * n; div *= 2) {
     for (let k = 0; k < div; k++) {
       const i = Math.min(n - 1, Math.floor(((k + 0.5) / div) * n));
-      if (!seen[i]) { seen[i] = 1; out.push(i); }
+      if (!seen[i]) {
+        seen[i] = 1;
+        out.push(i);
+      }
     }
   }
   for (let i = 0; i < n; i++) if (!seen[i]) out.push(i);
@@ -55,7 +58,11 @@ export function createGrid(o: { duration: number; startT: number; fps?: number }
   const X = interval(o.duration, o.fps);
   const n = Math.max(1, Math.ceil(o.duration / X - 1e-9));
   return {
-    X, n, startT: o.startT, duration: o.duration, fps,
+    X,
+    n,
+    startT: o.startT,
+    duration: o.duration,
+    fps,
     slotOf: (rel) => Math.max(0, Math.min(n - 1, Math.floor(rel / X))),
     start: (slot) => o.startT + slot * X,
     target: (slot) => o.startT + Math.max(0, Math.min((slot + 0.5) * X, o.duration - 1 / fps)),
@@ -67,7 +74,10 @@ export function createGrid(o: { duration: number; startT: number; fps?: number }
 }
 
 /** `next`: null = none, undefined = not known yet. */
-export interface Key { t: number; next: number | null | undefined }
+export interface Key {
+  t: number;
+  next: number | null | undefined;
+}
 
 export interface KeyIndex {
   readonly list: readonly Key[];
@@ -85,7 +95,11 @@ export function createKeyIndex(startT: number): KeyIndex {
   const gop = (time: number) => {
     let lo = 0;
     let hi = list.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (tAt(mid) <= time) lo = mid + 1; else hi = mid; }
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tAt(mid) <= time) lo = mid + 1;
+      else hi = mid;
+    }
     const k = list[lo - 1];
     if (!k || k.next === undefined || (k.next !== null && k.next <= time)) return null;
     return { kp: k.t, kn: k.next };
@@ -96,9 +110,16 @@ export function createKeyIndex(startT: number): KeyIndex {
       if (!Number.isFinite(t)) return;
       let lo = 0;
       let hi = list.length;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (tAt(mid) < t) lo = mid + 1; else hi = mid; }
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (tAt(mid) < t) lo = mid + 1;
+        else hi = mid;
+      }
       let k = list[lo];
-      if (!k || k.t !== t) { k = { t, next: undefined }; list.splice(lo, 0, k); }
+      if (!k || k.t !== t) {
+        k = { t, next: undefined };
+        list.splice(lo, 0, k);
+      }
       if (next === null || (typeof next === 'number' && Number.isFinite(next) && next > t)) k.next = next;
     },
     gop,
@@ -109,7 +130,10 @@ export function createKeyIndex(startT: number): KeyIndex {
     },
     before(time) {
       let kp = startT;
-      for (const k of list) { if (k.t <= time) kp = k.t; else break; }
+      for (const k of list) {
+        if (k.t <= time) kp = k.t;
+        else break;
+      }
       return kp;
     },
     after(time, end) {
@@ -128,8 +152,10 @@ export function nearestOpen(want: number, n: number, radius: number, need: (slot
   return null;
 }
 
-export function pickHover(want: number, o: { need: (slot: number) => boolean; refine: () => boolean; busy: boolean;
-  near: () => number | null }): { slot: number; refine: boolean; prefetch: boolean } | null {
+export function pickHover(
+  want: number,
+  o: { need: (slot: number) => boolean; refine: () => boolean; busy: boolean; near: () => number | null },
+): { slot: number; refine: boolean; prefetch: boolean } | null {
   if (o.need(want)) return { slot: want, refine: false, prefetch: false };
   if (o.refine()) return { slot: want, refine: true, prefetch: false };
   if (o.busy) return null;
@@ -142,8 +168,14 @@ export function rested(since: number, now: number, restMs = REST_MS): boolean {
   return now - since >= restMs - 1;
 }
 
-export function refineEstimate(o: { target: number; keyBefore: number; fps: number; fixedMs: number; frameMs: number;
-  playing: boolean }): { cost: number; budget: number; fits: boolean } {
+export function refineEstimate(o: {
+  target: number;
+  keyBefore: number;
+  fps: number;
+  fixedMs: number;
+  frameMs: number;
+  playing: boolean;
+}): { cost: number; budget: number; fits: boolean } {
   const frames = Math.max(1, (o.target - o.keyBefore) * o.fps);
   const cost = o.fixedMs + frames * o.frameMs;
   const budget = o.playing ? BUDGET_PLAYING : BUDGET_PAUSED;
@@ -178,7 +210,12 @@ export function passDuty(o: { sweep: boolean; hovering: boolean; dragging: boole
   return o.hovering && !o.dragging && !o.playing ? PASS_DUTY_HOVER : PASS_DUTY;
 }
 
-export interface PassLast { end: number; wall: number; cost: number; sweep: boolean }
+export interface PassLast {
+  end: number;
+  wall: number;
+  cost: number;
+  sweep: boolean;
+}
 
 export interface PassPacer {
   readonly last: PassLast;
@@ -196,9 +233,15 @@ export function createPassPacer(clock: Clock): PassPacer {
   let paused: PassWait = '';
   let since = 0;
   return {
-    get last() { return last; },
-    get paused() { return paused; },
-    get since() { return since; },
+    get last() {
+      return last;
+    },
+    get paused() {
+      return paused;
+    },
+    get since() {
+      return since;
+    },
     record(startedAt, cpu, sweep) {
       const end = clock.now();
       const wall = end - startedAt;
@@ -206,13 +249,25 @@ export function createPassPacer(clock: Clock): PassPacer {
       return wall;
     },
     notBefore: (duty) => last.end + Math.max(0, last.cost / duty(last.sweep) - last.wall),
-    pause(why) { if (paused !== why) { paused = why; since = clock.now(); } },
-    resume() { paused = ''; },
+    pause(why) {
+      if (paused !== why) {
+        paused = why;
+        since = clock.now();
+      }
+    },
+    resume() {
+      paused = '';
+    },
     keepsWorker: (idleMs = IDLE_MS) => clock.now() - since < idleMs,
   };
 }
 
-export interface PassCursor { order: number[]; at: number; tried: Set<number>; retry: number | null }
+export interface PassCursor {
+  order: number[];
+  at: number;
+  tried: Set<number>;
+  retry: number | null;
+}
 
 export function passNext(c: PassCursor, need: (slot: number) => boolean): number | null {
   if (c.retry !== null && !c.tried.has(c.retry) && need(c.retry)) return c.retry;
@@ -238,10 +293,22 @@ export function runFrom(slot: number, tried: Set<number>, need: (slot: number) =
   return s;
 }
 
-export interface FillSweep { slot: number; t: number; to: number; gpu: boolean }
+export interface FillSweep {
+  slot: number;
+  t: number;
+  to: number;
+  gpu: boolean;
+}
 
-export function fillPlan(o: { grid: Grid; keys: KeyIndex; open: (slot: number) => boolean; floor: readonly number[];
-  order: readonly number[]; estFrameMs: number; sweepFrameMs: number }): { phase: 'floor' | 'rest'; sweep: FillSweep } | null {
+export function fillPlan(o: {
+  grid: Grid;
+  keys: KeyIndex;
+  open: (slot: number) => boolean;
+  floor: readonly number[];
+  order: readonly number[];
+  estFrameMs: number;
+  sweepFrameMs: number;
+}): { phase: 'floor' | 'rest'; sweep: FillSweep } | null {
   const { grid: g, keys, open } = o;
   const sweep = (slot: number, to: number): FillSweep => {
     const t = g.target(slot);
@@ -258,7 +325,11 @@ export function fillPlan(o: { grid: Grid; keys: KeyIndex; open: (slot: number) =
     const kp = keys.before(T);
     const kn = keys.after(T, end);
     let first = f;
-    for (let s = g.slotOf(kp - g.startT); s < f; s++) if (g.target(s) >= kp && open(s)) { first = s; break; }
+    for (let s = g.slotOf(kp - g.startT); s < f; s++)
+      if (g.target(s) >= kp && open(s)) {
+        first = s;
+        break;
+      }
     let last = f;
     if (kn !== null) for (let s = f + 1; s < g.n && g.target(s) < kn; s++) if (open(s)) last = s;
     return { phase: 'floor', sweep: sweep(first, g.start(last + 1)) };
@@ -271,26 +342,47 @@ export function fillPlan(o: { grid: Grid; keys: KeyIndex; open: (slot: number) =
   for (const k of keys.list) {
     if (k.t <= t) continue;
     const kn = keys.after(k.t, end);
-    if ((k.t - kp) * g.fps * o.sweepFrameMs >= FILL_CHUNK_MS || (kn !== null && !openIn(k.t, kn))) { to = k.t; break; }
+    if ((k.t - kp) * g.fps * o.sweepFrameMs >= FILL_CHUNK_MS || (kn !== null && !openIn(k.t, kn))) {
+      to = k.t;
+      break;
+    }
   }
   let last = slot;
   for (let s = slot + 1; s < g.n && g.start(s) < to; s++) if (open(s)) last = s;
   return { phase: 'rest', sweep: sweep(slot, Math.min(to, g.start(last + 1))) };
 }
 
-export interface Timer { readonly active: boolean; set(fn: () => void, ms: number): void; clear(): void }
+export interface Timer {
+  readonly active: boolean;
+  set(fn: () => void, ms: number): void;
+  clear(): void;
+}
 
 export function createTimer(clock: Clock): Timer {
   let id: TimerId = null;
   let live = false;
   return {
-    get active() { return live; },
+    get active() {
+      return live;
+    },
     set(fn, ms) {
       if (live) clock.clearTimer(id);
       live = true;
-      const mine = clock.setTimer(() => { if (id !== mine) return; live = false; id = null; fn(); }, Math.max(0, ms));
+      const mine = clock.setTimer(
+        () => {
+          if (id !== mine) return;
+          live = false;
+          id = null;
+          fn();
+        },
+        Math.max(0, ms),
+      );
       id = mine;
     },
-    clear() { if (live) clock.clearTimer(id); live = false; id = null; },
+    clear() {
+      if (live) clock.clearTimer(id);
+      live = false;
+      id = null;
+    },
   };
 }

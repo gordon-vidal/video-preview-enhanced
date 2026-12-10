@@ -110,7 +110,13 @@ export interface EngineAdapter {
   /** Shows a frame of the clip's decoder; resolves with the frame shown, or null (aborted, unknown clip). */
   showFrame(clipId: string, frame: number, opts?: { signal?: AbortSignal | null }): Promise<number | null>;
   pictureRect(
-    clipId: string, cellW: number, cellH: number, picMode?: string, zoom?: number, panX?: number, panY?: number,
+    clipId: string,
+    cellW: number,
+    cellH: number,
+    picMode?: string,
+    zoom?: number,
+    panX?: number,
+    panY?: number,
   ): PictureRect;
   draw(canvas: any, clipId: string, frame: number, opts?: DrawOptions): void;
   /** `cb`: a function taking `{ clipId, seconds, frame, width, height, picture? }`, or a canvas to draw into. */

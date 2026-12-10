@@ -25,7 +25,10 @@ export class PageEngineFacade {
   readonly engine: PageEngine;
   private readonly statsMarks = new Map<string, unknown>();
 
-  constructor(private readonly scope: PageScope, private readonly deps: PageEngineDeps) {
+  constructor(
+    private readonly scope: PageScope,
+    private readonly deps: PageEngineDeps,
+  ) {
     this.engine = this.facade();
   }
 
@@ -42,7 +45,9 @@ export class PageEngineFacade {
         engine.thumbnail(clipId, seconds, target, false);
         return true;
       },
-      leave: (immediate) => { this.engine.thumbnailLeave?.(immediate); },
+      leave: (immediate) => {
+        this.engine.thumbnailLeave?.(immediate);
+      },
     };
   }
 
@@ -50,12 +55,19 @@ export class PageEngineFacade {
     const { players } = this.scope;
     const { exact } = this.deps;
     const own: Record<string, (...a: never[]) => unknown> = {
-      unlockAudio: () => { for (const player of players.values()) player.unlockAudio?.(); },
-      selectSubtitleStream: (clipId: string, trackId: number | string | null) => this.deps.selectSubtitleStream(clipId, trackId),
+      unlockAudio: () => {
+        for (const player of players.values()) player.unlockAudio?.();
+      },
+      selectSubtitleStream: (clipId: string, trackId: number | string | null) =>
+        this.deps.selectSubtitleStream(clipId, trackId),
       subtitleFrame: (id: string) => {
         const p = players.get(id);
         let seconds = NaN;
-        try { seconds = p ? Number(p.currentTime?.()) : NaN; } catch { seconds = NaN; }
+        try {
+          seconds = p ? Number(p.currentTime?.()) : NaN;
+        } catch {
+          seconds = NaN;
+        }
         return { seconds, gen: p && typeof p.gen === 'number' ? p.gen : undefined };
       },
       subtitlePicture: () => this.deps.tools().pictureClientRect(),
@@ -96,13 +108,16 @@ export class PageEngineFacade {
     const p = players.get(id);
     if (!exact.usable(p)) return this.adapter.snapshot(id, frame);
     const key = exact.keyOf(p);
-    return Promise.resolve(exact.grab(id, p)).then((r: unknown) => {
-      const grab = isRec(r) ? r : null;
-      if (grab && grab['png']) {
-        return { clipId: id, frame, width: grab['w'], height: grab['h'], mimeType: 'image/png', data: grab['png'] };
-      }
-      if (!grab || this.scope.disposed || players.get(id) !== p || exact.keyOf(p) !== key) return null;
-      return this.adapter.snapshot(id, frame);
-    }, () => null);
+    return Promise.resolve(exact.grab(id, p)).then(
+      (r: unknown) => {
+        const grab = isRec(r) ? r : null;
+        if (grab && grab['png']) {
+          return { clipId: id, frame, width: grab['w'], height: grab['h'], mimeType: 'image/png', data: grab['png'] };
+        }
+        if (!grab || this.scope.disposed || players.get(id) !== p || exact.keyOf(p) !== key) return null;
+        return this.adapter.snapshot(id, frame);
+      },
+      () => null,
+    );
   }
 }

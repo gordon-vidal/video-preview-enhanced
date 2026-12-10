@@ -10,13 +10,17 @@ import { fakeSession, type FakeSession } from './fixtures/fakeSession';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
 
 async function mountOverlay(
-  overlay: 'shortcuts' | null = 'shortcuts', extra: { tiles?: number; mac?: boolean; jump?: ShortcutJumps } = {},
+  overlay: 'shortcuts' | null = 'shortcuts',
+  extra: { tiles?: number; mac?: boolean; jump?: ShortcutJumps } = {},
 ) {
   const session = fakeSession({ overlay, tiles: extra.tiles ?? 1, layout: 'grid' });
   const onStageClick = vi.fn();
   const onStageWheel = vi.fn();
   const screen = await render(ShortcutsHarness, {
-    session, onStageClick, onStageWheel, ...(extra.mac === undefined ? {} : { mac: extra.mac }),
+    session,
+    onStageClick,
+    onStageWheel,
+    ...(extra.mac === undefined ? {} : { mac: extra.mac }),
     ...(extra.jump ? { jump: extra.jump } : {}),
   });
   return { session, screen, onStageClick, onStageWheel };
@@ -29,7 +33,9 @@ const open = async (session: FakeSession): Promise<void> => {
 
 describe('ShortcutsOverlay', () => {
   let keys: KeyRouting;
-  beforeEach(() => { keys = bindPlayerKeys(); });
+  beforeEach(() => {
+    keys = bindPlayerKeys();
+  });
   afterEach(() => keys.dispose());
 
   it('shows only while chrome.overlay is shortcuts, grouped, with mono keycaps', async () => {

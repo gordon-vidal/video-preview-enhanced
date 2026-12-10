@@ -1,7 +1,15 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, TabIntent } from '../playback/index';
 import { offsetFrames } from '../playback/timeline';
-import type { FolderCarry, IPagePlatform, PageEvent, SavedPage, SharedPlaybackPrefs, StoredValue, TileMessage } from '../session/contracts';
+import type {
+  FolderCarry,
+  IPagePlatform,
+  PageEvent,
+  SavedPage,
+  SharedPlaybackPrefs,
+  StoredValue,
+  TileMessage,
+} from '../session/contracts';
 import type { FolderRail } from '../session/FolderRail';
 import type { AudioTrackSource, MediaFacts } from '../session/HostPorts';
 import type { PlayerViewPorts } from '../session/PlayerViewPorts';
@@ -18,8 +26,20 @@ import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop, EndInfo, OverlayPart, PageViewApi, PageConfig, PageEngine, PagePort, Playback, ProbeContextMenu, ProbeControls,
-  Session, ViewParts, VisibilityApi, WorkspaceState,
+  AbLoop,
+  EndInfo,
+  OverlayPart,
+  PageViewApi,
+  PageConfig,
+  PageEngine,
+  PagePort,
+  Playback,
+  ProbeContextMenu,
+  ProbeControls,
+  Session,
+  ViewParts,
+  VisibilityApi,
+  WorkspaceState,
 } from './types';
 import type { PageToHost } from '../wire/pageToHost';
 import { SessionProbeControls, StageProbeContextMenu } from './ProbeAdapters';
@@ -41,7 +61,6 @@ export interface WebviewUiApi {
   readonly SPEED_STEP: number;
 }
 type Jumps = { arrow: NavSize; shift: NavSize; ctrl: NavSize; wheel: NavSize; wheelShift: NavSize };
-
 
 export interface SveltePageViewDeps {
   readonly doc: Document;
@@ -76,7 +95,7 @@ const stepSizeOf = (v: unknown): StepSizeValue | null =>
 
 /** A setting's scalar as it may be saved; anything else is no choice. */
 const storedScalar = (v: unknown): StoredValue =>
-  (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : null);
+  v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : null;
 
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
@@ -96,7 +115,9 @@ class ErrorOverlay implements OverlayPart {
 
   showError(e: { message: string; hint: string; action?: { id: string; label: string | null } | null }): void {
     const action = e.action;
-    const label = action ? action.label || (Object.hasOwn(HOST_ACTION_LABELS, action.id) ? HOST_ACTION_LABELS[action.id] : '') : '';
+    const label = action
+      ? action.label || (Object.hasOwn(HOST_ACTION_LABELS, action.id) ? HOST_ACTION_LABELS[action.id] : '')
+      : '';
     this.error.value = {
       message: e.message,
       ...(e.hint ? { detail: e.hint } : {}),
@@ -125,8 +146,14 @@ export class SveltePageView implements PageViewApi {
   private readonly frames: FrameCapture;
   private readonly transcode: InstanceType<Session['LiveTranscode']>;
   private readonly prefs: {
-    autoplay: boolean; timeMode: number; stepSize: SharedPlaybackPrefs['stepSize']; subSize: number; subBg: string;
-    transcodeMode: string; transcodeMaxBitrate: number; transcodeRes: number;
+    autoplay: boolean;
+    timeMode: number;
+    stepSize: SharedPlaybackPrefs['stepSize'];
+    subSize: number;
+    subBg: string;
+    transcodeMode: string;
+    transcodeMaxBitrate: number;
+    transcodeRes: number;
   };
   private readonly jumps: Jumps = { ...DEFAULT_JUMPS };
   private readonly vis: ReturnType<VisibilityApi['createVisibilityController']> | null;
@@ -154,10 +181,13 @@ export class SveltePageView implements PageViewApi {
     const init = (cfg.prefs || {}) as { [k: string]: unknown };
     const num = (v: unknown, dflt: number): number => (Number.isFinite(Number(v)) ? Number(v) : dflt);
     this.prefs = {
-      autoplay: init['autoplay'] !== false, timeMode: shared.timeMode ?? num(init['timeMode'], 0),
+      autoplay: init['autoplay'] !== false,
+      timeMode: shared.timeMode ?? num(init['timeMode'], 0),
       stepSize: shared.stepSize !== undefined ? shared.stepSize : storedScalar(init['stepSize']),
-      subSize: num(init['subSize'] ?? shared.subSize, 100), subBg: String(init['subBg'] ?? shared.subBg ?? 'outline'),
-      transcodeMode: String(init['transcodeMode'] ?? 'auto'), transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
+      subSize: num(init['subSize'] ?? shared.subSize, 100),
+      subBg: String(init['subBg'] ?? shared.subBg ?? 'outline'),
+      transcodeMode: String(init['transcodeMode'] ?? 'auto'),
+      transcodeMaxBitrate: num(init['transcodeMaxBitrate'], 0),
       transcodeRes: num(init['transcodeRes'], 0),
     };
     this.autoplay = signal(this.prefs.autoplay);
@@ -167,50 +197,88 @@ export class SveltePageView implements PageViewApi {
     this.ctrlJump = signal(this.jumps.ctrl);
     this.errorOverlay = new ErrorOverlay();
     this.applyJumps(init['jump']);
-    const onEnd = (['off', 'loop', 'next'] as const).find((m) => m === saved['onEnd']) ?? (typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off');
+    const onEnd =
+      (['off', 'loop', 'next'] as const).find((m) => m === saved['onEnd']) ??
+      (typeof init['onEnd'] === 'string' ? init['onEnd'] : 'off');
 
     this.notices = session.notices.open({ dismissals: saved['dismissals'], onDismiss: () => this.persist() });
     this.cleanups.push(() => this.notices.dispose());
 
     this.transcode = new Sess.LiveTranscode({
-      prefs: this.prefs, tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, post: (m) => this.post(m),
-      changed: () => this.refreshPorts(), toast: (t) => this.toast(t),
+      prefs: this.prefs,
+      tiles: () => this.tab().tiles,
+      clockId: () => this.tab().clockId || null,
+      post: (m) => this.post(m),
+      changed: () => this.refreshPorts(),
+      toast: (t) => this.toast(t),
       transcodeInfo: (id) => d.engine.transcodeInfo?.(id) ?? null,
       clipHeight: (id) => Number((d.engine.getClip(id) || {}).height) || 0,
     });
 
     this.bridge = new WorkspaceBridge({
-      session, sessionApi: Sess, transport: d.transport, engine: d.engine, ab: d.ab, initial: d.initial,
-      prefs: { rate: num(shared.rate ?? init['rate'], 1), volume: num(shared.volume ?? init['volume'], 0.85),
-        muted: shared.muted ?? init['muted'] === true, onEnd },
+      session,
+      sessionApi: Sess,
+      transport: d.transport,
+      engine: d.engine,
+      ab: d.ab,
+      initial: d.initial,
+      prefs: {
+        rate: num(shared.rate ?? init['rate'], 1),
+        volume: num(shared.volume ?? init['volume'], 0.85),
+        muted: shared.muted ?? init['muted'] === true,
+        onEnd,
+      },
       onIntent: (t, commit, kind) => d.onIntent(t, commit, kind),
       rendered: () => this.rendered(),
       viewport: () => this.tileSize(),
       toast: (t) => this.toast(t),
       endFacts: (clipId) => {
         const c = (d.engine.getClip(clipId) || {}) as { sourceKind?: string; kind?: string };
-        return { hidden: !(this.vis ? this.vis.isVisible() : !doc.hidden), inFolder: !!this.rail && c.sourceKind !== 'url' && c.kind !== 'url' };
+        return {
+          hidden: !(this.vis ? this.vis.isVisible() : !doc.hidden),
+          inFolder: !!this.rail && c.sourceKind !== 'url' && c.kind !== 'url',
+        };
       },
     });
     this.cleanups.push(() => this.bridge.dispose());
 
     const folder = platform.folder;
-    this.rail = folder ? new Sess.FolderRail({
-      port: folder.requests, toast: (t) => this.toast(t), onEnd: () => session.transport.peek().onEnd,
-      time: () => this.tab().frame / this.bridge.fps(), config: cfg.rail || cfg.railCfg || null,
-    }) : null;
+    this.rail = folder
+      ? new Sess.FolderRail({
+          port: folder.requests,
+          toast: (t) => this.toast(t),
+          onEnd: () => session.transport.peek().onEnd,
+          time: () => this.tab().frame / this.bridge.fps(),
+          config: cfg.rail || cfg.railCfg || null,
+        })
+      : null;
     if (folder && this.rail) {
       const rail = this.rail;
-      this.cleanups.push(folder.subscribe((e) => { if (!this.disposed) rail.receive(e); }));
+      this.cleanups.push(
+        folder.subscribe((e) => {
+          if (!this.disposed) rail.receive(e);
+        }),
+      );
     }
 
-    this.subsSettings = new Sess.SubtitleSettings({ sizePct: this.prefs.subSize, background: this.prefs.subBg },
-      (look) => { this.prefs.subSize = look.sizePct; this.prefs.subBg = look.background; });
+    this.subsSettings = new Sess.SubtitleSettings(
+      { sizePct: this.prefs.subSize, background: this.prefs.subBg },
+      (look) => {
+        this.prefs.subSize = look.sizePct;
+        this.prefs.subBg = look.background;
+      },
+    );
     const savedSubs = saved['subs'] as { clip?: unknown; delayMs?: unknown } | undefined;
     this.subs = new Sess.SubtitleSession({
-      settings: this.subsSettings, uiLocale: (d.win?.navigator?.language) || 'en',
-      saved: savedSubs && savedSubs.clip === undefined ? { clip: saved['clipId'], delayMs: savedSubs.delayMs } : savedSubs,
-      decoders: { selectEmbedded: (clipId, id) => { d.engine.selectSubtitleStream?.(clipId, id); } },
+      settings: this.subsSettings,
+      uiLocale: d.win?.navigator?.language || 'en',
+      saved:
+        savedSubs && savedSubs.clip === undefined ? { clip: saved['clipId'], delayMs: savedSubs.delayMs } : savedSubs,
+      decoders: {
+        selectEmbedded: (clipId, id) => {
+          d.engine.selectSubtitleStream?.(clipId, id);
+        },
+      },
       feedback: { toast: (t) => this.toast(t), log: () => {} },
     });
     this.cleanups.push(() => this.subs.dispose());
@@ -218,7 +286,9 @@ export class SveltePageView implements PageViewApi {
     const layer = subsEl ? UI.createSubtitleOverlay(subsEl, { rgba: Sess.bitmapRgba, box: Sess.bitmapBox }) : null;
     if (layer) this.cleanups.push(() => layer.dispose());
     this.subsView = new UI.SubtitleView({
-      subs: this.subs, layer, signal: d.signal,
+      subs: this.subs,
+      layer,
+      signal: d.signal,
       engine: { subtitleFrame: d.engine.subtitleFrame ?? null, subtitlePicture: d.engine.subtitlePicture ?? null },
       shot: () => {
         const t = this.tab();
@@ -233,57 +303,102 @@ export class SveltePageView implements PageViewApi {
     this.subs.setActive(this.tab().tiles.length === 1);
     this.subs.setClip(this.tab().tiles[0] || null);
     let firstState = true;
-    this.cleanups.push(this.subs.state.subscribe(() => {
-      if (firstState) { firstState = false; return; }
-      if (this.disposed) return;
-      this.refreshPorts();
-      this.renderSubs();
-      this.persist();
-    }));
+    this.cleanups.push(
+      this.subs.state.subscribe(() => {
+        if (firstState) {
+          firstState = false;
+          return;
+        }
+        if (this.disposed) return;
+        this.refreshPorts();
+        this.renderSubs();
+        this.persist();
+      }),
+    );
     this.parts = {
       overlay: this.errorOverlay,
-      subs: this.subs, subsView: { render: () => this.renderSubs() },
+      subs: this.subs,
+      subsView: { render: () => this.renderSubs() },
     };
 
     const e = d.engine;
-    const toolEngine: InspectionEngine = { statsText: e.statsText, packetIndex: e.packetIndex ?? null,
-      indexKeys: this.engineMember('indexKeys'), chapters: e.chapters ?? null, pixelAt: e.pixelAt ?? null };
+    const toolEngine: InspectionEngine = {
+      statsText: e.statsText,
+      packetIndex: e.packetIndex ?? null,
+      indexKeys: this.engineMember('indexKeys'),
+      chapters: e.chapters ?? null,
+      pixelAt: e.pixelAt ?? null,
+    };
     this.insp = new UI.InspectionTools({
-      engine: toolEngine, widgets: d.inspectWidgets, statsEl: doc.createElement('pre'),
+      engine: toolEngine,
+      widgets: d.inspectWidgets,
+      statsEl: doc.createElement('pre'),
       statsSink: { set: (text) => this.ports?.inspection.set(text), hide: () => this.ports?.inspection.hide() },
-      signal: d.signal, activeClip: () => this.tab().tiles[0] ?? null, time: () => this.tab().frame / this.bridge.fps(),
-      toast: (t) => this.toast(t), seek: (sec) => this.seek(Math.round(sec * this.bridge.fps())),
-      copyText: (text) => platform.files.copyText(text), beforeInspect: (tool) => this.exactTool(tool),
-      isSingle: () => this.tab().tiles.length === 1, log: (line) => this.post({ type: 'log', msg: line }),
-      onChange: () => { if (this.ports && !this.disposed) { this.ports.tools.refresh(); this.ports.inspection.refresh(); } },
+      signal: d.signal,
+      activeClip: () => this.tab().tiles[0] ?? null,
+      time: () => this.tab().frame / this.bridge.fps(),
+      toast: (t) => this.toast(t),
+      seek: (sec) => this.seek(Math.round(sec * this.bridge.fps())),
+      copyText: (text) => platform.files.copyText(text),
+      beforeInspect: (tool) => this.exactTool(tool),
+      isSingle: () => this.tab().tiles.length === 1,
+      log: (line) => this.post({ type: 'log', msg: line }),
+      onChange: () => {
+        if (this.ports && !this.disposed) {
+          this.ports.tools.refresh();
+          this.ports.inspection.refresh();
+        }
+      },
     });
 
     const snapshot = typeof d.engine.snapshot === 'function';
-    const captureEngine: CaptureEngine = { showFrame: (id, k, opts) => this.showFrame(id, k, opts),
-      snapshot: snapshot ? (id) => Promise.resolve<Still>(d.engine.snapshot(id, d.shownFrame(id))).then(pictureOf) : null };
+    const captureEngine: CaptureEngine = {
+      showFrame: (id, k, opts) => this.showFrame(id, k, opts),
+      snapshot: snapshot
+        ? (id) => Promise.resolve<Still>(d.engine.snapshot(id, d.shownFrame(id))).then(pictureOf)
+        : null,
+    };
     this.frames = new UI.FrameCapture({
       engine: captureEngine,
-      files: platform.files, clipboard: platform.clipboard, events: platform, signal: d.signal, timers: (d.win || globalThis) as Window,
+      files: platform.files,
+      clipboard: platform.clipboard,
+      events: platform,
+      signal: d.signal,
+      timers: (d.win || globalThis) as Window,
       context: (clipId) => {
         const t = this.tab();
-        const id = clipId !== undefined && t.tiles.includes(clipId) ? clipId : (t.clockId || t.tiles[0]);
+        const id = clipId !== undefined && t.tiles.includes(clipId) ? clipId : t.clockId || t.tiles[0];
         if (!id) return null;
         const f = d.shownFrame(id);
         const r = this.bridge.clipFps(id);
         return { clipId: id, frame: f, t: f / r, fps: r, compare: t.tiles.length > 1 };
       },
-      tiles: () => this.tab().tiles, toast: (t, ms) => this.toast(t, ms), pause: () => this.setPlaying(false),
-      beforeSnapshot: () => this.exactTool(), log: () => {},
-      range: (kind) => (kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1)),
+      tiles: () => this.tab().tiles,
+      toast: (t, ms) => this.toast(t, ms),
+      pause: () => this.setPlaying(false),
+      beforeSnapshot: () => this.exactTool(),
+      log: () => {},
+      range: (kind) =>
+        kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1),
       clipRanges: () => this.bridge.clipRanges(),
-      refuse: () => { this.notices.showClipRefusal(); },
+      refuse: () => {
+        this.notices.showClipRefusal();
+      },
     });
 
-    this.vis = d.visibility ? d.visibility.createVisibilityController({
-      doc, playback: d.transport.createVisibilityPlayback(!doc.hidden), isPlaying: () => this.tab().playing,
-      onAutoPause: () => this.setPlaying(false), onAutoResume: () => this.setPlaying(true),
-    }) : null;
-    if (this.vis) { const vis = this.vis; this.cleanups.push(() => vis.dispose()); }
+    this.vis = d.visibility
+      ? d.visibility.createVisibilityController({
+          doc,
+          playback: d.transport.createVisibilityPlayback(!doc.hidden),
+          isPlaying: () => this.tab().playing,
+          onAutoPause: () => this.setPlaying(false),
+          onAutoResume: () => this.setPlaying(true),
+        })
+      : null;
+    if (this.vis) {
+      const vis = this.vis;
+      this.cleanups.push(() => vis.dispose());
+    }
 
     this.cleanups.push(platform.subscribe((e) => this.onPageEvent(e)));
     platform.seedPrefs(this.playbackPrefs());
@@ -298,22 +413,37 @@ export class SveltePageView implements PageViewApi {
 
   // ---- PageViewApi: what the page root drives ----
 
-  render(): void { if (!this.disposed) this.rendered(); }
+  render(): void {
+    if (!this.disposed) this.rendered();
+  }
 
-  getState(): WorkspaceState { return this.bridge.getState(); }
+  getState(): WorkspaceState {
+    return this.bridge.getState();
+  }
 
-  setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void { this.bridge.setState(next, kind); }
+  setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void {
+    this.bridge.setState(next, kind);
+  }
 
   getPrefs() {
     const T = this.d.session.transport.peek();
     const { ab } = this.d;
     return {
-      ...this.prefs, rate: T.rate, volume: T.volume, muted: T.muted, onEnd: T.onEnd, loop: T.onEnd === 'loop',
-      picMode: this.tab().picMode, abSet: ab.isSet(), abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null,
+      ...this.prefs,
+      rate: T.rate,
+      volume: T.volume,
+      muted: T.muted,
+      onEnd: T.onEnd,
+      loop: T.onEnd === 'loop',
+      picMode: this.tab().picMode,
+      abSet: ab.isSet(),
+      abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null,
     };
   }
 
-  onAudioBlocked(clipId: string, blocked: boolean): void { this.bridge.onAudioBlocked(clipId, blocked); }
+  onAudioBlocked(clipId: string, blocked: boolean): void {
+    this.bridge.onAudioBlocked(clipId, blocked);
+  }
 
   onTileMessage(message: TileMessage): void {
     if (this.disposed) return;
@@ -328,11 +458,17 @@ export class SveltePageView implements PageViewApi {
     this.notices.maybeShowSlowPlayback(request);
   }
 
-  syncClockMeta(): void { this.bridge.syncClockMeta(); }
+  syncClockMeta(): void {
+    this.bridge.syncClockMeta();
+  }
 
-  onDecoderFrame(frame: number): void { this.bridge.decoderFrame(frame); }
+  onDecoderFrame(frame: number): void {
+    this.bridge.decoderFrame(frame);
+  }
 
-  clipPresented(clipId: string): void { if (!this.disposed && this.tab().tiles[0] === clipId) this.seedClip(); }
+  clipPresented(clipId: string): void {
+    if (!this.disposed && this.tab().tiles[0] === clipId) this.seedClip();
+  }
 
   onDecoderEnded(info: EndInfo): void {
     const action = this.bridge.decoderEnded(info);
@@ -362,29 +498,59 @@ export class SveltePageView implements PageViewApi {
     if (!this.ports) {
       const { d } = this;
       const files = d.platform.files;
-      this.ports = new d.sessionApi.PlayerViewPorts({
-        transcode: this.transcode, tileKeys: TILE_KEYS.split(''), act: this.actions, toast: (t) => this.toast(t),
-        facts: (id) => this.facts(id), copyInfoText, post: (m) => this.post(m),
-        tiles: () => this.tab().tiles, clockId: () => this.tab().clockId || null, soundId: () => this.tab().soundId || null,
-        infoIndex: () => this.infoSel, selectInfo: (i) => { this.infoSel = i; },
-        clipKind: (id) => (d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string },
-        transcoded: (id) => !!(typeof d.engine.pictureInfo === 'function' && (d.engine.pictureInfo(id) || { transcoded: false }).transcoded),
-        quality: (id) => d.engine.quality(id),
-        subtitles: () => this.subs, inspection: () => this.insp,
-        frameExport: () => this.frames, canSnapshot: () => typeof d.engine.snapshot === 'function',
-        saveShownFrame: (id) => files.saveShownFrame(id),
-      }, lend.audio ?? d.audio);
+      this.ports = new d.sessionApi.PlayerViewPorts(
+        {
+          transcode: this.transcode,
+          tileKeys: TILE_KEYS.split(''),
+          act: this.actions,
+          toast: (t) => this.toast(t),
+          facts: (id) => this.facts(id),
+          copyInfoText,
+          post: (m) => this.post(m),
+          tiles: () => this.tab().tiles,
+          clockId: () => this.tab().clockId || null,
+          soundId: () => this.tab().soundId || null,
+          infoIndex: () => this.infoSel,
+          selectInfo: (i) => {
+            this.infoSel = i;
+          },
+          clipKind: (id) => (d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string },
+          transcoded: (id) =>
+            !!(
+              typeof d.engine.pictureInfo === 'function' &&
+              (d.engine.pictureInfo(id) || { transcoded: false }).transcoded
+            ),
+          quality: (id) => d.engine.quality(id),
+          subtitles: () => this.subs,
+          inspection: () => this.insp,
+          frameExport: () => this.frames,
+          canSnapshot: () => typeof d.engine.snapshot === 'function',
+          saveShownFrame: (id) => files.saveShownFrame(id),
+        },
+        lend.audio ?? d.audio,
+      );
     }
     const { arrow, shift, ctrl, wheel, wheelShift } = this.jumps;
     const jump: SeekJumps = { arrow, shift, ctrl, wheel, wheelShift };
     const autoplay = { state: this.autoplay as ReadonlySignal<boolean>, set: (on: boolean) => this.setAutoplay(on) };
     return {
-      folder: this.rail, notices: this.notices, subtitles: this.subsSettings, ...this.ports.sources(), jump,
-      error: this.errorOverlay.error, onAction: (id) => this.post({ type: 'action', id }), autoplay,
-      timeDisplay: { state: this.timeMode as ReadonlySignal<0 | 1 | 2>, set: (mode: 0 | 1 | 2) => this.setTimeMode(mode) },
+      folder: this.rail,
+      notices: this.notices,
+      subtitles: this.subsSettings,
+      ...this.ports.sources(),
+      jump,
+      error: this.errorOverlay.error,
+      onAction: (id) => this.post({ type: 'action', id }),
+      autoplay,
+      timeDisplay: {
+        state: this.timeMode as ReadonlySignal<0 | 1 | 2>,
+        set: (mode: 0 | 1 | 2) => this.setTimeMode(mode),
+      },
       stepSize: {
-        state: this.stepSize as ReadonlySignal<StepSizeValue | null>, mode: this.stepMode as ReadonlySignal<'frame' | 'jump'>,
-        ctrlJump: this.ctrlJump as ReadonlySignal<NavSize>, set: (size: StepSizeValue) => this.setStepSize(size),
+        state: this.stepSize as ReadonlySignal<StepSizeValue | null>,
+        mode: this.stepMode as ReadonlySignal<'frame' | 'jump'>,
+        ctrlJump: this.ctrlJump as ReadonlySignal<NavSize>,
+        set: (size: StepSizeValue) => this.setStepSize(size),
       },
     };
   }
@@ -394,15 +560,31 @@ export class SveltePageView implements PageViewApi {
     this.disposed = true;
     // The waiting save first: the page's owner disposes its platform after this view.
     const errors: unknown[] = [];
-    try { this.d.platform.state.saveNow(this.snapshotState()); } catch (e) { errors.push(e); }
-    try { this.ports?.dispose(); } catch (e) { errors.push(e); }
-    for (const c of this.cleanups.splice(0).reverse()) { try { c(); } catch (e) { errors.push(e); } }
+    try {
+      this.d.platform.state.saveNow(this.snapshotState());
+    } catch (e) {
+      errors.push(e);
+    }
+    try {
+      this.ports?.dispose();
+    } catch (e) {
+      errors.push(e);
+    }
+    for (const c of this.cleanups.splice(0).reverse()) {
+      try {
+        c();
+      } catch (e) {
+        errors.push(e);
+      }
+    }
     if (errors.length) throw errors[0];
   }
 
   // ---- the view's own work ----
 
-  private tab() { return this.bridge.tab(); }
+  private tab() {
+    return this.bridge.tab();
+  }
 
   private setTimeMode(mode: 0 | 1 | 2): void {
     this.prefs.timeMode = mode;
@@ -433,7 +615,9 @@ export class SveltePageView implements PageViewApi {
   /** The clock tile's box: the picture is laid out in it. */
   private tileSize(): { w: number; h: number } | null {
     // The bridge's first seed asks before the field is assigned.
-    const box = (this.bridge as WorkspaceBridge | undefined) ? this.tileEl(this.bridge.clockOf())?.getBoundingClientRect() : null;
+    const box = (this.bridge as WorkspaceBridge | undefined)
+      ? this.tileEl(this.bridge.clockOf())?.getBoundingClientRect()
+      : null;
     return box && box.width > 0 && box.height > 0 ? { w: box.width, h: box.height } : null;
   }
 
@@ -458,7 +642,9 @@ export class SveltePageView implements PageViewApi {
     const RO = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
     const root = this.d.doc.getElementById('vpe-svelte');
     if (!RO || !root || abort.aborted) return;
-    const ro = new RO(() => { if (this.syncViewport()) this.rendered(); });
+    const ro = new RO(() => {
+      if (this.syncViewport()) this.rendered();
+    });
     ro.observe(root);
     this.cleanups.push(() => ro.disconnect());
   }
@@ -466,8 +652,13 @@ export class SveltePageView implements PageViewApi {
   /** The theater state as body.maxi (player.css, the probes): the page's own mark of it. */
   private mirrorFullscreen(): void {
     const { body } = this.d.doc;
-    const stop = effect(() => { body.classList.toggle('maxi', this.d.session.chrome.value.fullscreen); });
-    this.cleanups.push(() => { stop(); body.classList.remove('maxi'); });
+    const stop = effect(() => {
+      body.classList.toggle('maxi', this.d.session.chrome.value.fullscreen);
+    });
+    this.cleanups.push(() => {
+      stop();
+      body.classList.remove('maxi');
+    });
   }
 
   private mountGoto(): void {
@@ -478,19 +669,37 @@ export class SveltePageView implements PageViewApi {
     boxEl.hidden = true;
     boxEl.style.zIndex = '1000';
     const input = doc.createElement('input');
-    Object.assign(input, { id: 'gotoInput', type: 'text', autocomplete: 'off', spellcheck: false, placeholder: 'Frame, 1:23.4 or 50%' });
+    Object.assign(input, {
+      id: 'gotoInput',
+      type: 'text',
+      autocomplete: 'off',
+      spellcheck: false,
+      placeholder: 'Frame, 1:23.4 or 50%',
+    });
     input.setAttribute('aria-label', 'Go to frame, time or percent');
     boxEl.appendChild(input);
     doc.body.appendChild(boxEl);
     const box = visibility.createGotoBox({
-      doc, win, inputEl: input, boxEl,
-      getClipMeta: () => { const t = this.tab(); const r = this.bridge.fps(); return { fps: r, duration: t.maxFrame / r, frames: t.maxFrame + 1, current: t.frame }; },
-      onSeek: (g: { frame: number } | { time: number }) => this.seek('frame' in g ? g.frame : Math.round(g.time * this.bridge.fps()), { pause: true }),
+      doc,
+      win,
+      inputEl: input,
+      boxEl,
+      getClipMeta: () => {
+        const t = this.tab();
+        const r = this.bridge.fps();
+        return { fps: r, duration: t.maxFrame / r, frames: t.maxFrame + 1, current: t.frame };
+      },
+      onSeek: (g: { frame: number } | { time: number }) =>
+        this.seek('frame' in g ? g.frame : Math.round(g.time * this.bridge.fps()), { pause: true }),
       onToast: (t: string) => this.toast(t),
       formatTime: (sec: number) => formatClock(sec),
     });
     this.goto = box;
-    this.cleanups.push(() => { box.dispose(); this.goto = null; boxEl.remove(); });
+    this.cleanups.push(() => {
+      box.dispose();
+      this.goto = null;
+      boxEl.remove();
+    });
   }
 
   /** A frame in the time display the user chose: the clock, a timecode, or the 1-based frame number. */
@@ -501,10 +710,13 @@ export class SveltePageView implements PageViewApi {
     return mode === 1 ? formatTimecode(frame, r) : formatClock(frame / r, 2);
   }
 
-  private post(m: PageToHost): void { if (!this.disposed) this.d.host.post(m); }
+  private post(m: PageToHost): void {
+    if (!this.disposed) this.d.host.post(m);
+  }
 
   private toast(text: string, ms?: number): void {
-    if (!this.disposed && text) this.d.session.execute({ type: 'showToast', text: String(text), ...(ms ? { ms } : {}) });
+    if (!this.disposed && text)
+      this.d.session.execute({ type: 'showToast', text: String(text), ...(ms ? { ms } : {}) });
   }
 
   /** A page engine member EngineAdapter does not declare (the page's own additions), called unbound. */
@@ -522,28 +734,43 @@ export class SveltePageView implements PageViewApi {
     return this.d.ui.basicFacts(c, t.maxFrame, t.tiles.length, (f) => String(f)) as unknown as MediaFacts;
   }
 
-  private refreshPorts(): void { if (!this.disposed) this.ports?.refresh(); }
+  private refreshPorts(): void {
+    if (!this.disposed) this.ports?.refresh();
+  }
 
-  private renderSubs(): void { if (!this.disposed) this.subsView.render(); }
+  private renderSubs(): void {
+    if (!this.disposed) this.subsView.render();
+  }
 
   private playbackPrefs(): SharedPlaybackPrefs {
     const T = this.d.session.transport.peek();
     return {
-      volume: T.volume, rate: T.rate, muted: T.muted, timeMode: this.prefs.timeMode as 0 | 1 | 2,
-      stepSize: this.prefs.stepSize, subSize: this.prefs.subSize, subBg: this.prefs.subBg as 'outline' | 'box',
+      volume: T.volume,
+      rate: T.rate,
+      muted: T.muted,
+      timeMode: this.prefs.timeMode as 0 | 1 | 2,
+      stepSize: this.prefs.stepSize,
+      subSize: this.prefs.subSize,
+      subBg: this.prefs.subBg as 'outline' | 'box',
     };
   }
 
   private snapshotState(): SavedPage {
     const t = this.tab();
     return {
-      ...this.d.platform.state.load(), ...this.playbackPrefs(), clipId: this.bridge.clockOf(t) ?? null, time: t.frame / this.bridge.fps(),
-      dismissals: this.notices.getDismissals(), subs: this.subs.saved(), onEnd: this.d.session.transport.peek().onEnd,
+      ...this.d.platform.state.load(),
+      ...this.playbackPrefs(),
+      clipId: this.bridge.clockOf(t) ?? null,
+      time: t.frame / this.bridge.fps(),
+      dismissals: this.notices.getDismissals(),
+      subs: this.subs.saved(),
+      onEnd: this.d.session.transport.peek().onEnd,
     };
   }
 
-  private persist(): void { if (!this.disposed) this.d.platform.state.saveSoon(this.snapshotState()); }
-
+  private persist(): void {
+    if (!this.disposed) this.d.platform.state.saveSoon(this.snapshotState());
+  }
 
   /** Every landing: the page's per-change work, the ports, prefs and the save. */
   private rendered(): void {
@@ -600,11 +827,24 @@ export class SveltePageView implements PageViewApi {
     this.insp.refresh({ clipChanged: true });
     const folder = this.d.platform.folder;
     if (!folder) return;
-    const c = (this.d.engine.getClip(id) || {}) as { fps?: number; frames?: number; width?: number; height?: number; codec?: string };
+    const c = (this.d.engine.getClip(id) || {}) as {
+      fps?: number;
+      frames?: number;
+      width?: number;
+      height?: number;
+      codec?: string;
+    };
     const r = Number(c.fps) || this.bridge.fps();
-    folder.clipReady(this.rail ? {
-      duration: (Number(c.frames) || t.maxFrame + 1) / r, width: Number(c.width) || 0, height: Number(c.height) || 0, codec: c.codec || '',
-    } : undefined);
+    folder.clipReady(
+      this.rail
+        ? {
+            duration: (Number(c.frames) || t.maxFrame + 1) / r,
+            width: Number(c.width) || 0,
+            height: Number(c.height) || 0,
+            codec: c.codec || '',
+          }
+        : undefined,
+    );
   }
 
   private showStopped(f: number): void {
@@ -612,22 +852,37 @@ export class SveltePageView implements PageViewApi {
     const m = Math.floor(sec / 60);
     const at = `${m}:${String(Math.floor(sec - m * 60)).padStart(2, '0')}`;
     this.notices.show({
-      kind: 'error', key: 'decodeStopped',
+      kind: 'error',
+      key: 'decodeStopped',
       text: `Playback stopped at ${at}: the video could not be played past this point. The file may be damaged or incomplete.`,
-      action: { label: 'Retry', run: () => this.bridge.run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' }), close: true,
-        title: `Try again to play from ${at}` },
+      action: {
+        label: 'Retry',
+        run: () => this.bridge.run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' }),
+        close: true,
+        title: `Try again to play from ${at}`,
+      },
     });
   }
 
   private confirmFullscreen(pending: boolean): void {
-    if (!pending) { this.notices.hide('fullscreen'); return; }
+    if (!pending) {
+      this.notices.hide('fullscreen');
+      return;
+    }
     const answer = (value: 'remember' | 'once' | 'cancel') => this.post({ type: 'fullscreenAnswer', answer: value });
     this.notices.show({
-      kind: 'fullscreen', key: 'fullscreen',
-      text: 'Theater hides tabs and the status bar in all VS Code windows. '
-        + "It closes this window's side bars and panel and adds a temporary entry to your settings.json. "
-        + 'Press F or Esc to exit fullscreen in all windows.',
-      action: { label: 'Enter fullscreen', run: () => answer('remember'), close: true, title: 'Enter fullscreen and remember this choice' },
+      kind: 'fullscreen',
+      key: 'fullscreen',
+      text:
+        'Theater hides tabs and the status bar in all VS Code windows. ' +
+        "It closes this window's side bars and panel and adds a temporary entry to your settings.json. " +
+        'Press F or Esc to exit fullscreen in all windows.',
+      action: {
+        label: 'Enter fullscreen',
+        run: () => answer('remember'),
+        close: true,
+        title: 'Enter fullscreen and remember this choice',
+      },
       settings: { label: 'Once', run: () => answer('once'), close: true, title: 'Enter fullscreen this time' },
       onClose: () => answer('cancel'),
     });
@@ -654,20 +909,30 @@ export class SveltePageView implements PageViewApi {
     switch (e.type) {
       case 'sharedPrefs': {
         const p = e.prefs;
-        if (p.timeMode !== undefined) { this.prefs.timeMode = p.timeMode; this.timeMode.value = p.timeMode; }
-        if (p.stepSize !== undefined) { this.prefs.stepSize = p.stepSize; this.stepSize.value = stepSizeOf(p.stepSize); }
+        if (p.timeMode !== undefined) {
+          this.prefs.timeMode = p.timeMode;
+          this.timeMode.value = p.timeMode;
+        }
+        if (p.stepSize !== undefined) {
+          this.prefs.stepSize = p.stepSize;
+          this.stepSize.value = stepSizeOf(p.stepSize);
+        }
         if (p.subSize !== undefined) this.prefs.subSize = p.subSize;
         if (p.subBg !== undefined) this.prefs.subBg = p.subBg;
         const prefs: { volume?: number; rate?: number } = {};
         if (p.volume !== undefined) prefs.volume = p.volume;
         if (p.rate !== undefined) prefs.rate = this.d.ui.clampRate(p.rate);
         this.bridge.inSession(() => this.d.session.handleHostEvent({ type: 'prefs', prefs }), { kind: 'prefs' });
-        if (p.subSize !== undefined || p.subBg !== undefined) this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
+        if (p.subSize !== undefined || p.subBg !== undefined)
+          this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
         return;
       }
       case 'livePrefs': {
         const p = e.prefs;
-        if (typeof p.autoplay === 'boolean') { this.prefs.autoplay = p.autoplay; this.autoplay.value = p.autoplay; }
+        if (typeof p.autoplay === 'boolean') {
+          this.prefs.autoplay = p.autoplay;
+          this.autoplay.value = p.autoplay;
+        }
         this.applyJumps(p.jump);
         if (p.stepButtons !== undefined) this.stepMode.value = p.stepButtons;
         if (p.transcode) this.prefs.transcodeMode = p.transcode;
@@ -676,16 +941,40 @@ export class SveltePageView implements PageViewApi {
         this.refreshPorts();
         return;
       }
-      case 'folderHandoff': this.adoptFolder(e.carry, e.fromAutoNext); return;
-      case 'pauseForTest':
-        if (this.tab().playing) { this.setPlaying(false); this.toast('Paused while ffmpeg is tested', 3000); }
+      case 'folderHandoff':
+        this.adoptFolder(e.carry, e.fromAutoNext);
         return;
-      case 'visibility': this.vis?.setVisible(e.visible, e.active); return;
-      case 'fullscreenConfirm': this.confirmFullscreen(e.pending); return;
-      case 'noticeDismissed': this.notices.markDismissed(e.kind); this.notices.hide(e.kind); this.persist(); return;
-      case 'openError': this.parts.overlay?.showError({ message: e.message, hint: e.hint, action: e.action }); return;
-      case 'subtitleFiles': this.subs.addFiles(e); return;
-      case 'openStatus': case 'abQuery': case 'exportGrab': case 'frameCache': case 'goto': case 'hidden': case 'pageHide': return;
+      case 'pauseForTest':
+        if (this.tab().playing) {
+          this.setPlaying(false);
+          this.toast('Paused while ffmpeg is tested', 3000);
+        }
+        return;
+      case 'visibility':
+        this.vis?.setVisible(e.visible, e.active);
+        return;
+      case 'fullscreenConfirm':
+        this.confirmFullscreen(e.pending);
+        return;
+      case 'noticeDismissed':
+        this.notices.markDismissed(e.kind);
+        this.notices.hide(e.kind);
+        this.persist();
+        return;
+      case 'openError':
+        this.parts.overlay?.showError({ message: e.message, hint: e.hint, action: e.action });
+        return;
+      case 'subtitleFiles':
+        this.subs.addFiles(e);
+        return;
+      case 'openStatus':
+      case 'abQuery':
+      case 'exportGrab':
+      case 'frameCache':
+      case 'goto':
+      case 'hidden':
+      case 'pageHide':
+        return;
     }
   }
 
@@ -708,7 +997,10 @@ export class SveltePageView implements PageViewApi {
   /** Waits for the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
   private showFrame(id: string, k: number, opts?: { readonly signal?: AbortSignal }): number | Promise<number | null> {
     const { engine } = this.d;
-    if (typeof engine.showFrame !== 'function') { this.seek(k, { pause: true }); return this.d.shownFrame(id); }
+    if (typeof engine.showFrame !== 'function') {
+      this.seek(k, { pause: true });
+      return this.d.shownFrame(id);
+    }
     this.setPlaying(false);
     const signal = opts?.signal;
     return Promise.resolve(engine.showFrame(id, k, signal ? { signal } : undefined)).then((f) => {
@@ -718,17 +1010,23 @@ export class SveltePageView implements PageViewApi {
         const off = WorkspaceModel.getOffset(t, id);
         const r = this.bridge.clipFps(id);
         const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
-        this.bridge.inSession(() => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }));
+        this.bridge.inSession(() =>
+          this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
+        );
       }
       return f;
     });
   }
 
   private readonly actions = {
-    playPause: (): void => { this.vis?.forgetResume(); this.bridge.run([{ type: 'togglePlay' }]); },
+    playPause: (): void => {
+      this.vis?.forgetResume();
+      this.bridge.run([{ type: 'togglePlay' }]);
+    },
     skip: (sec: number): void => this.seek(this.tab().frame + Math.round(sec * this.bridge.fps())),
     seek: (f: number): void => this.seek(f),
-    jump: (o: { dir: number; shift?: boolean }): void => this.jumpBy(o.shift ? this.jumps.shift : this.jumps.arrow, o.dir),
+    jump: (o: { dir: number; shift?: boolean }): void =>
+      this.jumpBy(o.shift ? this.jumps.shift : this.jumps.arrow, o.dir),
     prevFrame: (): void => this.bridge.run([{ type: 'step', frames: -1 }]),
     nextFrame: (): void => this.bridge.run([{ type: 'step', frames: 1 }]),
     home: (): void => this.seek(0),
@@ -744,7 +1042,10 @@ export class SveltePageView implements PageViewApi {
     },
     volumeStep: (dv: number): void => {
       const v = Math.max(0, Math.min(1, this.d.session.transport.peek().volume + dv));
-      this.bridge.run([{ type: 'setVolume', volume: v }, ...(v === 0 ? [{ type: 'setMuted', muted: true } as const] : [])]);
+      this.bridge.run([
+        { type: 'setVolume', volume: v },
+        ...(v === 0 ? [{ type: 'setMuted', muted: true } as const] : []),
+      ]);
       this.toast(`Volume ${Math.round(v * 100)}%`);
     },
     mute: (): void => this.bridge.run([{ type: 'toggleMute' }]),
@@ -756,15 +1057,23 @@ export class SveltePageView implements PageViewApi {
       if (this.d.ab.isSet()) this.bridge.run([{ type: 'clearAb' }]);
       else this.toast(AB_CLEARED_TOAST);
     },
-    copyTime: (): void => { this.frames.copyTimestamp(); },
-    copyLink: (): void => { this.frames.copyLink(); },
+    copyTime: (): void => {
+      this.frames.copyTimestamp();
+    },
+    copyLink: (): void => {
+      this.frames.copyLink();
+    },
     copyFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) { this.frames.copyFrame().catch((e: unknown) => this.post({ type: 'log', msg: `copy frame: ${String(e)}` })); return; }
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) {
+        this.frames.copyFrame().catch((e: unknown) => this.post({ type: 'log', msg: `copy frame: ${String(e)}` }));
+        return;
+      }
       this.d.platform.files.copyShownFrame();
       this.toast(this.tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
     },
     saveFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) this.frames.saveFrame().catch((e: unknown) => this.post({ type: 'log', msg: `save frame: ${String(e)}` }));
+      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1)
+        this.frames.saveFrame().catch((e: unknown) => this.post({ type: 'log', msg: `save frame: ${String(e)}` }));
       else this.d.platform.files.saveShownFrame();
     },
     copyTileTime: (id: string): void => {
@@ -782,7 +1091,10 @@ export class SveltePageView implements PageViewApi {
       this.subsView.toggleCaptions();
       return true;
     },
-    scopes: (): boolean => { this.insp.cycleScopes(); return true; },
+    scopes: (): boolean => {
+      this.insp.cycleScopes();
+      return true;
+    },
     swap: (): boolean => {
       if (this.tab().tiles.length !== 2) return false;
       this.bridge.run([{ type: 'swapSides' }]);
@@ -795,14 +1107,32 @@ export class SveltePageView implements PageViewApi {
     /** Esc closes the innermost open thing; false when nothing is open, so the key goes to VS Code. */
     escape: (): boolean => {
       const t = this.tab();
-      if (this.goto?.isOpen()) { this.goto.close(); return true; }
-      if (this.d.session.chrome.peek().overlay) { this.d.session.execute({ type: 'closeOverlay' }); return true; }
-      if (t.removeConfirmId) { this.bridge.run([{ type: 'setRemoveConfirm', clipId: null }]); return true; }
+      if (this.goto?.isOpen()) {
+        this.goto.close();
+        return true;
+      }
+      if (this.d.session.chrome.peek().overlay) {
+        this.d.session.execute({ type: 'closeOverlay' });
+        return true;
+      }
+      if (t.removeConfirmId) {
+        this.bridge.run([{ type: 'setRemoveConfirm', clipId: null }]);
+        return true;
+      }
       if (this.notices.closeByUser()) return true;
       if (this.insp.handleEscape()) return true;
-      if (t.syncMode && t.tiles.length >= 2) { this.bridge.run([{ type: 'toggleSyncMode' }]); return true; }
-      if (t.layout === 'spotlight' && t.spotlightId) { this.bridge.run([{ type: 'toggleEnlarge', clipId: t.spotlightId }]); return true; }
-      if (t.capture) { this.bridge.run([{ type: 'toggleCapture' }]); return true; }
+      if (t.syncMode && t.tiles.length >= 2) {
+        this.bridge.run([{ type: 'toggleSyncMode' }]);
+        return true;
+      }
+      if (t.layout === 'spotlight' && t.spotlightId) {
+        this.bridge.run([{ type: 'toggleEnlarge', clipId: t.spotlightId }]);
+        return true;
+      }
+      if (t.capture) {
+        this.bridge.run([{ type: 'toggleCapture' }]);
+        return true;
+      }
       return false;
     },
   };
@@ -839,12 +1169,21 @@ export class SveltePageView implements PageViewApi {
           // AltGr types { } on many layouts: the inspection controller accepts it.
           if (!e.getModifierState?.('AltGraph')) return false;
         }
-        if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) { this.actions.copyLink(); return true; }
-        if (INSPECT_KEYS.has(e.key) && this.insp.handleKey(e)) { this.refreshPorts(); return true; }
+        if (e.shiftKey && (e.key === 'C' || e.key === 'c') && !e.ctrlKey && !e.altKey) {
+          this.actions.copyLink();
+          return true;
+        }
+        if (INSPECT_KEYS.has(e.key) && this.insp.handleKey(e)) {
+          this.refreshPorts();
+          return true;
+        }
         return this.subsView.handleKey(e);
       },
       dispatch: (shortcut: DesktopShortcut, event: KeyboardEvent) => {
-        if (shortcut.action === 'ctrlJump') { this.jumpBy(this.jumps.ctrl, shortcut.arg); return true; }
+        if (shortcut.action === 'ctrlJump') {
+          this.jumpBy(this.jumps.ctrl, shortcut.arg);
+          return true;
+        }
         if (shortcut.action === 'gotoBox') {
           if (!this.goto) return false;
           this.goto.open();
@@ -866,28 +1205,63 @@ export class SveltePageView implements PageViewApi {
   /** A gesture may start sound the webview blocked; a file dropped on the page opens beside the clip. */
   private bindGestures(signal: AbortSignal): void {
     const { doc } = this.d;
-    const unlock = (): void => { if (!this.disposed) this.d.session.execute({ type: 'unlockAudio' }); };
-    const on = <K extends keyof DocumentEventMap>(type: K, fn: (e: DocumentEventMap[K]) => void, capture = false): void => {
+    const unlock = (): void => {
+      if (!this.disposed) this.d.session.execute({ type: 'unlockAudio' });
+    };
+    const on = <K extends keyof DocumentEventMap>(
+      type: K,
+      fn: (e: DocumentEventMap[K]) => void,
+      capture = false,
+    ): void => {
       doc.addEventListener(type, fn, { capture, signal });
     };
-    on('pointerdown', (e) => { if (e.pointerType === 'mouse') unlock(); }, true);
-    on('pointerup', (e) => { if (e.pointerType !== 'mouse') unlock(); }, true);
+    on(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'mouse') unlock();
+      },
+      true,
+    );
+    on(
+      'pointerup',
+      (e) => {
+        if (e.pointerType !== 'mouse') unlock();
+      },
+      true,
+    );
     on('keydown', unlock, true);
-    on('pointermove', (e) => {
-      const id = (e.target as Element | null)?.closest?.('[data-tile]')?.getAttribute('data-tile');
-      this.hoveredTile = id || null;
-    }, true);
-    doc.documentElement.addEventListener('pointerleave', () => { this.hoveredTile = null; }, { signal });
-    const fileOnly = (): boolean => this.tab().tiles.every((id) => {
-      const c = (this.d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string };
-      return (c.sourceKind || c.kind || 'file') === 'file';
-    });
+    on(
+      'pointermove',
+      (e) => {
+        const id = (e.target as Element | null)?.closest?.('[data-tile]')?.getAttribute('data-tile');
+        this.hoveredTile = id || null;
+      },
+      true,
+    );
+    doc.documentElement.addEventListener(
+      'pointerleave',
+      () => {
+        this.hoveredTile = null;
+      },
+      { signal },
+    );
+    const fileOnly = (): boolean =>
+      this.tab().tiles.every((id) => {
+        const c = (this.d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string };
+        return (c.sourceKind || c.kind || 'file') === 'file';
+      });
     const hasUris = (dt: DataTransfer | null): boolean => {
       if (!fileOnly() || !dt || !dt.types) return false;
       const types = Array.from(dt.types);
-      return types.includes('text/uri-list') || types.includes('application/vnd.code.uri-list') || types.includes('resourceurls');
+      return (
+        types.includes('text/uri-list') ||
+        types.includes('application/vnd.code.uri-list') ||
+        types.includes('resourceurls')
+      );
     };
-    const allow = (e: DragEvent): void => { if (hasUris(e.dataTransfer)) e.preventDefault(); };
+    const allow = (e: DragEvent): void => {
+      if (hasUris(e.dataTransfer)) e.preventDefault();
+    };
     on('dragenter', allow);
     on('dragover', allow);
     on('drop', (e) => {
@@ -904,7 +1278,9 @@ export class SveltePageView implements PageViewApi {
         try {
           const arr: unknown = JSON.parse(dt.getData('resourceurls') || '[]');
           if (Array.isArray(arr)) for (const u of arr) if (typeof u === 'string' && u && !out.includes(u)) out.push(u);
-        } catch { return; }
+        } catch {
+          return;
+        }
       }
       if (!out.length) return;
       e.preventDefault();

@@ -3,7 +3,9 @@ import type { StepSizeValue } from './host';
 
 /** What the bar's step badge shows: its own choice, else the Ctrl+arrow size when `stepButtons` is `jump`, else one frame. */
 export function resolveStepSize(
-  state: StepSizeValue | null, mode: 'frame' | 'jump', ctrlJump: 'frame' | number,
+  state: StepSizeValue | null,
+  mode: 'frame' | 'jump',
+  ctrlJump: 'frame' | number,
 ): StepSizeValue {
   return state ?? (mode === 'jump' ? ctrlJump : 'frame');
 }

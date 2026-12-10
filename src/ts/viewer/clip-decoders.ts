@@ -5,7 +5,15 @@ import { sourceKindOf } from '../unified-session';
 import { clipIdOf, fileKey, isFileClip } from './clip-prepare';
 import { resizeDecoders, streamOutput, type SizingState } from './decoder-sizing';
 import { isLargeGrid, nativeHeightFor, nativeQueuePerTile } from './native-budget';
-import type { ClipDecision, DecoderEntry, DecoderFactory, DecoderKind, FileClip, ViewerClip, ViewerDecoder } from './ports';
+import type {
+  ClipDecision,
+  DecoderEntry,
+  DecoderFactory,
+  DecoderKind,
+  FileClip,
+  ViewerClip,
+  ViewerDecoder,
+} from './ports';
 import type { ViewerCore } from './viewer-core';
 import { messageOf } from '../activation/errors';
 
@@ -14,7 +22,10 @@ const FULL = 16384;
 type NativeDecision = ClipDecision & { readonly tools: NonNullable<ClipDecision['tools']> };
 
 /** The page's decoder request inside its envelope ({ type: 'nd', m }). */
-interface PageRequest { readonly type?: unknown; readonly t?: unknown }
+interface PageRequest {
+  readonly type?: unknown;
+  readonly t?: unknown;
+}
 
 const forPage = (msg: DecoderReply): NativeReply => msg as NativeReply;
 
@@ -27,17 +38,34 @@ export class ClipDecoders implements SizingState {
   readonly lazyShrink = new Set<string>();
   private reloads = 0;
 
-  constructor(private readonly core: ViewerCore, private readonly factory: DecoderFactory) {}
+  constructor(
+    private readonly core: ViewerCore,
+    private readonly factory: DecoderFactory,
+  ) {}
 
   /** A fresh id suffix number for a reloaded clip (the page treats it as a new video). */
-  nextReload(): number { return ++this.reloads; }
+  nextReload(): number {
+    return ++this.reloads;
+  }
 
-  entry(id: string): DecoderEntry | undefined { return this.running.get(id); }
-  entries(): IterableIterator<DecoderEntry> { return this.running.values(); }
-  ids(): string[] { return [...this.running.keys()]; }
-  decoderOf(id: string): ViewerDecoder | null { return this.running.get(id)?.decoder || null; }
-  kindOf(id: string): DecoderKind | null { return this.running.get(id)?.kind || null; }
-  decoders(): ViewerDecoder[] { return [...this.running.values()].map((e) => e.decoder); }
+  entry(id: string): DecoderEntry | undefined {
+    return this.running.get(id);
+  }
+  entries(): IterableIterator<DecoderEntry> {
+    return this.running.values();
+  }
+  ids(): string[] {
+    return [...this.running.keys()];
+  }
+  decoderOf(id: string): ViewerDecoder | null {
+    return this.running.get(id)?.decoder || null;
+  }
+  kindOf(id: string): DecoderKind | null {
+    return this.running.get(id)?.kind || null;
+  }
+  decoders(): ViewerDecoder[] {
+    return [...this.running.values()].map((e) => e.decoder);
+  }
 
   close(id: string): void {
     const e = this.running.get(id);
@@ -45,7 +73,9 @@ export class ClipDecoders implements SizingState {
     if (e) e.decoder.dispose();
   }
 
-  closeAll(): void { for (const id of this.ids()) this.close(id); }
+  closeAll(): void {
+    for (const id of this.ids()) this.close(id);
+  }
 
   /** A page decoder request: started on the first one, then handed to the decoder in the protocol its kind speaks. */
   route(c: ViewerClip, envelope: { readonly m?: unknown }): unknown {
@@ -54,12 +84,14 @@ export class ClipDecoders implements SizingState {
     const e = this.running.get(c.id) || this.start(c);
     if (!e) return undefined;
     switch (e.kind) {
-      case 'native': return e.decoder.handle(m as DecoderRequest);
+      case 'native':
+        return e.decoder.handle(m as DecoderRequest);
       case 'stream':
         // The panel can hide after the page was told it is visible.
         if (m.type === 'open' && this.core.panel.visible === false && e.decoder.setHidden) e.decoder.setHidden(true);
         return e.decoder.handle(m as StreamRequest);
-      case 'source': return e.decoder.handle(m);
+      case 'source':
+        return e.decoder.handle(m);
     }
   }
 
@@ -95,19 +127,35 @@ export class ClipDecoders implements SizingState {
     // Before the decoder is registered, as the legacy viewer: nothing else is running for this clip yet.
     const mine = (): boolean => this.running.get(c.id)?.decoder === decoder;
     const native = this.factory.native({
-      tools: d.tools, file: c.fsPath, maxHeight, messageMaxHeight: Math.min(maxHeight, d.messageMaxHeight ?? maxHeight),
-      method: d.method ?? undefined, methodGuessed: !!d.methodGuessed, probed: d.probed ?? null, transport, origin: core.origin,
+      tools: d.tools,
+      file: c.fsPath,
+      maxHeight,
+      messageMaxHeight: Math.min(maxHeight, d.messageMaxHeight ?? maxHeight),
+      method: d.method ?? undefined,
+      methodGuessed: !!d.methodGuessed,
+      probed: d.probed ?? null,
+      transport,
+      origin: core.origin,
       fitView: singleReal && core.fitTiles(),
       view: singleReal && size ? { w: size.actual ? FULL : size.w, h: size.actual ? FULL : size.h } : undefined,
-      maxQueued: nativeQueuePerTile(deps.nativeQueue ? deps.nativeQueue() : 8, n), largeGrid: isLargeGrid(n),
-      post: (msg) => { if (mine()) session.postNativeReply(c.id, forPage(msg)); },
-      postRaw: (msg) => { if (mine()) this.forwardRaw(c.id, msg); },
+      maxQueued: nativeQueuePerTile(deps.nativeQueue ? deps.nativeQueue() : 8, n),
+      largeGrid: isLargeGrid(n),
+      post: (msg) => {
+        if (mine()) session.postNativeReply(c.id, forPage(msg));
+      },
+      postRaw: (msg) => {
+        if (mine()) this.forwardRaw(c.id, msg);
+      },
       log: (msg) => core.clipLog(c, msg),
       onFail: (err, rejectedMedia) => {
         if (core.disposed || !mine()) return;
         core.clipLog(c, `native ffmpeg failed (${messageOf(err)}); built-in decoder from now on`);
         if (deps.nativeFailed) {
-          try { deps.nativeFailed(c, err, !!rejectedMedia); } catch (e) { core.log(`${c.label}: ${messageOf(e)}`); }
+          try {
+            deps.nativeFailed(c, err, !!rejectedMedia);
+          } catch (e) {
+            core.log(`${c.label}: ${messageOf(e)}`);
+          }
         }
         this.toBuiltIn(c.id);
       },
@@ -129,13 +177,15 @@ export class ClipDecoders implements SizingState {
     core.clipLog(c, `live transcode (${d.stream?.encoder || 'stream'})`);
     let stream: ViewerDecoder | undefined;
     const current = (): boolean => !core.disposed && this.running.get(c.id)?.decoder === stream;
-    const own = (d.stream?.maxHeight ?? 0) > 0 ? Number(d.stream?.maxHeight) : (out ? out.height : d.maxHeight);
+    const own = (d.stream?.maxHeight ?? 0) > 0 ? Number(d.stream?.maxHeight) : out ? out.height : d.maxHeight;
     const created = create(c, {
       decision: d,
       maxHeight: multi ? (out ? out.height : d.maxHeight) : own,
       maxKbps: out ? out.kbps : undefined,
       fitView: !multi && core.fitTiles(),
-      resolution: this.resolutions.get(c.id), rotation: c.rotation || 0, hidden: core.panel.visible === false,
+      resolution: this.resolutions.get(c.id),
+      rotation: c.rotation || 0,
+      hidden: core.panel.visible === false,
       warm: !multi,
       post: (msg) => {
         if (!current()) return;
@@ -161,9 +211,15 @@ export class ClipDecoders implements SizingState {
     let decoder: ViewerDecoder | null = null;
     const current = (): boolean => !core.disposed && !!decoder && this.running.get(c.id)?.decoder === decoder;
     decoder = open(c, {
-      hidden: core.panel.visible === false, origin: core.origin, transport: core.transport(),
-      post: (msg) => { if (current()) core.session.postNativeReply(c.id, forPage(msg)); },
-      postRaw: (msg) => { if (current()) this.forwardRaw(c.id, msg); },
+      hidden: core.panel.visible === false,
+      origin: core.origin,
+      transport: core.transport(),
+      post: (msg) => {
+        if (current()) core.session.postNativeReply(c.id, forPage(msg));
+      },
+      postRaw: (msg) => {
+        if (current()) this.forwardRaw(c.id, msg);
+      },
       log: (msg) => core.clipLog(c, msg),
       onFail: (err) => {
         if (!current()) return;
@@ -183,7 +239,11 @@ export class ClipDecoders implements SizingState {
     this.builtIn.add(fileKey(c.uri));
     this.close(c.id);
     const done = !!core.session.reloadClip(c.id, {
-      ...c, id: clipIdOf(c.uri, `b${this.nextReload()}`), native: false, transcode: false, decision: null,
+      ...c,
+      id: clipIdOf(c.uri, `b${this.nextReload()}`),
+      native: false,
+      transcode: false,
+      decision: null,
     });
     if (done && notice) core.toast(notice, 4000);
     return done;
@@ -192,7 +252,8 @@ export class ClipDecoders implements SizingState {
   /** Applies the page's tile sizes; the tiles whose decoder restarts at a new size are told to seek ('resize'). */
   resize(): void {
     if (this.core.disposed) return;
-    for (const id of resizeDecoders(this.core, this)) this.core.postAny({ type: 'resize', clipId: id, key: id, tiles: [id] });
+    for (const id of resizeDecoders(this.core, this))
+      this.core.postAny({ type: 'resize', clipId: id, key: id, tiles: [id] });
   }
 
   /** A hidden panel stops its file decoders until the page seeks again. */

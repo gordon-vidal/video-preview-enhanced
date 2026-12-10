@@ -17,7 +17,10 @@ export class PictureTransformController {
   private sourceOverride: Size | null = null;
   readonly view: ReadonlySignal<PictureView>;
 
-  constructor(initialMode: PictureMode, private readonly source: ReadonlySignal<Size>) {
+  constructor(
+    initialMode: PictureMode,
+    private readonly source: ReadonlySignal<Size>,
+  ) {
     this.transform = signal(fresh(initialMode));
     this.view = computed(() => {
       const t = this.transform.value;
@@ -37,7 +40,10 @@ export class PictureTransformController {
     this.viewport.value = Object.freeze({ w: size.w, h: size.h });
     // Keep the shared center: each tile clamps its own pan at draw time.
     const returningFromOverride = wasOverride && this.sourceOverride === null;
-    if (!returningFromOverride && (prev.w !== size.w || prev.h !== size.h || prevDpr !== this.dpr || this.sourceOverride !== null)) {
+    if (
+      !returningFromOverride &&
+      (prev.w !== size.w || prev.h !== size.h || prevDpr !== this.dpr || this.sourceOverride !== null)
+    ) {
       this.apply(this.clamped(this.transform.peek()));
     }
   }
@@ -59,7 +65,8 @@ export class PictureTransformController {
   }
 
   setView(view: Transform): boolean {
-    if (!MODES.includes(view.mode) || !(view.zoom > 0) || !Number.isFinite(view.cx) || !Number.isFinite(view.cy)) return false;
+    if (!MODES.includes(view.mode) || !(view.zoom > 0) || !Number.isFinite(view.cx) || !Number.isFinite(view.cy))
+      return false;
     return this.apply(this.clamped({ mode: view.mode, zoom: view.zoom, cx: view.cx, cy: view.cy }));
   }
 

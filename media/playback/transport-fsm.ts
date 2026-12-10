@@ -62,13 +62,17 @@ export class TransportFsm {
 
   constructor(readonly onSlowTile: SlowTilePolicy = SLOW_TILE_DEFAULT) {}
 
-  get state(): TransportState { return this.s; }
+  get state(): TransportState {
+    return this.s;
+  }
 
   /**
    * The sound is muted ('mute') while this tile catches up, or while its Compare group plays below real time. Only
    * GroupCadence ends the group's part: a play, a seek or a pause leave it to the next measurement.
    */
-  get soundMuted(): boolean { return this.muted || this.groupSlow; }
+  get soundMuted(): boolean {
+    return this.muted || this.groupSlow;
+  }
 
   dispatch(e: TransportEvent): TransportEffect {
     const was = this.soundMuted;
@@ -85,7 +89,10 @@ export class TransportFsm {
         this.muted = false;
         return fx({ anchor: { t: e.at, why: 'play' } });
       case 'pause':
-        if (this.s !== 'paused') { this.s = 'paused'; this.muted = false; }
+        if (this.s !== 'paused') {
+          this.s = 'paused';
+          this.muted = false;
+        }
         return fx({ stopAudio: true });
       case 'seek':
         this.s = e.playing ? 'playing' : 'paused';
@@ -148,7 +155,11 @@ export const DRY_MS = 500;
  * How much contiguous sound must be queued before a held clock goes on: START_S or RESUME_S, but never more than what
  * is left of the clip, and nothing once the input ended (a short clip or a tail then plays out instead of hanging).
  */
-export function watermark(o: { readonly start: boolean; readonly remainingS: number; readonly endOfInput: boolean }): number {
+export function watermark(o: {
+  readonly start: boolean;
+  readonly remainingS: number;
+  readonly endOfInput: boolean;
+}): number {
   if (o.endOfInput) return 0;
   const need = o.start ? START_S : RESUME_S;
   return Math.max(0, Math.min(need, Number.isFinite(o.remainingS) ? o.remainingS : need));
@@ -157,7 +168,11 @@ export function watermark(o: { readonly start: boolean; readonly remainingS: num
 export type BufferStep = 'hold' | 'go' | 'give-up';
 
 /** A held clock: wait for the watermark, go when it is queued, give up after DRY_MS without new sound. */
-export function bufferStep(o: { readonly queuedS: number; readonly need: number; readonly sinceProgressMs: number }): BufferStep {
+export function bufferStep(o: {
+  readonly queuedS: number;
+  readonly need: number;
+  readonly sinceProgressMs: number;
+}): BufferStep {
   if (o.queuedS >= o.need - 1e-9) return 'go';
   return o.sinceProgressMs > DRY_MS ? 'give-up' : 'hold';
 }

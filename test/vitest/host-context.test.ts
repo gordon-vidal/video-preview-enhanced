@@ -2,8 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { FOUND_KEY, HostContext, MANAGED_KEY, MachineStore } from '../../src/ts/host-context';
 import type { HostFacts, StateStore } from '../../src/ts/host-context';
 
-const facts = (over: Partial<HostFacts> = {}): HostFacts =>
-  ({ remoteName: undefined, platform: 'linux', arch: 'x64', hostname: 'box', ...over });
+const facts = (over: Partial<HostFacts> = {}): HostFacts => ({
+  remoteName: undefined,
+  platform: 'linux',
+  arch: 'x64',
+  hostname: 'box',
+  ...over,
+});
 
 /** globalState as a Map: what update() wrote is what get() reads. */
 class MemoryState implements StateStore {
@@ -71,11 +76,15 @@ describe('HostContext stored keys (byte for byte as earlier versions wrote them)
   });
 
   it('writes the GPU record key as a JSON tuple, with the machine id only when there is one', () => {
-    expect(new HostContext({ remoteName: undefined, platform: 'win32', arch: 'x64', hostname: 'workstation' }).gpuKey.key)
-      .toBe('videoPreviewEnhanced.gpus@["local","win32","workstation"]');
-    expect(new HostContext(facts({ remoteName: 'wsl' })).gpuKey.key).toBe('videoPreviewEnhanced.gpus@["wsl","linux","box"]');
-    expect(new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'alpha' })).gpuKey.key)
-      .not.toBe(new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'beta' })).gpuKey.key);
+    expect(
+      new HostContext({ remoteName: undefined, platform: 'win32', arch: 'x64', hostname: 'workstation' }).gpuKey.key,
+    ).toBe('videoPreviewEnhanced.gpus@["local","win32","workstation"]');
+    expect(new HostContext(facts({ remoteName: 'wsl' })).gpuKey.key).toBe(
+      'videoPreviewEnhanced.gpus@["wsl","linux","box"]',
+    );
+    expect(new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'alpha' })).gpuKey.key).not.toBe(
+      new HostContext(facts({ remoteName: 'ssh-remote', hostname: 'beta' })).gpuKey.key,
+    );
     expect(new HostContext(facts({ remoteName: 'wsl', machineId: 'abc' })).gpuKey).toEqual({
       key: 'videoPreviewEnhanced.gpus@["wsl","linux","box","abc"]',
       legacy: 'videoPreviewEnhanced.gpus@["wsl","linux","box"]',
@@ -87,11 +96,18 @@ describe('HostContext stored keys (byte for byte as earlier versions wrote them)
     expect(new HostContext(facts()).hostKey).toBe('local:box');
     expect(MANAGED_KEY).toBe('videoPreviewEnhanced.managedFfmpeg');
     expect(new HostContext(facts()).managedKey.key).toBe(MANAGED_KEY);
-    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).managedKey.key).toBe('videoPreviewEnhanced.managedFfmpeg@ssh-remote:box');
-    expect(new HostContext(facts({ remoteName: 'wsl' })).managedKey.key).toBe('videoPreviewEnhanced.managedFfmpeg@wsl:box');
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).managedKey.key).toBe(
+      'videoPreviewEnhanced.managedFfmpeg@ssh-remote:box',
+    );
+    expect(new HostContext(facts({ remoteName: 'wsl' })).managedKey.key).toBe(
+      'videoPreviewEnhanced.managedFfmpeg@wsl:box',
+    );
     expect(new HostContext(facts()).foundKey.key).toBe(FOUND_KEY);
     expect(new HostContext(facts({ remoteName: 'ssh-remote' })).foundKey.key).toBe(`${FOUND_KEY}@ssh-remote:box`);
-    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).stateKey('x.y')).toEqual({ key: 'x.y@ssh-remote:box', legacy: 'x.y@ssh-remote:box' });
+    expect(new HostContext(facts({ remoteName: 'ssh-remote' })).stateKey('x.y')).toEqual({
+      key: 'x.y@ssh-remote:box',
+      legacy: 'x.y@ssh-remote:box',
+    });
   });
 
   it('adds the machine id after the hostname on remotes, keeps the hostname key as legacy and ignores it on this computer', () => {
@@ -99,7 +115,12 @@ describe('HostContext stored keys (byte for byte as earlier versions wrote them)
     expect([wsl.hostKey, wsl.legacyHostKey, wsl.machineTag]).toEqual(['wsl:box#abc', 'wsl:box', 'box#abc']);
     expect(wsl.foundKey).toEqual({ key: `${FOUND_KEY}@wsl:box#abc`, legacy: `${FOUND_KEY}@wsl:box` });
     const here = new HostContext(facts({ machineId: 'abc' }));
-    expect([here.machineId, here.hostKey, here.machineTag, here.managedKey.key]).toEqual([undefined, 'local:box', 'box', MANAGED_KEY]);
+    expect([here.machineId, here.hostKey, here.machineTag, here.managedKey.key]).toEqual([
+      undefined,
+      'local:box',
+      'box',
+      MANAGED_KEY,
+    ]);
     expect(here.describes(facts({ machineId: 'def' }))).toBe(true);
   });
 
@@ -115,7 +136,9 @@ describe('HostContext stored keys (byte for byte as earlier versions wrote them)
     expect(host.describes(facts({ remoteName: 'ssh-remote', policyRemoteName: 'ssh-remote' }))).toBe(true);
     expect(host.describes(facts({ remoteName: 'wsl' }))).toBe(false);
     expect(host.describes(facts({ remoteName: 'ssh-remote', hostname: 'other' }))).toBe(false);
-    expect(() => { (host as { hostname: string }).hostname = 'x'; }).toThrow(TypeError);
+    expect(() => {
+      (host as { hostname: string }).hostname = 'x';
+    }).toThrow(TypeError);
   });
 });
 

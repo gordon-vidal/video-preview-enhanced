@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AGENT_SNIPPET, GUIDE_KEY, SKILL_COMMAND, WALKTHROUGH_ID, doneKey, isShown, nextStep, shouldOpenGuide,
+  AGENT_SNIPPET,
+  GUIDE_KEY,
+  SKILL_COMMAND,
+  WALKTHROUGH_ID,
+  doneKey,
+  isShown,
+  nextStep,
+  shouldOpenGuide,
 } from '../../src/ts/walkthrough';
 import type { WalkthroughStep } from '../../src/ts/walkthrough';
 
@@ -68,12 +75,12 @@ describe('isShown', () => {
   });
 
   it('tolerates spaces around the terms', () => {
-    expect(isShown('  !remoteName  ||  remoteName == \'wsl\' ', 'wsl')).toBe(true);
+    expect(isShown("  !remoteName  ||  remoteName == 'wsl' ", 'wsl')).toBe(true);
   });
 
   it('throws on a clause shape the walkthrough does not use, so a new one fails a test', () => {
     expect(() => isShown('isWindows', undefined)).toThrow('walkthrough: unsupported when-clause term "isWindows"');
-    expect(() => isShown("remoteName =~ /wsl/", undefined)).toThrow(/unsupported when-clause term/);
+    expect(() => isShown('remoteName =~ /wsl/', undefined)).toThrow(/unsupported when-clause term/);
     expect(() => isShown('!remoteName && config.x', undefined)).toThrow(/unsupported when-clause term "config.x"/);
   });
 

@@ -25,12 +25,17 @@ export interface FolderMetaPatch extends FolderMeta {
 /** The host's listing and its updates; `gen` names the listing a later message belongs to. */
 export type FolderRailEvent =
   | {
-    readonly type: 'list'; readonly gen: number; readonly crumb: string; readonly entries: readonly FolderEntry[];
-    readonly current: string | null; readonly error: string | null;
-    /** The folder just left: the cursor goes to its row. */
-    readonly from: string | null;
-    readonly members: readonly string[]; readonly count: number;
-  }
+      readonly type: 'list';
+      readonly gen: number;
+      readonly crumb: string;
+      readonly entries: readonly FolderEntry[];
+      readonly current: string | null;
+      readonly error: string | null;
+      /** The folder just left: the cursor goes to its row. */
+      readonly from: string | null;
+      readonly members: readonly string[];
+      readonly count: number;
+    }
   | { readonly type: 'meta'; readonly gen: number; readonly patches: readonly FolderMetaPatch[] }
   | { readonly type: 'pos'; readonly index: number; readonly count: number }
   | { readonly type: 'members'; readonly gen: number; readonly ids: readonly string[]; readonly count: number }
@@ -80,18 +85,30 @@ function eventOf(m: RailMessage): FolderRailEvent | null {
   switch (m.op ?? '') {
     case 'list':
       return {
-        type: 'list', gen, crumb: m.crumb ?? '', entries: entriesOf(m), current: orNull(m.current),
-        error: orNull(m.error), from: orNull(m.from), members: m.members ?? [], count: countOf(m.count),
+        type: 'list',
+        gen,
+        crumb: m.crumb ?? '',
+        entries: entriesOf(m),
+        current: orNull(m.current),
+        error: orNull(m.error),
+        from: orNull(m.from),
+        members: m.members ?? [],
+        count: countOf(m.count),
       };
-    case 'meta': return m.patches ? { type: 'meta', gen, patches: m.patches } : null;
+    case 'meta':
+      return m.patches ? { type: 'meta', gen, patches: m.patches } : null;
     case 'pos': {
       const at = numOf(m.index);
       return { type: 'pos', index: Number.isNaN(at) ? -1 : at, count: countOf(m.count) };
     }
-    case 'members': return m.ids ? { type: 'members', gen, ids: m.ids, count: countOf(m.count) } : null;
-    case 'layout': return { type: 'layout', layout: m.layout === 'overlay' ? 'overlay' : 'dock' };
-    case 'show': return { type: 'show', open: m.open === true };
-    default: return null;
+    case 'members':
+      return m.ids ? { type: 'members', gen, ids: m.ids, count: countOf(m.count) } : null;
+    case 'layout':
+      return { type: 'layout', layout: m.layout === 'overlay' ? 'overlay' : 'dock' };
+    case 'show':
+      return { type: 'show', open: m.open === true };
+    default:
+      return null;
   }
 }
 
@@ -102,20 +119,42 @@ export const folderRailEventOf: (message: unknown) => FolderRailEvent | null = d
 export class FolderRailWire implements IFolderRailPort {
   constructor(private readonly post: (message: Outbound) => void) {}
 
-  opened(): void { this.rail({ op: 'open' }); }
-  closed(): void { this.rail({ op: 'close' }); }
-  prefs(p: FolderRailPrefs): void { this.rail({ op: 'prefs', width: p.width, column: p.column, playable: p.playable }); }
-  browse(gen: number, id: string): void { this.rail({ op: 'browse', gen, id }); }
-  activate(gen: number, id: string, carry: FolderRailCarry): void { this.rail({ op: 'activate', gen, id, rail: { ...carry } }); }
-  compare(gen: number, id: string, seconds: number): void { this.rail({ op: 'compare', gen, id, t: seconds }); }
-  compareFolder(gen: number, id: string): void { this.rail({ op: 'compareFolder', gen, id }); }
-  hover(gen: number, id: string | null): void { this.rail({ op: 'hover', gen, id }); }
-  visible(gen: number, ids: readonly string[]): void { this.rail({ op: 'visible', gen, ids: [...ids] }); }
-  filter(text: string): void { this.rail({ op: 'filter', filter: text }); }
+  opened(): void {
+    this.rail({ op: 'open' });
+  }
+  closed(): void {
+    this.rail({ op: 'close' });
+  }
+  prefs(p: FolderRailPrefs): void {
+    this.rail({ op: 'prefs', width: p.width, column: p.column, playable: p.playable });
+  }
+  browse(gen: number, id: string): void {
+    this.rail({ op: 'browse', gen, id });
+  }
+  activate(gen: number, id: string, carry: FolderRailCarry): void {
+    this.rail({ op: 'activate', gen, id, rail: { ...carry } });
+  }
+  compare(gen: number, id: string, seconds: number): void {
+    this.rail({ op: 'compare', gen, id, t: seconds });
+  }
+  compareFolder(gen: number, id: string): void {
+    this.rail({ op: 'compareFolder', gen, id });
+  }
+  hover(gen: number, id: string | null): void {
+    this.rail({ op: 'hover', gen, id });
+  }
+  visible(gen: number, ids: readonly string[]): void {
+    this.rail({ op: 'visible', gen, ids: [...ids] });
+  }
+  filter(text: string): void {
+    this.rail({ op: 'filter', filter: text });
+  }
 
   neighbour(direction: FolderDirection, auto: boolean, carry: FolderRailCarry): void {
     this.post({ type: 'neighbour', d: direction, ...(auto ? { auto: true } : {}), rail: { ...carry } });
   }
 
-  private rail(fields: Rec): void { this.post({ type: 'rail', ...fields }); }
+  private rail(fields: Rec): void {
+    this.post({ type: 'rail', ...fields });
+  }
 }

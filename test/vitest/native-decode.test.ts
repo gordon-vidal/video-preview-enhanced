@@ -2,7 +2,13 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DecoderReply, DecoderTools, NativeDecoderOptions, ProbeResult, ProbedVideo } from '../../src/ts/decode/contracts';
+import type {
+  DecoderReply,
+  DecoderTools,
+  NativeDecoderOptions,
+  ProbeResult,
+  ProbedVideo,
+} from '../../src/ts/decode/contracts';
 import { AUDIO_RATE, takeAudio } from '../../src/ts/decode/native/audio-pump';
 import { FrameAssembler, STAMP_SILENCE_MS, STAMP_SKEW, pairStamps } from '../../src/ts/decode/native/frame-assembler';
 import type { FrameEntry, StampRun } from '../../src/ts/decode/native/frame-assembler';
@@ -20,7 +26,15 @@ const SEED = 0x5eed;
 const prop = <T extends unknown[]>(property: fc.IProperty<T>, numRuns = 150): void =>
   fc.assert(property, { seed: SEED, numRuns });
 
-const video = (o: Partial<ProbedVideo> = {}): ProbedVideo => ({ index: 0, codec: 'h264', width: 320, height: 240, pixFmt: 'yuv420p', fps: 30, ...o });
+const video = (o: Partial<ProbedVideo> = {}): ProbedVideo => ({
+  index: 0,
+  codec: 'h264',
+  width: 320,
+  height: 240,
+  pixFmt: 'yuv420p',
+  fps: 30,
+  ...o,
+});
 
 describe('native-size', () => {
   it('reads a view only within 16..32768 px', () => {
@@ -34,7 +48,17 @@ describe('native-size', () => {
   it('takes a probed stream only with its index, codec and picture size known', () => {
     const v = { index: 0, codec_type: 'video', codec_name: 'h264', height: 240 };
     const a = { index: 1, codec_type: 'audio' };
-    const whole = decodableProbe(parseProbe({ streams: [{ ...v, width: 320 }, { ...a, codec_name: 'aac' }] }, false));
+    const whole = decodableProbe(
+      parseProbe(
+        {
+          streams: [
+            { ...v, width: 320 },
+            { ...a, codec_name: 'aac' },
+          ],
+        },
+        false,
+      ),
+    );
     expect([whole.video?.width, whole.video?.height, whole.audio?.index]).toEqual([320, 240, 1]);
     const sizeless = decodableProbe(parseProbe({ streams: [v, a] }, false));
     expect([sizeless.video, sizeless.audio, sizeless.counts]).toEqual([null, null, { audio: 1, sub: 0 }]);
@@ -56,28 +80,52 @@ describe('native-size', () => {
   });
 
   it('sizes frames even, within the source and every cap, keeping the aspect', () => {
-    prop(fc.property(
-      fc.integer({ min: 16, max: 8192 }), fc.integer({ min: 16, max: 4320 }), fc.integer({ min: 144, max: 4320 }),
-      fc.integer({ min: 144, max: 4320 }), fc.boolean(), fc.constantFrom('stream', 'message', 'pending' as const), fc.constantFrom(540, 1080, Infinity),
-      (width, height, maxHeight, messageMaxHeight, deep, link, cap) => {
-        const s = videoSize(video({ width, height }), link, { maxHeight, messageMaxHeight, deep, viewCap: cap });
-        expect(s.width % 2).toBe(0);
-        expect(s.height % 2).toBe(0);
-        expect(s.height).toBeLessThanOrEqual(height);
-        expect(s.height).toBeLessThanOrEqual(link === 'stream' ? maxHeight : Math.min(maxHeight, messageMaxHeight));
-        expect(s.height).toBeLessThanOrEqual(cap);
-        if (deep) expect(s.height).toBeLessThanOrEqual(maxHeight / Math.SQRT2);
-        if (s.height >= 64) expect(Math.abs(s.width / s.height - width / height)).toBeLessThan(0.05 * (width / height) + 2 / s.height);
-      },
-    ));
+    prop(
+      fc.property(
+        fc.integer({ min: 16, max: 8192 }),
+        fc.integer({ min: 16, max: 4320 }),
+        fc.integer({ min: 144, max: 4320 }),
+        fc.integer({ min: 144, max: 4320 }),
+        fc.boolean(),
+        fc.constantFrom('stream', 'message', 'pending' as const),
+        fc.constantFrom(540, 1080, Infinity),
+        (width, height, maxHeight, messageMaxHeight, deep, link, cap) => {
+          const s = videoSize(video({ width, height }), link, { maxHeight, messageMaxHeight, deep, viewCap: cap });
+          expect(s.width % 2).toBe(0);
+          expect(s.height % 2).toBe(0);
+          expect(s.height).toBeLessThanOrEqual(height);
+          expect(s.height).toBeLessThanOrEqual(link === 'stream' ? maxHeight : Math.min(maxHeight, messageMaxHeight));
+          expect(s.height).toBeLessThanOrEqual(cap);
+          if (deep) expect(s.height).toBeLessThanOrEqual(maxHeight / Math.SQRT2);
+          if (s.height >= 64)
+            expect(Math.abs(s.width / s.height - width / height)).toBeLessThan(0.05 * (width / height) + 2 / s.height);
+        },
+      ),
+    );
   });
 });
 
 describe('native-args', () => {
-  const tools = (o: Partial<DecoderTools> = {}): DecoderTools => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', gpuFilters: new Set(['scale_cuda']), ...o });
+  const tools = (o: Partial<DecoderTools> = {}): DecoderTools => ({
+    ffmpeg: 'ffmpeg',
+    ffprobe: 'ffprobe',
+    gpuFilters: new Set(['scale_cuda']),
+    ...o,
+  });
   const plan = (o: Partial<Parameters<typeof launchCommand>[0]> = {}): Parameters<typeof launchCommand>[0] => ({
-    tools: tools(), input: 'clip.mkv', video: video({ timeBase: '1/1000' }), audio: null, method: 'none', width: 320, height: 240,
-    fps: 30, rate: 48000, deep: false, seekAt: 0, noStamps: false, ...o,
+    tools: tools(),
+    input: 'clip.mkv',
+    video: video({ timeBase: '1/1000' }),
+    audio: null,
+    method: 'none',
+    width: 320,
+    height: 240,
+    fps: 30,
+    rate: 48000,
+    deep: false,
+    seekAt: 0,
+    noStamps: false,
+    ...o,
   });
 
   it('keys small inputs apart from their size class', () => {
@@ -97,7 +145,9 @@ describe('native-args', () => {
     const plain = launchCommand(plan({ video: video(), audio: { index: 1, codec: 'aac' }, seekAt: 2 }));
     expect(plain.stamped).toBe(false);
     expect(plain.stdio).toHaveLength(4);
-    expect(plain.args).toEqual(expect.arrayContaining(['-fps_mode', 'cfr', '-r', '30', '-ss', '1.9995', '-map', '0:1', '-ar', '48000']));
+    expect(plain.args).toEqual(
+      expect.arrayContaining(['-fps_mode', 'cfr', '-r', '30', '-ss', '1.9995', '-map', '0:1', '-ar', '48000']),
+    );
     const legacy = launchCommand(plan({ tools: tools({ legacy: true }) }));
     expect(legacy.stamped).toBe(false);
     expect(legacy.args).toEqual(expect.arrayContaining(['-vsync', 'cfr']));
@@ -132,7 +182,9 @@ describe('native-args', () => {
   });
 
   it('mirrors media/compare-grid.js nativeCredits', () => {
-    const grid = createRequire(import.meta.url)('../../media/compare-grid.js') as { nativeCredits(large: boolean): unknown };
+    const grid = createRequire(import.meta.url)('../../media/compare-grid.js') as {
+      nativeCredits(large: boolean): unknown;
+    };
     expect(nativeCredits(false)).toEqual(grid.nativeCredits(false));
     expect(nativeCredits(true)).toEqual(grid.nativeCredits(true));
   });
@@ -140,43 +192,70 @@ describe('native-args', () => {
 
 describe('frame-assembler', () => {
   it('cuts any chunking into whole frames, bytes in order', () => {
-    prop(fc.property(fc.integer({ min: 1, max: 64 }), fc.integer({ min: 0, max: 6 }), fc.array(fc.integer({ min: 1, max: 97 }), { minLength: 1, maxLength: 40 }),
-      (frameBytes, frames, cuts) => {
-        const all = Buffer.from(Array.from({ length: frameBytes * frames }, (_, i) => i % 251));
-        const got: Buffer[] = [];
-        const asm = new FrameAssembler(() => frameBytes);
-        let off = 0;
-        for (let i = 0; off < all.length; i++) {
-          const n = cuts[i % cuts.length] ?? 1;
-          asm.push(all.subarray(off, off + n), (parts) => got.push(Buffer.concat(parts)));
-          off += n;
-        }
-        expect(got).toHaveLength(frames);
-        for (const f of got) expect(f.length).toBe(frameBytes);
-        expect(Buffer.concat(got).equals(all)).toBe(true);
-      }));
+    prop(
+      fc.property(
+        fc.integer({ min: 1, max: 64 }),
+        fc.integer({ min: 0, max: 6 }),
+        fc.array(fc.integer({ min: 1, max: 97 }), { minLength: 1, maxLength: 40 }),
+        (frameBytes, frames, cuts) => {
+          const all = Buffer.from(Array.from({ length: frameBytes * frames }, (_, i) => i % 251));
+          const got: Buffer[] = [];
+          const asm = new FrameAssembler(() => frameBytes);
+          let off = 0;
+          for (let i = 0; off < all.length; i++) {
+            const n = cuts[i % cuts.length] ?? 1;
+            asm.push(all.subarray(off, off + n), (parts) => got.push(Buffer.concat(parts)));
+            off += n;
+          }
+          expect(got).toHaveLength(frames);
+          for (const f of got) expect(f.length).toBe(frameBytes);
+          expect(Buffer.concat(got).equals(all)).toBe(true);
+        },
+      ),
+    );
   });
 
   const run = (o: Partial<StampRun> = {}): StampRun => ({
-    t: 0, seekAt: 0, timeBase: [1, 1000], lead: null, backoff: 0, overshotSrc: NaN, awaitingTarget: false,
-    raw: [], stampQ: [], placed: 0, resampler: { place: () => ({ hold: 0 }) }, ...o,
+    t: 0,
+    seekAt: 0,
+    timeBase: [1, 1000],
+    lead: null,
+    backoff: 0,
+    overshotSrc: NaN,
+    awaitingTarget: false,
+    raw: [],
+    stampQ: [],
+    placed: 0,
+    resampler: { place: () => ({ hold: 0 }) },
+    ...o,
   });
-  const view = (): { fps: number; frameIndex: number; frames: FrameEntry[]; stampOrigin: number; seekBackoff: number } =>
-    ({ fps: 25, frameIndex: 0, frames: [], stampOrigin: NaN, seekBackoff: 0 });
+  const view = (): {
+    fps: number;
+    frameIndex: number;
+    frames: FrameEntry[];
+    stampOrigin: number;
+    seekBackoff: number;
+  } => ({ fps: 25, frameIndex: 0, frames: [], stampOrigin: NaN, seekBackoff: 0 });
   const stamp = (n: number, ms: number): { n: number; pts: number; time: number } => ({ n, pts: ms, time: ms / 1000 });
 
   it('pairs each picture with its stamp, anchored on the first, and never more frames than pictures', () => {
-    prop(fc.property(fc.array(fc.integer({ min: 0, max: 100000 }), { maxLength: 30 }), fc.nat({ max: 30 }), (times, extra) => {
-      const r = run();
-      const v = view();
-      const sorted = [...times].sort((a, b) => a - b);
-      r.raw = [...sorted.map(() => [Buffer.alloc(1)]), ...Array.from({ length: extra }, () => [Buffer.alloc(1)])];
-      r.stampQ = sorted.map((ms, i) => stamp(i, ms));
-      expect(pairStamps(r, v, false)).toBeNull();
-      expect(v.frames).toHaveLength(sorted.length);
-      expect(r.raw).toHaveLength(extra);
-      if (sorted.length) expect(v.frames[0]?.src).toBe(0);
-    }));
+    prop(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 100000 }), { maxLength: 30 }),
+        fc.nat({ max: 30 }),
+        (times, extra) => {
+          const r = run();
+          const v = view();
+          const sorted = [...times].sort((a, b) => a - b);
+          r.raw = [...sorted.map(() => [Buffer.alloc(1)]), ...Array.from({ length: extra }, () => [Buffer.alloc(1)])];
+          r.stampQ = sorted.map((ms, i) => stamp(i, ms));
+          expect(pairStamps(r, v, false)).toBeNull();
+          expect(v.frames).toHaveLength(sorted.length);
+          expect(r.raw).toHaveLength(extra);
+          if (sorted.length) expect(v.frames[0]?.src).toBe(0);
+        },
+      ),
+    );
   });
 
   it('stops trusting stamps whose count skips, and restarts a lead without them', () => {
@@ -193,7 +272,11 @@ describe('frame-assembler', () => {
     const r = run({ t: 5, seekAt: 5, awaitingTarget: true });
     r.raw = [[Buffer.alloc(1)], [Buffer.alloc(1)]];
     r.stampQ = [stamp(0, 4000), stamp(1, 7000)];
-    expect(pairStamps(r, v, false)).toEqual({ kind: 'overshoot', src: 7, retry: { seekAt: 1, backoff: 4, overshotSrc: 7 } });
+    expect(pairStamps(r, v, false)).toEqual({
+      kind: 'overshoot',
+      src: 7,
+      retry: { seekAt: 1, backoff: 4, overshotSrc: 7 },
+    });
     expect(v.frames).toHaveLength(0);
   });
 });
@@ -212,18 +295,20 @@ describe('audio-pump', () => {
   });
 
   it('conserves samples across any chunking', () => {
-    prop(fc.property(fc.array(fc.integer({ min: 0, max: 50 }), { maxLength: 20 }), (sizes) => {
-      const v = { audioChunks: [] as Buffer[], audioBytes: 0, samples: 0, rate: 48000, audioFrom: -Infinity };
-      let sent = 0;
-      for (const n of sizes) {
-        v.audioChunks.push(Buffer.alloc(n));
-        v.audioBytes += n;
-        sent += takeAudio(v, 0)?.n ?? 0;
-      }
-      const total = sizes.reduce((a, b) => a + b, 0);
-      expect(sent).toBe(Math.floor(total / 8));
-      expect(v.audioBytes).toBe(total % 8);
-    }));
+    prop(
+      fc.property(fc.array(fc.integer({ min: 0, max: 50 }), { maxLength: 20 }), (sizes) => {
+        const v = { audioChunks: [] as Buffer[], audioBytes: 0, samples: 0, rate: 48000, audioFrom: -Infinity };
+        let sent = 0;
+        for (const n of sizes) {
+          v.audioChunks.push(Buffer.alloc(n));
+          v.audioBytes += n;
+          sent += takeAudio(v, 0)?.n ?? 0;
+        }
+        const total = sizes.reduce((a, b) => a + b, 0);
+        expect(sent).toBe(Math.floor(total / 8));
+        expect(v.audioBytes).toBe(total % 8);
+      }),
+    );
   });
 });
 
@@ -238,7 +323,14 @@ describe('native-exit', () => {
   });
 
   it('falls back one step at a time', () => {
-    const base = { failed: true, gotOutput: false, stamped: true, stderr: 'No such filter: metadata', gpuFilter: 'scale_cuda', method: 'cuda' };
+    const base = {
+      failed: true,
+      gotOutput: false,
+      stamped: true,
+      stderr: 'No such filter: metadata',
+      gpuFilter: 'scale_cuda',
+      method: 'cuda',
+    };
     expect(exitPlan(base)).toBe('no-stamps');
     expect(exitPlan({ ...base, stamped: false })).toBe('gpu-filter');
     expect(exitPlan({ ...base, stamped: false, gpuFilter: '' })).toBe('method');
@@ -254,8 +346,19 @@ describe('native-exit', () => {
   });
 
   it('resumes after the pictures sent, measuring progress by pictures read', () => {
-    expect(lossPoint({ hasVideo: true, base: 2, t: 2, fps: 25, frameIndex: 50, read: 75, samples: 0, rate: 48000, audioBytes: 0 }))
-      .toEqual({ resume: 4, reached: 5, sentTo: 2 });
+    expect(
+      lossPoint({
+        hasVideo: true,
+        base: 2,
+        t: 2,
+        fps: 25,
+        frameIndex: 50,
+        read: 75,
+        samples: 0,
+        rate: 48000,
+        audioBytes: 0,
+      }),
+    ).toEqual({ resume: 4, reached: 5, sentTo: 2 });
   });
 });
 
@@ -264,11 +367,24 @@ describe('native-exit', () => {
 class FakeStream extends EventEmitter {
   paused = false;
   destroyed = false;
-  isPaused(): boolean { return this.paused; }
-  pause(): this { this.paused = true; return this; }
-  resume(): this { this.paused = false; return this; }
-  setEncoding(): this { return this; }
-  destroy(): this { this.destroyed = true; return this; }
+  isPaused(): boolean {
+    return this.paused;
+  }
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+  resume(): this {
+    this.paused = false;
+    return this;
+  }
+  setEncoding(): this {
+    return this;
+  }
+  destroy(): this {
+    this.destroyed = true;
+    return this;
+  }
 }
 
 class FakeProcess extends EventEmitter {
@@ -281,12 +397,24 @@ class FakeProcess extends EventEmitter {
   killed = false;
   readonly kills: (NodeJS.Signals | number | undefined)[] = [];
   readonly startedAt = 0;
-  constructor(readonly spec: MediaSpawnSpec, readonly pid = 1000) {
+  constructor(
+    readonly spec: MediaSpawnSpec,
+    readonly pid = 1000,
+  ) {
     super();
-    this.stdio = [null, this.stdout, this.stderr, ...Array.from({ length: Math.max(0, (spec.stdio?.length ?? 3) - 3) }, () => new FakeStream())];
+    this.stdio = [
+      null,
+      this.stdout,
+      this.stderr,
+      ...Array.from({ length: Math.max(0, (spec.stdio?.length ?? 3) - 3) }, () => new FakeStream()),
+    ];
   }
 
-  kill(signal?: NodeJS.Signals | number): boolean { this.kills.push(signal); this.killed = true; return true; }
+  kill(signal?: NodeJS.Signals | number): boolean {
+    this.kills.push(signal);
+    this.killed = true;
+    return true;
+  }
   exit(code: number | null, signal: NodeJS.Signals | null = null): void {
     this.exitCode = code;
     this.signalCode = signal;
@@ -314,15 +442,21 @@ class FakeClock implements HostClock {
   t = 0;
   private next = 1;
   private readonly timers = new Map<number, { at: number; fn: () => void }>();
-  now(): number { return this.t; }
+  now(): number {
+    return this.t;
+  }
   set(fn: () => void, ms: number): TimerHandle {
     const id = this.next++;
     this.timers.set(id, { at: this.t + ms, fn });
     return id as unknown as TimerHandle;
   }
 
-  clear(handle: TimerHandle | null | undefined): void { this.timers.delete(handle as unknown as number); }
-  pending(): number { return this.timers.size; }
+  clear(handle: TimerHandle | null | undefined): void {
+    this.timers.delete(handle as unknown as number);
+  }
+  pending(): number {
+    return this.timers.size;
+  }
   advance(ms: number): void {
     const until = this.t + ms;
     for (;;) {
@@ -352,15 +486,24 @@ function rig(probed: ProbeResult, o: Partial<NativeDecoderOptions> = {}): Rig {
   const raw: DecoderReply[] = [];
   const failures: string[] = [];
   const nd = new NativeDecoder({
-    tools: { ffmpeg: 'fake-ffmpeg', ffprobe: 'fake-ffprobe', gpuFilters: new Set() }, file: 'clip.mkv', probed, method: 'none', maxHeight: 240,
-    post: (m) => posted.push(m), postRaw: (m) => raw.push(m), log: () => {}, onFail: (why) => failures.push(why),
-    processHost: host, clock, ...o,
+    tools: { ffmpeg: 'fake-ffmpeg', ffprobe: 'fake-ffprobe', gpuFilters: new Set() },
+    file: 'clip.mkv',
+    probed,
+    method: 'none',
+    maxHeight: 240,
+    post: (m) => posted.push(m),
+    postRaw: (m) => raw.push(m),
+    log: () => {},
+    onFail: (why) => failures.push(why),
+    processHost: host,
+    clock,
+    ...o,
   });
   return { nd, host, clock, posted, raw, failures };
 }
 
 const plain: ProbeResult = { duration: 2, video: video({ width: 32, height: 24 }), audio: null };
-const frameBytes = 32 * 24 * 3 / 2;
+const frameBytes = (32 * 24 * 3) / 2;
 const frame = (n = 1): Buffer => Buffer.alloc(frameBytes * n, 7);
 
 describe('NativeDecoder', () => {
@@ -370,11 +513,15 @@ describe('NativeDecoder', () => {
     const { nd, host } = rig({ ...plain, audio: { index: 1, codec: 'aac' } });
     await nd.handle({ type: 'open' });
     expect(host.procs).toHaveLength(1);
-    expect(host.last().spec).toMatchObject({ command: 'fake-ffmpeg', lowerPriority: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+    expect(host.last().spec).toMatchObject({
+      command: 'fake-ffmpeg',
+      lowerPriority: true,
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    });
     nd.dispose();
   });
 
-  it('keeps the page\'s audio rate to the decoder it was told to', async () => {
+  it("keeps the page's audio rate to the decoder it was told to", async () => {
     const sound: ProbeResult = { ...plain, audio: { index: 1, codec: 'aac' } };
     const a = rig(sound);
     await a.nd.handle({ type: 'audioRate', rate: 44100 });
@@ -383,13 +530,15 @@ describe('NativeDecoder', () => {
     const b = rig(sound);
     await b.nd.handle({ type: 'open' });
     expect(b.nd.rate).toBe(AUDIO_RATE);
-    const streams = b.posted.find((m) => m.type === 'streams') as { info: { audio: { sampleRate: number } } } | undefined;
+    const streams = b.posted.find((m) => m.type === 'streams') as
+      | { info: { audio: { sampleRate: number } } }
+      | undefined;
     expect(streams?.info.audio.sampleRate).toBe(AUDIO_RATE);
     a.nd.dispose();
     b.nd.dispose();
   });
 
-  it('drops a replaced run\'s late pictures and exit after a seek', async () => {
+  it("drops a replaced run's late pictures and exit after a seek", async () => {
     const { nd, host, raw, failures } = rig(plain);
     await nd.handle({ type: 'open' });
     const first = host.last();
@@ -453,8 +602,14 @@ describe('NativeDecoder', () => {
   });
 
   it('drops the GPU scaler first, then the GPU method, keeping the seek', async () => {
-    const main10: ProbeResult = { ...plain, video: video({ codec: 'hevc', pixFmt: 'yuv420p10le', width: 320, height: 240 }) };
-    const { nd, host, failures } = rig(main10, { method: 'cuda', tools: { ffmpeg: 'fake-ffmpeg', ffprobe: 'fake-ffprobe', gpuFilters: new Set(['scale_cuda']) } });
+    const main10: ProbeResult = {
+      ...plain,
+      video: video({ codec: 'hevc', pixFmt: 'yuv420p10le', width: 320, height: 240 }),
+    };
+    const { nd, host, failures } = rig(main10, {
+      method: 'cuda',
+      tools: { ffmpeg: 'fake-ffmpeg', ffprobe: 'fake-ffprobe', gpuFilters: new Set(['scale_cuda']) },
+    });
     await nd.handle({ type: 'open' });
     await nd.handle({ type: 'seek', gen: 1, t: 0.5 });
     expect(host.last().spec.args).toContain('-hwaccel_output_format');
@@ -471,7 +626,7 @@ describe('NativeDecoder', () => {
     nd.dispose();
   });
 
-  it('prepares the loop\'s run at the end and kills it after the standby time', async () => {
+  it("prepares the loop's run at the end and kills it after the standby time", async () => {
     const { nd, host, clock } = rig(plain);
     await nd.handle({ type: 'open' });
     host.last().exit(0);
@@ -487,7 +642,10 @@ describe('NativeDecoder', () => {
   it('sends frames as messages when the editor does not connect in time', async () => {
     const { nd, clock, posted } = rig(plain, { transport: 'http', origin: 'vscode-webview://test' });
     const opened = nd.handle({ type: 'open' });
-    for (let i = 0; i < 50 && !posted.some((m) => m.type === 'link'); i++) await new Promise((r) => { setImmediate(r); });
+    for (let i = 0; i < 50 && !posted.some((m) => m.type === 'link'); i++)
+      await new Promise((r) => {
+        setImmediate(r);
+      });
     expect(posted.map((m) => m.type)).toEqual(['link']);
     expect(nd.link).toBe('pending');
     clock.advance(3000);

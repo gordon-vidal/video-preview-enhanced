@@ -29,26 +29,36 @@ export class GroupSync {
   }
 
   /** This tick's virtual clock while the clock tile is outside its range, else null. */
-  get paced(): Paced | null { return this.pacedNow; }
+  get paced(): Paced | null {
+    return this.pacedNow;
+  }
 
-  get lagging(): string | null { return this.laggingId; }
+  get lagging(): string | null {
+    return this.laggingId;
+  }
 
   gateIntent(t: TabIntent): void {
     const { tiles, options } = this.host;
-    this.soundGate.intent(t.playing && t.tiles.length >= 2 && !tiles.failed(tabClockId(t)), () => this.views(t, '', false)
-      .every((v) => !v.st || syncApi.readyToRun(v.st)), tiles.portOf(options.soundIdNow() ?? '') ?? null);
+    this.soundGate.intent(
+      t.playing && t.tiles.length >= 2 && !tiles.failed(tabClockId(t)),
+      () => this.views(t, '', false).every((v) => !v.st || syncApi.readyToRun(v.st)),
+      tiles.portOf(options.soundIdNow() ?? '') ?? null,
+    );
   }
 
   beginSync(t: TabIntent, now: number): void {
     const { options, tiles } = this.host;
     const cid = tabClockId(t);
     const c = tiles.portOf(cid);
-    const outside = t.tiles.length >= 2 && !!t.playing && !!c && options.targetOf(t, cid) === null && playingOf(c) !== true;
+    const outside =
+      t.tiles.length >= 2 && !!t.playing && !!c && options.targetOf(t, cid) === null && playingOf(c) !== true;
     const fps = Number(t.fps) || 0;
     const r = this.core.pace({ active: outside, frame: t.frame, fps, rate: options.rateNow(), now });
     const max = Number(t.maxFrame) >= 0 ? Number(t.maxFrame) : Infinity;
     this.pacedNow = r && { frame: Math.max(0, Math.min(max, r.frame)), from: t.frame, max };
-    this.core.begin(this.pacedNow ? { clockRel: this.pacedNow.frame / fps, clockOffset: 0, virtual: true } : this.sampleClock());
+    this.core.begin(
+      this.pacedNow ? { clockRel: this.pacedNow.frame / fps, clockOffset: 0, virtual: true } : this.sampleClock(),
+    );
   }
 
   endTick(): void {
@@ -74,10 +84,15 @@ export class GroupSync {
   syncFollowers(t: TabIntent): void {
     for (const id of t.tiles) {
       const p = this.host.tiles.portOf(id);
-      if (!p || typeof p !== 'object' || typeof p.setFollowerMode !== 'function' || typeof p.syncState !== 'function') continue;
+      if (!p || typeof p !== 'object' || typeof p.setFollowerMode !== 'function' || typeof p.syncState !== 'function')
+        continue;
       const want = syncApi.leaderOf(t.tiles, t.clockId, id);
       if (!this.core.follow(p, want)) continue;
-      try { p.setFollowerMode(want ? this.followerClock(id, p) : null); } catch (err) { this.host.options.log(`decoder ${id} follow: ${String(err)}`); }
+      try {
+        p.setFollowerMode(want ? this.followerClock(id, p) : null);
+      } catch (err) {
+        this.host.options.log(`decoder ${id} follow: ${String(err)}`);
+      }
     }
   }
 
@@ -85,23 +100,44 @@ export class GroupSync {
     const { options, tiles } = this.host;
     const cid = tabClockId(t);
     const c = tiles.portOf(cid);
-    if (!playing || t.tiles.length < 2 || !c || typeof c.syncState !== 'function' || typeof c.holdAt !== 'function'
-      || typeof c.rel !== 'function' || playingOf(c) !== true) {
+    if (
+      !playing ||
+      t.tiles.length < 2 ||
+      !c ||
+      typeof c.syncState !== 'function' ||
+      typeof c.holdAt !== 'function' ||
+      typeof c.rel !== 'function' ||
+      playingOf(c) !== true
+    ) {
       this.laggingId = this.core.lockstep(null).lagging;
       return;
     }
     const cs = c.syncState();
     const s = this.core.sample();
-    if (!s || s.virtual) { this.laggingId = this.core.lockstep(null).lagging; return; }
+    if (!s || s.virtual) {
+      this.laggingId = this.core.lockstep(null).lagging;
+      return;
+    }
     const followers = this.views(t, cid, true);
     const at = now ?? options.clock.now();
-    const r = this.core.lockstep({ clockKey: c, cs, clockRel: s.clockRel, clockOffset: s.clockOffset, followers, now: at });
+    const r = this.core.lockstep({
+      clockKey: c,
+      cs,
+      clockRel: s.clockRel,
+      clockOffset: s.clockOffset,
+      followers,
+      now: at,
+    });
     this.laggingId = r.lagging;
     const sp = tiles.portOf(options.soundIdNow() ?? '') ?? null;
-    this.soundGate.step({ ms: at, sec: s.clockRel, rate: options.rateNow(), fps: cs.fps, offCadence: r.offCadence }, sp);
+    this.soundGate.step(
+      { ms: at, sec: s.clockRel, rate: options.rateNow(), fps: cs.fps, offCadence: r.offCadence },
+      sp,
+    );
     if (r.holdAt === null) return;
     c.holdAt(r.holdAt);
-    if (sp && sp !== c && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function') sp.holdAt(sp.now());
+    if (sp && sp !== c && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function')
+      sp.holdAt(sp.now());
   }
 
   private sampleClock(): syncApi.Sample | null {
@@ -127,8 +163,13 @@ export class GroupSync {
     return t.tiles.flatMap((id) => {
       const p = tiles.portOf(id);
       if (!p || id === skip) return [];
-      const st = typeof p.syncState === 'function' && (!playing || playingOf(p) === true)
-        && options.targetOf(t, id) !== null && !tiles.waiting(id) ? p.syncState() : null;
+      const st =
+        typeof p.syncState === 'function' &&
+        (!playing || playingOf(p) === true) &&
+        options.targetOf(t, id) !== null &&
+        !tiles.waiting(id)
+          ? p.syncState()
+          : null;
       return [{ key: p, id, st, tileOffset: st ? this.host.time.offsetSecOf(t, id, st.fps) : 0 }];
     });
   }

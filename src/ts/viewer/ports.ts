@@ -1,11 +1,24 @@
 // What the unified viewer needs from VS Code, its decoders and the extension, as narrow structural ports (no 'vscode').
-import type { DecoderRequest, DecoderTools, NativeDecoderOptions, ProbeResult, StreamRequest } from '../decode/contracts';
+import type {
+  DecoderRequest,
+  DecoderTools,
+  NativeDecoderOptions,
+  ProbeResult,
+  StreamRequest,
+} from '../decode/contracts';
 import type { FrameSize } from '../geometry';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
 import type { FullscreenViewer } from '../fullscreen-controller';
 import type { MetaCache, ProbedMeta, RailPrefs } from '../folder-rail';
-import type { OpenTarget, SavedPos, SourceKind, UnifiedClip, UnifiedRegistry, UnifiedSession } from '../unified-session';
+import type {
+  OpenTarget,
+  SavedPos,
+  SourceKind,
+  UnifiedClip,
+  UnifiedRegistry,
+  UnifiedSession,
+} from '../unified-session';
 
 /** The parts of vscode.Uri the viewer uses. */
 export interface ViewerUri {
@@ -58,7 +71,10 @@ export interface PanelPort {
 /** What the extension decided for a file: native ffmpeg frames, a Live transcode (`stream`), or neither. */
 export interface ClipDecision {
   readonly tools?: DecoderTools | null | undefined;
-  readonly stream?: { readonly encoder?: string | undefined; readonly maxHeight?: number | undefined } | null | undefined;
+  readonly stream?:
+    | { readonly encoder?: string | undefined; readonly maxHeight?: number | undefined }
+    | null
+    | undefined;
   readonly probed?: ProbeResult | null | undefined;
   readonly maxHeight: number;
   /** Native frames only (a Live transcode decision has neither). */
@@ -198,7 +214,12 @@ export interface ExactGrabResult {
   readonly error?: string;
 }
 
-export type NativeFor = (file: string, transport: string, tile: unknown, o?: { compare: boolean }) => Promise<ClipDecision | null | undefined>;
+export type NativeFor = (
+  file: string,
+  transport: string,
+  tile: unknown,
+  o?: { compare: boolean },
+) => Promise<ClipDecision | null | undefined>;
 
 /** Everything the extension hands a viewer; every dep past the first few is optional (without it the feature is off). */
 export interface ViewerDeps {
@@ -229,7 +250,11 @@ export interface ViewerDeps {
   readonly findSidecars?: (uri: ViewerUri, log: (m: string) => void) => Promise<SubtitleFile[]>;
   readonly loadSubtitles?: (c: ViewerClip | null, viewer: UnifiedViewer) => Promise<unknown[] | undefined>;
   readonly saveFrame?: (c: ViewerClip, m: unknown, viewer: UnifiedViewer) => unknown;
-  readonly copyLink?: (c: ViewerClip, at: { frame: number; t: number }, viewer: UnifiedViewer) => Promise<string | undefined> | string | undefined;
+  readonly copyLink?: (
+    c: ViewerClip,
+    at: { frame: number; t: number },
+    viewer: UnifiedViewer,
+  ) => Promise<string | undefined> | string | undefined;
   readonly exportAb?: (kind: string, c: ViewerClip | null, m: unknown, viewer: UnifiedViewer) => unknown;
   readonly grabExactFrame?: (a: ExactGrab) => Promise<ExactGrabResult | null | undefined>;
   readonly savePos?: (c: ViewerClip, pos: SavedPos) => unknown;
@@ -252,7 +277,11 @@ export interface ViewerDeps {
   readonly onPageMessage?: (m: unknown, viewer: UnifiedViewer) => unknown;
   readonly rail?: RailDeps | null;
   readonly compareFolder?: (folder: ViewerUri, viewer: UnifiedViewer) => unknown;
-  readonly openFolderFile?: (viewer: UnifiedViewer, targetPath: string, opts: { rail?: unknown; fromAutoNext?: boolean }) => unknown;
+  readonly openFolderFile?: (
+    viewer: UnifiedViewer,
+    targetPath: string,
+    opts: { rail?: unknown; fromAutoNext?: boolean },
+  ) => unknown;
   readonly adoptMs?: number;
   readonly link?: (name: string) => SimulatedLink | null;
   readonly debug?: boolean;

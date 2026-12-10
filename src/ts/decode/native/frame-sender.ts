@@ -26,11 +26,12 @@ export class DecodeStats {
   tick(now: number, waiting: number, credits: number, ended: boolean, tail: string): string | null {
     const dt = now - this.last;
     this.last = now;
-    if (waiting && !credits) this.wv += dt; else if (!waiting && credits && !ended) this.ff += dt;
+    if (waiting && !credits) this.wv += dt;
+    else if (!waiting && credits && !ended) this.ff += dt;
     const span = now - this.t0;
     if (span < 2000) return null;
     const pct = (x: number): number => Math.round((x / span) * 100);
-    return `native stats: read ${(this.read * 1000 / span).toFixed(1)} fps, sent ${(this.sent * 1000 / span).toFixed(1)} fps, webview waited for ffmpeg ${pct(this.ff)}%, frames waited for the webview ${pct(this.wv)}%, host thread: reading ${pct(this.readMs)}%, sending ${pct(this.postMs)}% ${tail}`;
+    return `native stats: read ${((this.read * 1000) / span).toFixed(1)} fps, sent ${((this.sent * 1000) / span).toFixed(1)} fps, webview waited for ffmpeg ${pct(this.ff)}%, frames waited for the webview ${pct(this.wv)}%, host thread: reading ${pct(this.readMs)}%, sending ${pct(this.postMs)}% ${tail}`;
   }
 }
 
@@ -53,7 +54,13 @@ export function accountStats(view: StatsView): void {
   if (!view.stats) return;
   const now = view.now();
   const st = view.st || (view.st = new DecodeStats(now));
-  const line = st.tick(now, view.frames.length, view.credits, view.ended, `(${view.link}), ${view.w}x${view.h} ${view.method}`);
+  const line = st.tick(
+    now,
+    view.frames.length,
+    view.credits,
+    view.ended,
+    `(${view.link}), ${view.w}x${view.h} ${view.method}`,
+  );
   if (line === null) return;
   view.log(line);
   view.st = new DecodeStats(now);
@@ -115,7 +122,16 @@ export function sendFrames(view: SendView, gen: number, onDrain: () => void): Se
     // Binary data at the top level of the message: VS Code transfers it efficiently there.
     if (view.link === 'message') {
       const b = f.length === 1 && f[0] ? f[0] : Buffer.concat(f, view.frameBytes);
-      view.postRaw({ type: 'ndv', gen, t, ...(Number.isFinite(entry.src) ? { src: entry.src } : {}), w: view.w, h: view.h, ys, data: new Uint8Array(b.buffer, b.byteOffset, b.length) });
+      view.postRaw({
+        type: 'ndv',
+        gen,
+        t,
+        ...(Number.isFinite(entry.src) ? { src: entry.src } : {}),
+        w: view.w,
+        h: view.h,
+        ys,
+        data: new Uint8Array(b.buffer, b.byteOffset, b.length),
+      });
     }
     if (view.st) view.st.postMs += elapsedMs(p0);
   }

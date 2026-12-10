@@ -10,8 +10,10 @@ export type Vscode = typeof vscode;
 // the API hands back real Promises, so the host's PromiseLike ports accept them.
 declare global {
   interface Thenable<T> {
-    then<R1 = T, R2 = never>(onfulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
-      onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null): PromiseLike<R1 | R2>;
+    then<R1 = T, R2 = never>(
+      onfulfilled?: ((value: T) => R1 | PromiseLike<R1>) | null,
+      onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+    ): PromiseLike<R1 | R2>;
   }
 }
 
@@ -42,17 +44,27 @@ export function symlinkType(api: Vscode): number {
 }
 
 /** env.remoteAuthority is proposed API (absent from the 1.82 types, throws when read without the proposal). */
-interface ProposedEnv { readonly remoteAuthority?: string }
+interface ProposedEnv {
+  readonly remoteAuthority?: string;
+}
 
 /** The link helpers' view: every read is live (tests switch remoteName after activation). */
 export function linkApi(api: Vscode): LinkVsCode {
   const env = api.env as Vscode['env'] & ProposedEnv;
   return {
-    get Uri() { return api.Uri; },
+    get Uri() {
+      return api.Uri;
+    },
     env: {
-      get uriScheme() { return api.env.uriScheme; },
-      get remoteName() { return api.env.remoteName; },
-      get remoteAuthority() { return env.remoteAuthority; },
+      get uriScheme() {
+        return api.env.uriScheme;
+      },
+      get remoteName() {
+        return api.env.remoteName;
+      },
+      get remoteAuthority() {
+        return env.remoteAuthority;
+      },
     },
   };
 }

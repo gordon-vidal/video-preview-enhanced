@@ -4,14 +4,32 @@ import * as path from 'node:path';
 import * as hwaccel from '../../hwaccel';
 import type { MediaProcessHost } from '../../platform/process/media-process-host';
 import {
-  CHECK_RATE, CLIPS, CLIP_FPS, COMFORT_FPS, MIN_PSNR, STOP_FPS, fingerprint, firstError, outSize, pickMethod, referenceArgs, runArgs,
-  type BenchClip, type BenchHw, type BenchItem, type BenchTools, type Tried,
+  CHECK_RATE,
+  CLIPS,
+  CLIP_FPS,
+  COMFORT_FPS,
+  MIN_PSNR,
+  STOP_FPS,
+  fingerprint,
+  firstError,
+  outSize,
+  pickMethod,
+  referenceArgs,
+  runArgs,
+  type BenchClip,
+  type BenchHw,
+  type BenchItem,
+  type BenchTools,
+  type Tried,
 } from './bench-args';
 import type { BenchRecord, ClassResult } from './bench-records';
 import { bestEffort } from '../../best-effort';
 import { ffReference, ffRun, type BenchRunResult, type ReferenceResult } from './bench-run';
 
-export type RunOutcome = Pick<BenchRunResult, 'code' | 'stderr' | 'fps' | 'checks' | 'done' | 'bad' | 'slow' | 'aborted'>;
+export type RunOutcome = Pick<
+  BenchRunResult,
+  'code' | 'stderr' | 'fps' | 'checks' | 'done' | 'bad' | 'slow' | 'aborted'
+>;
 type Reference = Pick<ReferenceResult, 'code' | 'stderr' | 'aborted' | 'frames'>;
 
 export interface RunProbeOptions {
@@ -43,19 +61,30 @@ export function clipBpp(file: string, clip: Pick<BenchClip, 'res' | 'frames'>): 
   try {
     const px = clip.res === '2160' ? 3840 * 2160 : 1920 * 1080;
     return Math.round(((fs.statSync(file).size * 8) / (clip.frames || 30) / px) * 10000) / 10000;
-  } catch { return 0; }
+  } catch {
+    return 0;
+  }
 }
 
 function classResult(c: Clip, order: readonly string[]): ClassResult {
   const tried = order.map((m) => c.tried[m]).filter((t): t is Tried => !!t);
   const bpp = clipBpp(c.path, c);
   // The stored choice is for a typical file (hwaccel.TYPICAL_BPP), not the light clip, scaled as decide.ts does.
-  const typical = tried.map((t) => (t.method === 'none' && t.ok ? { ...t, fps: t.fps * hwaccel.bitrateFactor('none', bpp, {}) } : t));
+  const typical = tried.map((t) =>
+    t.method === 'none' && t.ok ? { ...t, fps: t.fps * hwaccel.bitrateFactor('none', bpp, {}) } : t,
+  );
   const pickT = pickMethod(typical);
   const best = pickT && tried.find((t) => t.method === pickT.method);
   const sw = tried.find((x) => x.method === 'none' && x.ok);
   return best
-    ? { method: best.method, fps: best.fps, realtimeFactor: Math.round((best.fps / CLIP_FPS) * 100) / 100, sw: sw ? sw.fps : 0, bpp, tried }
+    ? {
+        method: best.method,
+        fps: best.fps,
+        realtimeFactor: Math.round((best.fps / CLIP_FPS) * 100) / 100,
+        sw: sw ? sw.fps : 0,
+        bpp,
+        tried,
+      }
     : { method: null, fps: 0, realtimeFactor: 0, sw: 0, bpp, tried };
 }
 
@@ -63,20 +92,25 @@ function classResult(c: Clip, order: readonly string[]): ClassResult {
 export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
   const { tools, hw, clipDir, signal, host } = opts;
   const t0 = Date.now();
-  const reference = opts.reference
-    || ((files: string[], sizes: [number, number][]) => ffReference(tools.ffmpeg, referenceArgs(files, sizes), files.length, { signal, host }));
+  const reference =
+    opts.reference ||
+    ((files: string[], sizes: [number, number][]) =>
+      ffReference(tools.ffmpeg, referenceArgs(files, sizes), files.length, { signal, host }));
   let listDir: string | null = null;
-  const run = opts.run || ((m: string, items: BenchItem[], size: [number, number]) => {
-    listDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-probe-'));
-    return ffRun(tools.ffmpeg, runArgs(m, items, size, listDir, tools.gpuFilters), items, { signal, host });
-  });
+  const run =
+    opts.run ||
+    ((m: string, items: BenchItem[], size: [number, number]) => {
+      listDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-probe-'));
+      return ffRun(tools.ffmpeg, runArgs(m, items, size, listDir, tools.gpuFilters), items, { signal, host });
+    });
   const log = opts.log || ((): void => {});
   const idle = opts.idle || (async (): Promise<void> => {});
   const progress = opts.onProgress || ((): void => {});
   const maxHeight = opts.maxHeight || 1080;
   const order = opts.methods || hwaccel.methodOrder(hw);
   const clips: Clip[] = (opts.clips || CLIPS).map((c) => ({
-    ...c, path: path.join(clipDir, c.file),
+    ...c,
+    path: path.join(clipDir, c.file),
     cls: hwaccel.classOf(c.codec, c.depth, c.res === '2160' ? 3840 : 1920, c.res === '2160' ? 2160 : 1080),
     tried: {},
   }));
@@ -86,18 +120,31 @@ export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
   };
 
   const finish = (complete: boolean): BenchRecord => {
-    if (listDir) { const dir = listDir; bestEffort(() => fs.rmSync(dir, { recursive: true, force: true })); listDir = null; }
+    if (listDir) {
+      const dir = listDir;
+      bestEffort(() => fs.rmSync(dir, { recursive: true, force: true }));
+      listDir = null;
+    }
     const results: Record<string, ClassResult> = {};
     for (const c of clips) {
       const r = classResult(c, order);
       results[c.cls] = r;
-      if (complete) log(`probe ${c.cls}: ${r.tried.map((x) => `${x.method} ${x.ok ? `${x.fps} fps` : `failed (${x.error})`}`).join(', ')} -> ${r.method || 'none works'}`);
+      if (complete)
+        log(
+          `probe ${c.cls}: ${r.tried.map((x) => `${x.method} ${x.ok ? `${x.fps} fps` : `failed (${x.error})`}`).join(', ')} -> ${r.method || 'none works'}`,
+        );
     }
     progress(1, 'done');
     return {
-      fp: fingerprint(tools, hw, !opts.methods || opts.methods.length > 1), ffmpeg: tools.version, ffmpegPath: tools.ffmpeg,
+      fp: fingerprint(tools, hw, !opts.methods || opts.methods.length > 1),
+      ffmpeg: tools.version,
+      ffmpegPath: tools.ffmpeg,
       gpus: (hw.gpus || []).map((g) => `${g.name}${g.driver ? ` (${g.driver})` : ''}`),
-      at: Date.now(), secs: Math.round((Date.now() - t0) / 100) / 10, maxHeight, complete: complete && !aborted(), results,
+      at: Date.now(),
+      secs: Math.round((Date.now() - t0) / 100) / 10,
+      maxHeight,
+      complete: complete && !aborted(),
+      results,
     };
   };
 
@@ -109,22 +156,40 @@ export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
       return;
     }
     const fb = hwaccel.checkFallback(m, r.stderr, { rate: CHECK_RATE + i, codec: c.codec });
-    if (!fb.hw) { fail(c, m, `fell back to software: ${fb.reason}`, { fallback: !!fb.pixFmt }); return; }
+    if (!fb.hw) {
+      fail(c, m, `fell back to software: ${fb.reason}`, { fallback: !!fb.pixFmt });
+      return;
+    }
     const check = r.checks[i];
     const db = check ? hwaccel.psnr(c.ref, check) : 0;
     const psnr = db === Infinity ? 99 : Math.round(db * 10) / 10;
     if (db < MIN_PSNR) {
-      fail(c, m, check ? `wrong picture (PSNR ${psnr} dB against software decoding)` : r.slow ? `too slow (${fps} fps)` : 'no picture to check', { psnr });
+      fail(
+        c,
+        m,
+        check
+          ? `wrong picture (PSNR ${psnr} dB against software decoding)`
+          : r.slow
+            ? `too slow (${fps} fps)`
+            : 'no picture to check',
+        { psnr },
+      );
       return;
     }
-    if (!(fps > 0)) { fail(c, m, firstError(r.stderr) || 'not timed', { psnr }); return; }
+    if (!(fps > 0)) {
+      fail(c, m, firstError(r.stderr) || 'not timed', { psnr });
+      return;
+    }
     c.tried[m] = { method: m, ok: true, fps, psnr };
   };
 
   progress(0, 'decoding the test clips on the CPU');
   await idle();
   if (aborted()) return finish(false);
-  const ref = await reference(clips.map((c) => c.path), clips.map((c) => outSize(c.res, maxHeight)));
+  const ref = await reference(
+    clips.map((c) => c.path),
+    clips.map((c) => outSize(c.res, maxHeight)),
+  );
   if (ref.aborted || aborted()) return finish(false);
   clips.forEach((c, i) => {
     c.ref = ref.frames[i];
@@ -146,8 +211,11 @@ export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
     for (const res of ['1080', '2160']) {
       if (aborted()) return finish(false);
       progress(done++ / runs, `${m === 'none' ? 'CPU' : m}, ${res === '2160' ? '4K' : '1080p'}`);
-      let todo = clips.filter((c) => c.res === res && hwaccel.methodMayDecode(m, c.codec) && !fast(c) && !hopeless(c, m));
-      for (const c of todo.filter((x) => !x.ref)) fail(c, m, 'software decoding of this clip failed (no reference picture)');
+      let todo = clips.filter(
+        (c) => c.res === res && hwaccel.methodMayDecode(m, c.codec) && !fast(c) && !hopeless(c, m),
+      );
+      for (const c of todo.filter((x) => !x.ref))
+        fail(c, m, 'software decoding of this clip failed (no reference picture)');
       todo = todo.filter((c) => c.ref);
       for (let attempt = 0; todo.length && attempt < 6; attempt++) {
         await idle();
@@ -157,9 +225,15 @@ export async function runProbe(opts: RunProbeOptions): Promise<BenchRecord> {
         const rest: Clip[] = [];
         todo.forEach((c, i) => {
           if (i === r.bad) {
-            const fb = m === 'none' ? null : hwaccel.checkFallback(m, r.stderr, { rate: CHECK_RATE + i, codec: c.codec });
+            const fb =
+              m === 'none' ? null : hwaccel.checkFallback(m, r.stderr, { rate: CHECK_RATE + i, codec: c.codec });
             const soft = !!(fb && !fb.hw && fb.pixFmt);
-            fail(c, m, soft && fb ? `fell back to software: ${fb.reason}` : firstError(r.stderr) || `exit ${r.code}`, soft ? { fallback: true } : {});
+            fail(
+              c,
+              m,
+              soft && fb ? `fell back to software: ${fb.reason}` : firstError(r.stderr) || `exit ${r.code}`,
+              soft ? { fallback: true } : {},
+            );
           } else if (r.done[i]) judge(c, m, r, i);
           else rest.push(c);
         });

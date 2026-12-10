@@ -26,7 +26,10 @@ export class StartupLog {
     const line = a.map(String).join(' ');
     // media/engine.js logs it itself: notePresented must not log it again.
     if (/^first frame shown/.test(line)) this.firstFrame = true;
-    if (this.deps.decoderCount() < 2) { this.deps.log(line); return; }
+    if (this.deps.decoderCount() < 2) {
+      this.deps.log(line);
+      return;
+    }
     this.deps.log(`[${this.deps.letterOf(id) ?? id}] ${line}`);
   }
 

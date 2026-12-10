@@ -26,11 +26,28 @@
       "test/twin/specs/**",
       "test/twin/parity-ledger.json"
     ],
-    "packageJsonFields": ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides"],
-    "ceilingFiles": ["tools/loc-ratchet.json", "tools/statement-ratchet.json", "tools/comment-ratchet.json", "config/eslint-suppressions.json"],
+    "packageJsonFields": [
+      "version",
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+      "overrides"
+    ],
+    "ceilingFiles": [
+      "tools/loc-ratchet.json",
+      "tools/statement-ratchet.json",
+      "tools/comment-ratchet.json",
+      "config/eslint-suppressions.json"
+    ],
     "allowlistFiles": ["tools/legacy-js-allowlist.json"],
     "contentRules": [
-      { "id": "verify-fast-wiring", "paths": ["package.json"], "changedLinePattern": "verify:fast|loc-ratchet|check-comments", "reason": "package.json scripts wire verify:fast, the LOC ratchet and the comment ratchet; changing them could drop the ratchet from the gate" }
+      {
+        "id": "verify-fast-wiring",
+        "paths": ["package.json"],
+        "changedLinePattern": "verify:fast|loc-ratchet|check-comments",
+        "reason": "package.json scripts wire verify:fast, the LOC ratchet and the comment ratchet; changing them could drop the ratchet from the gate"
+      }
     ]
   },
   "sizeLimit": { "maxChangedLines": 1000, "excludePaths": ["**/package-lock.json"], "mechanicalTrailer": "Mechanical" },

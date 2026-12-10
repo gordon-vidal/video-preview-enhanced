@@ -2,15 +2,39 @@ import { batch, signal, type Signal } from '@preact/signals-core';
 import type { ClipSurfacePort, PlaybackClockSnapshot } from '../lib/clock';
 import type { FolderRailSource } from '../lib/folder';
 import type {
-  ChromeView, ClipId, FolderRailRow, IPagePlatform, ISessionController, LayoutMode, LayoutView,
-  PlatformCapabilities, SessionCommand, SubtitleBackground, SubtitleLook, TileSizeReport, TileView, TransportView,
+  ChromeView,
+  ClipId,
+  FolderRailRow,
+  IPagePlatform,
+  ISessionController,
+  LayoutMode,
+  LayoutView,
+  PlatformCapabilities,
+  SessionCommand,
+  SubtitleBackground,
+  SubtitleLook,
+  TileSizeReport,
+  TileView,
+  TransportView,
 } from '../lib/session';
 import type { SubtitleControls } from '../lib/subtitles';
 import type { TrackControls, TracksState } from '../lib/tracks';
 import type { TranscodeControls, TranscodeStatus } from '../lib/transcode';
 
 export type ScenarioId =
-  | 'single' | 'split' | 'grid' | 'spotlight' | 'adding' | 'rail' | 'settings' | 'transcoding' | 'stream' | 'tracks' | 'compare' | 'shortcuts' | 'messages'
+  | 'single'
+  | 'split'
+  | 'grid'
+  | 'spotlight'
+  | 'adding'
+  | 'rail'
+  | 'settings'
+  | 'transcoding'
+  | 'stream'
+  | 'tracks'
+  | 'compare'
+  | 'shortcuts'
+  | 'messages'
   | 'error';
 
 const FPS = 24;
@@ -20,9 +44,16 @@ const NAMES = ['harbour-dawn.mp4', 'harbour-dawn_x265.mkv', 'harbour-dawn_av1.we
 const HUES = [205, 25, 140, 285, 50, 330];
 
 const tileOf = (index: number, name: string): TileView => ({
-  clipId: `clip-${index}`, index, letter: String.fromCharCode(65 + index), name,
-  offset: { unit: 'frames', value: 0 }, isClock: index === 0, isSound: index === 0, isSpotlight: false,
-  statsOpen: false, removeConfirm: false,
+  clipId: `clip-${index}`,
+  index,
+  letter: String.fromCharCode(65 + index),
+  name,
+  offset: { unit: 'frames', value: 0 },
+  isClock: index === 0,
+  isSound: index === 0,
+  isSpotlight: false,
+  statsOpen: false,
+  removeConfirm: false,
 });
 
 const NO_AB: TransportView['ab'] = { a: null, b: null, isRange: false, endTarget: null };
@@ -35,7 +66,12 @@ export class DemoSession implements ISessionController {
   readonly layoutState: Signal<LayoutView>;
   readonly chromeState: Signal<ChromeView>;
   readonly capabilities: Readonly<PlatformCapabilities> = {
-    folderRail: true, nativeFfmpeg: false, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: MAX_VIDEOS,
+    folderRail: true,
+    nativeFfmpeg: false,
+    liveTranscode: true,
+    fullscreen: true,
+    clipboard: true,
+    maxVideos: MAX_VIDEOS,
   };
   readonly #log: (line: string) => void;
   #toastId = 0;
@@ -44,32 +80,71 @@ export class DemoSession implements ISessionController {
   constructor(log: (line: string) => void) {
     this.#log = log;
     this.transportState = signal<TransportView>({
-      audioBlocked: false, clockId: 'clip-0', playing: false, frame: 0, maxFrame: DURATION * FPS - 1, fps: FPS, time: 0,
-      duration: DURATION, rate: 1, volume: 0.8, muted: false, onEnd: 'off', loading: [], previewed: [], ab: NO_AB,
+      audioBlocked: false,
+      clockId: 'clip-0',
+      playing: false,
+      frame: 0,
+      maxFrame: DURATION * FPS - 1,
+      fps: FPS,
+      time: 0,
+      duration: DURATION,
+      rate: 1,
+      volume: 0.8,
+      muted: false,
+      onEnd: 'off',
+      loading: [],
+      previewed: [],
+      ab: NO_AB,
       end: null,
     });
     this.layoutState = signal<LayoutView>(this.#layoutFor(1, 'grid'));
     this.chromeState = signal<ChromeView>({
-      panel: null, overlay: null, notices: [], toast: null,
+      panel: null,
+      overlay: null,
+      notices: [],
+      toast: null,
       rail: { available: true, open: false, width: 240, columns: 2, layout: 'list' },
-      capture: false, fullscreen: false, transcode: 'auto',
+      capture: false,
+      fullscreen: false,
+      transcode: 'auto',
       available: {
-        folderRail: true, nextInFolder: true, setupFfmpeg: true, transcode: true, fullscreen: true, copy: true,
-        subtitles: true, inspector: false,
+        folderRail: true,
+        nextInFolder: true,
+        setupFfmpeg: true,
+        transcode: true,
+        fullscreen: true,
+        copy: true,
+        subtitles: true,
+        inspector: false,
       },
     });
   }
 
-  get transport(): Signal<TransportView> { return this.transportState; }
-  get layout(): Signal<LayoutView> { return this.layoutState; }
-  get chrome(): Signal<ChromeView> { return this.chromeState; }
+  get transport(): Signal<TransportView> {
+    return this.transportState;
+  }
+  get layout(): Signal<LayoutView> {
+    return this.layoutState;
+  }
+  get chrome(): Signal<ChromeView> {
+    return this.chromeState;
+  }
 
   #layoutFor(count: number, layout: LayoutMode): LayoutView {
     const tiles = Array.from({ length: count }, (_, i) => tileOf(i, NAMES[i % NAMES.length]!));
     return {
-      mode: count > 1 ? 'compare' : 'single', tiles, layout: count !== 2 && layout === 'split' ? 'grid' : layout,
-      clockId: 'clip-0', soundId: 'clip-0', spotlightId: null, split: 0.5, dock: 'top', heroRatio: 0.7, syncMode: false,
-      maxVideos: MAX_VIDEOS, canAdd: count < MAX_VIDEOS,
+      mode: count > 1 ? 'compare' : 'single',
+      tiles,
+      layout: count !== 2 && layout === 'split' ? 'grid' : layout,
+      clockId: 'clip-0',
+      soundId: 'clip-0',
+      spotlightId: null,
+      split: 0.5,
+      dock: 'top',
+      heroRatio: 0.7,
+      syncMode: false,
+      maxVideos: MAX_VIDEOS,
+      canAdd: count < MAX_VIDEOS,
       picture: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false, pannable: false },
     };
   }
@@ -78,13 +153,25 @@ export class DemoSession implements ISessionController {
     batch(() => {
       const chrome = this.chromeState.value;
       this.chromeState.value = {
-        ...chrome, panel: null, overlay: null, notices: [], toast: null, capture: false, rail: { ...chrome.rail, open: false },
+        ...chrome,
+        panel: null,
+        overlay: null,
+        notices: [],
+        toast: null,
+        capture: false,
+        rail: { ...chrome.rail, open: false },
       };
       this.transportState.value = { ...this.transportState.value, loading: [], previewed: [] };
       switch (id) {
-        case 'single': this.layoutState.value = this.#layoutFor(1, 'grid'); break;
-        case 'split': this.layoutState.value = this.#layoutFor(2, 'split'); break;
-        case 'grid': this.layoutState.value = this.#layoutFor(3, 'grid'); break;
+        case 'single':
+          this.layoutState.value = this.#layoutFor(1, 'grid');
+          break;
+        case 'split':
+          this.layoutState.value = this.#layoutFor(2, 'split');
+          break;
+        case 'grid':
+          this.layoutState.value = this.#layoutFor(3, 'grid');
+          break;
         case 'spotlight':
           this.layoutState.value = this.#layoutFor(4, 'grid');
           this.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
@@ -93,24 +180,36 @@ export class DemoSession implements ISessionController {
           this.layoutState.value = this.#layoutFor(2, 'grid');
           this.#patchChrome({ capture: true });
           break;
-        case 'rail': this.#patchChrome({ rail: { ...this.chromeState.value.rail, open: true } }); break;
-        case 'settings': this.#patchChrome({ panel: { id: 'settings', subpage: null } }); break;
+        case 'rail':
+          this.#patchChrome({ rail: { ...this.chromeState.value.rail, open: true } });
+          break;
+        case 'settings':
+          this.#patchChrome({ panel: { id: 'settings', subpage: null } });
+          break;
         case 'compare':
           this.layoutState.value = this.#layoutFor(2, 'grid');
           this.#patchChrome({ panel: { id: 'compare', subpage: null } });
           break;
-        case 'shortcuts': this.#patchChrome({ overlay: 'shortcuts' }); break;
+        case 'shortcuts':
+          this.#patchChrome({ overlay: 'shortcuts' });
+          break;
         case 'messages':
           this.#patchChrome({
-            notices: [{
-              id: 'hevc', revision: 1, priority: 'warning', dismissible: true,
-              text: 'This video is HEVC: it plays through the built-in decoder, which is slower.',
-              actions: [{ id: 'setup', label: 'Set up ffmpeg' }],
-            }],
+            notices: [
+              {
+                id: 'hevc',
+                revision: 1,
+                priority: 'warning',
+                dismissible: true,
+                text: 'This video is HEVC: it plays through the built-in decoder, which is slower.',
+                actions: [{ id: 'setup', label: 'Set up ffmpeg' }],
+              },
+            ],
           });
           this.#toast('Loop on');
           break;
-        case 'error': break;
+        case 'error':
+          break;
       }
     });
   }
@@ -121,58 +220,149 @@ export class DemoSession implements ISessionController {
     const l = this.layoutState.value;
     const c = this.chromeState.value;
     switch (command.type) {
-      case 'togglePlay': this.#patchTransport({ playing: !t.playing }); return;
-      case 'play': this.#patchTransport({ playing: true }); return;
-      case 'pause': this.#patchTransport({ playing: false }); return;
-      case 'seekFrame': this.seekTo(command.frame / FPS); return;
-      case 'seekTime': this.seekTo(command.seconds); return;
-      case 'step': this.seekTo(t.time + command.frames / FPS); return;
-      case 'skip': this.seekTo(t.time + command.seconds); return;
-      case 'setRate': this.#patchTransport({ rate: command.rate }); return;
-      case 'setVolume': this.#patchTransport({ volume: command.volume }); return;
-      case 'setMuted': this.#patchTransport({ muted: command.muted }); return;
-      case 'toggleMute': this.#patchTransport({ muted: !t.muted }); return;
-      case 'setOnEnd': this.#patchTransport({ onEnd: command.mode }); return;
-      case 'toggleLoop': this.#patchTransport({ onEnd: t.onEnd === 'loop' ? 'off' : 'loop' }); return;
-      case 'setLayout': if (l.tiles.length > 1) this.#setLayout(command.layout); return;
-      case 'toggleSplit': this.#setLayout(l.layout === 'split' ? 'grid' : 'split'); return;
-      case 'setSplit': this.#patchLayout({ split: clamp(command.ratio, 0, 1) }); return;
-      case 'setDock': this.#patchLayout({ dock: command.dock }); return;
-      case 'setHeroRatio': this.#patchLayout({ heroRatio: clamp(command.ratio, 0.1, 0.9) }); return;
-      case 'toggleEnlarge': this.#toggleEnlarge(command.clipId); return;
-      case 'toggleSyncMode': this.#patchLayout({ syncMode: !l.syncMode }); return;
-      case 'setRemoveConfirm': this.#patchTiles((tile) => ({ ...tile, removeConfirm: tile.clipId === command.clipId })); return;
-      case 'removeClip': this.#keep((tile) => tile.clipId !== command.clipId); return;
-      case 'leaveCompare': this.#keep((tile) => tile.clipId === (command.keepId ?? l.clockId)); return;
+      case 'togglePlay':
+        this.#patchTransport({ playing: !t.playing });
+        return;
+      case 'play':
+        this.#patchTransport({ playing: true });
+        return;
+      case 'pause':
+        this.#patchTransport({ playing: false });
+        return;
+      case 'seekFrame':
+        this.seekTo(command.frame / FPS);
+        return;
+      case 'seekTime':
+        this.seekTo(command.seconds);
+        return;
+      case 'step':
+        this.seekTo(t.time + command.frames / FPS);
+        return;
+      case 'skip':
+        this.seekTo(t.time + command.seconds);
+        return;
+      case 'setRate':
+        this.#patchTransport({ rate: command.rate });
+        return;
+      case 'setVolume':
+        this.#patchTransport({ volume: command.volume });
+        return;
+      case 'setMuted':
+        this.#patchTransport({ muted: command.muted });
+        return;
+      case 'toggleMute':
+        this.#patchTransport({ muted: !t.muted });
+        return;
+      case 'setOnEnd':
+        this.#patchTransport({ onEnd: command.mode });
+        return;
+      case 'toggleLoop':
+        this.#patchTransport({ onEnd: t.onEnd === 'loop' ? 'off' : 'loop' });
+        return;
+      case 'setLayout':
+        if (l.tiles.length > 1) this.#setLayout(command.layout);
+        return;
+      case 'toggleSplit':
+        this.#setLayout(l.layout === 'split' ? 'grid' : 'split');
+        return;
+      case 'setSplit':
+        this.#patchLayout({ split: clamp(command.ratio, 0, 1) });
+        return;
+      case 'setDock':
+        this.#patchLayout({ dock: command.dock });
+        return;
+      case 'setHeroRatio':
+        this.#patchLayout({ heroRatio: clamp(command.ratio, 0.1, 0.9) });
+        return;
+      case 'toggleEnlarge':
+        this.#toggleEnlarge(command.clipId);
+        return;
+      case 'toggleSyncMode':
+        this.#patchLayout({ syncMode: !l.syncMode });
+        return;
+      case 'setRemoveConfirm':
+        this.#patchTiles((tile) => ({ ...tile, removeConfirm: tile.clipId === command.clipId }));
+        return;
+      case 'removeClip':
+        this.#keep((tile) => tile.clipId !== command.clipId);
+        return;
+      case 'leaveCompare':
+        this.#keep((tile) => tile.clipId === (command.keepId ?? l.clockId));
+        return;
       case 'swapSides':
         if (l.tiles.length === 2) this.#patchLayout({ tiles: [l.tiles[1]!, l.tiles[0]!] });
         return;
       case 'nudgeOffset':
-        this.#patchTiles((tile) => (tile.clipId === command.clipId
-          ? { ...tile, offset: { ...tile.offset, value: tile.offset.value + command.direction } } : tile));
+        this.#patchTiles((tile) =>
+          tile.clipId === command.clipId
+            ? { ...tile, offset: { ...tile.offset, value: tile.offset.value + command.direction } }
+            : tile,
+        );
         return;
       case 'resetOffset':
-        this.#patchTiles((tile) => (tile.clipId === command.clipId ? { ...tile, offset: { ...tile.offset, value: 0 } } : tile));
+        this.#patchTiles((tile) =>
+          tile.clipId === command.clipId ? { ...tile, offset: { ...tile.offset, value: 0 } } : tile,
+        );
         return;
-      case 'setClock': this.#patchLayout({ clockId: command.clipId }); this.#patchTiles((x) => ({ ...x, isClock: x.clipId === command.clipId })); return;
-      case 'setSound': this.#patchLayout({ soundId: command.clipId }); this.#patchTiles((x) => ({ ...x, isSound: x.clipId === command.clipId })); return;
-      case 'setPicture': this.#patchLayout({ picture: { ...l.picture, mode: command.mode } }); return;
-      case 'pickVideo': this.#addClip(); return;
-      case 'openPanel': this.#patchChrome({ panel: { id: command.panel, subpage: command.subpage ?? null } }); return;
-      case 'togglePanel': this.#patchChrome({ panel: c.panel?.id === command.panel ? null : { id: command.panel, subpage: null } }); return;
-      case 'closePanel': this.#patchChrome({ panel: null }); return;
-      case 'toggleShortcuts': this.#patchChrome({ overlay: c.overlay ? null : 'shortcuts' }); return;
-      case 'closeOverlay': this.#patchChrome({ overlay: null }); return;
-      case 'dismissNotice': this.#patchChrome({ notices: c.notices.filter((n) => n.id !== command.id) }); return;
-      case 'noticeAction': this.#patchChrome({ notices: c.notices.filter((n) => n.id !== command.id) }); return;
-      case 'showToast': this.#toast(command.text, command.ms); return;
-      case 'dismissToast': this.#patchChrome({ toast: null }); return;
-      case 'toggleRail': this.#patchChrome({ rail: { ...c.rail, open: !c.rail.open } }); return;
-      case 'setRailWidth': this.#patchChrome({ rail: { ...c.rail, width: command.width } }); return;
-      case 'setRailColumns': this.#patchChrome({ rail: { ...c.rail, columns: command.columns } }); return;
-      case 'setRailLayout': this.#patchChrome({ rail: { ...c.rail, layout: command.layout } }); return;
-      case 'toggleCapture': this.#patchChrome({ capture: !c.capture }); return;
-      case 'toggleFullscreen': this.#patchChrome({ fullscreen: !c.fullscreen }); return;
+      case 'setClock':
+        this.#patchLayout({ clockId: command.clipId });
+        this.#patchTiles((x) => ({ ...x, isClock: x.clipId === command.clipId }));
+        return;
+      case 'setSound':
+        this.#patchLayout({ soundId: command.clipId });
+        this.#patchTiles((x) => ({ ...x, isSound: x.clipId === command.clipId }));
+        return;
+      case 'setPicture':
+        this.#patchLayout({ picture: { ...l.picture, mode: command.mode } });
+        return;
+      case 'pickVideo':
+        this.#addClip();
+        return;
+      case 'openPanel':
+        this.#patchChrome({ panel: { id: command.panel, subpage: command.subpage ?? null } });
+        return;
+      case 'togglePanel':
+        this.#patchChrome({ panel: c.panel?.id === command.panel ? null : { id: command.panel, subpage: null } });
+        return;
+      case 'closePanel':
+        this.#patchChrome({ panel: null });
+        return;
+      case 'toggleShortcuts':
+        this.#patchChrome({ overlay: c.overlay ? null : 'shortcuts' });
+        return;
+      case 'closeOverlay':
+        this.#patchChrome({ overlay: null });
+        return;
+      case 'dismissNotice':
+        this.#patchChrome({ notices: c.notices.filter((n) => n.id !== command.id) });
+        return;
+      case 'noticeAction':
+        this.#patchChrome({ notices: c.notices.filter((n) => n.id !== command.id) });
+        return;
+      case 'showToast':
+        this.#toast(command.text, command.ms);
+        return;
+      case 'dismissToast':
+        this.#patchChrome({ toast: null });
+        return;
+      case 'toggleRail':
+        this.#patchChrome({ rail: { ...c.rail, open: !c.rail.open } });
+        return;
+      case 'setRailWidth':
+        this.#patchChrome({ rail: { ...c.rail, width: command.width } });
+        return;
+      case 'setRailColumns':
+        this.#patchChrome({ rail: { ...c.rail, columns: command.columns } });
+        return;
+      case 'setRailLayout':
+        this.#patchChrome({ rail: { ...c.rail, layout: command.layout } });
+        return;
+      case 'toggleCapture':
+        this.#patchChrome({ capture: !c.capture });
+        return;
+      case 'toggleFullscreen':
+        this.#patchChrome({ fullscreen: !c.fullscreen });
+        return;
       case 'setAbMark': {
         const frame = command.frame === undefined ? t.frame : clamp(Math.round(command.frame), 0, t.maxFrame);
         const mark = { frame, time: command.frame === undefined ? t.time : frame / FPS };
@@ -182,14 +372,19 @@ export class DemoSession implements ISessionController {
         this.#patchTransport({ ab: { a, b, isRange, endTarget: isRange && b ? b.frame : null } });
         return;
       }
-      case 'clearAb': this.#patchTransport({ ab: NO_AB }); return;
-      case 'setTranscodeMode': this.#patchChrome({ transcode: command.mode }); return;
+      case 'clearAb':
+        this.#patchTransport({ ab: NO_AB });
+        return;
+      case 'setTranscodeMode':
+        this.#patchChrome({ transcode: command.mode });
+        return;
       case 'escape':
         if (c.overlay) this.#patchChrome({ overlay: null });
         else if (c.panel) this.#patchChrome({ panel: null });
         else if (c.capture) this.#patchChrome({ capture: false });
         return;
-      default: return;
+      default:
+        return;
     }
   }
 
@@ -236,7 +431,9 @@ export class DemoSession implements ISessionController {
     if (layout === 'split' && l.tiles.length !== 2) return;
     const spotlightId = layout === 'spotlight' ? (l.spotlightId ?? l.clockId) : null;
     this.#patchLayout({
-      layout, spotlightId, tiles: l.tiles.map((t) => ({ ...t, isSpotlight: t.clipId === spotlightId, removeConfirm: false })),
+      layout,
+      spotlightId,
+      tiles: l.tiles.map((t) => ({ ...t, isSpotlight: t.clipId === spotlightId, removeConfirm: false })),
     });
   }
 
@@ -244,7 +441,8 @@ export class DemoSession implements ISessionController {
     const l = this.layoutState.value;
     const off = l.layout === 'spotlight' && l.spotlightId === clipId;
     this.#patchLayout({
-      layout: off ? 'grid' : 'spotlight', spotlightId: off ? null : clipId,
+      layout: off ? 'grid' : 'spotlight',
+      spotlightId: off ? null : clipId,
       tiles: l.tiles.map((t) => ({ ...t, isSpotlight: !off && t.clipId === clipId })),
     });
   }
@@ -258,13 +456,23 @@ export class DemoSession implements ISessionController {
     const clockId = has(l.clockId) ? l.clockId : survivors[0]!.clipId;
     const soundId = has(l.soundId) ? l.soundId : survivors[0]!.clipId;
     const left = survivors.map((t, index) => ({
-      ...t, index, letter: String.fromCharCode(65 + index), removeConfirm: false,
-      isClock: t.clipId === clockId, isSound: t.clipId === soundId,
+      ...t,
+      index,
+      letter: String.fromCharCode(65 + index),
+      removeConfirm: false,
+      isClock: t.clipId === clockId,
+      isSound: t.clipId === soundId,
     }));
     const spotlightId = has(l.spotlightId) ? l.spotlightId : null;
-    const layout = left.length !== 2 && l.layout === 'split' ? 'grid' : l.layout === 'spotlight' && !spotlightId ? 'grid' : l.layout;
+    const layout =
+      left.length !== 2 && l.layout === 'split' ? 'grid' : l.layout === 'spotlight' && !spotlightId ? 'grid' : l.layout;
     this.#patchLayout({
-      tiles: left, mode: left.length > 1 ? 'compare' : 'single', clockId, soundId, spotlightId, layout,
+      tiles: left,
+      mode: left.length > 1 ? 'compare' : 'single',
+      clockId,
+      soundId,
+      spotlightId,
+      layout,
       canAdd: left.length < MAX_VIDEOS,
     });
   }
@@ -275,7 +483,14 @@ export class DemoSession implements ISessionController {
     const used = new Set(l.tiles.map((t) => t.clipId));
     let n = 0;
     while (used.has(`clip-${n}`)) n++;
-    const tiles = [...l.tiles, { ...tileOf(n, NAMES[n % NAMES.length]!), index: l.tiles.length, letter: String.fromCharCode(65 + l.tiles.length) }];
+    const tiles = [
+      ...l.tiles,
+      {
+        ...tileOf(n, NAMES[n % NAMES.length]!),
+        index: l.tiles.length,
+        letter: String.fromCharCode(65 + l.tiles.length),
+      },
+    ];
     this.#patchLayout({ tiles, mode: 'compare', canAdd: tiles.length < MAX_VIDEOS });
   }
 
@@ -301,7 +516,9 @@ export class DemoSurfaces implements ClipSurfacePort {
   constructor(session: DemoSession) {
     this.#session = session;
     this.clock = signal(this.#snapshot());
-    this.#unsubscribe = session.transportState.subscribe(() => { this.clock.value = this.#snapshot(); });
+    this.#unsubscribe = session.transportState.subscribe(() => {
+      this.clock.value = this.#snapshot();
+    });
     const frame = (now: number): void => {
       this.#session.advance(this.#last ? (now - this.#last) / 1000 : 0);
       this.#last = now;
@@ -343,7 +560,12 @@ export class DemoSurfaces implements ClipSurfacePort {
   #snapshot(): PlaybackClockSnapshot {
     const t = this.#session.transportState.value;
     return {
-      time: t.time, frame: t.frame, duration: DURATION, frames: DURATION * FPS, fps: FPS, playing: t.playing,
+      time: t.time,
+      frame: t.frame,
+      duration: DURATION,
+      frames: DURATION * FPS,
+      fps: FPS,
+      playing: t.playing,
       bufferedEnd: Math.min(DURATION, t.time + 4),
     };
   }
@@ -358,7 +580,15 @@ export class DemoSurfaces implements ClipSurfacePort {
     }
   }
 
-  #paintFrame(ctx: CanvasRenderingContext2D, w: number, h: number, clipId: ClipId, time: number, i: number, stamp = true): void {
+  #paintFrame(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    clipId: ClipId,
+    time: number,
+    i: number,
+    stamp = true,
+  ): void {
     const hue = HUES[Number(clipId.replace(/\D/g, '')) % HUES.length] ?? HUES[i % HUES.length]!;
     const k = h / 360;
     const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -366,7 +596,7 @@ export class DemoSurfaces implements ClipSurfacePort {
     sky.addColorStop(1, `hsl(${(hue + 40) % 360} 60% 48%)`);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
-    const x = ((time / DURATION) * (w + 120 * k)) - 60 * k;
+    const x = (time / DURATION) * (w + 120 * k) - 60 * k;
     ctx.fillStyle = `hsl(${(hue + 180) % 360} 80% 65%)`;
     ctx.beginPath();
     ctx.arc(x, h * 0.45 + Math.sin(time * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
@@ -400,8 +630,17 @@ export function demoPlatform(log: (line: string) => void): IPagePlatform {
 }
 
 const row = (id: string, name: string, extra: Partial<FolderRailRow> = {}): FolderRailRow => ({
-  id, name, kind: 'video', active: false, inCompare: false, cursor: false, col: '0:12', canCompare: true,
-  compareTitle: 'Add to Compare', compareLabel: 'Compare', ...extra,
+  id,
+  name,
+  kind: 'video',
+  active: false,
+  inCompare: false,
+  cursor: false,
+  col: '0:12',
+  canCompare: true,
+  compareTitle: 'Add to Compare',
+  compareLabel: 'Compare',
+  ...extra,
 });
 
 const ROWS: readonly FolderRailRow[] = [
@@ -431,12 +670,19 @@ export function demoSubtitles(): SubtitleControls {
   const state = signal<SubtitleLook>({ sizePct: 100, background: 'outline' });
   return {
     state,
-    adjustSize: (steps) => { state.value = { ...state.value, sizePct: clamp(state.value.sizePct + steps * 10, 50, 250) }; },
-    setBackground: (background: SubtitleBackground) => { state.value = { ...state.value, background }; },
+    adjustSize: (steps) => {
+      state.value = { ...state.value, sizePct: clamp(state.value.sizePct + steps * 10, 50, 250) };
+    },
+    setBackground: (background: SubtitleBackground) => {
+      state.value = { ...state.value, background };
+    },
   };
 }
 
-export function demoTracks(session: DemoSession, log: (line: string) => void): TrackControls & { setMulti(on: boolean): void } {
+export function demoTracks(
+  session: DemoSession,
+  log: (line: string) => void,
+): TrackControls & { setMulti(on: boolean): void } {
   const MULTI: TracksState = {
     audio: [
       { id: 0, label: 'Japanese', short: 'JA', detail: 'FLAC 2.0' },
@@ -453,11 +699,19 @@ export function demoTracks(session: DemoSession, log: (line: string) => void): T
     activeSubtitleId: 'en',
     subtitleDelaySec: 0,
   };
-  const SINGLE: TracksState = { audio: [], activeAudioId: null, subtitles: [], activeSubtitleId: null, subtitleDelaySec: 0 };
+  const SINGLE: TracksState = {
+    audio: [],
+    activeAudioId: null,
+    subtitles: [],
+    activeSubtitleId: null,
+    subtitleDelaySec: 0,
+  };
   const state = signal<TracksState>(SINGLE);
   return {
     state,
-    setMulti(on) { state.value = on ? MULTI : SINGLE; },
+    setMulti(on) {
+      state.value = on ? MULTI : SINGLE;
+    },
     selectAudio(id) {
       state.value = { ...state.value, activeAudioId: id };
       log(`tracks.selectAudio ${id}`);
@@ -478,7 +732,10 @@ export function demoTracks(session: DemoSession, log: (line: string) => void): T
   };
 }
 
-export function demoTranscode(session: DemoSession, log: (line: string) => void): TranscodeControls & { setActive(on: boolean): void } {
+export function demoTranscode(
+  session: DemoSession,
+  log: (line: string) => void,
+): TranscodeControls & { setActive(on: boolean): void } {
   const state = signal<TranscodeStatus>({
     active: false,
     height: 1080,

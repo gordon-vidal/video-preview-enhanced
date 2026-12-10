@@ -25,8 +25,11 @@ export interface RawStream {
   readonly sample_rate?: string;
   readonly disposition?: { readonly attached_pic?: number } | null;
   readonly tags?: Readonly<Record<string, string | undefined>> | null;
-  readonly side_data_list?: readonly ({ readonly side_data_type?: string; readonly dv_profile?: number;
-    readonly dv_bl_signal_compatibility_id?: number } | null)[];
+  readonly side_data_list?: readonly ({
+    readonly side_data_type?: string;
+    readonly dv_profile?: number;
+    readonly dv_bl_signal_compatibility_id?: number;
+  } | null)[];
 }
 
 export interface RawFormat {
@@ -98,13 +101,16 @@ function leadOf(v: RawStream, format: RawFormat | undefined): number {
 function dolbyVision(s: RawStream): DolbyVision | null {
   const d = (s.side_data_list || []).find((x) => x && /DOVI configuration/i.test(x.side_data_type || ''));
   return d && Number.isFinite(Number(d.dv_profile))
-    ? { profile: Number(d.dv_profile), compat: Number(d.dv_bl_signal_compatibility_id) || 0 } : null;
+    ? { profile: Number(d.dv_profile), compat: Number(d.dv_bl_signal_compatibility_id) || 0 }
+    : null;
 }
 
 function rateOf(s: RawStream | undefined): number {
   if (!s) return 0;
   for (const k of ['avg_frame_rate', 'r_frame_rate'] as const) {
-    const [n = 0, d = 0] = String(s[k] || '0/0').split('/').map(Number);
+    const [n = 0, d = 0] = String(s[k] || '0/0')
+      .split('/')
+      .map(Number);
     if (n > 0 && d > 0 && n / d < 1000) return n / d;
   }
   return 0;
@@ -120,15 +126,20 @@ const largest = (list: readonly RawStream[]): RawStream | undefined =>
  * The streams to play: a file's first video, a URL's largest video (of the picked HLS/DASH variant when its
  * `variant_bitrate` tag matches `want`), and the audio of that variant.
  */
-function pickStreams(streams: readonly RawStream[], url: boolean, want: string): { v: RawStream | undefined; a: RawStream | undefined } {
+function pickStreams(
+  streams: readonly RawStream[],
+  url: boolean,
+  want: string,
+): { v: RawStream | undefined; a: RawStream | undefined } {
   const videos = streams.filter((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
   const ofVariant = (s: RawStream): boolean => !!want && !!s.tags && String(s.tags['variant_bitrate']) === want;
   const v = url ? largest(videos.some(ofVariant) ? videos.filter(ofVariant) : videos) : videos[0];
   const audios = streams.filter((s) => s.codec_type === 'audio');
   const vBitrate = v?.tags?.['variant_bitrate'];
-  const a = audios.find(ofVariant)
-    || (vBitrate !== undefined ? audios.find((s) => s.tags?.['variant_bitrate'] === vBitrate) : undefined)
-    || audios[0];
+  const a =
+    audios.find(ofVariant) ||
+    (vBitrate !== undefined ? audios.find((s) => s.tags?.['variant_bitrate'] === vBitrate) : undefined) ||
+    audios[0];
   return { v, a };
 }
 
@@ -144,20 +155,43 @@ export function parseProbe(j: RawProbe, url: boolean, want = ''): ProbeResult {
   const bitRate = v ? num(v.bit_rate) || Math.max(0, num(format?.bit_rate) - others) : 0;
   return {
     duration,
-    video: v ? {
-      index: v.index, codec: v.codec_name, profile: v.profile || '', pixFmt: v.pix_fmt || '',
-      width: v.width, height: v.height, fps, fieldOrder: v.field_order || '',
-      frames: Number(v.nb_frames) || Math.round(duration * fps), bitRate,
-      colorSpace: v.color_space || '', colorTransfer: v.color_transfer || '', colorPrimaries: v.color_primaries || '',
-      lead: leadOf(v, format),
-      timeBase: v.time_base || '', startTime: finiteOrNull(v.start_time),
-      dv: dolbyVision(v),
-      cfr: !!v.avg_frame_rate && v.avg_frame_rate === v.r_frame_rate && v.avg_frame_rate !== '0/0',
-      fileStart: format ? finiteOrNull(format.start_time) : null,
-      bFrames: streams.some((s) => s.codec_type === 'video' && Number(s.has_b_frames) > 0),
-    } : null,
-    audio: a ? { index: a.index, codec: a.codec_name, channels: a.channels, sampleRate: Number(a.sample_rate) || 0, bitRate: num(a.bit_rate) } : null,
-    counts: { audio: streams.filter((s) => s.codec_type === 'audio').length, sub: streams.filter((s) => s.codec_type === 'subtitle').length },
+    video: v
+      ? {
+          index: v.index,
+          codec: v.codec_name,
+          profile: v.profile || '',
+          pixFmt: v.pix_fmt || '',
+          width: v.width,
+          height: v.height,
+          fps,
+          fieldOrder: v.field_order || '',
+          frames: Number(v.nb_frames) || Math.round(duration * fps),
+          bitRate,
+          colorSpace: v.color_space || '',
+          colorTransfer: v.color_transfer || '',
+          colorPrimaries: v.color_primaries || '',
+          lead: leadOf(v, format),
+          timeBase: v.time_base || '',
+          startTime: finiteOrNull(v.start_time),
+          dv: dolbyVision(v),
+          cfr: !!v.avg_frame_rate && v.avg_frame_rate === v.r_frame_rate && v.avg_frame_rate !== '0/0',
+          fileStart: format ? finiteOrNull(format.start_time) : null,
+          bFrames: streams.some((s) => s.codec_type === 'video' && Number(s.has_b_frames) > 0),
+        }
+      : null,
+    audio: a
+      ? {
+          index: a.index,
+          codec: a.codec_name,
+          channels: a.channels,
+          sampleRate: Number(a.sample_rate) || 0,
+          bitRate: num(a.bit_rate),
+        }
+      : null,
+    counts: {
+      audio: streams.filter((s) => s.codec_type === 'audio').length,
+      sub: streams.filter((s) => s.codec_type === 'subtitle').length,
+    },
     format: format ? format.format_long_name || format.format_name || '' : '',
     formatName: format?.format_name || '',
   };

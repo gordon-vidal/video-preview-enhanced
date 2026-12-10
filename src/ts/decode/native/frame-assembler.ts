@@ -126,8 +126,13 @@ export function pairStamps(run: StampRun, view: PairView, flush: boolean): PairR
         // Input -ss overshot (e.g. unindexed MPEG-PS/TS): back off and decode forward to the target.
         const backoff = run.backoff > 0 ? run.backoff * 2 : Math.max(1, Math.ceil((src - run.t) * 2));
         return {
-          kind: 'overshoot', src,
-          retry: { seekAt: Math.max(0, run.t - backoff), backoff, overshotSrc: Number.isFinite(run.overshotSrc) ? Math.min(run.overshotSrc, src) : src },
+          kind: 'overshoot',
+          src,
+          retry: {
+            seekAt: Math.max(0, run.t - backoff),
+            backoff,
+            overshotSrc: Number.isFinite(run.overshotSrc) ? Math.min(run.overshotSrc, src) : src,
+          },
         };
       }
       // Remember backoff only when a retry actually found an earlier picture (not a true VFR gap).
@@ -168,7 +173,10 @@ export interface PictureView<R extends PictureRun> {
 
 /** Unstamped pictures queue at once; stamped ones wait for their stamp, never past MAX_UNPAIRED or STAMP_SILENCE_MS. */
 export function queuePicture<R extends PictureRun>(view: PictureView<R>, proc: R, parts: FrameParts): void {
-  if (!proc.stamped) { view.frames.push({ parts, src: NaN, left: 1 }); return; }
+  if (!proc.stamped) {
+    view.frames.push({ parts, src: NaN, left: 1 });
+    return;
+  }
   proc.raw.push(parts);
   view.pair(proc, !!proc.untrusted);
   // Waiting for stamps that stopped would fill memory (12 MB a picture at 4K) and stall playback.
@@ -180,13 +188,24 @@ export function queuePicture<R extends PictureRun>(view: PictureView<R>, proc: R
     // The stamp pipe is read a little behind the pictures: let it catch up before reading more.
     proc.stampWait = true;
     if (proc.stdout && !proc.stdout.isPaused()) proc.stdout.pause();
-    proc.silence = view.clock.set(() => {
-      if (proc === view.proc && proc.stampWait) { view.dropStamps(proc); view.pair(proc, true); view.flushWaiting(); }
-    }, view.stampSilenceMs ?? STAMP_SILENCE_MS, true);
+    proc.silence = view.clock.set(
+      () => {
+        if (proc === view.proc && proc.stampWait) {
+          view.dropStamps(proc);
+          view.pair(proc, true);
+          view.flushWaiting();
+        }
+      },
+      view.stampSilenceMs ?? STAMP_SILENCE_MS,
+      true,
+    );
   }
 }
 
-export function endStampWait(view: Pick<PictureView<PictureRun>, 'clock' | 'frames' | 'maxQueued'>, proc: PictureRun): void {
+export function endStampWait(
+  view: Pick<PictureView<PictureRun>, 'clock' | 'frames' | 'maxQueued'>,
+  proc: PictureRun,
+): void {
   proc.stampWait = false;
   view.clock.clear(proc.silence);
   if (proc.stdout && proc.stdout.isPaused() && view.frames.length < view.maxQueued) proc.stdout.resume();

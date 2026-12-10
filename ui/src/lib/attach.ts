@@ -3,7 +3,13 @@ import { on } from 'svelte/events';
 
 /** What a card over the stage keeps from the stage underneath: every press, click and wheel on it. */
 export const POINTER_SHIELD = [
-  'click', 'dblclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'wheel',
+  'click',
+  'dblclick',
+  'pointerdown',
+  'pointerup',
+  'mousedown',
+  'mouseup',
+  'wheel',
 ] as const satisfies readonly (keyof HTMLElementEventMap)[];
 
 /**

@@ -9,9 +9,13 @@ export class BlobEngineHost implements EngineHost {
     private readonly onReport: (report: EngineReport) => void = () => {},
   ) {}
 
-  openBytes(): ByteSource { return new BlobByteSource(this.file); }
+  openBytes(): ByteSource {
+    return new BlobByteSource(this.file);
+  }
 
-  report(report: EngineReport): void { this.onReport(report); }
+  report(report: EngineReport): void {
+    this.onReport(report);
+  }
 
   /** The page routes host replies to every decoder's host; a file in the page has no host to hear from. */
   receive(_message: unknown): void {}

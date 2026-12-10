@@ -49,7 +49,9 @@ export function autoBoot(boot: (env: BootEnv) => UnifiedApp): void {
   const G = globalThis as unknown as PageGlobals;
   const doc = G.document;
   if (typeof G.acquireVsCodeApi !== 'function' || !doc || !doc.getElementById('cfg')) return;
-  try { G.vpeUnified = boot({ widgets: browserWidgets() }); } catch (err) {
+  try {
+    G.vpeUnified = boot({ widgets: browserWidgets() });
+  } catch (err) {
     console.error('VpeUnified.boot failed', err);
     const msg = doc.getElementById('vpe-svelte');
     if (msg) msg.textContent = `Unified viewer boot failed: ${(err as { message?: unknown } | null)?.message || err}`;

@@ -31,12 +31,18 @@ export class SharedAudioContext {
     this.reportListenerError = options.onListenerError ?? reportToConsole('SharedAudioContext');
   }
 
-  get context(): AudioContextLike | null { return this.ctx; }
+  get context(): AudioContextLike | null {
+    return this.ctx;
+  }
 
-  get size(): number { return this.leases.size; }
+  get size(): number {
+    return this.leases.size;
+  }
 
   /** The context has run at least once: its autoplay unlock outlives a suspend. */
-  get unlocked(): boolean { return this.ran; }
+  get unlocked(): boolean {
+    return this.ran;
+  }
 
   lease(): AudioLease {
     if (this.disposed) throw new Error('SharedAudioContext: disposed');
@@ -97,13 +103,18 @@ class Lease implements AudioLease {
   private released = false;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly owner: SharedAudioContext, readonly context: AudioContextLike,
-    private readonly worklet: WorkletGlobals | null) {
+  constructor(
+    private readonly owner: SharedAudioContext,
+    readonly context: AudioContextLike,
+    private readonly worklet: WorkletGlobals | null,
+  ) {
     this.output = context.createGain();
     this.output.connect(context.destination);
   }
 
-  get unlocked(): boolean { return this.owner.unlocked || this.context.state === 'running'; }
+  get unlocked(): boolean {
+    return this.owner.unlocked || this.context.state === 'running';
+  }
 
   resume(): Promise<void> {
     this.resting = false;
@@ -117,7 +128,9 @@ class Lease implements AudioLease {
 
   onStateChange(cb: () => void): () => void {
     this.listeners.add(cb);
-    return () => { this.listeners.delete(cb); };
+    return () => {
+      this.listeners.delete(cb);
+    };
   }
 
   notify(): void {

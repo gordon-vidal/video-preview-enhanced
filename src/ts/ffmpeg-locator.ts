@@ -116,7 +116,11 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
 
   onDidChange(listener: (change: LocatorChange<T>) => void): Disposable {
     this.listeners.add(listener);
-    return { dispose: () => { this.listeners.delete(listener); } };
+    return {
+      dispose: () => {
+        this.listeners.delete(listener);
+      },
+    };
   }
 
   /** Not run automatically: another local user could have put it there. */
@@ -200,7 +204,9 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
   private lookInLoginShell(generation: number): void {
     if (this.deps.host().kind === 'local' || !this.searchOn()) return;
     const abort = new AbortController();
-    const stopped = new Promise<void>((resolve) => { abort.signal.addEventListener('abort', () => resolve(), { once: true }); });
+    const stopped = new Promise<void>((resolve) => {
+      abort.signal.addEventListener('abort', () => resolve(), { once: true });
+    });
     const work = this.loginShellHit(abort.signal).then(async (hit) => {
       if (!hit || abort.signal.aborted || generation !== this.generation) return;
       await this.remember({ ffmpeg: hit.ffmpeg, ffprobe: hit.ffprobe });
@@ -211,8 +217,12 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
       this.setState(state);
     });
     const done = Promise.race([work, stopped])
-      .catch((error: unknown) => { this.deps.log(`native ffmpeg: login shell lookup failed: ${String(error)}`); })
-      .finally(() => { if (this.background?.abort === abort) this.background = undefined; });
+      .catch((error: unknown) => {
+        this.deps.log(`native ffmpeg: login shell lookup failed: ${String(error)}`);
+      })
+      .finally(() => {
+        if (this.background?.abort === abort) this.background = undefined;
+      });
     this.background = { abort, done };
   }
 
@@ -255,7 +265,8 @@ export class FfmpegLocator<T extends CheckedTools> implements Disposable {
       const t = state.tools;
       this.deps.log(`native ffmpeg: ${describeTools(t)} ${t.ffmpeg}${t.cached ? ' (checked before)' : ''}`);
     } else if (state.kind === 'missing' && state.broken) {
-      const what = state.broken.source === 'setting' ? 'the videoPreviewEnhanced.ffmpegPath setting' : 'the downloaded build';
+      const what =
+        state.broken.source === 'setting' ? 'the videoPreviewEnhanced.ffmpegPath setting' : 'the downloaded build';
       this.deps.log(`native ffmpeg: ${what} (${state.broken.ffmpeg}) does not run; not looking elsewhere`);
     } else {
       this.deps.log('native ffmpeg: not found (optional)');

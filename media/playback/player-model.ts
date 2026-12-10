@@ -15,8 +15,16 @@ export interface TabIntent {
 }
 
 export type CommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
-export type Reconcile = { frame?: number; playing?: boolean; tick?: boolean; now?: number;
-  record?: boolean; force?: boolean; seek?: boolean; ids?: readonly string[] };
+export type Reconcile = {
+  frame?: number;
+  playing?: boolean;
+  tick?: boolean;
+  now?: number;
+  record?: boolean;
+  force?: boolean;
+  seek?: boolean;
+  ids?: readonly string[];
+};
 
 export interface Options {
   clock: Clock;
@@ -86,9 +94,15 @@ export const tabClockId = (t: TabIntent): string => clockIdOf(t.tiles, t.clockId
 
 /** The core's tiles by id, with the reads every part of the core asks of them. */
 export class TileSet extends Map<string, TilePlayback> {
-  portOf(id: string): Decoder | undefined { return this.get(id)?.port ?? undefined; }
-  failed(id: string): boolean { return this.get(id)?.failed === true; }
-  waiting(id: string): boolean { return this.get(id)?.waiting === true; }
+  portOf(id: string): Decoder | undefined {
+    return this.get(id)?.port ?? undefined;
+  }
+  failed(id: string): boolean {
+    return this.get(id)?.failed === true;
+  }
+  waiting(id: string): boolean {
+    return this.get(id)?.waiting === true;
+  }
 
   visible(t: TabIntent): readonly (readonly [string, Decoder])[] {
     return t.tiles.flatMap((id) => {

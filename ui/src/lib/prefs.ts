@@ -27,7 +27,11 @@ export function pageStatePrefs(state: Pick<IPageStateStore, 'load' | 'merge'>): 
   return {
     read,
     write: (patch) => {
-      try { state.merge({ [FIELD]: { ...read(), ...patch } }); } catch { /* the panel is closing */ }
+      try {
+        state.merge({ [FIELD]: { ...read(), ...patch } });
+      } catch {
+        /* the panel is closing */
+      }
     },
   };
 }

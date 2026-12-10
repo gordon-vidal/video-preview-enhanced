@@ -1,5 +1,13 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals-core';
-import type { IStateStorage, OnEndMode, PictureMode, RailLayout, SessionPrefs, StoredValue, TranscodeMode } from './contracts';
+import type {
+  IStateStorage,
+  OnEndMode,
+  PictureMode,
+  RailLayout,
+  SessionPrefs,
+  StoredValue,
+  TranscodeMode,
+} from './contracts';
 import { SUB_SIZE_DEFAULT, subtitleBackgroundOf, subtitleSizeOf } from './subtitles/SubtitleSettings';
 
 export const RATE_MIN = 0.25;
@@ -15,15 +23,24 @@ const TRANSCODE: readonly TranscodeMode[] = ['auto', 'always', 'off'];
 const RAIL_LAYOUT: readonly RailLayout[] = ['list', 'grid'];
 
 export const DEFAULT_PREFS: SessionPrefs = {
-  rate: 1, volume: 0.85, muted: false, onEnd: 'off', picture: 'fit', transcode: 'auto',
-  railWidth: 240, railColumns: 1, railLayout: 'list', subSize: SUB_SIZE_DEFAULT, subBg: 'outline',
+  rate: 1,
+  volume: 0.85,
+  muted: false,
+  onEnd: 'off',
+  picture: 'fit',
+  transcode: 'auto',
+  railWidth: 240,
+  railColumns: 1,
+  railLayout: 'list',
+  subSize: SUB_SIZE_DEFAULT,
+  subBg: 'outline',
 };
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown, fallback: T): T =>
   (list as readonly unknown[]).includes(v) ? (v as T) : fallback;
 
 const num = (v: unknown, lo: number, hi: number, fallback: number): number =>
-  (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback);
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 
 export const clampRate = (r: number): number => Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(r * 20) / 20));
 
@@ -38,7 +55,7 @@ function sanitize(raw: Readonly<Record<string, unknown>>, base: SessionPrefs): S
     railWidth: Math.round(num(raw['railWidth'], RAIL_WIDTH_MIN, RAIL_WIDTH_MAX, base.railWidth)),
     railColumns: Math.round(num(raw['railColumns'], 1, RAIL_COLUMNS_MAX, base.railColumns)),
     railLayout: oneOf(RAIL_LAYOUT, raw['railLayout'], base.railLayout),
-    subSize: typeof raw['subSize'] === 'number' ? subtitleSizeOf(raw['subSize']) ?? base.subSize : base.subSize,
+    subSize: typeof raw['subSize'] === 'number' ? (subtitleSizeOf(raw['subSize']) ?? base.subSize) : base.subSize,
     subBg: subtitleBackgroundOf(raw['subBg']) ?? base.subBg,
   };
 }

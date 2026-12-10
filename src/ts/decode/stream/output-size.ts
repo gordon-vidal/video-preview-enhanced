@@ -34,7 +34,11 @@ export function stepBackStart(t: number, { from, base, hasPackets, fps, remote =
 export const quickSize = (x: number): number => Math.max(2, Math.round(x / 4) * 2);
 
 /** The smallest standard height that fills the page's picture, or Infinity when the view does not limit it. */
-export function viewCapOf(video: { readonly width: number; readonly height: number }, view: ViewSize | null | undefined, fitView: boolean): number {
+export function viewCapOf(
+  video: { readonly width: number; readonly height: number },
+  view: ViewSize | null | undefined,
+  fitView: boolean,
+): number {
   if (!fitView || !view) return Infinity;
   const r = video.height / video.width;
   const { w, h } = view;
@@ -50,8 +54,13 @@ export interface FitInput {
 }
 
 /** Even width and height at the source's aspect, no taller than the source, the lock or the smallest cap. */
-export function fitSizeOf(video: { readonly width: number; readonly height: number }, o: FitInput): { w: number; h: number } {
-  const fit = o.lockHeight ? Math.min(video.height, o.lockHeight) : Math.min(video.height, o.maxHeight, o.viewCap, o.tierHeight);
+export function fitSizeOf(
+  video: { readonly width: number; readonly height: number },
+  o: FitInput,
+): { w: number; h: number } {
+  const fit = o.lockHeight
+    ? Math.min(video.height, o.lockHeight)
+    : Math.min(video.height, o.maxHeight, o.viewCap, o.tierHeight);
   const h = fit - (fit % 2);
   const w = Math.round((video.width * h) / video.height);
   return { w: w - (w % 2), h };
@@ -64,18 +73,27 @@ export function videoOf(s: { readonly pr: { readonly video: StreamVideo | null |
 }
 
 export function fitSize(s: StreamView, linkLimited: boolean): { w: number; h: number } {
-  const tierHeight = linkLimited ? LINK_TIERS[s.tier]?.height ?? Infinity : Infinity;
+  const tierHeight = linkLimited ? (LINK_TIERS[s.tier]?.height ?? Infinity) : Infinity;
   return fitSizeOf(videoOf(s), { lockHeight: s.lockHeight, maxHeight: s.maxHeight, viewCap: s.viewCap(), tierHeight });
 }
 
-export function viewCap(s: StreamView): number { return viewCapOf(videoOf(s), s.view, s.fitView); }
+export function viewCap(s: StreamView): number {
+  return viewCapOf(videoOf(s), s.view, s.fitView);
+}
 
 export function activeCapKbps(s: StreamView): number {
   const tierCap = LINK_TIERS[s.tier]?.kbps || 0;
   const v = s.pr.video;
-  const baseCap = (s.maxBitrateMbps > 0 || !s.remote)
-    ? effectiveMaxKbps({ maxBitrateMbps: s.maxBitrateMbps, w: s.w || (v?.width ?? 0), h: s.h || (v?.height ?? 0), fps: fpsOr(s.fps || v?.fps), remote: s.remote })
-    : 0;
+  const baseCap =
+    s.maxBitrateMbps > 0 || !s.remote
+      ? effectiveMaxKbps({
+          maxBitrateMbps: s.maxBitrateMbps,
+          w: s.w || (v?.width ?? 0),
+          h: s.h || (v?.height ?? 0),
+          fps: fpsOr(s.fps || v?.fps),
+          remote: s.remote,
+        })
+      : 0;
   if (tierCap > 0 && baseCap > 0) return Math.min(tierCap, baseCap);
   return tierCap || baseCap || 0;
 }
@@ -174,7 +192,11 @@ export function setCompareOutput(s: StreamView, height: number, kbps: unknown, {
   return false;
 }
 
-export function setView(s: StreamView, view: { readonly w?: unknown; readonly h?: unknown } | null | undefined, playing = false): void {
+export function setView(
+  s: StreamView,
+  view: { readonly w?: unknown; readonly h?: unknown } | null | undefined,
+  playing = false,
+): void {
   if (!view || typeof view.w !== 'number' || typeof view.h !== 'number') return;
   if (!(view.w > 0 && view.h > 0) || !Number.isFinite(view.w + view.h)) return;
   s.view = { w: view.w, h: view.h };
@@ -189,7 +211,10 @@ export function reSize(s: StreamView, playing = false): void {
   const grow = s.h > h;
   const changed = s.w !== w || s.h !== h;
   if (changed) s.buf.invalidateRegions();
-  if (changed) s.log(`remote stream: picture ${s.view?.w}x${s.view?.h}: frames ${w}x${h} -> ${s.w}x${s.h}${grow ? '' : ' at the next seek'}`);
+  if (changed)
+    s.log(
+      `remote stream: picture ${s.view?.w}x${s.view?.h}: frames ${w}x${h} -> ${s.w}x${s.h}${grow ? '' : ' at the next seek'}`,
+    );
   if (grow && playing && !s.hidden && !s.startTimer && s.proc) {
     s.transitionVideo(true);
     return;
@@ -204,7 +229,11 @@ export function reSize(s: StreamView, playing = false): void {
 }
 
 /** A link sample from the page: may move the quality tier, which resizes and re-encodes the video. */
-export function adapt(s: StreamView, m: StreamLinkReport, onLinkUpdate: ((snapshot: LinkSnapshot) => void) | undefined): void {
+export function adapt(
+  s: StreamView,
+  m: StreamLinkReport,
+  onLinkUpdate: ((snapshot: LinkSnapshot) => void) | undefined,
+): void {
   if (!s.allowLinkAdapt || s.lockHeight) return;
   if (m.gen !== s.gen || (!s.proc && s.vNext === s.vAll.length)) return;
   const pcm = s.audioOn ? (s.audioEncoder ? OPUS_KBPS : PCM_KBPS) : 0;
@@ -216,16 +245,26 @@ export function adapt(s: StreamView, m: StreamLinkReport, onLinkUpdate: ((snapsh
     onLinkUpdate({ fastKbps: d.fastKbps, slowKbps: d.slowKbps, tier: s.tier, upAfter: s.link.upAfter, timestamp });
   }
   const { down, detail } = d;
-  if (s.stats && (s.tier || m.starved)) s.log(`live transcode link: ${detail}, video ${m.mediaRate.toFixed(2)}x, starved=${m.starved}, behind=${m.behind}, link-limited=${d.linkLimited}, next profile ${Math.round(d.nextCap + pcm)} kb/s`);
+  if (s.stats && (s.tier || m.starved))
+    s.log(
+      `live transcode link: ${detail}, video ${m.mediaRate.toFixed(2)}x, starved=${m.starved}, behind=${m.behind}, link-limited=${d.linkLimited}, next profile ${Math.round(d.nextCap + pcm)} kb/s`,
+    );
   if (d.change === 'none') return;
-  if (d.change === 'floor') { s.slowLink(detail); return; }
+  if (d.change === 'floor') {
+    s.slowLink(detail);
+    return;
+  }
   s.buf.invalidateRegions();
   s.takeStandby(NaN);
   const last = LINK_TIERS.length - 1;
   s.sizeVideo();
   s.log(`remote stream: quality ${down ? 'down' : 'up'} to ${s.h}p (${detail})`);
   if (down && s.tier === last && (LINK_TIERS[last]?.kbps ?? 0) + pcm > d.fastKbps) s.slowLink(detail);
-  else if (down) s.notice('quality', `Slow connection: live transcode lowered the picture to ${s.h}p to keep playing. It goes back up when the connection allows.`);
+  else if (down)
+    s.notice(
+      'quality',
+      `Slow connection: live transcode lowered the picture to ${s.h}p to keep playing. It goes back up when the connection allows.`,
+    );
   s.transitionVideo(!down);
   if ((s.pipelineMode === 'direct-stream') !== s.useDirectStream()) s.pipelineMode = s.defaultPipelineMode();
   s.post({ type: 'transcodeInfo', transcode: s.transcodeInfo({ adaptingDir: down ? 'down' : 'up' }) });
@@ -233,8 +272,13 @@ export function adapt(s: StreamView, m: StreamLinkReport, onLinkUpdate: ((snapsh
 
 export function slowLink(s: StreamView, detail: string): void {
   s.debugSlowLink = true;
-  s.log(`remote stream: the link can't carry the lowest quality${s.pr.audio ? ' with its sound' : ''} (${detail}); staying at ${s.h}p`);
-  s.notice('slow', `The connection is too slow for this video${s.pr.audio ? ' with its sound' : ''}, even at ${s.h}p. Playback may pause to load.`);
+  s.log(
+    `remote stream: the link can't carry the lowest quality${s.pr.audio ? ' with its sound' : ''} (${detail}); staying at ${s.h}p`,
+  );
+  s.notice(
+    'slow',
+    `The connection is too slow for this video${s.pr.audio ? ' with its sound' : ''}, even at ${s.h}p. Playback may pause to load.`,
+  );
 }
 
 export function notice(s: StreamView, kind: string, text: string): void {

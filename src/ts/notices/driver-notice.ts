@@ -33,7 +33,7 @@ export function driverNotice(o: DriverNoticeModel = {}): RenderedNotice<DriverAc
   const where = o.host ? o.host : 'this computer';
   const cause = min
     ? `this ffmpeg needs NVIDIA driver ${min} or newer${have ? `, and ${where} has ${have}` : ''}`
-    : `this ffmpeg needs a newer NVIDIA driver${have ? ` than ${o.host ? `${o.host}'s` : 'this computer\'s'} ${have}` : ''}`;
+    : `this ffmpeg needs a newer NVIDIA driver${have ? ` than ${o.host ? `${o.host}'s` : "this computer's"} ${have}` : ''}`;
   const effect = o.otherGpuEncoder
     ? 'Live transcode uses another GPU encoder instead, which may be slower.'
     : 'Live transcode encodes on the CPU instead, which is slower, uses more CPU and can stutter at 4K.';
@@ -72,27 +72,42 @@ export class DriverNotice {
     this.now = deps.now ?? Date.now;
   }
 
-  request(tools: DriverTools, facts: NvencDriverFacts, nvidiaDriver: string | null | undefined,
-    otherGpuEncoder: boolean): Notice<DriverActionId> {
+  request(
+    tools: DriverTools,
+    facts: NvencDriverFacts,
+    nvidiaDriver: string | null | undefined,
+    otherGpuEncoder: boolean,
+  ): Notice<DriverActionId> {
     const seenKey = `${tools.ffmpeg}|${tools.version || ''}|${nvidiaDriver || ''}`;
     const here = this.deps.host();
     const model = driverNotice({
-      notice: facts, installedDriver: nvidiaDriver, host: here.kind === 'remote' ? here.label : null, otherGpuEncoder,
+      notice: facts,
+      installedDriver: nvidiaDriver,
+      host: here.kind === 'remote' ? here.label : null,
+      otherGpuEncoder,
     });
     let shown = false;
     return {
-      name: 'NVENC driver notice', kind: 'nvencDriver', key: `nvencDriver:${seenKey}`, priority: 'problem', reask: 'once',
+      name: 'NVENC driver notice',
+      kind: 'nvencDriver',
+      key: `nvencDriver:${seenKey}`,
+      priority: 'problem',
+      reask: 'once',
       eligible: () => {
         if (!shown && this.seen()[seenKey]) return 'shown for this ffmpeg and driver';
         const now = this.deps.currentTools();
         if (now === undefined) return true;
-        return now && now.ffmpeg === tools.ffmpeg && (now.version || '') === (tools.version || '') ? true : 'ffmpeg changed';
+        return now && now.ffmpeg === tools.ffmpeg && (now.version || '') === (tools.version || '')
+          ? true
+          : 'ffmpeg changed';
       },
       render: () => model,
       shown: () => {
         shown = true;
-        void Promise.resolve(this.deps.store.update(DRIVER_NOTICE_KEY, { ...this.seen(), [seenKey]: this.now() }))
-          .then(undefined, () => {});
+        void Promise.resolve(this.deps.store.update(DRIVER_NOTICE_KEY, { ...this.seen(), [seenKey]: this.now() })).then(
+          undefined,
+          () => {},
+        );
         const api = facts.requiredApi && facts.foundApi ? ` (NVENC API ${facts.requiredApi} vs ${facts.foundApi})` : '';
         this.deps.log(`[live transcode] ${model.text}${api}`);
       },
@@ -107,6 +122,6 @@ export class DriverNotice {
 
   private seen(): Record<string, unknown> {
     const stored = this.deps.store.get(DRIVER_NOTICE_KEY);
-    return stored && typeof stored === 'object' ? stored as Record<string, unknown> : {};
+    return stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
   }
 }

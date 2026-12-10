@@ -3,7 +3,14 @@ import { bestEffort } from './best-effort';
 
 export type GpuPriority = 'stream-priority' | 'stream' | 'warm' | 'sharp' | 'quick' | 'fill';
 
-const RANK: Readonly<Record<GpuPriority, number>> = { 'stream-priority': 0, stream: 1, warm: 2, sharp: 3, quick: 4, fill: 5 };
+const RANK: Readonly<Record<GpuPriority, number>> = {
+  'stream-priority': 0,
+  stream: 1,
+  warm: 2,
+  sharp: 3,
+  quick: 4,
+  fill: 5,
+};
 
 export const DEFAULT_GPU_SESSIONS = 8;
 export const DEFAULT_ADMISSION_WAIT_MS = 300;
@@ -26,7 +33,9 @@ export interface ArbiterClock {
 const systemClock: ArbiterClock = {
   now: () => Date.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (handle) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
+  clearTimeout: (handle) => {
+    clearTimeout(handle as ReturnType<typeof setTimeout>);
+  },
 };
 
 export interface GpuToken {
@@ -59,7 +68,12 @@ export interface RequestOptions extends HoldOptions {
 
 export type Admission =
   | { readonly state: 'granted'; readonly token: GpuToken; readonly waitedMs: number; readonly preempted: number }
-  | { readonly state: 'denied'; readonly reason: 'busy' | 'timeout'; readonly waitedMs: number; readonly preempted: number };
+  | {
+      readonly state: 'denied';
+      readonly reason: 'busy' | 'timeout';
+      readonly waitedMs: number;
+      readonly preempted: number;
+    };
 
 export interface AdmissionTicket {
   /** The outcome, or null while it waits. */
@@ -100,9 +114,13 @@ class Token implements GpuToken {
     readonly hold: HoldOptions,
   ) {}
 
-  get rank(): number { return RANK[this.kind]; }
+  get rank(): number {
+    return RANK[this.kind];
+  }
 
-  release(): void { this.owner.release(this); }
+  release(): void {
+    this.owner.release(this);
+  }
 
   spawned(): void {
     if (!this.spawning || this.released) return;
@@ -118,7 +136,11 @@ class Token implements GpuToken {
 
   preemptible(): boolean {
     if (this.released || this.preempted || isForeground(this.kind) || !this.hold.preempt) return false;
-    try { return this.hold.canPreempt ? this.hold.canPreempt() : true; } catch { return false; }
+    try {
+      return this.hold.canPreempt ? this.hold.canPreempt() : true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -142,8 +164,12 @@ class Waiter implements AdmissionTicket {
     this.token = token;
   }
 
-  get rank(): number { return RANK[this.kind]; }
-  get stage(): 'session' | 'spawn' { return this.token ? 'spawn' : 'session'; }
+  get rank(): number {
+    return RANK[this.kind];
+  }
+  get stage(): 'session' | 'spawn' {
+    return this.token ? 'spawn' : 'session';
+  }
 
   watch(signal: AbortSignal | undefined): void {
     if (!signal) return;
@@ -179,8 +205,10 @@ class Waiter implements AdmissionTicket {
   }
 }
 
-const byRank = (a: { rank: number; seq?: number; id?: number }, b: { rank: number; seq?: number; id?: number }): number =>
-  a.rank - b.rank || (a.seq ?? a.id ?? 0) - (b.seq ?? b.id ?? 0);
+const byRank = (
+  a: { rank: number; seq?: number; id?: number },
+  b: { rank: number; seq?: number; id?: number },
+): number => a.rank - b.rank || (a.seq ?? a.id ?? 0) - (b.seq ?? b.id ?? 0);
 
 /**
  * The host's GPU encoder sessions, by priority: a foreground stream that finds them all held stops the lowest-priority
@@ -209,12 +237,24 @@ export class GpuSessionArbiter {
     this.clock = options.clock ?? systemClock;
   }
 
-  get limit(): number { return this.max; }
-  get used(): number { return this.held.size; }
-  get active(): number { return this.held.size; }
-  get waiting(): number { return this.waiters.length; }
-  get preemptions(): number { return this.preemptionCount; }
-  get spawning(): number { return this.count((t) => t.spawning); }
+  get limit(): number {
+    return this.max;
+  }
+  get used(): number {
+    return this.held.size;
+  }
+  get active(): number {
+    return this.held.size;
+  }
+  get waiting(): number {
+    return this.waiters.length;
+  }
+  get preemptions(): number {
+    return this.preemptionCount;
+  }
+  get spawning(): number {
+    return this.count((t) => t.spawning);
+  }
 
   counts(): Partial<Record<GpuPriority, number>> {
     const out: Partial<Record<GpuPriority, number>> = {};
@@ -224,8 +264,13 @@ export class GpuSessionArbiter {
 
   stats(): ArbiterCounts {
     return {
-      limit: this.max, active: this.held.size, waiting: this.waiters.length, spawning: this.spawning,
-      preempting: this.count((t) => t.preempted), preemptions: this.preemptionCount, byKind: this.counts(),
+      limit: this.max,
+      active: this.held.size,
+      waiting: this.waiters.length,
+      spawning: this.spawning,
+      preempting: this.count((t) => t.preempted),
+      preemptions: this.preemptionCount,
+      byKind: this.counts(),
     };
   }
 
@@ -257,7 +302,8 @@ export class GpuSessionArbiter {
    * most admissionWaitMs for it to exit) and a spawn slot (in priority order; after spawnWaitMs it starts anyway).
    */
   request(kind: GpuPriority, options: RequestOptions = {}): AdmissionTicket {
-    const own = options.token instanceof Token && !options.token.released && this.held.has(options.token) ? options.token : null;
+    const own =
+      options.token instanceof Token && !options.token.released && this.held.has(options.token) ? options.token : null;
     const w = new Waiter(this, kind, this.nextId++, this.clock.now(), options, own);
     if (options.signal?.aborted) {
       w.cancelled = true;
@@ -304,7 +350,10 @@ export class GpuSessionArbiter {
    * session, then spawn slots in priority order.
    */
   pump(): void {
-    if (this.pumping) { this.dirty = true; return; }
+    if (this.pumping) {
+      this.dirty = true;
+      return;
+    }
     this.pumping = true;
     try {
       do {
@@ -317,7 +366,10 @@ export class GpuSessionArbiter {
         }
         let reclaiming = this.count((t) => t.preempted);
         for (const w of sessions) {
-          if (reclaiming > 0) { reclaiming--; continue; }
+          if (reclaiming > 0) {
+            reclaiming--;
+            continue;
+          }
           const victim = this.victimFor(w.rank);
           if (!victim) break;
           this.preempt(victim, w);
@@ -338,7 +390,8 @@ export class GpuSessionArbiter {
     this.removeWaiter(w);
     const t = w.token;
     w.token = null;
-    if (t && t !== w.options.token) this.release(t); // a session taken for it, not one it came with
+    if (t && t !== w.options.token)
+      this.release(t); // a session taken for it, not one it came with
     else this.pump();
   }
 
@@ -351,14 +404,21 @@ export class GpuSessionArbiter {
 
   private arm(w: Waiter): void {
     if (w.timer !== null) this.clock.clearTimeout(w.timer);
-    w.timer = this.clock.setTimeout(() => {
-      w.timer = null;
-      if (w.result || w.cancelled) return;
-      if (w.stage === 'spawn') { this.grant(w); this.pump(); return; } // bounded: the start goes ahead past the cap
-      this.removeWaiter(w);
-      w.settle({ state: 'denied', reason: 'timeout', waitedMs: this.clock.now() - w.since, preempted: w.preempted });
-      this.pump();
-    }, w.stage === 'session' ? this.admissionWaitMs : this.spawnWaitMs);
+    w.timer = this.clock.setTimeout(
+      () => {
+        w.timer = null;
+        if (w.result || w.cancelled) return;
+        if (w.stage === 'spawn') {
+          this.grant(w);
+          this.pump();
+          return;
+        } // bounded: the start goes ahead past the cap
+        this.removeWaiter(w);
+        w.settle({ state: 'denied', reason: 'timeout', waitedMs: this.clock.now() - w.since, preempted: w.preempted });
+        this.pump();
+      },
+      w.stage === 'session' ? this.admissionWaitMs : this.spawnWaitMs,
+    );
   }
 
   private grant(w: Waiter): void {
@@ -403,7 +463,10 @@ export class GpuSessionArbiter {
   }
 }
 
-export function createGpuSessions(limit: number = DEFAULT_GPU_SESSIONS, options: Omit<ArbiterOptions, 'limit'> = {}): GpuSessionArbiter {
+export function createGpuSessions(
+  limit: number = DEFAULT_GPU_SESSIONS,
+  options: Omit<ArbiterOptions, 'limit'> = {},
+): GpuSessionArbiter {
   return new GpuSessionArbiter({ ...options, limit });
 }
 

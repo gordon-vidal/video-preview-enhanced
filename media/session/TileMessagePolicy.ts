@@ -1,7 +1,10 @@
 import type { TileMessage } from './contracts';
 
 /** The page's workspace (media/page/WorkspaceModel.ts), as a Compare tile message moves it. */
-export interface TileStateApi<W, T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean }> {
+export interface TileStateApi<
+  W,
+  T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean },
+> {
   getTab(ws: W): T;
   removeTile(ws: W, clipId: string): { state: W; toast?: string };
   replaceTile(ws: W, oldId: string, newId: string): W;
@@ -13,13 +16,19 @@ export interface TileStateApi<W, T extends { readonly tiles: readonly string[]; 
 }
 
 /** The pure half of a Compare tile message: the next workspace and the toast that says so. */
-export function applyTileMessage<W, T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean }>(
-  S: TileStateApi<W, T>, ws: W, msg: TileMessage, getClip: (id: string) => { readonly name?: string } | null | undefined,
+export function applyTileMessage<
+  W,
+  T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean },
+>(
+  S: TileStateApi<W, T>,
+  ws: W,
+  msg: TileMessage,
+  getClip: (id: string) => { readonly name?: string } | null | undefined,
 ): { state: W; toast: string } {
   const nameOf = (id: string): string => (msg.type !== 'removeVideo' && msg.label) || getClip(id)?.name || id;
   if (msg.type === 'removeVideo') {
     const r = S.removeTile(ws, msg.event.clipId);
-    return { state: r.state, toast: r.state === ws ? '' : (r.toast || 'Removed from Compare') };
+    return { state: r.state, toast: r.state === ws ? '' : r.toast || 'Removed from Compare' };
   }
   if (msg.type === 'replaceTile') {
     const { oldId, clip, autoPlay } = msg.event;
@@ -38,7 +47,10 @@ export function applyTileMessage<W, T extends { readonly tiles: readonly string[
   let state = ws;
   const wasCapture = S.getTab(state).capture;
   if (compare && !wasCapture) state = S.toggleCapture(state).state;
-  const res = S.openVideo(state, clip.id, { label: nameOf(clip.id), ...(msg.forceNewTab ? { forceNewTab: true } : {}) });
+  const res = S.openVideo(state, clip.id, {
+    label: nameOf(clip.id),
+    ...(msg.forceNewTab ? { forceNewTab: true } : {}),
+  });
   let next = res.state;
   if (compare && !wasCapture && S.getTab(next).capture) next = S.toggleCapture(next).state;
   return { state: next, toast: res.toast };
@@ -60,7 +72,10 @@ export function movesTo(from: readonly string[], to: readonly string[]): [number
   const cur = from.slice();
   to.forEach((id, i) => {
     const k = cur.indexOf(id);
-    if (k >= 0 && k !== i) { cur.splice(i, 0, ...cur.splice(k, 1)); moves.push([k, i]); }
+    if (k >= 0 && k !== i) {
+      cur.splice(i, 0, ...cur.splice(k, 1));
+      moves.push([k, i]);
+    }
   });
   return moves;
 }

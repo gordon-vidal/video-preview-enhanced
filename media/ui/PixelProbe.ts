@@ -58,7 +58,10 @@ export interface GridLayout {
 }
 
 export const hexOf = (r: number, g: number, b: number): string =>
-  `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  `#${[r, g, b]
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`;
 
 export const yuvLine = (v: Yuv): string => `YUV ${v.y} ${v.u} ${v.v}  ${v.depth}-bit`;
 
@@ -74,7 +77,7 @@ export function pixelUnder(t: PixelTarget | null, clientX: number, clientY: numb
 export function readout(x: number, y: number, px: PixelRead | null): PixelReadout | null {
   const c = ((LOUPE_PX >> 1) * LOUPE_PX + (LOUPE_PX >> 1)) * 4;
   const block = px?.block && px.block.length >= LOUPE_PX * LOUPE_PX * 4 ? px.block : null;
-  const rgb = block ? [block[c] ?? 0, block[c + 1] ?? 0, block[c + 2] ?? 0] : px?.rgb ?? null;
+  const rgb = block ? [block[c] ?? 0, block[c + 1] ?? 0, block[c + 2] ?? 0] : (px?.rgb ?? null);
   if (!rgb) return null;
   const [R = 0, G = 0, B = 0] = rgb;
   const rot = px?.rot || 0;
@@ -98,14 +101,24 @@ export function gridLayout(t: PixelTarget | null, box: PixelRect, allowed = true
   const y1 = Math.min(box.height, r.y + r.h);
   if (x1 <= x0 || y1 <= y0) return null;
   return {
-    left: x0, top: y0, width: x1 - x0, height: y1 - y0, cellWidth: r.w / t.width, cellHeight: r.h / t.height,
-    offsetX: r.x - x0, offsetY: r.y - y0,
+    left: x0,
+    top: y0,
+    width: x1 - x0,
+    height: y1 - y0,
+    cellWidth: r.w / t.width,
+    cellHeight: r.h / t.height,
+    offsetX: r.x - x0,
+    offsetY: r.y - y0,
   };
 }
 
 /** Beside the pointer, flipped to the other side at the box's right and bottom edges. */
 export function besidePointer(
-  mouse: { readonly x: number; readonly y: number }, box: PixelRect, width: number, height: number, gap = 18,
+  mouse: { readonly x: number; readonly y: number },
+  box: PixelRect,
+  width: number,
+  height: number,
+  gap = 18,
 ): { left: number; top: number } {
   let left = mouse.x - box.left + gap;
   let top = mouse.y - box.top + gap;
@@ -122,12 +135,21 @@ export function objectFitRect(box: PixelRect, w: number, h: number, fit: string)
   if (!Object.hasOwn(CSS_FIT, fit)) return { ...box };
   const mode = CSS_FIT[fit] as FitMode;
   const size = { w, h };
-  const { w: width, h: height } = baseSize(mode, { drawn: size, source: size, viewport: { w: box.width, h: box.height }, dpr: 1 });
+  const { w: width, h: height } = baseSize(mode, {
+    drawn: size,
+    source: size,
+    viewport: { w: box.width, h: box.height },
+    dpr: 1,
+  });
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
 /** Paints the block 8× into `loupe` with the centre pixel framed; false when the canvas cannot draw. */
-export function drawLoupe(loupe: HTMLCanvasElement, block: ArrayLike<number>, scratch: { tile: HTMLCanvasElement | null }): boolean {
+export function drawLoupe(
+  loupe: HTMLCanvasElement,
+  block: ArrayLike<number>,
+  scratch: { tile: HTMLCanvasElement | null },
+): boolean {
   const doc = loupe.ownerDocument;
   const ImageDataCtor = doc.defaultView?.ImageData ?? (globalThis as { ImageData?: typeof ImageData }).ImageData;
   const lctx = typeof loupe.getContext === 'function' ? loupe.getContext('2d') : null;
@@ -173,9 +195,17 @@ interface ProbeFrame {
   readonly format?: string | null;
   readonly codedWidth: number;
   readonly codedHeight: number;
-  readonly visibleRect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly visibleRect?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null;
   allocationSize(o: { rect: { x: number; y: number; width: number; height: number } }): number;
-  copyTo(buf: Uint8Array, o: { rect: { x: number; y: number; width: number; height: number } }): Promise<unknown> | unknown;
+  copyTo(
+    buf: Uint8Array,
+    o: { rect: { x: number; y: number; width: number; height: number } },
+  ): Promise<unknown> | unknown;
 }
 
 /** media/inspect.js, as the probe reads YUV. */
@@ -187,7 +217,12 @@ export interface InspectMath {
 
 /** `n`² RGBA around (x, y) of the decoder's own canvas; GL reads the default framebuffer, rows flipped. */
 export function readBlock(
-  p: ProbeDecoder, cv: { readonly width: number; readonly height: number }, x: number, y: number, n: number, doc: Document | null,
+  p: ProbeDecoder,
+  cv: { readonly width: number; readonly height: number },
+  x: number,
+  y: number,
+  n: number,
+  doc: Document | null,
 ): ArrayLike<number> | null {
   const h = n >> 1;
   const gl = p.gl && p.gl.gl;
@@ -225,8 +260,12 @@ export function readBlock(
 
 /** The shown frame's YUV at a display pixel: CPU frames answer at once, WebCodecs frames through copyTo. */
 export function yuvOf(
-  I: InspectMath | null | undefined, p: ProbeDecoder, cv: { readonly width: number; readonly height: number },
-  x: number, y: number, rot: number,
+  I: InspectMath | null | undefined,
+  p: ProbeDecoder,
+  cv: { readonly width: number; readonly height: number },
+  x: number,
+  y: number,
+  rot: number,
 ): Yuv | Promise<Yuv | null> | null {
   const shown = p.lastShown;
   if (!I || !shown || typeof I.displayToSource !== 'function') return null;
@@ -246,7 +285,11 @@ export function yuvOf(
     const buf = new Uint8Array(vf.allocationSize({ rect }));
     const format = vf.format;
     const sample = I.vfSample.bind(I);
-    return Promise.resolve(vf.copyTo(buf, { rect }))
-      .then((layouts) => sample(format, buf, layouts, vr.x + sx - ax, vr.y + sy - ay) || null, () => null);
-  } catch { return null; }
+    return Promise.resolve(vf.copyTo(buf, { rect })).then(
+      (layouts) => sample(format, buf, layouts, vr.x + sx - ax, vr.y + sy - ay) || null,
+      () => null,
+    );
+  } catch {
+    return null;
+  }
 }

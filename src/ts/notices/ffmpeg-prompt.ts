@@ -49,16 +49,20 @@ export interface FfmpegPromptDeps {
 export function promptText(host: HostContext, mb: number | null): string {
   const download = mb ? `optional download (about ${mb} MB) or ` : '';
   if (host.kind === 'remote') {
-    return `No ffmpeg found on ${host.label}. With it, Live transcode streams 4K, HDR, `
-      + `HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: ${download || 'install it or use '}one already there.`;
+    return (
+      `No ffmpeg found on ${host.label}. With it, Live transcode streams 4K, HDR, ` +
+      `HEVC, AV1 and ProRes to this window as light H.264. Set up ffmpeg: ${download || 'install it or use '}one already there.`
+    );
   }
   const where = host.kind === 'wsl' ? 'in WSL' : 'on this computer';
-  return `No ffmpeg found ${where}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, on your GPU when available. `
-    + `Set up ffmpeg: ${download || 'use '}one you have.`;
+  return (
+    `No ffmpeg found ${where}. With it, 4K, HDR, HEVC, AV1 and ProRes play smoothly, on your GPU when available. ` +
+    `Set up ffmpeg: ${download || 'use '}one you have.`
+  );
 }
 
 const record = (value: unknown): Record<string, unknown> =>
-  (value && typeof value === 'object' ? value as Record<string, unknown> : {});
+  value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 
 /** An answer stored under the hostname alone (before the machine id) counts until this machine stores its own. Never
  * copied: entries the map would have to evict. */
@@ -79,7 +83,11 @@ export class FfmpegPrompt {
     const name = `${subject ? `[${subject}] ` : ''}ffmpeg prompt`;
     let shown = false;
     return {
-      name, kind: 'ffmpeg', key: `ffmpeg@${host.hostKey}`, priority: 'setup', reask: 'replace',
+      name,
+      kind: 'ffmpeg',
+      key: `ffmpeg@${host.hostKey}`,
+      priority: 'setup',
+      reask: 'replace',
       eligible: () => this.eligible(host) ?? (!shown && this.declined(host) ? 'declined' : true),
       prepare: async () => {
         if (!(await this.installed())) return true;
@@ -101,7 +109,10 @@ export class FfmpegPrompt {
 
   declined(host = this.deps.host()): boolean {
     if (host.kind !== 'local') return hostAnswer(record(this.deps.store.get(HOSTS_KEY)), host)['never'] === true;
-    return record(this.deps.store.get(LOCAL_KEY))['choice'] === 'builtin' || record(this.deps.store.get(HINT_KEY))['never'] === true;
+    return (
+      record(this.deps.store.get(LOCAL_KEY))['choice'] === 'builtin' ||
+      record(this.deps.store.get(HINT_KEY))['never'] === true
+    );
   }
 
   decline(host = this.deps.host()): Promise<void> {
@@ -121,7 +132,10 @@ export class FfmpegPrompt {
     return {
       severity: 'info',
       text: promptText(host, this.deps.downloadMB(host)),
-      actions: [{ id: 'setUp', label: SET_UP }, { id: 'never', label: NEVER }],
+      actions: [
+        { id: 'setUp', label: SET_UP },
+        { id: 'never', label: NEVER },
+      ],
     };
   }
 

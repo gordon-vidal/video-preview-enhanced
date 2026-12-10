@@ -37,11 +37,20 @@ export interface SequenceFacts {
 }
 
 export async function sequenceFacts(
-  seq: ImageSequenceFiles, fps: number, stat: (f: string) => Promise<{ size: number }> = (f) => fs.promises.stat(f),
+  seq: ImageSequenceFiles,
+  fps: number,
+  stat: (f: string) => Promise<{ size: number }> = (f) => fs.promises.stat(f),
 ): Promise<SequenceFacts> {
   const rate = fpsOr(fps);
   const sample = seq.files.slice(0, 50);
-  const sizes = await Promise.all(sample.map((f) => stat(f).then((s) => s.size, () => 0)));
+  const sizes = await Promise.all(
+    sample.map((f) =>
+      stat(f).then(
+        (s) => s.size,
+        () => 0,
+      ),
+    ),
+  );
   const size = sample.length ? Math.round((sizes.reduce((a, b) => a + b, 0) / sample.length) * seq.files.length) : 0;
   return { fps: rate, frames: seq.files.length, duration: seq.files.length / rate, size };
 }
@@ -53,7 +62,9 @@ export interface SequenceDecoder {
 
 // Answer every index, empty when unreadable, or the frame player keeps the request in flight forever.
 export function createSequenceDecoder(
-  c: { readonly source?: unknown }, io: SourceIo, o: { readonly readFile?: (f: string) => Promise<Uint8Array> } = {},
+  c: { readonly source?: unknown },
+  io: SourceIo,
+  o: { readonly readFile?: (f: string) => Promise<Uint8Array> } = {},
 ): SequenceDecoder {
   const listed = field(c.source, 'files');
   const files: string[] = Array.isArray(listed) ? listed : [];
@@ -64,7 +75,8 @@ export function createSequenceDecoder(
     handle(raw) {
       const m = recordOf(raw);
       const indices = m['indices'];
-      if (disposed || !raw || m['type'] !== 'frames' || !Array.isArray(indices) || indices.length > MAX_FRAME_REQUEST) return undefined;
+      if (disposed || !raw || m['type'] !== 'frames' || !Array.isArray(indices) || indices.length > MAX_FRAME_REQUEST)
+        return undefined;
       const want: unknown[] = indices;
       const req = m['req'];
       const tag = typeof req === 'number' && Number.isSafeInteger(req) ? { req } : {};
@@ -83,7 +95,9 @@ export function createSequenceDecoder(
             try {
               const b = await readFile(f);
               data = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-            } catch (e) { io.log(`frame ${i}: ${messageOf(e)}`); }
+            } catch (e) {
+              io.log(`frame ${i}: ${messageOf(e)}`);
+            }
           }
           if (!disposed) io.postRaw({ type: 'frame', index: i, data, ...tag });
         }
@@ -91,7 +105,9 @@ export function createSequenceDecoder(
       chain = chain.then(run, run);
       return chain;
     },
-    dispose() { disposed = true; },
+    dispose() {
+      disposed = true;
+    },
   };
 }
 
@@ -160,7 +176,11 @@ export type NetOptions = Readonly<Record<string, unknown>>;
 export interface UrlSource {
   redact(url: string): string;
   inspect(url: string, opts: NetOptions): Promise<UrlInfo>;
-  hlsOpen(info: UrlInfo, opts: NetOptions, o: { pick: 'auto' | number; view: unknown; maxHeight: number }): Promise<HlsPlan>;
+  hlsOpen(
+    info: UrlInfo,
+    opts: NetOptions,
+    o: { pick: 'auto' | number; view: unknown; maxHeight: number },
+  ): Promise<HlsPlan>;
   dashLive(text: string | undefined): unknown;
   streamStart(head: Uint8Array): number | null;
   hlsSubtitles(plan: HlsPlan, opts: NetOptions, o: { start: number | null }): Promise<HlsSubtitle[]>;
@@ -198,7 +218,14 @@ export interface UrlDeps<T = unknown, I = unknown> {
   probe(t: T, input: I, signal: AbortSignal): Promise<UrlProbe | null>;
   ffInput(info: UrlInfo, plan: HlsPlan | null): I;
   decide(o: { t: T; pr: UrlProbe; stream: boolean; forced?: boolean }): UrlDecision;
-  openNative(o: { t: T; pr: UrlProbe; d: UrlDecision; input: I; io: SourceIo; onFail: (err: unknown) => void }): InnerDecoder;
+  openNative(o: {
+    t: T;
+    pr: UrlProbe;
+    d: UrlDecision;
+    input: I;
+    io: SourceIo;
+    onFail: (err: unknown) => void;
+  }): InnerDecoder;
   readonly view?: () => unknown;
   readonly builtinOnly?: () => boolean;
   readonly why?: () => string;
@@ -217,10 +244,20 @@ export interface UrlDecoder {
   dispose(): void;
 }
 
-const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return ''; } };
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+};
 
 // The page's first messages are dropped while the URL is inspected: the 'libav' restart makes its player ask again.
-export function createUrlDecoder<T, I>(c: { readonly label: string; readonly source?: unknown }, io: SourceIo, deps: UrlDeps<T, I>): UrlDecoder {
+export function createUrlDecoder<T, I>(
+  c: { readonly label: string; readonly source?: unknown },
+  io: SourceIo,
+  deps: UrlDeps<T, I>,
+): UrlDecoder {
   const U = deps.urlsource;
   const url = String(field(c.source, 'url') || '');
   let disposed = false;
@@ -244,18 +281,33 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
   function close(): void {
     if (abort) abort.abort();
     abort = null;
-    if (inner) { inner.dispose(); inner = null; }
-    if (net) { net.close(); net = null; }
+    if (inner) {
+      inner.dispose();
+      inner = null;
+    }
+    if (net) {
+      net.close();
+      net = null;
+    }
   }
 
   function postStream(): void {
-    if (!plan || !plan.master || plan.variants.length < 2 || live) { io.postRaw({ type: 'stream' }); return; }
+    if (!plan || !plan.master || plan.variants.length < 2 || live) {
+      io.postRaw({ type: 'stream' });
+      return;
+    }
     io.postRaw({
       type: 'stream',
       quality: {
-        pick: plan.auto ? 'auto' : plan.index, current: plan.index,
-        variants: plan.variants.map((v, id) => (
-          { id, width: v.width, height: v.height, bandwidth: v.bandwidth, codecs: String(v.codecs || '').slice(0, 80) })),
+        pick: plan.auto ? 'auto' : plan.index,
+        current: plan.index,
+        variants: plan.variants.map((v, id) => ({
+          id,
+          width: v.width,
+          height: v.height,
+          bandwidth: v.bandwidth,
+          codecs: String(v.codecs || '').slice(0, 80),
+        })),
       },
     });
   }
@@ -272,17 +324,26 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
         try {
           const head = file ? await file.read(0, 256 * 1024) : deps.firstBytes ? await deps.firstBytes(p, opts) : null;
           if (head) start = U.streamStart(head);
+        } catch (e) {
+          io.log(`HLS subtitles: no start time (${messageOf(e)})`);
         }
-        catch (e) { io.log(`HLS subtitles: no start time (${messageOf(e)})`); }
         if (signal.aborted) return;
         subs = await U.hlsSubtitles(p, opts, { start });
         if (signal.aborted) return;
         hlsSubs = { group, list: subs };
       }
-      const files: SubtitleFileWire[] = subs.filter((x) => !x.error).map((x) => ({
-        id: x.id, name: `${x.name}.vtt`, title: x.name, lang: x.lang, stream: true, auto: !!x.default,
-        flags: x.forced ? ['forced'] : [], data: new TextEncoder().encode(String(x.text)),
-      }));
+      const files: SubtitleFileWire[] = subs
+        .filter((x) => !x.error)
+        .map((x) => ({
+          id: x.id,
+          name: `${x.name}.vtt`,
+          title: x.name,
+          lang: x.lang,
+          stream: true,
+          auto: !!x.default,
+          flags: x.forced ? ['forced'] : [],
+          data: new TextEncoder().encode(String(x.text)),
+        }));
       if (files.length && !signal.aborted) io.postRaw({ type: 'subs', files, tracks: files });
     } catch (e) {
       if (!signal.aborted) io.log(`HLS subtitles: ${messageOf(e)}`);
@@ -292,7 +353,11 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
   function startNative(t: T, pr: UrlProbe, d: UrlDecision, info: UrlInfo, signal: AbortSignal): void {
     if (live) pr.duration = 0;
     inner = deps.openNative({
-      t, pr, d, input: deps.ffInput(info, plan), io,
+      t,
+      pr,
+      d,
+      input: deps.ffInput(info, plan),
+      io,
       onFail: (err) => {
         if (disposed || signal.aborted) return;
         io.log(`native ffmpeg can't play this URL (${messageOf(err)}); trying the built-in decoder`);
@@ -301,7 +366,10 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
       },
     });
     postStream();
-    io.postRaw({ type: 'libav', meta: { size: 0, duration: 0, label: '', native: true, live: !!live, url: true, host: hostOf(url) } });
+    io.postRaw({
+      type: 'libav',
+      meta: { size: 0, duration: 0, label: '', native: true, live: !!live, url: true, host: hostOf(url) },
+    });
     fireAndLog(sendHlsSubs(signal, null), 'HLS subtitles', (line) => io.log(line));
   }
 
@@ -316,13 +384,18 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
     netFailed = false;
     status(`Connecting to ${hostOf(url)}…`);
     let info: UrlInfo;
-    try { info = await U.inspect(url, opts); } catch (e) {
+    try {
+      info = await U.inspect(url, opts);
+    } catch (e) {
       if (!stale()) fail(e, `Could not open ${red}.`);
       return;
     }
     if (stale()) return;
     if (info.kind === 'html') {
-      fail(new Error('This URL is a web page, not a video'), 'Use a direct link to a video file (.mp4, .webm, .mkv…) or an HLS (.m3u8) / DASH (.mpd) stream. Video sites such as YouTube are not supported.');
+      fail(
+        new Error('This URL is a web page, not a video'),
+        'Use a direct link to a video file (.mp4, .webm, .mkv…) or an HLS (.m3u8) / DASH (.mpd) stream. Video sites such as YouTube are not supported.',
+      );
       return;
     }
     const stream = info.kind !== 'media';
@@ -342,23 +415,38 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
     }
     if (stale()) return;
     const size = info.size;
-    io.log(`url ${red}: ${info.kind}${live ? ' (live)' : ''}${info.kind === 'media' ? `, ${size !== undefined && Number.isFinite(size) ? `${size} bytes` : 'size unknown'}, ranges ${info.rangeOk ? 'yes' : 'no'}` : ''}${plan && deps.planText ? deps.planText(plan) : ''}`);
+    io.log(
+      `url ${red}: ${info.kind}${live ? ' (live)' : ''}${info.kind === 'media' ? `, ${size !== undefined && Number.isFinite(size) ? `${size} bytes` : 'size unknown'}, ranges ${info.rangeOk ? 'yes' : 'no'}` : ''}${plan && deps.planText ? deps.planText(plan) : ''}`,
+    );
     if (plan && plan.drm) {
-      fail(new U.Protected(plan.drm), 'DRM-protected video (SAMPLE-AES, FairPlay, Widevine, PlayReady) needs a licence and a content decryption module, which VS Code does not have; ffmpeg can\'t play it either. Streams encrypted with plain AES-128 play.');
+      fail(
+        new U.Protected(plan.drm),
+        "DRM-protected video (SAMPLE-AES, FairPlay, Widevine, PlayReady) needs a licence and a content decryption module, which VS Code does not have; ffmpeg can't play it either. Streams encrypted with plain AES-128 play.",
+      );
       return;
     }
     let pr: UrlProbe | null = null;
     let probeError = '';
     if (t) {
       status(`Reading ${stream ? 'the stream' : 'the video'} with ffmpeg…`);
-      try { pr = await deps.probe(t, deps.ffInput(info, plan), signal); } catch (e) { probeError = messageOf(e); io.log(`ffprobe failed: ${probeError}`); }
+      try {
+        pr = await deps.probe(t, deps.ffInput(info, plan), signal);
+      } catch (e) {
+        probeError = messageOf(e);
+        io.log(`ffprobe failed: ${probeError}`);
+      }
       if (stale()) return;
       if (pr && !pr.video && !pr.audio) pr = null;
     }
     if (pr && t) {
       const d = deps.decide({ t, pr, stream });
-      io.log(`decoder: ${d.use === 'native' ? `native ffmpeg (${String(d.method)})` : 'built-in'}: ${stream ? `${info.kind} stream` : String(d.reason)}`);
-      if (d.use === 'native') { startNative(t, pr, d, info, signal); return; }
+      io.log(
+        `decoder: ${d.use === 'native' ? `native ffmpeg (${String(d.method)})` : 'built-in'}: ${stream ? `${info.kind} stream` : String(d.reason)}`,
+      );
+      if (d.use === 'native') {
+        startNative(t, pr, d, info, signal);
+        return;
+      }
     }
     try {
       if (info.kind === 'dash') throw new U.NeedsFfmpeg(live ? 'A live DASH stream' : 'A DASH stream');
@@ -370,20 +458,27 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
         }
         const hls = new U.HlsFile(plan, opts);
         try {
-          await hls.open((n, all) => { if (!stale()) status(`Reading the HLS playlist… ${n} / ${all} segments`); });
+          await hls.open((n, all) => {
+            if (!stale()) status(`Reading the HLS playlist… ${n} / ${all} segments`);
+          });
           if (stale()) return;
           net = hls;
         } finally {
           if (net !== hls) hls.close();
         }
         const v = hls.variant;
-        io.log(`HLS for the built-in decoder: ${hls.segments} ${hls.fmp4 ? 'fMP4' : 'MPEG-TS'} segments${hls.encrypted ? ' (AES-128, decrypted here)' : ''}, ${hls.size} bytes, ${Number(hls.duration || 0).toFixed(1)} s${v ? `, variant ${v.width}x${v.height} ${v.bandwidth} b/s` : ''}`);
+        io.log(
+          `HLS for the built-in decoder: ${hls.segments} ${hls.fmp4 ? 'fMP4' : 'MPEG-TS'} segments${hls.encrypted ? ' (AES-128, decrypted here)' : ''}, ${hls.size} bytes, ${Number(hls.duration || 0).toFixed(1)} s${v ? `, variant ${v.width}x${v.height} ${v.bandwidth} b/s` : ''}`,
+        );
       } else {
         net = new U.HttpFile(info, opts);
       }
     } catch (e) {
       if (stale()) return;
-      if (field(e, 'protected')) { fail(e, 'DRM-protected video needs a licence and a content decryption module, which VS Code does not have.'); return; }
+      if (field(e, 'protected')) {
+        fail(e, 'DRM-protected video needs a licence and a content decryption module, which VS Code does not have.');
+        return;
+      }
       // A file the built-in decoder can't read this way (no ranges, too large) still plays with ffmpeg.
       if (pr && t && !field(e, 'needsFfmpeg') && !(deps.builtinOnly && deps.builtinOnly())) {
         io.log(`the built-in decoder can't read it (${messageOf(e)}); native ffmpeg instead`);
@@ -397,12 +492,20 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
     const file = net;
     io.log(`decoding with libav.js (${deps.libavVariant || 'vpe'}) over HTTP`);
     postStream();
-    io.postRaw({ type: 'libav', meta: { size: file.size, duration: file.duration || 0, label: '', url: true, native: false, host: hostOf(url) } });
-    fireAndLog(sendHlsSubs(signal, U.HlsFile && file instanceof U.HlsFile ? file : null), 'HLS subtitles', (line) => io.log(line));
+    io.postRaw({
+      type: 'libav',
+      meta: { size: file.size, duration: file.duration || 0, label: '', url: true, native: false, host: hostOf(url) },
+    });
+    fireAndLog(sendHlsSubs(signal, U.HlsFile && file instanceof U.HlsFile ? file : null), 'HLS subtitles', (line) =>
+      io.log(line),
+    );
   }
 
   function failUrl(e: unknown, t: T | null, probeError: string): void {
-    if (!field(e, 'needsFfmpeg')) { fail(e); return; }
+    if (!field(e, 'needsFfmpeg')) {
+      fail(e);
+      return;
+    }
     let hint = '';
     let action: string | null = null;
     const why = deps.why ? deps.why() : '';
@@ -413,17 +516,27 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
       hint = 'Native ffmpeg failed on it. Details are in the Video Preview Enhanced output.';
     } else if (why) hint = why;
     else if (!t) {
-      hint = 'The built-in decoder plays direct video links (MP4, WebM, MKV…) and HLS VOD playlists (also AES-128 encrypted). Live HLS and DASH play with ffmpeg (one click, no admin rights).';
+      hint =
+        'The built-in decoder plays direct video links (MP4, WebM, MKV…) and HLS VOD playlists (also AES-128 encrypted). Live HLS and DASH play with ffmpeg (one click, no admin rights).';
       action = 'setupFfmpeg';
     }
     io.log(messageOf(e));
-    io.postRaw({ type: 'error', message: `${String(field(e, 'why'))} needs native ffmpeg`, hint, ...(action ? { action } : {}) });
+    io.postRaw({
+      type: 'error',
+      message: `${String(field(e, 'why'))} needs native ffmpeg`,
+      hint,
+      ...(action ? { action } : {}),
+    });
   }
 
-  open().catch((e: unknown) => { if (!disposed) fail(e); });
+  open().catch((e: unknown) => {
+    if (!disposed) fail(e);
+  });
 
   return {
-    handle(m) { return inner ? inner.handle(m) : undefined; },
+    handle(m) {
+      return inner ? inner.handle(m) : undefined;
+    },
     async readBlock(pos, len) {
       const n = net;
       if (!n || !Number.isSafeInteger(pos) || pos < 0 || !(len > 0)) return null;
@@ -432,7 +545,10 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
         return new Uint8Array(buf.buffer, buf.byteOffset, buf.length);
       } catch (e) {
         io.log(`read ${pos}+${len}: ${messageOf(e)}`);
-        if (n === net && !netFailed) { netFailed = true; toast(`${c.label}: ${messageOf(e)}. Check the connection and open the URL again.`, 6000); }
+        if (n === net && !netFailed) {
+          netFailed = true;
+          toast(`${c.label}: ${messageOf(e)}. Check the connection and open the URL again.`, 6000);
+        }
         return new Uint8Array(0);
       }
     },
@@ -445,8 +561,13 @@ export function createUrlDecoder<T, I>(c: { readonly label: string; readonly sou
       io.log(`quality: ${v ? `${v.width}x${v.height} ${v.bandwidth} b/s` : 'auto'}, reloading`);
       return open();
     },
-    setHidden(on) { if (inner && typeof inner.setHidden === 'function') inner.setHidden(on); },
+    setHidden(on) {
+      if (inner && typeof inner.setHidden === 'function') inner.setHidden(on);
+    },
     lossy: () => !!(inner && typeof inner.lossy === 'function' && inner.lossy()),
-    dispose() { disposed = true; close(); },
+    dispose() {
+      disposed = true;
+      close();
+    },
   };
 }

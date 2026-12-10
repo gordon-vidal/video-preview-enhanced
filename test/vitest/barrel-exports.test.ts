@@ -67,7 +67,10 @@ function ownValueExports(file: string): string[] {
     if (!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
     if (ts.isVariableStatement(node)) {
       for (const d of node.declarationList.declarations) if (ts.isIdentifier(d.name)) names.push(d.name.text);
-    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) && node.name) {
+    } else if (
+      (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) &&
+      node.name
+    ) {
       names.push(node.name.text);
     }
   }
@@ -78,13 +81,20 @@ function ownValueExports(file: string): string[] {
 function barrelExports(barrel: string): BarrelExport[] {
   const out: BarrelExport[] = [];
   for (const node of parse(barrel).statements) {
-    if (!ts.isExportDeclaration(node) || node.isTypeOnly || !node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) continue;
+    if (
+      !ts.isExportDeclaration(node) ||
+      node.isTypeOnly ||
+      !node.moduleSpecifier ||
+      !ts.isStringLiteral(node.moduleSpecifier)
+    )
+      continue;
     const module = moduleFile(barrel, node.moduleSpecifier.text);
     const clause = node.exportClause;
     if (clause && ts.isNamespaceExport(clause)) {
       for (const name of ownValueExports(module)) out.push({ name, module, barrel });
     } else if (clause && ts.isNamedExports(clause)) {
-      for (const s of clause.elements) if (!s.isTypeOnly) out.push({ name: (s.propertyName ?? s.name).text, module, barrel });
+      for (const s of clause.elements)
+        if (!s.isTypeOnly) out.push({ name: (s.propertyName ?? s.name).text, module, barrel });
     }
   }
   return out;
@@ -94,21 +104,31 @@ describe('bundle barrels export no dead code', () => {
   const files = PRODUCTION.flatMap((dir) => walk(dir, []));
   const texts = new Map(files.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
 
-  const deadIn = (barrel: string): string[] => barrelExports(barrel).filter(({ name }) => {
-    const word = new RegExp(`\\b${name}\\b`, 'g');
-    const uses = (file: string, text: string): number => (BARRELS.includes(file) ? 0 : (text.match(word) ?? []).length);
-    return [...texts].reduce((n, [file, text]) => n + uses(file, text), 0) <= 1;
-  }).map(({ name, module }) => `${name} (${module})`);
+  const deadIn = (barrel: string): string[] =>
+    barrelExports(barrel)
+      .filter(({ name }) => {
+        const word = new RegExp(`\\b${name}\\b`, 'g');
+        const uses = (file: string, text: string): number =>
+          BARRELS.includes(file) ? 0 : (text.match(word) ?? []).length;
+        return [...texts].reduce((n, [file, text]) => n + uses(file, text), 0) <= 1;
+      })
+      .map(({ name, module }) => `${name} (${module})`);
 
   it.each(BARRELS)('%s: production code names every value export beyond its declaration', (barrel) => {
     expect(barrelExports(barrel).length).toBeGreaterThan(0);
     const dead = deadIn(barrel).filter((d) => !ALLOWED_NON_PROD.includes(d));
-    expect(dead, 'only their own declarations name these: no production code runs them, and tests alone do not keep '
-      + 'an export alive').toEqual([]);
+    expect(
+      dead,
+      'only their own declarations name these: no production code runs them, and tests alone do not keep ' +
+        'an export alive',
+    ).toEqual([]);
   });
 
   it('keeps the baseline to exports that are still test-only', () => {
     const dead = BARRELS.flatMap(deadIn);
-    expect(ALLOWED_NON_PROD.filter((b) => !dead.includes(b)), 'now used or gone: drop them from the baseline').toEqual([]);
+    expect(
+      ALLOWED_NON_PROD.filter((b) => !dead.includes(b)),
+      'now used or gone: drop them from the baseline',
+    ).toEqual([]);
   });
 });

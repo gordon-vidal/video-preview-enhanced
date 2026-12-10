@@ -31,15 +31,22 @@ export interface StreamQuality {
  */
 export type PageRootMessage =
   | {
-    readonly type: 'sessionState'; readonly clips: readonly WireClip[]; readonly ids: readonly string[];
-    readonly capture: boolean | null; readonly maxVideos: number | null; readonly start: StartOffer;
-  }
+      readonly type: 'sessionState';
+      readonly clips: readonly WireClip[];
+      readonly ids: readonly string[];
+      readonly capture: boolean | null;
+      readonly maxVideos: number | null;
+      readonly start: StartOffer;
+    }
   | { readonly type: 'open'; readonly clips: readonly WireClip[] }
   | { readonly type: 'libav'; readonly key: string | null; readonly index: number | null; readonly meta: Rec }
   | {
-    readonly type: 'frame'; readonly key: string | null; readonly index: number; readonly data: Uint8Array;
-    readonly req: number | null;
-  }
+      readonly type: 'frame';
+      readonly key: string | null;
+      readonly index: number;
+      readonly data: Uint8Array;
+      readonly req: number | null;
+    }
   | { readonly type: 'exactFrame'; readonly key: string | null; readonly reply: Rec }
   | { readonly type: 'stream'; readonly key: string | null; readonly quality: StreamQuality | null };
 
@@ -76,24 +83,30 @@ const DECODERS = {
     const clips = clipsOf(m.clips, (c) => text(c.clipId) ?? text(c.id));
     const max = m.maxVideos;
     return {
-      type: 'sessionState', clips, ids: idsOf(clips, m.order), capture: m.capture ?? null,
-      maxVideos: Number.isSafeInteger(max) && (max as number) >= 1 ? max as number : null,
+      type: 'sessionState',
+      clips,
+      ids: idsOf(clips, m.order),
+      capture: m.capture ?? null,
+      maxVideos: Number.isSafeInteger(max) && (max as number) >= 1 ? (max as number) : null,
       start: { goto: m.goto, savedPos: m.savedPos },
     };
   }),
   open: decoderFor('open', (m): PageRootOf<'open'> => ({ type: 'open', clips: clipsOf(m.clips, (c) => text(c.id)) })),
   libav: decoderFor('libav', (m): PageRootOf<'libav'> | null =>
-    (m.meta ? { type: 'libav', key: keyOf(m), index: m.index ?? null, meta: m.meta } : null)),
+    m.meta ? { type: 'libav', key: keyOf(m), index: m.index ?? null, meta: m.meta } : null,
+  ),
   frame: decoderFor('frame', (m): PageRootOf<'frame'> | null => {
     if (m.index === undefined || m.data === undefined) return null;
     return { type: 'frame', key: keyOf(m), index: m.index, data: m.data, req: m.req ?? null };
   }),
   exactFrame: decoderFor('exactFrame', (m): PageRootOf<'exactFrame'> | null =>
-    (m.reqId === undefined ? null : { type: 'exactFrame', key: keyOf(m), reply: m })),
+    m.reqId === undefined ? null : { type: 'exactFrame', key: keyOf(m), reply: m },
+  ),
   stream: decoderFor('stream', (m): PageRootOf<'stream'> => {
     const q = m.quality;
     return {
-      type: 'stream', key: keyOf(m),
+      type: 'stream',
+      key: keyOf(m),
       quality: q ? { pick: q.pick ?? null, current: q.current ?? null, variants: q.variants } : null,
     };
   }),

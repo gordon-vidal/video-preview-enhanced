@@ -4,7 +4,16 @@ import type { PageSession } from '../session/PageSession';
 import { fpsOr } from '../playback/frameRate';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PageScope } from './PageScope';
-import type { ClipSpec, EngineAdapterApi, PageAdapter, PageEngine, Playback, TabState, TileOffset, ViewPrefs } from './types';
+import type {
+  ClipSpec,
+  EngineAdapterApi,
+  PageAdapter,
+  PageEngine,
+  Playback,
+  TabState,
+  TileOffset,
+  ViewPrefs,
+} from './types';
 import { WorkspaceModel as S } from './WorkspaceModel';
 
 export interface TabReadingsDeps {
@@ -19,7 +28,10 @@ export interface TabReadingsDeps {
 
 /** What the page reads of its tab, the view's settings and the clips: frames, rates, loops, offsets and lengths. */
 export class TabReadings {
-  constructor(private readonly scope: PageScope, private readonly deps: TabReadingsDeps) {}
+  constructor(
+    private readonly scope: PageScope,
+    private readonly deps: TabReadingsDeps,
+  ) {}
 
   private get adapter(): PageAdapter {
     return this.deps.catalog.adapter;
@@ -37,7 +49,11 @@ export class TabReadings {
   shownSeconds(id: string, frame: number | undefined): number {
     const p = this.scope.players.get(id);
     let t = NaN;
-    try { t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN; } catch { t = NaN; }
+    try {
+      t = p && typeof p.currentTime === 'function' ? Number(p.currentTime()) : NaN;
+    } catch {
+      t = NaN;
+    }
     if (Number.isFinite(t)) return t;
     const c = this.deps.engine.getClip(id);
     const f = frame !== undefined ? frame : p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : 0;
@@ -96,17 +112,19 @@ export class TabReadings {
   /** The enlarged tile in Spotlight, else null. */
   spotlightIdOf(t: TabState): string | null {
     if (t.layout !== 'spotlight' || t.tiles.length < 2) return null;
-    return t.spotlightId && t.tiles.includes(t.spotlightId) ? t.spotlightId : t.tiles[0] ?? null;
+    return t.spotlightId && t.tiles.includes(t.spotlightId) ? t.spotlightId : (t.tiles[0] ?? null);
   }
 
   sharedFrameOf(t: TabIntent, id: string, frame: number): number {
     const off = this.offsetOf(t, id);
     const adapter = this.adapter;
-    if (typeof adapter.clockFrameFromDecoder === 'function') return adapter.clockFrameFromDecoder(id, frame, off, t.fps);
+    if (typeof adapter.clockFrameFromDecoder === 'function')
+      return adapter.clockFrameFromDecoder(id, frame, off, t.fps);
     const c = this.deps.engine.getClip(id);
     const fps = (c && c.fps) || fpsOr(t.fps);
     const { engineApi } = this.deps;
-    if (engineApi && typeof engineApi.sharedFrameAt === 'function') return engineApi.sharedFrameAt(frame, fps, t.fps, off);
+    if (engineApi && typeof engineApi.sharedFrameAt === 'function')
+      return engineApi.sharedFrameAt(frame, fps, t.fps, off);
     return Math.round(frame) - Math.round(offsetFrames(off, fps));
   }
 

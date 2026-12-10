@@ -89,7 +89,9 @@ export class LinkSessionMemory {
     return this.latest;
   }
 
-  update(snapshot: LinkSnapshot): void { this.latest = snapshot; }
+  update(snapshot: LinkSnapshot): void {
+    this.latest = snapshot;
+  }
 }
 
 /** The remote link's bitrate ladder: steps down on starvation, back up after a cooldown with headroom. */
@@ -116,12 +118,17 @@ export class LinkAdaptController {
     this.fastKbps = initialLink?.fastKbps ?? 0;
     this.slowKbps = initialLink?.slowKbps ?? 0;
     this.bwSamples = initialLink ? 1 : 0;
-    this.upAfter = this.tier && initialLink
-      ? (initialLink.upAfter !== undefined ? initialLink.upAfter : initialLink.timestamp + UP_COOLDOWN_MS)
-      : -Infinity;
+    this.upAfter =
+      this.tier && initialLink
+        ? initialLink.upAfter !== undefined
+          ? initialLink.upAfter
+          : initialLink.timestamp + UP_COOLDOWN_MS
+        : -Infinity;
   }
 
-  waitForOutput(): void { this.settleAt = Infinity; }
+  waitForOutput(): void {
+    this.settleAt = Infinity;
+  }
 
   resetForRestart(): void {
     this.settleAt = Infinity;
@@ -133,7 +140,9 @@ export class LinkAdaptController {
     this.settleAt = now + LINK_SETTLE_MS;
   }
 
-  noteFirstOutput(now: number): void { this.settleAt = now + LINK_SETTLE_MS; }
+  noteFirstOutput(now: number): void {
+    this.settleAt = now + LINK_SETTLE_MS;
+  }
 
   firstNotice(kind: string): boolean {
     if (this.noticed.has(kind)) return false;
@@ -143,10 +152,17 @@ export class LinkAdaptController {
 
   state(): LinkAdaptState {
     return {
-      tier: this.tier, topKbps: this.topKbps, topPeak: this.topPeak,
-      fastKbps: this.fastKbps, slowKbps: this.slowKbps,
-      linkRun: this.linkRun, upRun: this.upRun, lastUpgradeAt: this.lastUpgradeAt,
-      lastLinkSample: this.lastLinkSample, settleAt: this.settleAt, noticed: [...this.noticed],
+      tier: this.tier,
+      topKbps: this.topKbps,
+      topPeak: this.topPeak,
+      fastKbps: this.fastKbps,
+      slowKbps: this.slowKbps,
+      linkRun: this.linkRun,
+      upRun: this.upRun,
+      lastUpgradeAt: this.lastUpgradeAt,
+      lastLinkSample: this.lastLinkSample,
+      settleAt: this.settleAt,
+      noticed: [...this.noticed],
     };
   }
 
@@ -179,20 +195,37 @@ export class LinkAdaptController {
     const down = linkLimited && m.starved && (m.mediaRate < 0.95 || m.behind);
     const panic = down && !afterOutage && m.buffer < PANIC_BUFFER_S && m.mediaRate < PANIC_MEDIA_RATE;
     const upKbps = Math.min(this.fastKbps, this.slowKbps);
-    const up = this.tier > 0 && now >= this.upAfter && m.kbps > 0
-      && m.buffer >= UP_BUFFER_S && !m.starved && !m.behind
-      && upKbps > 1.3 * (nextCap + pcm);
+    const up =
+      this.tier > 0 &&
+      now >= this.upAfter &&
+      m.kbps > 0 &&
+      m.buffer >= UP_BUFFER_S &&
+      !m.starved &&
+      !m.behind &&
+      upKbps > 1.3 * (nextCap + pcm);
     if (!down && this.lastUpgradeAt !== -Infinity && now - this.lastUpgradeAt > OSCILLATION_WINDOW_MS) {
       this.upRun = UP_RUN;
       this.lastUpgradeAt = -Infinity;
     }
     const step = down ? (now < this.downHoldUntil ? 0 : 1) : up ? -1 : 0;
-    const healthyIdle = !down && this.tier > 0 && m.kbps === 0 && !m.starved && !m.behind
-      && m.mediaRate >= 0.95 && m.buffer >= UP_BUFFER_S;
+    const healthyIdle =
+      !down &&
+      this.tier > 0 &&
+      m.kbps === 0 &&
+      !m.starved &&
+      !m.behind &&
+      m.mediaRate >= 0.95 &&
+      m.buffer >= UP_BUFFER_S;
     const detail = `${Math.round(m.kbps)} kb/s delivered, ${m.buffer.toFixed(2)} s buffered${m.hostWaitMs ? `, ${Math.round(m.hostWaitMs)} of ${Math.round(readMs)} ms waiting for ffmpeg` : ''}`;
     const decision: LinkDecision = {
-      down, panic, nextCap, fastKbps: this.fastKbps, slowKbps: this.slowKbps,
-      linkLimited, detail, change: 'none',
+      down,
+      panic,
+      nextCap,
+      fastKbps: this.fastKbps,
+      slowKbps: this.slowKbps,
+      linkLimited,
+      detail,
+      change: 'none',
     };
     const run = this.linkRun;
     if (!healthyIdle) this.linkRun = step && (Math.sign(run) === step ? run + step : step);
@@ -206,7 +239,10 @@ export class LinkAdaptController {
         this.upRun = Math.min(MAX_UP_RUN, this.upRun * 2);
         this.lastUpgradeAt = -Infinity;
       }
-      if (this.tier === last) { decision.change = 'floor'; return decision; }
+      if (this.tier === last) {
+        decision.change = 'floor';
+        return decision;
+      }
       let tier = this.tier + 1;
       while (tier < last && (LINK_TIERS[tier]?.kbps ?? 0) + pcm > this.fastKbps) tier++;
       this.tier = tier;

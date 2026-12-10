@@ -112,9 +112,11 @@ export function rotationFilters(rotation: unknown): string[] {
 
 // HDR stays on the canvas: its tone mapping is the page's.
 export function unsupported(file: unknown, video: FrameVideo | null | undefined): string | null {
-  if (typeof file !== 'string' || !file || URL_LIKE.test(file)) return 'only video files can give an exact frame, not URLs';
+  if (typeof file !== 'string' || !file || URL_LIKE.test(file))
+    return 'only video files can give an exact frame, not URLs';
   if (!video) return 'no video stream';
-  if (HDR_TRANSFERS.has(String(video.colorTransfer || ''))) return 'HDR video is shown tone mapped; the exact frame is not available for it';
+  if (HDR_TRANSFERS.has(String(video.colorTransfer || '')))
+    return 'HDR video is shown tone mapped; the exact frame is not available for it';
   return null;
 }
 
@@ -125,11 +127,43 @@ export function exactFrameArgs(file: string, t: number, o: ExactFrameArgOptions 
   const ss = Math.max(0, time - (o.window || 0.1));
   // Leave room for reordered frames while bounding the input consumed before reverse emits.
   const inputDuration = (time - ss + 0.5).toFixed(4);
-  const vf = [`select=lte(t\\,${(time - ss).toFixed(4)})`, 'reverse', ...rotationFilters(o.rotation || 0),
-    `scale=in_color_matrix=${matrixFor(video)}:flags=accurate_rnd+full_chroma_int`, 'format=rgb24'];
-  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-noautorotate', '-protocol_whitelist', 'file',
-    ...(ss > 0 ? ['-ss', ss.toFixed(4)] : []), '-t', inputDuration, '-i', file, '-map', `0:${index}`, '-an', '-sn', '-dn',
-    '-frames:v', '1', '-vf', vf.join(','), '-f', 'image2pipe', '-c:v', 'png', '-compression_level', '1', '-'];
+  const vf = [
+    `select=lte(t\\,${(time - ss).toFixed(4)})`,
+    'reverse',
+    ...rotationFilters(o.rotation || 0),
+    `scale=in_color_matrix=${matrixFor(video)}:flags=accurate_rnd+full_chroma_int`,
+    'format=rgb24',
+  ];
+  return [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-nostdin',
+    '-noautorotate',
+    '-protocol_whitelist',
+    'file',
+    ...(ss > 0 ? ['-ss', ss.toFixed(4)] : []),
+    '-t',
+    inputDuration,
+    '-i',
+    file,
+    '-map',
+    `0:${index}`,
+    '-an',
+    '-sn',
+    '-dn',
+    '-frames:v',
+    '1',
+    '-vf',
+    vf.join(','),
+    '-f',
+    'image2pipe',
+    '-c:v',
+    'png',
+    '-compression_level',
+    '1',
+    '-',
+  ];
 }
 
 export function windows(video: FrameVideo | null | undefined): number[] {
@@ -176,8 +210,10 @@ export class ExactFrameGrabber {
   grab(req: GrabRequest): Promise<GrabResult> {
     this.cancel();
     const token = ++this.seq;
-    const bad = unsupported(req.file, req.video) || (!Number.isFinite(req.t) || req.t < 0 ? 'bad time' : null)
-      || (this.disposed ? 'closed' : null);
+    const bad =
+      unsupported(req.file, req.video) ||
+      (!Number.isFinite(req.t) || req.t < 0 ? 'bad time' : null) ||
+      (this.disposed ? 'closed' : null);
     if (bad) return Promise.resolve({ error: bad });
     return this.attempts(req, token);
   }
@@ -193,9 +229,13 @@ export class ExactFrameGrabber {
 
   private once(req: GrabRequest, window: number): Promise<AttemptResult> {
     return new Promise((resolve) => {
-      const proc = lowerPriority(this.spawn(req.tools.ffmpeg,
-        exactFrameArgs(req.file, req.t, { video: req.video, rotation: req.rotation, window }),
-        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
+      const proc = lowerPriority(
+        this.spawn(
+          req.tools.ffmpeg,
+          exactFrameArgs(req.file, req.t, { video: req.video, rotation: req.rotation, window }),
+          { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
+        ),
+      );
       const parts: Buffer[] = [];
       let got = 0;
       let err = '';
@@ -217,28 +257,48 @@ export class ExactFrameGrabber {
         bestEffort(() => proc.kill());
         if (closed || grace) return;
         grace = new AbortController();
-        delay(this.killGraceMs, undefined, { signal: grace.signal, ref: false }).then(() => {
-          if (!closed) bestEffort(() => proc.kill('SIGKILL'));
-        }, () => {});
+        delay(this.killGraceMs, undefined, { signal: grace.signal, ref: false }).then(
+          () => {
+            if (!closed) bestEffort(() => proc.kill('SIGKILL'));
+          },
+          () => {},
+        );
       };
-      const me: Run = { abort: () => { kill(); done({ cancelled: true }); } };
+      const me: Run = {
+        abort: () => {
+          kill();
+          done({ cancelled: true });
+        },
+      };
       this.run = me;
-      delay(this.timeoutMs, undefined, { signal: timeout.signal }).then(() => {
-        if (ended) return;
-        kill();
-        done({ error: 'timed out' });
-      }, () => {});
+      delay(this.timeoutMs, undefined, { signal: timeout.signal }).then(
+        () => {
+          if (ended) return;
+          kill();
+          done({ error: 'timed out' });
+        },
+        () => {},
+      );
       proc.stdout.on('data', (d) => {
         got += d.length;
-        if (got > MAX_PNG_BYTES) { over = true; kill(); return; }
+        if (got > MAX_PNG_BYTES) {
+          over = true;
+          kill();
+          return;
+        }
         parts.push(d);
       });
-      proc.stderr.on('data', (d) => { if (err.length < 2000) err += String(d); });
+      proc.stderr.on('data', (d) => {
+        if (err.length < 2000) err += String(d);
+      });
       proc.on('error', (e) => done({ error: e.message }));
       proc.on('close', (code) => {
         closed = true;
         grace?.abort();
-        if (over) { done({ error: 'frame too large' }); return; }
+        if (over) {
+          done({ error: 'frame too large' });
+          return;
+        }
         const png = Buffer.concat(parts, got);
         const size = pngSize(png);
         if (!size) {

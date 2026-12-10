@@ -3,8 +3,23 @@ import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
 import { ACK_TIMEOUT_MS, type OpRequest } from './operation-queue';
 import {
-  atEnd, decoderBusy, frameOf, hasWantPort, playingOf, presented, readyWithoutPictureCounter, seekPending, tabClockId, TileSet,
-  type CommitKind, type EndInfo, type Events, type Options, type PlayerState, type Reconcile, type TabIntent,
+  atEnd,
+  decoderBusy,
+  frameOf,
+  hasWantPort,
+  playingOf,
+  presented,
+  readyWithoutPictureCounter,
+  seekPending,
+  tabClockId,
+  TileSet,
+  type CommitKind,
+  type EndInfo,
+  type Events,
+  type Options,
+  type PlayerState,
+  type Reconcile,
+  type TabIntent,
 } from './player-model';
 import { realisedState } from './player-state';
 import * as syncApi from './sync';
@@ -32,7 +47,12 @@ export class PlaybackCore {
   private readonly applied = new WeakMap<Decoder, { rate?: number; loop?: boolean }>();
   private readonly ackTimeoutMs: number;
   private readonly listeners: { [K in keyof Events]: Set<(event: Events[K]) => void> } = {
-    state: new Set(), discontinuity: new Set(), ended: new Set(), landed: new Set(), intent: new Set(), error: new Set(),
+    state: new Set(),
+    discontinuity: new Set(),
+    ended: new Set(),
+    landed: new Set(),
+    intent: new Set(),
+    error: new Set(),
   };
 
   constructor(private readonly options: Options) {
@@ -41,26 +61,33 @@ export class PlaybackCore {
     this.group = new GroupSync({ options, tiles: this.tiles, time: this.time, tab: () => this.tab });
     this.syncCore = this.group.core;
     this.ackTimeoutMs = limits?.ackMs ?? ACK_TIMEOUT_MS;
-    this.join = new GroupJoin({
-      options, tiles: this.tiles, time: this.time,
-      controlsOf: (t, id, playing) => this.controlsOf(t, id, playing),
-      sendWant: (tile, want) => this.sendWant(tile, want),
-      restoreTile: (id) => this.restoreTile(id),
-      failTile: (id, p, error) => this.failTile(id, p, error),
-      applySettings: (p, t) => this.applySettings(p, t),
-      reconcile: (t, o) => this.reconcile(t, o),
-    }, {
-      openingMs: limits?.openingMs ?? OPENING_TIMEOUT_MS,
-      holdingMs: limits?.holdingMs ?? HOLDING_TIMEOUT_MS,
-      ackMs: this.ackTimeoutMs,
-      maxPrerollAttempts: limits?.maxPrerollAttempts ?? MAX_PREROLL_ATTEMPTS,
-    });
+    this.join = new GroupJoin(
+      {
+        options,
+        tiles: this.tiles,
+        time: this.time,
+        controlsOf: (t, id, playing) => this.controlsOf(t, id, playing),
+        sendWant: (tile, want) => this.sendWant(tile, want),
+        restoreTile: (id) => this.restoreTile(id),
+        failTile: (id, p, error) => this.failTile(id, p, error),
+        applySettings: (p, t) => this.applySettings(p, t),
+        reconcile: (t, o) => this.reconcile(t, o),
+      },
+      {
+        openingMs: limits?.openingMs ?? OPENING_TIMEOUT_MS,
+        holdingMs: limits?.holdingMs ?? HOLDING_TIMEOUT_MS,
+        ackMs: this.ackTimeoutMs,
+        maxPrerollAttempts: limits?.maxPrerollAttempts ?? MAX_PREROLL_ATTEMPTS,
+      },
+    );
   }
 
   on = <K extends keyof Events>(event: K, cb: (event: Events[K]) => void): (() => void) => {
     const group = this.listeners[event];
     group.add(cb);
-    return () => { group.delete(cb); };
+    return () => {
+      group.delete(cb);
+    };
   };
 
   setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change'): void => {
@@ -80,7 +107,10 @@ export class PlaybackCore {
       const p = tile.port;
       if (!p) continue;
       if (hasWantPort(p) && t && tile.lifecycle.kind === 'running') {
-        const want = tile.queue.enqueue(this.controlsOf(t, tile.id, t.playing && !this.tiles.failed(tabClockId(t))), now);
+        const want = tile.queue.enqueue(
+          this.controlsOf(t, tile.id, t.playing && !this.tiles.failed(tabClockId(t))),
+          now,
+        );
         if (want) this.sendWant(tile, want);
       } else {
         p.setHidden?.(next);
@@ -113,7 +143,10 @@ export class PlaybackCore {
         }
       }
     }
-    if (kind === 'play' && t.playing && this.restartAtEnd(t)) { this.options.scheduleTick(); return; }
+    if (kind === 'play' && t.playing && this.restartAtEnd(t)) {
+      this.options.scheduleTick();
+      return;
+    }
     this.reconcile(t, { record: kind === 'presentation', seek: kind !== 'presentation', force: kind === 'restart' });
   };
 
@@ -149,7 +182,8 @@ export class PlaybackCore {
 
   onFrame = (id: string, frame: number): void => {
     const tab = this.tab;
-    if (!tab || id !== tabClockId(tab) || this.tiles.failed(id) || this.tiles.waiting(id) || !Number.isFinite(frame)) return;
+    if (!tab || id !== tabClockId(tab) || this.tiles.failed(id) || this.tiles.waiting(id) || !Number.isFinite(frame))
+      return;
     if (tab.tiles.length >= 2 && this.options.targetOf(tab, id) === null) return;
     const max = Number(tab.maxFrame) >= 0 ? Number(tab.maxFrame) : Infinity;
     const f = Math.max(0, Math.min(max, this.options.sharedFrameOf(tab, id, Math.round(frame))));
@@ -179,7 +213,9 @@ export class PlaybackCore {
           if (w) this.sendWant(ot, w);
         }
         port.pause?.();
-      } catch (error) { this.emit('error', { id: other, error }); }
+      } catch (error) {
+        this.emit('error', { id: other, error });
+      }
     }
     this.emit('ended', { id, info });
   };
@@ -238,8 +274,16 @@ export class PlaybackCore {
 
         if (!playing || target === null) {
           if (target === null) tile.queue.clearPosition();
-          else if (!this.hidden && o.tick && !failed && !seekTarget && t.tiles.length >= 2 && !decoderBusy(p)
-            && !tile.queue.hasPendingPos && this.syncCore.correct(id, target, frameOf(p))) {
+          else if (
+            !this.hidden &&
+            o.tick &&
+            !failed &&
+            !seekTarget &&
+            t.tiles.length >= 2 &&
+            !decoderBusy(p) &&
+            !tile.queue.hasPendingPos &&
+            this.syncCore.correct(id, target, frameOf(p))
+          ) {
             seekTarget = { frame: target };
           }
           const want = tile.queue.enqueue({ ...this.controlsOf(t, id, false), pos: seekTarget }, now, seekPending(p));
@@ -264,16 +308,28 @@ export class PlaybackCore {
         if (failed && wantPlaying) tile.clearEnd();
         const want = tile.queue.enqueue({ ...this.controlsOf(t, id, wantPlaying), pos: seekTarget }, now);
         if (want) this.dispatchWant(tile, want);
-      } catch (err) { this.options.log(`decoder ${id}: ${String(err)}`); }
+      } catch (err) {
+        this.options.log(`decoder ${id}: ${String(err)}`);
+      }
     }
     if (o.tick) {
-      try { this.group.holdLagging(t, playing, o.now); } catch (err) { this.options.log(`lockstep: ${String(err)}`); }
+      try {
+        this.group.holdLagging(t, playing, o.now);
+      } catch (err) {
+        this.options.log(`lockstep: ${String(err)}`);
+      }
     } else this.options.scheduleTick();
   };
 
-  state = (): PlayerState => realisedState({
-    tab: this.tab, tiles: this.tiles, time: this.time, options: this.options, lagging: this.group.lagging, hidden: this.hidden,
-  });
+  state = (): PlayerState =>
+    realisedState({
+      tab: this.tab,
+      tiles: this.tiles,
+      time: this.time,
+      options: this.options,
+      lagging: this.group.lagging,
+      hidden: this.hidden,
+    });
 
   tick = (now: number): { busy: boolean } => {
     const tab = this.tab;
@@ -358,10 +414,12 @@ export class PlaybackCore {
       }
     }
     const is = playingOf(p);
-    if (want.playing) { if (is !== true) p.play?.(); }
-    else if (is === true) p.pause?.();
+    if (want.playing) {
+      if (is !== true) p.play?.();
+    } else if (is === true) p.pause?.();
     // Synchronous legacy test stubs (no setWant/portHave, often driven with noRaf) land immediately.
-    if (!factsOf(p).pendingSeek && !factsOf(p).stale) tile.queue.poll(this.legacyHave(tile, p), this.options.clock.now());
+    if (!factsOf(p).pendingSeek && !factsOf(p).stale)
+      tile.queue.poll(this.legacyHave(tile, p), this.options.clock.now());
   }
 
   private pollQueues(now: number): void {
@@ -392,7 +450,11 @@ export class PlaybackCore {
     this.removeTile(id);
     const failed = this.newTile(id, null);
     failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
-    try { p.pause?.(); } catch { /* Keep the original error. */ }
+    try {
+      p.pause?.();
+    } catch {
+      /* Keep the original error. */
+    }
     this.emit('error', { id, error });
   }
 
@@ -416,7 +478,12 @@ export class PlaybackCore {
     const end = tile.end;
     if (end?.reason === 'error') return false;
     const restart = transport.playFrom({
-      playing: playingOf(p) === true, pending, atEnd: atEnd(p), start: 0, reason: end?.reason, stop: end?.frame,
+      playing: playingOf(p) === true,
+      pending,
+      atEnd: atEnd(p),
+      start: 0,
+      reason: end?.reason,
+      stop: end?.frame,
     });
     if (restart === null) return false;
     tile.clearEnd();
@@ -450,15 +517,22 @@ export class PlaybackCore {
         applyLoop(p, loop);
         settings.loop = loop;
       }
-    } catch (error) { this.options.log(String(error)); }
+    } catch (error) {
+      this.options.log(String(error));
+    }
   }
 
   private newTile(id: string, port: Decoder | null, restart = false): TilePlayback {
-    const tile = new TilePlayback(id, port, {
-      nextGen: () => ++this.wantGen,
-      now: this.options.clock.now(),
-      ackTimeoutMs: this.ackTimeoutMs,
-    }, restart);
+    const tile = new TilePlayback(
+      id,
+      port,
+      {
+        nextGen: () => ++this.wantGen,
+        now: this.options.clock.now(),
+        ackTimeoutMs: this.ackTimeoutMs,
+      },
+      restart,
+    );
     this.tiles.set(id, tile);
     return tile;
   }
@@ -481,7 +555,9 @@ export class PlaybackCore {
       try {
         const w = tile.queue.enqueue(this.controlsOf(tab, id, tab.playing), this.options.clock.now());
         if (w) this.sendWant(tile, w);
-      } catch (err) { this.options.log(`decoder ${id}: ${String(err)}`); }
+      } catch (err) {
+        this.options.log(`decoder ${id}: ${String(err)}`);
+      }
     }
     this.reconcile(tab, { force: !onTarget, ids: [id] });
     this.options.onRestored?.(id, tab);

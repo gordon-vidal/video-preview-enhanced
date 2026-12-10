@@ -3,8 +3,17 @@ export type { BlobLike, ByteSource } from './byte-source';
 export { BlockCache } from './block-cache';
 export type { BlockCacheOptions, BlockLink, ReaderBlock, ReaderId } from './block-cache';
 export type {
-  DecodeSpeedSample, EngineHost, EngineReport, HostThumb, HostThumbAsk, NativeAudioChunk, NativeCommand,
-  NativeDecoderHost, NativeMessage, NativeReply, NativeVideoFrame,
+  DecodeSpeedSample,
+  EngineHost,
+  EngineReport,
+  HostThumb,
+  HostThumbAsk,
+  NativeAudioChunk,
+  NativeCommand,
+  NativeDecoderHost,
+  NativeMessage,
+  NativeReply,
+  NativeVideoFrame,
 } from './engine-host';
 export { BlobEngineHost } from './blob-engine-host';
 export { HostThumbnailClient } from './host-thumbnails';

@@ -39,9 +39,13 @@ export class MediaClock {
     return typeof this.source === 'function' ? this.source() : this.source;
   }
 
-  get rate(): number { return this.r; }
+  get rate(): number {
+    return this.r;
+  }
 
-  master(): 'audio' | 'timer' { return this.onAudio ? 'audio' : 'timer'; }
+  master(): 'audio' | 'timer' {
+    return this.onAudio ? 'audio' : 'timer';
+  }
 
   anchor(mediaT: number, why: AnchorWhy, rate = this.r): void {
     this.mediaT = mediaT;
@@ -53,7 +57,11 @@ export class MediaClock {
     const gen = ++this.gen;
     for (const cb of [...this.listeners]) {
       if (gen !== this.gen) return;
-      try { cb(e); } catch (error) { this.report(error); }
+      try {
+        cb(e);
+      } catch (error) {
+        this.report(error);
+      }
     }
   }
 
@@ -61,7 +69,7 @@ export class MediaClock {
   mediaNow(): number {
     if (this.held !== null) return this.held;
     if (this.follower) return this.follower();
-    const audio = this.onAudio ? this.src()?.anchoredMediaTime() ?? null : null;
+    const audio = this.onAudio ? (this.src()?.anchoredMediaTime() ?? null) : null;
     return audio ?? this.mediaT + ((this.clock.now() - this.at) / 1000) * this.r;
   }
 
@@ -69,11 +77,17 @@ export class MediaClock {
     if (rate !== this.r) this.anchor(this.mediaNow(), 'rate', rate);
   }
 
-  hold(t: number): void { this.held = t; }
+  hold(t: number): void {
+    this.held = t;
+  }
 
-  releaseHold(): void { this.held = null; }
+  releaseHold(): void {
+    this.held = null;
+  }
 
-  follow(fn: (() => number) | null): void { this.follower = fn; }
+  follow(fn: (() => number) | null): void {
+    this.follower = fn;
+  }
 
   /** `mediaT` must be sampled on the outgoing master. */
   syncMaster(mediaT = this.mediaNow()): boolean {
@@ -86,6 +100,8 @@ export class MediaClock {
 
   onAnchor(cb: Listener): () => void {
     this.listeners.add(cb);
-    return () => { this.listeners.delete(cb); };
+    return () => {
+      this.listeners.delete(cb);
+    };
   }
 }

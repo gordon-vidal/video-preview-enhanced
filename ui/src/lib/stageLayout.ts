@@ -17,19 +17,23 @@ export const GRID: Readonly<Record<number, string>> = {
 export const DOCK = {
   top: {
     stage: 'grid-rows-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
-    hero: 'col-span-full row-start-1', strip: 'row-start-2',
+    hero: 'col-span-full row-start-1',
+    strip: 'row-start-2',
   },
   bottom: {
     stage: 'grid-rows-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
-    hero: 'col-span-full row-start-2', strip: 'row-start-1',
+    hero: 'col-span-full row-start-2',
+    strip: 'row-start-1',
   },
   left: {
     stage: 'grid-cols-[minmax(0,calc(var(--vpe-hero)*100%))_minmax(0,1fr)]',
-    hero: 'row-span-full col-start-1', strip: 'col-start-2',
+    hero: 'row-span-full col-start-1',
+    strip: 'col-start-2',
   },
   right: {
     stage: 'grid-cols-[minmax(0,1fr)_minmax(0,calc(var(--vpe-hero)*100%))]',
-    hero: 'row-span-full col-start-2', strip: 'col-start-1',
+    hero: 'row-span-full col-start-2',
+    strip: 'col-start-1',
   },
 } as const;
 
@@ -48,7 +52,11 @@ export function pictureStyle(p: LayoutView['picture']): { transform: string | un
   const shift = (c: number): string => `${(0.5 - c) * 100}%`;
   const actual = p.mode === 'actual';
   return {
-    transform: !p.zoomed ? undefined : actual ? `scale(${p.zoom})` : `scale(${p.zoom}) translate(${shift(p.cx)}, ${shift(p.cy)})`,
+    transform: !p.zoomed
+      ? undefined
+      : actual
+        ? `scale(${p.zoom})`
+        : `scale(${p.zoom}) translate(${shift(p.cx)}, ${shift(p.cy)})`,
     pan: actual ? `--vpe-pan-x: ${shift(p.cx)}; --vpe-pan-y: ${shift(p.cy)}` : undefined,
   };
 }
@@ -77,10 +85,14 @@ export function dockBoxes(dock: DockSide, hero: number): { readonly hero: Box; r
   const h = hero * 100;
   const s = 100 - h;
   switch (dock) {
-    case 'top': return { hero: { l: 0, t: 0, w: 100, h }, strip: { l: 0, t: h, w: 100, h: s } };
-    case 'bottom': return { hero: { l: 0, t: s, w: 100, h }, strip: { l: 0, t: 0, w: 100, h: s } };
-    case 'left': return { hero: { l: 0, t: 0, w: h, h: 100 }, strip: { l: h, t: 0, w: s, h: 100 } };
-    case 'right': return { hero: { l: s, t: 0, w: h, h: 100 }, strip: { l: 0, t: 0, w: s, h: 100 } };
+    case 'top':
+      return { hero: { l: 0, t: 0, w: 100, h }, strip: { l: 0, t: h, w: 100, h: s } };
+    case 'bottom':
+      return { hero: { l: 0, t: s, w: 100, h }, strip: { l: 0, t: 0, w: 100, h: s } };
+    case 'left':
+      return { hero: { l: 0, t: 0, w: h, h: 100 }, strip: { l: h, t: 0, w: s, h: 100 } };
+    case 'right':
+      return { hero: { l: s, t: 0, w: h, h: 100 }, strip: { l: 0, t: 0, w: s, h: 100 } };
   }
 }
 
@@ -94,7 +106,10 @@ export function offsetSeconds(tile: TileView | undefined, fps: number): number {
 
 /** The picture inside the tile, as the decoder must draw it: a letterboxed clip without its bars. */
 export function pictureSize(
-  canvas: HTMLCanvasElement | null, mode: PictureMode, w: number, h: number,
+  canvas: HTMLCanvasElement | null,
+  mode: PictureMode,
+  w: number,
+  h: number,
 ): { w: number; h: number } {
   const cw = canvas?.width ?? 0;
   const ch = canvas?.height ?? 0;

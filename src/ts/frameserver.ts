@@ -72,7 +72,9 @@ export function start(): Promise<http.Server> {
         resolve(srv);
       });
     });
-    serverP.catch(() => { serverP = null; });
+    serverP.catch(() => {
+      serverP = null;
+    });
   }
   return serverP;
 }
@@ -83,11 +85,24 @@ export function stop(): void {
   port = 0;
   for (const c of channels.values()) c.close();
   channels.clear();
-  if (p) p.then((s) => s.close(), () => {});
+  if (p)
+    p.then(
+      (s) => s.close(),
+      () => {},
+    );
 }
 
 // 40-byte header is a wire contract with the page: do not move fields (src: int32 us offset, INT32_MIN = unknown).
-export function frameHeader(kind: number, gen: number, t: number, w: number, h: number, ys: number, len: number, src = NaN): Buffer {
+export function frameHeader(
+  kind: number,
+  gen: number,
+  t: number,
+  w: number,
+  h: number,
+  ys: number,
+  len: number,
+  src = NaN,
+): Buffer {
   const b = Buffer.alloc(HEADER);
   b.writeUInt32LE(MAGIC, 0);
   b.writeUInt32LE(kind, 4);
@@ -103,12 +118,27 @@ export function frameHeader(kind: number, gen: number, t: number, w: number, h: 
 
 export function parseHeader(b: Buffer): FrameHeader | null {
   if (b.length < HEADER || b.readUInt32LE(0) !== MAGIC) return null;
-  return { kind: b.readUInt32LE(4), gen: b.readUInt32LE(8), w: b.readUInt32LE(12), h: b.readUInt32LE(16), ys: b.readUInt32LE(20), t: b.readDoubleLE(24), len: b.readUInt32LE(32), src: decodeSrc(b.readDoubleLE(24), b.readInt32LE(36)) };
+  return {
+    kind: b.readUInt32LE(4),
+    gen: b.readUInt32LE(8),
+    w: b.readUInt32LE(12),
+    h: b.readUInt32LE(16),
+    ys: b.readUInt32LE(20),
+    t: b.readDoubleLE(24),
+    len: b.readUInt32LE(32),
+    src: decodeSrc(b.readDoubleLE(24), b.readInt32LE(36)),
+  };
 }
 
 export function wsHeader(n: number, opcode = 2): Buffer {
   if (n < 126) return Buffer.from([0x80 | opcode, n]);
-  if (n < 65536) { const b = Buffer.alloc(4); b[0] = 0x80 | opcode; b[1] = 126; b.writeUInt16BE(n, 2); return b; }
+  if (n < 65536) {
+    const b = Buffer.alloc(4);
+    b[0] = 0x80 | opcode;
+    b[1] = 126;
+    b.writeUInt16BE(n, 2);
+    return b;
+  }
   const b = Buffer.alloc(10);
   b[0] = 0x80 | opcode;
   b[1] = 127;
@@ -136,15 +166,34 @@ function onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
   if (req.method === 'OPTIONS') {
     // CORS / Private Network Access preflight: the answer reveals nothing without the token.
     const c = channelFor(req);
-    if (c) res.writeHead(204, { ...cors(c), 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '600' });
+    if (c)
+      res.writeHead(204, {
+        ...cors(c),
+        'Access-Control-Allow-Methods': 'GET',
+        'Access-Control-Allow-Private-Network': 'true',
+        'Access-Control-Max-Age': '600',
+      });
     else res.writeHead(403);
     res.end();
     return;
   }
   const c = req.method === 'GET' ? channelFor(req) : null;
-  if (!c) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden'); return; }
-  if (c.conn) { res.writeHead(409); res.end(); return; }
-  res.writeHead(200, { ...cors(c), 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  if (!c) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('forbidden');
+    return;
+  }
+  if (c.conn) {
+    res.writeHead(409);
+    res.end();
+    return;
+  }
+  res.writeHead(200, {
+    ...cors(c),
+    'Content-Type': 'application/octet-stream',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
   res.flushHeaders();
   c.attach({ kind: 'http', res, sock: req.socket });
 }
@@ -158,11 +207,21 @@ function onUpgrade(req: http.IncomingMessage, duplex: Duplex): void {
     sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
-  if (c.conn) { sock.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n'); return; }
-  const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
-  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  if (c.conn) {
+    sock.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  const accept = crypto
+    .createHash('sha1')
+    .update(key + WS_GUID)
+    .digest('base64');
+  sock.write(
+    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+  );
   // The client sends nothing but control frames (close, pong): read only to notice a close.
-  sock.on('data', (d: Buffer) => { if (d.length && ((d[0] ?? 0) & 0x0f) === 8) sock.end(); });
+  sock.on('data', (d: Buffer) => {
+    if (d.length && ((d[0] ?? 0) & 0x0f) === 8) sock.end();
+  });
   c.attach({ kind: 'ws', sock });
 }
 
@@ -187,7 +246,11 @@ export class Channel {
     this.onLost = onLost || (() => {});
     this.onClose = onClose ?? null;
     channels.set(this.id, this);
-    if (expiresIn) delay(expiresIn, undefined, { signal: this.expiry.signal, ref: false }).then(() => this.close(), () => {});
+    if (expiresIn)
+      delay(expiresIn, undefined, { signal: this.expiry.signal, ref: false }).then(
+        () => this.close(),
+        () => {},
+      );
   }
 
   urls(): ChannelUrls {
@@ -196,7 +259,10 @@ export class Channel {
   }
 
   attach(conn: Connection): void {
-    if (this.closed || this.conn) { end(conn); return; }
+    if (this.closed || this.conn) {
+      end(conn);
+      return;
+    }
     this.conn = conn;
     conn.sock.setNoDelay(true);
     const lost = (why: string): void => {
@@ -209,11 +275,24 @@ export class Channel {
     this.onConnect?.(conn.kind);
   }
 
-  get connected(): boolean { return !!this.conn && this.conn.sock.writable; }
+  get connected(): boolean {
+    return !!this.conn && this.conn.sock.writable;
+  }
 
-  get buffered(): number { return this.conn ? this.conn.sock.writableLength : 0; }
+  get buffered(): number {
+    return this.conn ? this.conn.sock.writableLength : 0;
+  }
 
-  send(kind: number, gen: number, t: number, w: number, h: number, ys: number, payload: FramePayload, src = NaN): boolean {
+  send(
+    kind: number,
+    gen: number,
+    t: number,
+    w: number,
+    h: number,
+    ys: number,
+    payload: FramePayload,
+    src = NaN,
+  ): boolean {
     if (!this.connected || !this.conn) return false;
     const parts: readonly Uint8Array[] = !payload ? [] : isPartList(payload) ? payload : [payload];
     const len = parts.reduce((n, p) => n + p.length, 0);
@@ -232,10 +311,15 @@ export class Channel {
     return this.send(KIND_FRAME, gen, t, w, h, ys, data, src);
   }
 
-  sendEnd(gen: number): boolean { return this.send(KIND_END, gen, 0, 0, 0, 0, null); }
+  sendEnd(gen: number): boolean {
+    return this.send(KIND_END, gen, 0, 0, 0, 0, null);
+  }
 
   onDrain(fn: () => void): void {
-    if (!this.conn || !this.conn.sock.writableLength) { fn(); return; }
+    if (!this.conn || !this.conn.sock.writableLength) {
+      fn();
+      return;
+    }
     this.conn.sock.once('drain', fn);
   }
 
@@ -253,11 +337,15 @@ export class Channel {
   }
 }
 
-const isPartList = (payload: Uint8Array | readonly Uint8Array[]): payload is readonly Uint8Array[] => Array.isArray(payload);
+const isPartList = (payload: Uint8Array | readonly Uint8Array[]): payload is readonly Uint8Array[] =>
+  Array.isArray(payload);
 
 function end(conn: Connection): void {
   bestEffort(() => (conn.kind === 'ws' ? conn.sock.end(Buffer.from([0x88, 0])) : conn.res.end()));
   const closed = new AbortController();
   conn.sock.once('close', () => closed.abort());
-  delay(200, undefined, { signal: closed.signal, ref: false }).then(() => conn.sock.destroy(), () => {});
+  delay(200, undefined, { signal: closed.signal, ref: false }).then(
+    () => conn.sock.destroy(),
+    () => {},
+  );
 }

@@ -34,12 +34,21 @@ export function totalOf(headers: http.IncomingHttpHeaders): number {
 
 export function kindOf(url: string, contentType: unknown, head?: Uint8Array | null): UrlKind {
   const ct = String(contentType || '').toLowerCase();
-  const text = head ? Buffer.from(head.buffer, head.byteOffset, head.byteLength).toString('latin1', 0, Math.min(head.length, 2048)).replace(/^﻿|^\xef\xbb\xbf/, '').trimStart() : '';
+  const text = head
+    ? Buffer.from(head.buffer, head.byteOffset, head.byteLength)
+        .toString('latin1', 0, Math.min(head.length, 2048))
+        .replace(/^﻿|^\xef\xbb\xbf/, '')
+        .trimStart()
+    : '';
   if (text.startsWith('#EXTM3U') || /mpegurl/.test(ct)) return 'hls';
   if (/dash\+xml/.test(ct) || (/^<(\?xml|MPD)/i.test(text) && /<MPD[\s>]/.test(text))) return 'dash';
   if (/^<(!doctype html|html|head|body)/i.test(text) || /^text\/html/.test(ct)) return 'html';
   let p = '';
-  try { p = new URL(url).pathname.toLowerCase(); } catch { /* no path to go by */ }
+  try {
+    p = new URL(url).pathname.toLowerCase();
+  } catch {
+    /* no path to go by */
+  }
   if (/\.m3u8?$/.test(p) && /^(#|$)/.test(text)) return 'hls';
   if (/\.mpd$/.test(p) && text.startsWith('<')) return 'dash';
   return 'media';
@@ -59,18 +68,35 @@ export async function inspect(url: string, opts: NetOptions = {}): Promise<UrlIn
   let wake: (() => void) | null = null;
   let ended = false;
   let failed: Error | null = null;
-  const poke = (): void => { if (wake) wake(); };
+  const poke = (): void => {
+    if (wake) wake();
+  };
   res.on('data', (d: Buffer) => {
     parts.push(d);
     n += d.length;
-    if (n > MAX_PLAYLIST) { failed = new Error(`${redact(final)}: more than ${MAX_PLAYLIST} bytes`); res.destroy(); }
+    if (n > MAX_PLAYLIST) {
+      failed = new Error(`${redact(final)}: more than ${MAX_PLAYLIST} bytes`);
+      res.destroy();
+    }
     poke();
   });
-  res.on('end', () => { ended = true; poke(); });
-  res.on('error', (e) => { failed = failed || new Error(describeError(e, final)); poke(); });
-  res.on('close', () => { if (!ended && !failed) failed = new Error(`${redact(final)}: the connection closed early`); poke(); });
+  res.on('end', () => {
+    ended = true;
+    poke();
+  });
+  res.on('error', (e) => {
+    failed = failed || new Error(describeError(e, final));
+    poke();
+  });
+  res.on('close', () => {
+    if (!ended && !failed) failed = new Error(`${redact(final)}: the connection closed early`);
+    poke();
+  });
   const until = async (ok: () => boolean): Promise<void> => {
-    while (!ok() && !ended && !failed) await new Promise<void>((r) => { wake = r; });
+    while (!ok() && !ended && !failed)
+      await new Promise<void>((r) => {
+        wake = r;
+      });
     wake = null;
     if (failed && opts.signal?.aborted) throw abortError(); // a cut-off read is a cancellation, not a network error
   };
@@ -90,7 +116,13 @@ export async function inspect(url: string, opts: NetOptions = {}): Promise<UrlIn
       if (late) throw late;
       body = Buffer.concat(parts, n);
     }
-    return { kind: peekKind, url: final, contentType: ct, text: body.toString('utf8'), head: body.subarray(0, HEAD_BYTES) };
+    return {
+      kind: peekKind,
+      url: final,
+      contentType: ct,
+      text: body.toString('utf8'),
+      head: body.subarray(0, HEAD_BYTES),
+    };
   }
   if (st === 206) {
     await until(() => false);
@@ -102,7 +134,14 @@ export async function inspect(url: string, opts: NetOptions = {}): Promise<UrlIn
   }
   // 200: no range support. HttpFile downloads it again as a whole (small files) or refuses.
   res.destroy();
-  return { kind: 'media', url: final, contentType: ct, size: Number.isFinite(len) && len >= 0 ? len : NaN, rangeOk: false, head: Buffer.alloc(0) };
+  return {
+    kind: 'media',
+    url: final,
+    contentType: ct,
+    size: Number.isFinite(len) && len >= 0 ? len : NaN,
+    rangeOk: false,
+    head: Buffer.alloc(0),
+  };
 }
 
 interface Whole {
@@ -132,8 +171,12 @@ export class HttpFile {
     this.rangeOk = !!info.rangeOk;
     this.head = info.head ?? Buffer.alloc(0);
     if (!info.rangeOk) {
-      if (!(this.size > 0)) throw new Error('The server sends no file size and no range support: this URL needs native ffmpeg');
-      if (this.size > MAX_WHOLE) throw new Error(`The server does not support range requests (needed for files over ${MAX_WHOLE >> 20} MB): set up ffmpeg to play it`);
+      if (!(this.size > 0))
+        throw new Error('The server sends no file size and no range support: this URL needs native ffmpeg');
+      if (this.size > MAX_WHOLE)
+        throw new Error(
+          `The server does not support range requests (needed for files over ${MAX_WHOLE >> 20} MB): set up ffmpeg to play it`,
+        );
     }
     this.unlink = linkSignal(opts.signal, this); // last: a constructor that throws leaves no hook behind
   }
@@ -142,17 +185,43 @@ export class HttpFile {
     if (this.whole) return this.whole;
     const w: Whole = { buf: Buffer.alloc(this.size), got: 0, waits: [], error: this.closed ? closedError() : null };
     this.whole = w;
-    const wake = (): void => { const ws = w.waits; w.waits = []; for (const f of ws) f(); };
+    const wake = (): void => {
+      const ws = w.waits;
+      w.waits = [];
+      for (const f of ws) f();
+    };
     if (w.error) return w;
-    open(this.url, this.opts).then(({ res }) => {
-      if (res.statusCode !== 200) { res.resume(); throw httpError(res.statusCode || 0, this.url); }
-      res.on('data', (d: Buffer) => { const n = Math.min(d.length, this.size - w.got); d.copy(w.buf, w.got, 0, n); w.got += n; wake(); });
-      res.on('end', () => { if (w.got < this.size) w.error = new Error('the download ended early'); wake(); });
-      res.on('error', (e) => { w.error = w.error || new Error(describeError(e, this.url)); wake(); });
-      res.on('close', () => { if (!w.error && w.got < this.size) w.error = new Error('the download ended early'); wake(); });
-      this.wholeRes = res;
-      if (this.closed) res.destroy();
-    }).catch((e: unknown) => { w.error = w.error || (e instanceof Error ? e : new Error(String(e))); wake(); });
+    open(this.url, this.opts)
+      .then(({ res }) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          throw httpError(res.statusCode || 0, this.url);
+        }
+        res.on('data', (d: Buffer) => {
+          const n = Math.min(d.length, this.size - w.got);
+          d.copy(w.buf, w.got, 0, n);
+          w.got += n;
+          wake();
+        });
+        res.on('end', () => {
+          if (w.got < this.size) w.error = new Error('the download ended early');
+          wake();
+        });
+        res.on('error', (e) => {
+          w.error = w.error || new Error(describeError(e, this.url));
+          wake();
+        });
+        res.on('close', () => {
+          if (!w.error && w.got < this.size) w.error = new Error('the download ended early');
+          wake();
+        });
+        this.wholeRes = res;
+        if (this.closed) res.destroy();
+      })
+      .catch((e: unknown) => {
+        w.error = w.error || (e instanceof Error ? e : new Error(String(e)));
+        wake();
+      });
     return w;
   }
 

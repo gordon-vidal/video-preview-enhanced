@@ -97,9 +97,10 @@ export class VsCodeNotificationPort implements NotificationPort {
 
   show<Id extends string>(notice: RenderedNotice<Id>): PromiseLike<Id | undefined> {
     const labels = notice.actions.map((a) => a.label);
-    const shown = notice.severity === 'warning'
-      ? this.window.showWarningMessage(notice.text, ...labels)
-      : this.window.showInformationMessage(notice.text, ...labels);
+    const shown =
+      notice.severity === 'warning'
+        ? this.window.showWarningMessage(notice.text, ...labels)
+        : this.window.showInformationMessage(notice.text, ...labels);
     return shown.then((label) => notice.actions.find((a) => a.label === label)?.id);
   }
 
@@ -118,7 +119,10 @@ export class FocusClock implements Disposable {
   private since: number | undefined;
   private readonly subscription: Disposable;
 
-  constructor(focus: WindowFocus, private readonly now: () => number) {
+  constructor(
+    focus: WindowFocus,
+    private readonly now: () => number,
+  ) {
     this.since = focus.focused ? now() : undefined;
     this.subscription = focus.onDidChangeFocus((focused) => {
       if (focused && this.since === undefined) this.since = this.now();
@@ -172,7 +176,10 @@ class Entry {
     this.rejectOutcome = reject;
   });
 
-  constructor(readonly notice: Notice, readonly order: number) {}
+  constructor(
+    readonly notice: Notice,
+    readonly order: number,
+  ) {}
 
   get settled(): boolean {
     return this.done;
@@ -201,7 +208,11 @@ class Hold implements NoticeHold {
   released = false;
   private toasts = 0;
 
-  constructor(readonly label: string, private readonly unbounded: boolean, private readonly owner: HoldOwner) {}
+  constructor(
+    readonly label: string,
+    private readonly unbounded: boolean,
+    private readonly owner: HoldOwner,
+  ) {}
 
   get budgeted(): boolean {
     return !this.unbounded || this.toasts > 0;
@@ -225,7 +236,11 @@ class Hold implements NoticeHold {
   }
 }
 
-const emptyCounts = (): { requested: number; decided: number; shown: number } => ({ requested: 0, decided: 0, shown: 0 });
+const emptyCounts = (): { requested: number; decided: number; shown: number } => ({
+  requested: 0,
+  decided: 0,
+  shown: 0,
+});
 
 /** "Showing" ends on an answer or after SHOWING_BUDGET_MS of focused window: VS Code never says it hid a toast. */
 export class NoticeCoordinator implements Disposable {
@@ -271,9 +286,11 @@ export class NoticeCoordinator implements Disposable {
     this.count(notice.kind).requested++;
     let why: string | null;
     try {
-      why = this.disposed ? 'disposed'
-        : this.queue.some((e) => e.notice.key === notice.key) ? 'already queued'
-          : this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible());
+      why = this.disposed
+        ? 'disposed'
+        : this.queue.some((e) => e.notice.key === notice.key)
+          ? 'already queued'
+          : (this.blockedAsRepeat(notice) ?? this.verdict(notice.eligible()));
     } catch (e) {
       this.count(notice.kind).decided++;
       entry.fail(e);
@@ -337,7 +354,7 @@ export class NoticeCoordinator implements Disposable {
 
   private count(kind: string): { requested: number; decided: number; shown: number } {
     let c = this.counts.get(kind);
-    if (!c) this.counts.set(kind, c = emptyCounts());
+    if (!c) this.counts.set(kind, (c = emptyCounts()));
     return c;
   }
 
@@ -392,8 +409,11 @@ export class NoticeCoordinator implements Disposable {
   }
 
   private next(occupant: Entry | Hold | null): Entry | undefined {
-    const candidates = this.queue.filter((e) => !occupant
-      || (occupant instanceof Entry && e.notice.reask === 'replace' && e.notice.key === occupant.notice.key));
+    const candidates = this.queue.filter(
+      (e) =>
+        !occupant ||
+        (occupant instanceof Entry && e.notice.reask === 'replace' && e.notice.key === occupant.notice.key),
+    );
     return candidates.sort((a, b) => RANK[a.notice.priority] - RANK[b.notice.priority] || a.order - b.order)[0];
   }
 
@@ -405,11 +425,15 @@ export class NoticeCoordinator implements Disposable {
     }
     this.pumping = true;
     this.pumpAgain = false;
-    fireAndLog(this.drain().finally(() => {
-      this.pumping = false;
-      if (this.pumpAgain) this.pump();
-      else this.arm();
-    }), 'notices', this.log);
+    fireAndLog(
+      this.drain().finally(() => {
+        this.pumping = false;
+        if (this.pumpAgain) this.pump();
+        else this.arm();
+      }),
+      'notices',
+      this.log,
+    );
   }
 
   private async drain(): Promise<void> {
@@ -466,10 +490,13 @@ export class NoticeCoordinator implements Disposable {
     } catch (e) {
       showing = Promise.reject(e);
     }
-    void Promise.resolve(showing).then((chosen) => this.settle(entry, chosen), (e: unknown) => {
-      this.free(entry);
-      entry.fail(e);
-    });
+    void Promise.resolve(showing).then(
+      (chosen) => this.settle(entry, chosen),
+      (e: unknown) => {
+        this.free(entry);
+        entry.fail(e);
+      },
+    );
   }
 
   private free(entry: Entry): void {

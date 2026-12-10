@@ -14,8 +14,18 @@ export type { OpPollResult, OpRequest } from './operation-queue';
 export { OPENING_TIMEOUT_MS, HOLDING_TIMEOUT_MS, MAX_PREROLL_ATTEMPTS } from './tile-playback';
 export type { TileLifecycle } from './tile-playback';
 export type {
-  CanServeResult, Decoder, DecoderEvents, DecoderFacts, DecoderInfo, DecoderPort, EndEvent, ErrorEvent, Gen, PictureInfo,
-  SeekedEvent, StatsEvent,
+  CanServeResult,
+  Decoder,
+  DecoderEvents,
+  DecoderFacts,
+  DecoderInfo,
+  DecoderPort,
+  EndEvent,
+  ErrorEvent,
+  Gen,
+  PictureInfo,
+  SeekedEvent,
+  StatsEvent,
 } from './decoder-port';
 export { EnginePortAdapter } from './engine-port-adapter';
 export type { AckEvent, FollowerClock, Have, Want } from './decoder-port';
@@ -36,7 +46,14 @@ export type { PcmSinkMessage, PcmSinkReply, PcmSinkScope } from './pcm-sink.work
 export { SharedAudioContext } from './shared-audio-context';
 export type { SharedAudioOptions } from './shared-audio-context';
 export {
-  TransportFsm, SLOW_TILE_DEFAULT, slowTilePolicy, watermark, bufferStep, START_S, RESUME_S, DRY_MS,
+  TransportFsm,
+  SLOW_TILE_DEFAULT,
+  slowTilePolicy,
+  watermark,
+  bufferStep,
+  START_S,
+  RESUME_S,
+  DRY_MS,
 } from './transport-fsm';
 export type { SlowTilePolicy, TransportEffect, TransportEvent, TransportState, BufferStep } from './transport-fsm';
 export { audioDemand, AUDIO_LOW_S, AUDIO_OVERSHOOT, AUDIO_READ_LIMIT } from './audio-demand';

@@ -57,7 +57,8 @@ describe('formatTimecode', () => {
 describe('FALLBACK_FPS', () => {
   it('is the one rate assumed while a clip has none', () => {
     expect(FALLBACK_FPS).toBe(30);
-    for (const fps of [0, -24, Number.NaN, Number.POSITIVE_INFINITY, undefined, null, 'x']) expect(fpsOr(fps)).toBe(FALLBACK_FPS);
+    for (const fps of [0, -24, Number.NaN, Number.POSITIVE_INFINITY, undefined, null, 'x'])
+      expect(fpsOr(fps)).toBe(FALLBACK_FPS);
     expect(fpsOr(25)).toBe(25);
     expect(fpsOr(30000 / 1001)).toBe(30000 / 1001);
   });

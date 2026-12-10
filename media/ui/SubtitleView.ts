@@ -1,7 +1,10 @@
 import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { ClientRect, SubtitleFrame } from './SubtitleOverlay';
 
-export type SubtitleSource = Pick<SubtitleSession, 'state' | 'setClip' | 'setActive' | 'cuesAt' | 'next' | 'toggle' | 'adjustDelay'>;
+export type SubtitleSource = Pick<
+  SubtitleSession,
+  'state' | 'setClip' | 'setActive' | 'cuesAt' | 'next' | 'toggle' | 'adjustDelay'
+>;
 
 export interface SubtitleLayer {
   render(frame: SubtitleFrame): void;
@@ -61,16 +64,28 @@ export class SubtitleView {
     subs.setActive(true);
     if (!layer) return;
     const st = subs.state.peek();
-    if (st.selectedKey === null) { layer.hide(); return; }
-    const f = st.isBitmap ? this.o.engine.subtitleFrame?.(shot.clipId) ?? null : null;
+    if (st.selectedKey === null) {
+      layer.hide();
+      return;
+    }
+    const f = st.isBitmap ? (this.o.engine.subtitleFrame?.(shot.clipId) ?? null) : null;
     const bitmapClock = !!f && Number.isFinite(f.seconds);
     const cues = subs.cuesAt(bitmapClock ? Number(f?.seconds) : shot.seconds, f?.gen);
-    if (!cues.length) { layer.hide(); return; }
+    if (!cues.length) {
+      layer.hide();
+      return;
+    }
     const sr = this.o.stage();
     const picture = this.o.engine.subtitlePicture?.() ?? this.o.picture(shot.clipId);
-    const visible = sr.width > 0 && sr.height > 0 ? { left: sr.left, top: sr.top, width: sr.width, height: sr.height } : null;
+    const visible =
+      sr.width > 0 && sr.height > 0 ? { left: sr.left, top: sr.top, width: sr.width, height: sr.height } : null;
     layer.render({
-      cues, picture, visible, liftPx: picture ? this.lift(picture) : 0, sizePct: st.sizePct, background: st.background,
+      cues,
+      picture,
+      visible,
+      liftPx: picture ? this.lift(picture) : 0,
+      sizePct: st.sizePct,
+      background: st.background,
     });
   }
 
@@ -84,9 +99,17 @@ export class SubtitleView {
     if (this.o.signal.aborted || !this.o.shot()) return false;
     const { subs } = this.o;
     switch (e.key) {
-      case 'c': case 'C': if (e.shiftKey) return false; this.toggleCaptions(); return true;
-      case 'v': subs.next(); return true;
-      case 'V': subs.toggle(); return true;
+      case 'c':
+      case 'C':
+        if (e.shiftKey) return false;
+        this.toggleCaptions();
+        return true;
+      case 'v':
+        subs.next();
+        return true;
+      case 'V':
+        subs.toggle();
+        return true;
       default: {
         const d = DELAY_KEYS[e.key];
         if (d === undefined) return false;

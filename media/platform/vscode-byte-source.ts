@@ -35,12 +35,18 @@ export class VsCodeByteSource implements ByteSource {
     readonly size: number,
   ) {}
 
-  get closed(): boolean { return this.disposed; }
+  get closed(): boolean {
+    return this.disposed;
+  }
 
   read(pos: number, len: number, signal?: AbortSignal): Promise<Uint8Array> {
     if (this.disposed) return Promise.reject(new ByteSourceError('closed'));
     if (signal?.aborted) return Promise.reject(new ReadAbortedError());
-    try { checkRange(this.size, pos, len); } catch (err) { return Promise.reject(err); }
+    try {
+      checkRange(this.size, pos, len);
+    } catch (err) {
+      return Promise.reject(err);
+    }
     let waiters = this.pending.get(pos);
     if (waiters && len > (this.asked.get(pos) ?? 0)) {
       // The reply names only `pos`, so a longer read cannot share the shorter request in flight.
@@ -57,12 +63,21 @@ export class VsCodeByteSource implements ByteSource {
     return new Promise<Uint8Array>((resolve, reject) => {
       const onAbort = (): void => {
         set.delete(waiter);
-        if (!set.size && this.pending.get(pos) === set) { this.pending.delete(pos); this.asked.delete(pos); }
+        if (!set.size && this.pending.get(pos) === set) {
+          this.pending.delete(pos);
+          this.asked.delete(pos);
+        }
         reject(new ReadAbortedError());
       };
       const waiter: Waiter = {
-        resolve: (data) => { signal?.removeEventListener('abort', onAbort); resolve(data.byteLength > len ? data.subarray(0, len) : data); },
-        reject: (err) => { signal?.removeEventListener('abort', onAbort); reject(err); },
+        resolve: (data) => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve(data.byteLength > len ? data.subarray(0, len) : data);
+        },
+        reject: (err) => {
+          signal?.removeEventListener('abort', onAbort);
+          reject(err);
+        },
       };
       set.add(waiter);
       signal?.addEventListener('abort', onAbort, { once: true });

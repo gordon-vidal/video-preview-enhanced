@@ -11,7 +11,12 @@ async function mountShell(height: 400 | 600 = 600) {
   const session = fakeSession({ folderRail: true });
   session.execute({ type: 'toggleRail' });
   session.commands.length = 0;
-  const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0']), folder: fakeFolder(), height });
+  const screen = await render(ShellHarness, {
+    session,
+    surfaces: fakeSurfaces(['clip-0']),
+    folder: fakeFolder(),
+    height,
+  });
   await tick();
   const shell = screen.container.querySelector<HTMLElement>('[data-player-shell]')!;
   const main = screen.container.querySelector<HTMLElement>('main')!;
@@ -24,8 +29,12 @@ const move = (el: HTMLElement, clientX: number, clientY: number): void => {
 };
 
 describe('Sidebar edge ribbon', () => {
-  beforeEach(async () => { await page.viewport(1000, 700); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1000, 700);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   it('is a half-ellipse whose height is a share of the stage, clamped to 124–220 px, with an 18px chevron inside', async () => {
     for (const height of [400, 600] as const) {
@@ -103,7 +112,9 @@ describe('Sidebar edge ribbon', () => {
     await tick();
     expect(ribbon('open')).toBeNull();
     expect(ribbon('close')).toBeNull();
-    const closeBtn = screen.container.querySelector<HTMLElement>('[data-folder-rail] button[aria-label="Close folder"]')!;
+    const closeBtn = screen.container.querySelector<HTMLElement>(
+      '[data-folder-rail] button[aria-label="Close folder"]',
+    )!;
     const closeBox = closeBtn.getBoundingClientRect();
     expect(closeBox.width).toBeGreaterThanOrEqual(28);
     expect(closeBox.height).toBeGreaterThanOrEqual(28);
@@ -150,12 +161,20 @@ describe('Sidebar edge ribbon', () => {
 });
 
 describe('Spare Compare cell', () => {
-  beforeEach(async () => { await page.viewport(1000, 700); });
-  afterEach(async () => { await page.viewport(1024, 768); });
+  beforeEach(async () => {
+    await page.viewport(1000, 700);
+  });
+  afterEach(async () => {
+    await page.viewport(1024, 768);
+  });
 
   it('opens the sidebar on the Folder tab instead of the OS file dialog', async () => {
     const session = fakeSession({ folderRail: true, tiles: 3, layout: 'grid' });
-    const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0', 'clip-1', 'clip-2']), folder: fakeFolder() });
+    const screen = await render(ShellHarness, {
+      session,
+      surfaces: fakeSurfaces(['clip-0', 'clip-1', 'clip-2']),
+      folder: fakeFolder(),
+    });
     await screen.getByRole('button', { name: 'Add video to compare' }).click();
     expect(session.commands).toEqual([]);
     await expect.element(page.getByRole('tab', { name: 'Folder' })).toHaveAttribute('aria-selected', 'true');

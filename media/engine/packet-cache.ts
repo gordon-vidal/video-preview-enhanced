@@ -100,7 +100,10 @@ function paramSets(d: Uint8Array): string {
   for (let i = 0; i + 3 < d.length; i++) {
     if (at(i) !== 0 || at(i + 1) !== 0 || at(i + 2) !== 1) continue;
     const type = at(i + 3) & 31;
-    if (type !== 7 && type !== 8) { if (type === 5 || type === 1) break; continue; }
+    if (type !== 7 && type !== 8) {
+      if (type === 5 || type === 1) break;
+      continue;
+    }
     let j = i + 3;
     while (j + 2 < d.length && !(at(j) === 0 && at(j + 1) === 0 && (at(j + 2) === 1 || at(j + 2) === 0))) j++;
     if (j + 2 >= d.length) j = d.length;
@@ -131,7 +134,9 @@ class Gop {
   }
 
   /** Every frame up to the last packet received is in: the producer does not reorder, or the GOP is whole. */
-  get covered(): boolean { return this.order === 'monotonic' || this.sealed; }
+  get covered(): boolean {
+    return this.order === 'monotonic' || this.sealed;
+  }
 }
 
 interface SoundChunk {
@@ -164,7 +169,9 @@ export class PacketCache {
   }
 
   /** Applies to GOPs that start from now on: a GOP keeps the order its producer promised. */
-  setOrder(order: PacketOrder): void { this.order = order; }
+  setOrder(order: PacketOrder): void {
+    this.order = order;
+  }
 
   /** Packets arrive in decode order. */
   add(run: RunKey, p: IncomingPacket): void {
@@ -182,17 +189,28 @@ export class PacketCache {
     let cur = this.runs.get(run) ?? null;
     const t = p.t;
     const data = p.data;
-    if (typeof t !== 'number' || !Number.isFinite(t) || !data) { this.stopRun(run, cur); return; }
+    if (typeof t !== 'number' || !Number.isFinite(t) || !data) {
+      this.stopRun(run, cur);
+      return;
+    }
     if (p.key && p.idr !== false) {
       // Another encode's IDR says nothing about whether this GOP's frames all came: it is cut short, not sealed.
-      if (cur) { if (p.enc === cur.enc) { cur.endT = t; this.seal(cur); } else this.endRun(cur); }
+      if (cur) {
+        if (p.enc === cur.enc) {
+          cur.endT = t;
+          this.seal(cur);
+        } else this.endRun(cur);
+      }
       const params = paramSets(data);
       const older: Gop[] = [];
       for (const g of this.gops.slice()) {
         if (params && g.params && g.params !== params) this.drop(g);
         // Keep the older copy until the new read reaches as far: the next seek often cuts that read off part way.
         // An unsealed Direct Stream copy no longer appended to can never serve: it goes, rather than chain on.
-        else if (Math.abs(g.keyT - t) < 1e-4) { if (g.covered || this.appending(g)) older.push(g); else this.drop(g); }
+        else if (Math.abs(g.keyT - t) < 1e-4) {
+          if (g.covered || this.appending(g)) older.push(g);
+          else this.drop(g);
+        }
       }
       cur = new Gop(t, ++this.clock, params, older, p.enc, this.order);
       this.gops.push(cur);
@@ -200,8 +218,14 @@ export class PacketCache {
     }
     if (!cur) return;
     // B-frames: decode order differs from frame order, so "the packets up to t" are not the frames up to t.
-    if (!p.key && !(t > cur.lastT - SAME_T) && cur.packets.length) { this.drop(cur); return; }
-    if (p.enc !== cur.enc) { this.stopRun(run, cur); return; }
+    if (!p.key && !(t > cur.lastT - SAME_T) && cur.packets.length) {
+      this.drop(cur);
+      return;
+    }
+    if (p.enc !== cur.enc) {
+      this.stopRun(run, cur);
+      return;
+    }
     cur.packets.push({ t, key: p.key, idr: p.idr, data, discard: p.discard, enc: p.enc });
     if (t > cur.lastT) cur.lastT = t;
     this.retireOlder(cur);
@@ -215,7 +239,10 @@ export class PacketCache {
     const cur = this.runs.get(run);
     if (!cur) return;
     this.runs.set(run, null);
-    if (!Number.isFinite(endT)) { this.endRun(cur); return; }
+    if (!Number.isFinite(endT)) {
+      this.endRun(cur);
+      return;
+    }
     if (endT > cur.lastT) cur.endT = endT;
     this.seal(cur);
   }
@@ -225,7 +252,7 @@ export class PacketCache {
    * the closest keyframe that covers `target` wins (of two copies of one GOP, the newer).
    */
   find(target: number, eps = 1e-4): ReplayPlan | null {
-    let best: { g: Gop, land: number } | null = null;
+    let best: { g: Gop; land: number } | null = null;
     for (const g of this.gops) {
       if (!g.covered || g.keyT > target + eps) continue;
       if (g.lastT < target - eps && !(g.endT !== undefined && g.endT > target + eps)) continue;
@@ -234,7 +261,10 @@ export class PacketCache {
       if (land >= 0) best = { g, land };
     }
     const frame = best ? best.g.packets[best.land] : undefined;
-    if (!best || !frame) { this.misses++; return null; }
+    if (!best || !frame) {
+      this.misses++;
+      return null;
+    }
     const { g, land } = best;
     g.used = ++this.clock;
     this.hits++;
@@ -254,9 +284,10 @@ export class PacketCache {
     const end = it.t + n / it.sampleRate;
     const eps = 0.5 / it.sampleRate;
     for (const c of this.sound.slice()) if (c.t >= it.t - eps && c.end <= end + eps) this.dropSound(c);
-    const size = it.kind === 'opus'
-      ? it.packets.reduce((x, p) => x + p.byteLength, it.head ? it.head.byteLength : 0)
-      : it.data.byteLength;
+    const size =
+      it.kind === 'opus'
+        ? it.packets.reduce((x, p) => x + p.byteLength, it.head ? it.head.byteLength : 0)
+        : it.data.byteLength;
     const c: SoundChunk = { t: it.t, end, item: it, bytes: size, used: ++this.clock };
     let i = this.sound.length;
     while (i > 0 && (this.sound[i - 1]?.t ?? -Infinity) > c.t) i--;
@@ -290,12 +321,21 @@ export class PacketCache {
   }
 
   stats(): PacketCacheStats {
-    return { gops: this.gops.length, sound: this.sound.length, bytes: this.bytes, cap: this.cap, hits: this.hits, misses: this.misses };
+    return {
+      gops: this.gops.length,
+      sound: this.sound.length,
+      bytes: this.bytes,
+      cap: this.cap,
+      hits: this.hits,
+      misses: this.misses,
+    };
   }
 
   /** The GOPs held as [keyT, lastT, packets] (the debug state). */
   spans(): [number, number, number][] {
-    return this.gops.map((g): [number, number, number] => [g.keyT, g.lastT, g.packets.length]).sort((a, b) => a[0] - b[0]);
+    return this.gops
+      .map((g): [number, number, number] => [g.keyT, g.lastT, g.packets.length])
+      .sort((a, b) => a[0] - b[0]);
   }
 
   /** The sound held, as joined spans (the debug state). */
@@ -303,7 +343,8 @@ export class PacketCache {
     const out: [number, number][] = [];
     for (const c of this.sound) {
       const prev = out[out.length - 1];
-      if (prev && c.t <= prev[1] + 0.002) prev[1] = Math.max(prev[1], c.end); else out.push([c.t, c.end]);
+      if (prev && c.t <= prev[1] + 0.002) prev[1] = Math.max(prev[1], c.end);
+      else out.push([c.t, c.end]);
     }
     return out;
   }
@@ -313,7 +354,10 @@ export class PacketCache {
     let land = -1;
     let landT = -Infinity;
     g.packets.forEach((p, i) => {
-      if (!p.discard && p.t <= limit && p.t >= landT) { land = i; landT = p.t; }
+      if (!p.discard && p.t <= limit && p.t >= landT) {
+        land = i;
+        landT = p.t;
+      }
     });
     return land;
   }
@@ -367,7 +411,10 @@ export class PacketCache {
       for (const g of this.gops) if (!this.appending(g) && (!old || g.used < old.used)) old = g;
       let oldSound: SoundChunk | null = null;
       for (const c of this.sound) if (!oldSound || c.used < oldSound.used) oldSound = c;
-      if (oldSound && (!old || oldSound.used < old.used)) { this.dropSound(oldSound); continue; }
+      if (oldSound && (!old || oldSound.used < old.used)) {
+        this.dropSound(oldSound);
+        continue;
+      }
       if (!old) break;
       this.drop(old);
     }

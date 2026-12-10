@@ -46,7 +46,14 @@ const rig = (stat: () => { isDirectory(): boolean } | undefined = () => ({ isDir
       return stat();
     },
   };
-  const sub = watchFile(file, () => { changes++; }, (e) => errors.push(e), io);
+  const sub = watchFile(
+    file,
+    () => {
+      changes++;
+    },
+    (e) => errors.push(e),
+    io,
+  );
   return {
     watcher,
     fire: (event, name) => listener?.(event, name),
@@ -121,7 +128,9 @@ describe('watchFile with a fake file system', () => {
 
   it('closes and reports when checking the folder fails', () => {
     const err = new Error('EPERM');
-    const r = rig(() => { throw err; });
+    const r = rig(() => {
+      throw err;
+    });
     r.fire('change', null);
     expect(r.watcher.closes).toBe(1);
     expect(r.errors).toEqual([err]);

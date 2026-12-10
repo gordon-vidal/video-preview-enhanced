@@ -15,9 +15,22 @@ import type { StderrTail } from './native-exit';
 
 /** The child plus what it was started for, and its stamp and stderr state. */
 export interface DecodeRun extends MediaProcess, StampRun {
-  t: number; seekAt: number; stamped: boolean; method: string; gpuFilter: string; gpuFilterKey: string; deep: boolean;
-  w: number; h: number; read: number; err: StderrTail; adopted?: boolean; timer?: TimerHandle | null;
-  stampWait?: boolean; silence?: TimerHandle | null; clearPartialFrame?: () => void;
+  t: number;
+  seekAt: number;
+  stamped: boolean;
+  method: string;
+  gpuFilter: string;
+  gpuFilterKey: string;
+  deep: boolean;
+  w: number;
+  h: number;
+  read: number;
+  err: StderrTail;
+  adopted?: boolean;
+  timer?: TimerHandle | null;
+  stampWait?: boolean;
+  silence?: TimerHandle | null;
+  clearPartialFrame?: () => void;
 }
 
 const STANDBY_MS = 20000;
@@ -32,7 +45,10 @@ export function armStandby(view: { standby: DecodeRun | null; readonly clock: Ho
   };
   sb.on('error', discard);
   sb.on('close', discard);
-  sb.timer = view.clock.set(() => { discard(); sb.kill('SIGKILL'); }, STANDBY_MS);
+  sb.timer = view.clock.set(() => {
+    discard();
+    sb.kill('SIGKILL');
+  }, STANDBY_MS);
 }
 
 /** What a run is started for, beside its command line. */
@@ -45,11 +61,23 @@ export interface RunTarget {
   readonly h: number;
 }
 
-export function spawnRun(host: MediaProcessHost, clock: HostClock, ffmpeg: string, cmd: LaunchCommand, at: RunTarget): DecodeRun {
+export function spawnRun(
+  host: MediaProcessHost,
+  clock: HostClock,
+  ffmpeg: string,
+  cmd: LaunchCommand,
+  at: RunTarget,
+): DecodeRun {
   const child = host.spawn({ command: ffmpeg, args: cmd.args, stdio: cmd.stdio, lowerPriority: true });
   const run: Partial<DecodeRun> = {
-    ...at, stamped: cmd.stamped, timeBase: cmd.timeBase, gpuFilter: cmd.gpuFilter, gpuFilterKey: cmd.gpuFilterKey,
-    startedAt: clock.now(), read: 0, err: { text: '', clipped: false },
+    ...at,
+    stamped: cmd.stamped,
+    timeBase: cmd.timeBase,
+    gpuFilter: cmd.gpuFilter,
+    gpuFilterKey: cmd.gpuFilterKey,
+    startedAt: clock.now(),
+    read: 0,
+    err: { text: '', clipped: false },
   };
   const proc = Object.assign(child, run) as DecodeRun;
   (proc.stderr as Readable).on('data', (d: Buffer) => appendStderr(proc.err, d));

@@ -1,13 +1,24 @@
 import { frameBytes } from './frame-bytes';
 import type {
-  FrameLike, FrameStorePolicy, FrameStoreStats, FrameTier, InvalidateReason, SpillCopyFn, StoredFrame, TimerClock,
-  TimerId, YuvBacking,
+  FrameLike,
+  FrameStorePolicy,
+  FrameStoreStats,
+  FrameTier,
+  InvalidateReason,
+  SpillCopyFn,
+  StoredFrame,
+  TimerClock,
+  TimerId,
+  YuvBacking,
 } from './types';
 
 const SAME_T = 1e-4;
 
 export const DEFAULT_FRAME_STORE_POLICY: FrameStorePolicy = {
-  maxGpuFrames: 6, copyConcurrency: 3, budgetBytes: Infinity, trailWeight: 2,
+  maxGpuFrames: 6,
+  copyConcurrency: 3,
+  budgetBytes: Infinity,
+  trailWeight: 2,
 };
 
 export interface FrameStoreOptions {
@@ -76,7 +87,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
         at = this.search(fr.t);
       } else {
         if (old.prevT === undefined && fr.prevT !== undefined && fr.prevT < old.t) old.prevT = fr.prevT;
-        if (vf || old.tier !== 'gpu') { closeQuietly(vf); return true; }
+        if (vf || old.tier !== 'gpu') {
+          closeQuietly(vf);
+          return true;
+        }
         this.closeHandle(old);
         this.setBacking(old, { ...fr, vf: null }, 'ram');
         this.enforce();
@@ -84,8 +98,14 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
       }
     }
     const e: Entry<F> = {
-      t: fr.t, prevT: fr.prevT !== undefined && fr.prevT < fr.t ? fr.prevT : undefined, tier: vf ? 'gpu' : 'ram',
-      frame: { ...fr, vf: null }, vf, buffer: null, bytes: 0, dead: false,
+      t: fr.t,
+      prevT: fr.prevT !== undefined && fr.prevT < fr.t ? fr.prevT : undefined,
+      tier: vf ? 'gpu' : 'ram',
+      frame: { ...fr, vf: null },
+      vf,
+      buffer: null,
+      bytes: 0,
+      dead: false,
     };
     this.entries.splice(at, 0, e);
     this.setBacking(e, e.frame, e.tier);
@@ -107,7 +127,9 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     this.enforce();
   }
 
-  has(t: number): boolean { return this.find(t) !== null; }
+  has(t: number): boolean {
+    return this.find(t) !== null;
+  }
 
   /** The time the linked steps back from predecessor `prevT` land on at or before `t`; null if the chain breaks first. */
   reachBack(prevT: number | undefined, t: number): number | null {
@@ -116,12 +138,14 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   }
 
   /** The proven predecessor of the picture kept at `t`. */
-  prevOf(t: number): number | undefined { return this.find(t)?.prevT; }
+  prevOf(t: number): number | undefined {
+    return this.find(t)?.prevT;
+  }
 
   /** A copy of the picture at `t`, or null. */
   get(t: number): F | null {
     const e = this.find(t);
-    return e ? this.checkout([e])?.[0] ?? null : null;
+    return e ? (this.checkout([e])?.[0] ?? null) : null;
   }
 
   /** The `steps` linked pictures before a picture whose predecessor is `prevT`, oldest first; null unless all are kept. */
@@ -138,7 +162,9 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   }
 
   /** True while a kept memory picture uses `buf`: the renderer must not hand it back to the decoder. */
-  ownsBuffer(buf: ArrayBufferLike | null | undefined): boolean { return !!buf && this.buffers.has(buf); }
+  ownsBuffer(buf: ArrayBufferLike | null | undefined): boolean {
+    return !!buf && this.buffers.has(buf);
+  }
 
   /** The bytes kept, less the memory pictures whose planes `counted` says another owner already counts. */
   bytesBeyond(counted: (buf: ArrayBufferLike) => boolean): number {
@@ -162,9 +188,17 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
       else if (e.tier === 'copying') copying++;
     }
     return {
-      frames: this.entries.length, bytes: this.bytes, gpu, copying, ram: this.entries.length - gpu - copying,
-      copiesInFlight: this.copying.size, handles: this.handles(), budgetBytes: this.policy.budgetBytes, evicted: this.evicted,
-      copyFailures: this.copyFailures, invalidations: this.invalidations,
+      frames: this.entries.length,
+      bytes: this.bytes,
+      gpu,
+      copying,
+      ram: this.entries.length - gpu - copying,
+      copiesInFlight: this.copying.size,
+      handles: this.handles(),
+      budgetBytes: this.policy.budgetBytes,
+      evicted: this.evicted,
+      copyFailures: this.copyFailures,
+      invalidations: this.invalidations,
     };
   }
 
@@ -223,7 +257,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   private checkout(run: Entry<F>[]): F[] | null {
     const out: F[] = [];
     for (const e of run) {
-      if (!e.vf) { out.push({ ...e.frame, prevT: e.prevT }); continue; }
+      if (!e.vf) {
+        out.push({ ...e.frame, prevT: e.prevT });
+        continue;
+      }
       try {
         out.push({ ...e.frame, prevT: e.prevT, vf: e.vf.clone() });
       } catch {
@@ -242,7 +279,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     e.tier = tier;
     e.bytes = frameBytes(e.vf ? { ...frame, vf: e.vf } : frame);
     this.bytes += e.bytes;
-    const buf = tier === 'ram' ? frame.yuv?.data?.buffer ?? null : null;
+    const buf = tier === 'ram' ? (frame.yuv?.data?.buffer ?? null) : null;
     e.buffer = buf;
     if (buf) this.buffers.set(buf, (this.buffers.get(buf) ?? 0) + 1);
     if (old) this.freed(old);
@@ -260,7 +297,11 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
   private freed(yuv: YuvBacking | null | undefined): void {
     const buf = yuv?.data?.buffer;
     if (!this.onFree || !yuv || !buf || this.buffers.has(buf)) return;
-    try { this.onFree(yuv); } catch { /* the owner's hand-back must not break eviction */ }
+    try {
+      this.onFree(yuv);
+    } catch {
+      /* the owner's hand-back must not break eviction */
+    }
   }
 
   private handles(): number {
@@ -281,7 +322,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     for (const e of this.entries) {
       if (!pick(e)) continue;
       const c = this.cost(e);
-      if (c > cost) { worst = e; cost = c; }
+      if (c > cost) {
+        worst = e;
+        cost = c;
+      }
     }
     return worst;
   }
@@ -331,7 +375,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
 
   private scheduleDrain(): void {
     if (this.drainTimer !== null || this.disposed) return;
-    this.drainTimer = this.clock.setTimer(() => { this.drainTimer = null; this.drain(); }, 0);
+    this.drainTimer = this.clock.setTimer(() => {
+      this.drainTimer = null;
+      this.drain();
+    }, 0);
   }
 
   private cancelDrain(): void {
@@ -364,7 +411,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     }
     e.tier = 'copying';
     this.copying.add(e);
-    job.then((yuv) => this.settle(e, yuv), () => this.settle(e, null));
+    job.then(
+      (yuv) => this.settle(e, yuv),
+      () => this.settle(e, null),
+    );
   }
 
   private settle(e: Entry<F>, yuv: YuvBacking | null): void {
@@ -392,5 +442,9 @@ function sizeOf(vf: FrameLike | null | undefined, fr: StoredFrame): string {
 
 function closeQuietly(vf: FrameLike | null): void {
   if (!vf) return;
-  try { vf.close(); } catch { /* already closed */ }
+  try {
+    vf.close();
+  } catch {
+    /* already closed */
+  }
 }

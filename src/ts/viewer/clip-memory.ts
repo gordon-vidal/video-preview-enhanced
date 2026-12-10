@@ -7,14 +7,21 @@ import { messageOf } from '../activation/errors';
 
 const SAVE_POS_MS = 30000;
 
-interface PosState { readonly clip: ViewerClip; pos?: SavedPos; saved?: SavedPos; savedAt?: number }
+interface PosState {
+  readonly clip: ViewerClip;
+  pos?: SavedPos;
+  saved?: SavedPos;
+  savedAt?: number;
+}
 
 export class SavedPositions {
   private readonly positions = new Map<string, PosState>();
 
   constructor(private readonly core: ViewerCore) {}
 
-  saved(id: string): SavedPos | null { return this.positions.get(id)?.saved || null; }
+  saved(id: string): SavedPos | null {
+    return this.positions.get(id)?.saved || null;
+  }
 
   /** The page's position: saved at once on a jump, at most every 30 s while it plays on. */
   onPos(c: ViewerClip, p: SavedPos): void {
@@ -36,7 +43,11 @@ export class SavedPositions {
     st.saved = st.pos;
     st.savedAt = this.core.clock.now();
     const fail = (e: unknown): void => this.core.log(`${clip.label}: cannot save the position: ${messageOf(e)}`);
-    try { void Promise.resolve(savePos(clip, st.pos)).catch(fail); } catch (e) { fail(e); }
+    try {
+      void Promise.resolve(savePos(clip, st.pos)).catch(fail);
+    } catch (e) {
+      fail(e);
+    }
   }
 
   /** Saves the position a shown clip has not saved yet (the viewer closes). */
@@ -62,9 +73,13 @@ export class Subtitles {
   constructor(private readonly core: ViewerCore) {}
 
   /** A new page asks again for every clip's sidecars. */
-  reset(): void { this.sent.clear(); }
+  reset(): void {
+    this.sent.clear();
+  }
 
-  keepOnly(shown: ReadonlySet<string>): void { for (const id of [...this.sent]) if (!shown.has(id)) this.sent.delete(id); }
+  keepOnly(shown: ReadonlySet<string>): void {
+    for (const id of [...this.sent]) if (!shown.has(id)) this.sent.delete(id);
+  }
 
   /** The sidecar subtitles beside a file, and those the user loaded for it before, once per page. */
   async send(c: ViewerClip): Promise<void> {
@@ -79,7 +94,8 @@ export class Subtitles {
       core.postAny({ type: 'subs', clipId: c.id, key: c.id, tracks: found, files: found });
     }
     const extra = this.extra.get(fileKey(c.uri));
-    if (extra && extra.length) core.postAny({ type: 'subs', clipId: c.id, key: c.id, tracks: extra, files: extra, restore: true });
+    if (extra && extra.length)
+      core.postAny({ type: 'subs', clipId: c.id, key: c.id, tracks: extra, files: extra, restore: true });
   }
 
   /** Subtitle files the user picks: for one clip, or (null) for whichever the page selects. */
@@ -95,7 +111,10 @@ export class Subtitles {
       const had = this.extra.get(key) || [];
       this.extra.set(key, [...had.filter((f) => !got.some((g) => g.id === f.id)), ...got]);
     }
-    core.postAny(c ? { type: 'subs', clipId: c.id, key: c.id, tracks: got, files: got, select: true }
-      : { type: 'subs', tracks: got, files: got, select: true });
+    core.postAny(
+      c
+        ? { type: 'subs', clipId: c.id, key: c.id, tracks: got, files: got, select: true }
+        : { type: 'subs', tracks: got, files: got, select: true },
+    );
   }
 }

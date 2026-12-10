@@ -1,7 +1,19 @@
 import { BrowserImageClipboard, type ClipboardWindow } from './BrowserImageClipboard';
 import type {
-  ClipId, ClipRangeEntry, EventTargetLike, ExportFrameAnswer, IImageClipboard, IPageFiles, IPagePlatform, PageEvent,
-  PageLaunch, PlatformCapabilities, RangeRequestKind, RangeSpec, SharedPlaybackPrefs, TileSizeReport,
+  ClipId,
+  ClipRangeEntry,
+  EventTargetLike,
+  ExportFrameAnswer,
+  IImageClipboard,
+  IPageFiles,
+  IPagePlatform,
+  PageEvent,
+  PageLaunch,
+  PlatformCapabilities,
+  RangeRequestKind,
+  RangeSpec,
+  SharedPlaybackPrefs,
+  TileSizeReport,
 } from './contracts';
 import { Lifetime, type LifetimeScheduler } from './lifetime';
 import { openLinkOf } from './OpenLink';
@@ -10,7 +22,12 @@ import { PageStateStore, type PageState, type TimerPort } from './PageStateStore
 
 /** A browser tab: no folder rail, no native ffmpeg (so no Live transcode), and fewer tiles than the desktop. */
 export const WEB_BROWSER: Readonly<PlatformCapabilities> = Object.freeze({
-  folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: true, clipboard: true, maxVideos: 4,
+  folderRail: false,
+  nativeFfmpeg: false,
+  liveTranscode: false,
+  fullscreen: true,
+  clipboard: true,
+  maxVideos: 4,
 });
 
 const STATE_KEY = 'vpe.page';
@@ -57,7 +74,10 @@ export interface WebPagePlatformOptions {
 
 /** Storage that throws (private mode, a full quota) keeps nothing: PageStateStore drops the save, as for a closing webview. */
 class LocalPageState implements PageState {
-  constructor(private readonly storage: WebStorage | null, private readonly key: string) {}
+  constructor(
+    private readonly storage: WebStorage | null,
+    private readonly key: string,
+  ) {}
 
   getState(): unknown {
     const text = this.storage ? this.storage.getItem(this.key) : null;
@@ -73,7 +93,9 @@ function storageOf(win: WebWindow | null): WebStorage | null {
   try {
     const s = win ? (win as { localStorage?: WebStorage }).localStorage : undefined;
     return s && typeof s.getItem === 'function' ? s : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /** Saves go to the browser's downloads, copies to the system clipboard; host-only actions do nothing here. */
@@ -111,7 +133,12 @@ class WebPageFiles implements IPageFiles {
 
   private download(name: string, bytes: Uint8Array, type: string): void {
     const urls = ((this.win as { URL?: ObjectUrls } | null)?.URL ?? (globalThis as { URL?: ObjectUrls }).URL) || null;
-    const B = (this.win?.Blob ?? (globalThis as { Blob?: unknown }).Blob) as (new (p: unknown[], o: { type: string }) => Blob) | undefined;
+    const B = (this.win?.Blob ?? (globalThis as { Blob?: unknown }).Blob) as
+      | (new (
+          p: unknown[],
+          o: { type: string },
+        ) => Blob)
+      | undefined;
     if (!this.doc || !urls || typeof urls.createObjectURL !== 'function' || typeof B !== 'function') return;
     const url = urls.createObjectURL(new B([bytes], { type }));
     const a = this.doc.createElement('a');
@@ -120,7 +147,10 @@ class WebPageFiles implements IPageFiles {
     a.click();
     const revoke = (): void => urls.revokeObjectURL(url);
     const unlink = this.life.onEnd(revoke);
-    this.life.timeout(() => { unlink(); revoke(); }, REVOKE_MS);
+    this.life.timeout(() => {
+      unlink();
+      revoke();
+    }, REVOKE_MS);
   }
 }
 
@@ -140,7 +170,9 @@ export class WebPagePlatform implements IPagePlatform {
   private known: SharedPlaybackPrefs = {};
   private disposed = false;
   private readonly onPageHide = (): void => this.emit({ type: 'pageHide' });
-  private readonly onVisibility = (): void => { if (this.doc?.visibilityState === 'hidden') this.emit({ type: 'hidden' }); };
+  private readonly onVisibility = (): void => {
+    if (this.doc?.visibilityState === 'hidden') this.emit({ type: 'hidden' });
+  };
 
   constructor(options: WebPagePlatformOptions) {
     this.win = options.win ?? null;
@@ -152,8 +184,10 @@ export class WebPagePlatform implements IPagePlatform {
     this.launch = Object.freeze({ link: openLinkOf(options.goto, this.win?.location?.hash ?? null), folder: null });
     this.life = new Lifetime(options.timers as LifetimeScheduler);
     this.files = new WebPageFiles(this.win, this.doc, this.life);
-    this.clipboard = this.capabilities.clipboard && this.win && BrowserImageClipboard.offeredBy(this.win)
-      ? new BrowserImageClipboard(this.win) : null;
+    this.clipboard =
+      this.capabilities.clipboard && this.win && BrowserImageClipboard.offeredBy(this.win)
+        ? new BrowserImageClipboard(this.win)
+        : null;
     if (this.win) this.life.listen(this.win, 'pagehide', this.onPageHide, { once: true });
     if (this.doc) this.life.listen(this.doc, 'visibilitychange', this.onVisibility);
   }
@@ -182,11 +216,15 @@ export class WebPagePlatform implements IPagePlatform {
   subscribe(listener: (event: PageEvent) => void): () => void {
     if (this.disposed) return () => undefined;
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /** No host message is the platform's. */
-  receive(_message: unknown): boolean { return false; }
+  receive(_message: unknown): boolean {
+    return false;
+  }
 
   dispose(): void {
     if (this.disposed) return;

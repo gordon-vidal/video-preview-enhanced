@@ -29,19 +29,31 @@ const tmp = (): string => {
 type Route = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 
 /** A local HTTP server (setup allows plain http only to this machine); `hits` counts requests per path. */
-const serve = async (routes: Record<string, Route | string | Buffer>): Promise<{ base: string; hits: Map<string, number> }> => {
+const serve = async (
+  routes: Record<string, Route | string | Buffer>,
+): Promise<{ base: string; hits: Map<string, number> }> => {
   const hits = new Map<string, number>();
   const server = http.createServer((req, res) => {
     const url = req.url ?? '';
     hits.set(url, (hits.get(url) ?? 0) + 1);
     const route = Object.hasOwn(routes, url) ? routes[url] : undefined;
-    if (route === undefined) { res.writeHead(404); res.end(); return; }
-    if (typeof route === 'function') { route(req, res); return; }
+    if (route === undefined) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    if (typeof route === 'function') {
+      route(req, res);
+      return;
+    }
     res.writeHead(200, { 'Content-Length': Buffer.byteLength(route) });
     res.end(route);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  closers.push(() => { server.closeAllConnections(); server.close(); });
+  closers.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, hits };
 };
 
@@ -49,14 +61,17 @@ const HASH = 'a'.repeat(64);
 const asset = (name: string): string => `${HASH}  ${name}`;
 
 /** BtbN's checksums.sha256 with every platform for the given lines, plus GPL builds that must never be picked. */
-const checksums = (lines: readonly string[]): string => lines.flatMap((l) => [
-  asset(`ffmpeg-n${l}-latest-win64-lgpl-shared-${l}.zip`),
-  asset(`ffmpeg-n${l}-latest-win64-gpl-shared-${l}.zip`),
-  asset(`ffmpeg-n${l}-latest-winarm64-lgpl-shared-${l}.zip`),
-  asset(`ffmpeg-n${l}-latest-linux64-lgpl-${l}.tar.xz`),
-  asset(`ffmpeg-n${l}-latest-linux64-gpl-${l}.tar.xz`),
-  asset(`ffmpeg-n${l}-latest-linuxarm64-lgpl-${l}.tar.xz`),
-]).join('\n');
+const checksums = (lines: readonly string[]): string =>
+  lines
+    .flatMap((l) => [
+      asset(`ffmpeg-n${l}-latest-win64-lgpl-shared-${l}.zip`),
+      asset(`ffmpeg-n${l}-latest-win64-gpl-shared-${l}.zip`),
+      asset(`ffmpeg-n${l}-latest-winarm64-lgpl-shared-${l}.zip`),
+      asset(`ffmpeg-n${l}-latest-linux64-lgpl-${l}.tar.xz`),
+      asset(`ffmpeg-n${l}-latest-linux64-gpl-${l}.tar.xz`),
+      asset(`ffmpeg-n${l}-latest-linuxarm64-lgpl-${l}.tar.xz`),
+    ])
+    .join('\n');
 
 const btbn = async (lines: readonly string[] = ['7.1', '8.0', '8.1', '9.0']): Promise<string> =>
   (await serve({ '/latest/checksums.sha256': checksums(lines) })).base;
@@ -134,7 +149,13 @@ describe('chooseBuild', () => {
     expect(b.licence).toBe('LGPL-2.1');
     expect(b.sizeMB).toBe(77);
     expect(b.note).toBe('GPU decoding via Direct3D 11');
-    expect(b.files).toEqual([{ sha256: HASH, name: 'ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip', url: `${base}latest/ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip` }]);
+    expect(b.files).toEqual([
+      {
+        sha256: HASH,
+        name: 'ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip',
+        url: `${base}latest/ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip`,
+      },
+    ]);
   });
 
   it('picks the static LGPL tar.xz on Linux, per architecture', async () => {
@@ -152,9 +173,15 @@ describe('chooseBuild', () => {
   it('caps the line at what the NVIDIA driver can encode with', async () => {
     const base = await btbn();
     const nv = [{ vendor: 'nvidia', name: 'GPU' }];
-    expect((await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '581.15' }, { base })).line).toEqual({ major: 8, minor: 1 });
-    expect((await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '535.1' }, { base })).line).toEqual({ major: 7, minor: 1 });
-    expect((await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '615.0' }, { base })).line).toEqual({ major: 9, minor: 0 });
+    expect(
+      (await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '581.15' }, { base })).line,
+    ).toEqual({ major: 8, minor: 1 });
+    expect(
+      (await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '535.1' }, { base })).line,
+    ).toEqual({ major: 7, minor: 1 });
+    expect(
+      (await setup.chooseBuild({ os: 'win32', arch: 'x64', gpus: nv, nvidiaDriver: '615.0' }, { base })).line,
+    ).toEqual({ major: 9, minor: 0 });
   });
 
   it('takes the oldest line when every line is too new for the driver', async () => {
@@ -179,9 +206,12 @@ describe('chooseBuild', () => {
 
   it('names VA-API on Linux only', async () => {
     const base = await btbn();
-    expect((await setup.chooseBuild({ os: 'linux', arch: 'x64', vaapi: true, gpus: [{ vendor: 'intel' }] }, { base })).note)
-      .toBe('GPU decoding via Intel Quick Sync, VA-API');
-    expect((await setup.chooseBuild({ os: 'win32', arch: 'x64', vaapi: true }, { base })).note).toBe('GPU decoding via Direct3D 11');
+    expect(
+      (await setup.chooseBuild({ os: 'linux', arch: 'x64', vaapi: true, gpus: [{ vendor: 'intel' }] }, { base })).note,
+    ).toBe('GPU decoding via Intel Quick Sync, VA-API');
+    expect((await setup.chooseBuild({ os: 'win32', arch: 'x64', vaapi: true }, { base })).note).toBe(
+      'GPU decoding via Direct3D 11',
+    );
   });
 
   it('accepts binary-mode checksum lines and skips junk', async () => {
@@ -194,39 +224,53 @@ describe('chooseBuild', () => {
 
   it('fails when the release has no build for the platform', async () => {
     const { base } = await serve({ '/latest/checksums.sha256': asset('ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip') });
-    await expect(setup.chooseBuild({ os: 'win32', arch: 'x64' }, { base })).rejects.toThrow("no win64 build found in BtbN's latest release");
+    await expect(setup.chooseBuild({ os: 'win32', arch: 'x64' }, { base })).rejects.toThrow(
+      "no win64 build found in BtbN's latest release",
+    );
   });
 
   it('follows redirects and reports HTTP errors', async () => {
     const target = await btbn();
     const { base } = await serve({
-      '/latest/checksums.sha256': (_req, res) => { res.writeHead(302, { Location: `${target}latest/checksums.sha256` }); res.end(); },
+      '/latest/checksums.sha256': (_req, res) => {
+        res.writeHead(302, { Location: `${target}latest/checksums.sha256` });
+        res.end();
+      },
     });
     expect((await setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base })).line).toEqual({ major: 9, minor: 0 });
     const empty = await serve({});
-    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: empty.base }))
-      .rejects.toThrow(`HTTP 404 for ${empty.base}latest/checksums.sha256`);
+    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: empty.base })).rejects.toThrow(
+      `HTTP 404 for ${empty.base}latest/checksums.sha256`,
+    );
   });
 
   it('stops after six redirects', async () => {
     const { base, hits } = await serve({
-      '/latest/checksums.sha256': (_req, res) => { res.writeHead(302, { Location: '/latest/checksums.sha256' }); res.end(); },
+      '/latest/checksums.sha256': (_req, res) => {
+        res.writeHead(302, { Location: '/latest/checksums.sha256' });
+        res.end();
+      },
     });
     await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base })).rejects.toThrow('HTTP 302');
     expect(hits.get('/latest/checksums.sha256')).toBe(7);
   });
 
   it('refuses plain http to anything but this machine', async () => {
-    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: 'http://192.0.2.1/' }))
-      .rejects.toThrow('refusing to download from http://192.0.2.1 (https only)');
-    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: 'ftp://localhost/' }))
-      .rejects.toThrow('refusing to download from ftp://localhost (https only)');
+    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: 'http://192.0.2.1/' })).rejects.toThrow(
+      'refusing to download from http://192.0.2.1 (https only)',
+    );
+    await expect(setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base: 'ftp://localhost/' })).rejects.toThrow(
+      'refusing to download from ftp://localhost (https only)',
+    );
   });
 
   it('asks setAgentFor for each request until it is reset', async () => {
     const base = await btbn();
     const asked: string[] = [];
-    setup.setAgentFor((url) => { asked.push(url); return undefined; });
+    setup.setAgentFor((url) => {
+      asked.push(url);
+      return undefined;
+    });
     await setup.chooseBuild({ os: 'linux', arch: 'x64' }, { base });
     expect(asked).toEqual([`${base}latest/checksums.sha256`]);
     setup.setAgentFor(null);
@@ -236,7 +280,13 @@ describe('chooseBuild', () => {
 });
 
 describe('downloadItem', () => {
-  const build = { label: 'ffmpeg 8.1 (win64, LGPL)', sizeMB: 77, source: 'BtbN/FFmpeg-Builds', note: 'GPU decoding via NVIDIA NVDEC', line: { major: 8, minor: 1 } };
+  const build = {
+    label: 'ffmpeg 8.1 (win64, LGPL)',
+    sizeMB: 77,
+    source: 'BtbN/FFmpeg-Builds',
+    note: 'GPU decoding via NVIDIA NVDEC',
+    line: { major: 8, minor: 1 },
+  };
 
   it('recommends the download when no ffmpeg was found', () => {
     const item = setup.downloadItem({ build });
@@ -244,45 +294,75 @@ describe('downloadItem', () => {
       id: 'build',
       label: '$(cloud-download) Download portable ffmpeg  (recommended)',
       description: 'ffmpeg 8.1 (win64, LGPL), ~77 MB from BtbN/FFmpeg-Builds, no admin rights',
-      detail: "Real-time 4K, HEVC 10-bit, AV1 and ProRes. GPU decoding via NVIDIA NVDEC. Checked against the SHA-256 listed in the same release; stored in the extension's folder.",
+      detail:
+        "Real-time 4K, HEVC 10-bit, AV1 and ProRes. GPU decoding via NVIDIA NVDEC. Checked against the SHA-256 listed in the same release; stored in the extension's folder.",
       recommended: true,
       mismatch: null,
     });
   });
 
   it('names a remote host and leaves out a missing note', () => {
-    const item = setup.downloadItem({ build: { label: 'x', sizeMB: 135, source: 's' }, found: { version: 'ffmpeg version 8.1' }, host: 'devbox' });
+    const item = setup.downloadItem({
+      build: { label: 'x', sizeMB: 135, source: 's' },
+      found: { version: 'ffmpeg version 8.1' },
+      host: 'devbox',
+    });
     expect(item.label).toBe('$(cloud-download) Download portable ffmpeg for devbox');
     expect(item.recommended).toBe(false);
-    expect(item.detail).toBe("Real-time 4K, HEVC 10-bit, AV1 and ProRes. Checked against the SHA-256 listed in the same release; stored in the extension's folder.");
+    expect(item.detail).toBe(
+      "Real-time 4K, HEVC 10-bit, AV1 and ProRes. Checked against the SHA-256 listed in the same release; stored in the extension's folder.",
+    );
   });
 
   it('says the build matches the NVIDIA driver', () => {
     const item = setup.downloadItem({ build, found: { version: 'ffmpeg version 8.1' }, nvidiaDriver: '581.15' });
-    expect(item.description).toBe('ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights');
+    expect(item.description).toBe(
+      'ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights',
+    );
     expect(item.recommended).toBe(false);
     expect(item.mismatch).toBeNull();
   });
 
   it('recommends it when the ffmpeg in use is too new for the driver', () => {
-    const item = setup.downloadItem({ build, found: { version: 'ffmpeg version n9.0-1-gabc' }, nvidiaDriver: '581.15' });
+    const item = setup.downloadItem({
+      build,
+      found: { version: 'ffmpeg version n9.0-1-gabc' },
+      nvidiaDriver: '581.15',
+    });
     expect(item.recommended).toBe(true);
     expect(item.label).toContain('(recommended)');
     expect(item.mismatch).toEqual({ have: '9.0', need: 'driver 610+', buildLine: '8.1' });
-    expect(item.detail).toMatch(/^Matches NVIDIA driver 581\.15, so GPU encoding \(NVENC\) works\. The ffmpeg you have \(9\.0\) needs driver 610 or newer for it\. Real-time/);
+    expect(item.detail).toMatch(
+      /^Matches NVIDIA driver 581\.15, so GPU encoding \(NVENC\) works\. The ffmpeg you have \(9\.0\) needs driver 610 or newer for it\. Real-time/,
+    );
   });
 
   it('takes the needed driver from the probe notice', () => {
-    const item = setup.downloadItem({ build, found: { version: 'ffmpeg version N-1234' }, nvidiaDriver: '581.15', driverNotice: { minDriver: '610.00' } });
+    const item = setup.downloadItem({
+      build,
+      found: { version: 'ffmpeg version N-1234' },
+      nvidiaDriver: '581.15',
+      driverNotice: { minDriver: '610.00' },
+    });
     expect(item.mismatch).toEqual({ have: '', need: 'driver 610+', buildLine: '8.1' });
     expect(item.detail).toContain('The ffmpeg you have needs driver 610 or newer');
-    const vague = setup.downloadItem({ build, found: { version: 'ffmpeg version 8.0' }, nvidiaDriver: '581.15', driverNotice: { minDriver: null } });
+    const vague = setup.downloadItem({
+      build,
+      found: { version: 'ffmpeg version 8.0' },
+      nvidiaDriver: '581.15',
+      driverNotice: { minDriver: null },
+    });
     expect(vague.mismatch).toEqual({ have: '8.0', need: 'a newer driver', buildLine: '8.1' });
     expect(vague.detail).toContain('needs a newer driver for it');
   });
 
   it('changes nothing for an ffmpegPath setting, which wins over a download', () => {
-    const item = setup.downloadItem({ build, found: { version: 'ffmpeg version 9.0', source: 'setting' }, nvidiaDriver: '581.15', driverNotice: { minDriver: '610' } });
+    const item = setup.downloadItem({
+      build,
+      found: { version: 'ffmpeg version 9.0', source: 'setting' },
+      nvidiaDriver: '581.15',
+      driverNotice: { minDriver: '610' },
+    });
     expect(item.recommended).toBe(false);
     expect(item.mismatch).toBeNull();
   });
@@ -292,31 +372,82 @@ describe('downloadItem', () => {
     expect(item.id).toBe('build');
     expect(item.label).toMatch(/\(recommended\)$/);
     expect(item.recommended).toBe(true);
-    expect(item.description).toBe('ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights');
+    expect(item.description).toBe(
+      'ffmpeg 8.1 (win64, LGPL), matches NVIDIA driver 581.15, ~77 MB from BtbN/FFmpeg-Builds, no admin rights',
+    );
   });
 
   it('does not say GPU decoding fails when only encoding is capped by the driver', () => {
-    const item = setup.downloadItem({ build, found: { version: 'ffmpeg version n9.0-12-gabc Copyright (c) 2000-2026 the FFmpeg developers', source: 'PATH' }, nvidiaDriver: '581.15' });
-    expect(item.detail.startsWith('Matches NVIDIA driver 581.15, so GPU encoding (NVENC) works. The ffmpeg you have (9.0) needs driver 610 or newer for it. ')).toBe(true);
+    const item = setup.downloadItem({
+      build,
+      found: { version: 'ffmpeg version n9.0-12-gabc Copyright (c) 2000-2026 the FFmpeg developers', source: 'PATH' },
+      nvidiaDriver: '581.15',
+    });
+    expect(
+      item.detail.startsWith(
+        'Matches NVIDIA driver 581.15, so GPU encoding (NVENC) works. The ffmpeg you have (9.0) needs driver 610 or newer for it. ',
+      ),
+    ).toBe(true);
     expect(item.detail).not.toMatch(/decod(es|ing) (fails|doesn)/i);
   });
 
   it.each<[string, Parameters<typeof setup.downloadItem>[0]]>([
-    ['ffmpeg 8.1 on PATH already matches driver 581', { build, found: { version: 'ffmpeg version n8.1 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
-    ['driver 610+ has no NVENC cap, any line works', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '612.10' }],
-    ['no NVIDIA driver', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: null }],
-    ['a master build tells nothing about NVENC', { build, found: { version: 'ffmpeg version N-114833-g1234 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
-    ['the download is not a matching line', { build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
-    ['a build without a line (macOS)', { build: { label: build.label, sizeMB: build.sizeMB, source: build.source, note: build.note }, found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' }],
+    [
+      'ffmpeg 8.1 on PATH already matches driver 581',
+      { build, found: { version: 'ffmpeg version n8.1 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' },
+    ],
+    [
+      'driver 610+ has no NVENC cap, any line works',
+      {
+        build: { ...build, line: { major: 9, minor: 0 } },
+        found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' },
+        nvidiaDriver: '612.10',
+      },
+    ],
+    [
+      'no NVIDIA driver',
+      {
+        build: { ...build, line: { major: 9, minor: 0 } },
+        found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' },
+        nvidiaDriver: null,
+      },
+    ],
+    [
+      'a master build tells nothing about NVENC',
+      { build, found: { version: 'ffmpeg version N-114833-g1234 Copyright', source: 'PATH' }, nvidiaDriver: '581.15' },
+    ],
+    [
+      'the download is not a matching line',
+      {
+        build: { ...build, line: { major: 9, minor: 0 } },
+        found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' },
+        nvidiaDriver: '581.15',
+      },
+    ],
+    [
+      'a build without a line (macOS)',
+      {
+        build: { label: build.label, sizeMB: build.sizeMB, source: build.source, note: build.note },
+        found: { version: 'ffmpeg version n9.0 Copyright', source: 'PATH' },
+        nvidiaDriver: '581.15',
+      },
+    ],
   ])('does not recommend the download when %s', (_why, input) => {
     const item = setup.downloadItem(input);
     expect(item.label).not.toMatch(/\(recommended\)$/);
     expect(item.recommended).toBe(false);
-    expect(item.detail.startsWith('Real-time 4K, HEVC 10-bit, AV1 and ProRes. GPU decoding via NVIDIA NVDEC. ')).toBe(true);
+    expect(item.detail.startsWith('Real-time 4K, HEVC 10-bit, AV1 and ProRes. GPU decoding via NVIDIA NVDEC. ')).toBe(
+      true,
+    );
   });
 
   it('does not offer a build that is itself too new for the driver', () => {
-    const item = setup.downloadItem({ build: { ...build, line: { major: 9, minor: 0 } }, found: { version: 'ffmpeg version 9.0' }, nvidiaDriver: '581.15', driverNotice: { minDriver: '610' } });
+    const item = setup.downloadItem({
+      build: { ...build, line: { major: 9, minor: 0 } },
+      found: { version: 'ffmpeg version 9.0' },
+      nvidiaDriver: '581.15',
+      driverNotice: { minDriver: '610' },
+    });
     expect(item.mismatch).toBeNull();
     expect(item.description).not.toContain('matches NVIDIA driver');
   });
@@ -334,24 +465,39 @@ describe('findBinary and prune', () => {
   it('drops headers, docs, presets and ffplay but keeps licences', async () => {
     const dir = tmp();
     const b = path.join(dir, 'ffmpeg-x');
-    for (const d of ['include/libavcodec', 'doc', 'presets', 'lib', 'bin']) fs.mkdirSync(path.join(b, d), { recursive: true });
-    for (const f of ['LICENSE.txt', `bin/ffplay${exe}`, `bin/ffmpeg${exe}`, 'lib/x.lib', 'include/libavcodec/avcodec.h']) fs.writeFileSync(path.join(b, f), '');
+    for (const d of ['include/libavcodec', 'doc', 'presets', 'lib', 'bin'])
+      fs.mkdirSync(path.join(b, d), { recursive: true });
+    for (const f of [
+      'LICENSE.txt',
+      `bin/ffplay${exe}`,
+      `bin/ffmpeg${exe}`,
+      'lib/x.lib',
+      'include/libavcodec/avcodec.h',
+    ])
+      fs.writeFileSync(path.join(b, f), '');
     await setup.prune(dir);
-    expect(fs.readdirSync(b).sort()).toEqual(process.platform === 'win32' ? ['LICENSE.txt', 'bin'] : ['LICENSE.txt', 'bin', 'lib']);
+    expect(fs.readdirSync(b).sort()).toEqual(
+      process.platform === 'win32' ? ['LICENSE.txt', 'bin'] : ['LICENSE.txt', 'bin', 'lib'],
+    );
     expect(fs.readdirSync(path.join(b, 'bin'))).toEqual([`ffmpeg${exe}`]);
   });
 });
 
 describe('installBuild', () => {
-  const fakeExtract = (log: string[]): ExtractTools => async (archive, dir) => {
-    log.push(path.basename(archive));
-    const name = path.basename(archive).replace(/\.zip$/, '');
-    const p = path.join(dir, `${name}${exe}`);
-    await fs.promises.writeFile(p, name);
-    return { [name]: p };
-  };
+  const fakeExtract =
+    (log: string[]): ExtractTools =>
+    async (archive, dir) => {
+      log.push(path.basename(archive));
+      const name = path.basename(archive).replace(/\.zip$/, '');
+      const p = path.join(dir, `${name}${exe}`);
+      await fs.promises.writeFile(p, name);
+      return { [name]: p };
+    };
 
-  const twoFiles = async (bodies: Record<string, string>, shaFor: (name: string, body: string) => Partial<BuildFile>): Promise<BuildFile[]> => {
+  const twoFiles = async (
+    bodies: Record<string, string>,
+    shaFor: (name: string, body: string) => Partial<BuildFile>,
+  ): Promise<BuildFile[]> => {
     const { base } = await serve(Object.fromEntries(Object.entries(bodies).map(([n, b]) => [`/${n}`, b])));
     return Object.entries(bodies).map(([name, body]) => ({ name, url: `${base}${name}`, ...shaFor(name, body) }));
   };
@@ -363,7 +509,9 @@ describe('installBuild', () => {
     const files = await twoFiles({ 'ffmpeg.zip': 'one', 'ffprobe.zip': 'two' }, (_n, body) => ({ sha256: sha(body) }));
     const progress: number[] = [];
     const log: string[] = [];
-    const got = await setup.installBuild({ files, sizeMB: 1 }, storage, (f) => progress.push(f), undefined, { extract: fakeExtract(log) });
+    const got = await setup.installBuild({ files, sizeMB: 1 }, storage, (f) => progress.push(f), undefined, {
+      extract: fakeExtract(log),
+    });
     expect(log).toEqual(['ffmpeg.zip', 'ffprobe.zip']);
     expect(fs.readFileSync(got.ffmpeg, 'utf8')).toBe('ffmpeg');
     expect(fs.readFileSync(got.ffprobe, 'utf8')).toBe('ffprobe');
@@ -382,7 +530,11 @@ describe('installBuild', () => {
       '/ffprobe.zip': 'two',
       '/ffprobe.zip.sha256': sha('two').toUpperCase(),
     });
-    const files = ['ffmpeg', 'ffprobe'].map((n) => ({ name: `${n}.zip`, url: `${base}${n}.zip`, sha256Url: `${base}${n}.zip.sha256` }));
+    const files = ['ffmpeg', 'ffprobe'].map((n) => ({
+      name: `${n}.zip`,
+      url: `${base}${n}.zip`,
+      sha256Url: `${base}${n}.zip.sha256`,
+    }));
     const got = await setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) });
     expect(fs.existsSync(got.ffmpeg) && fs.existsSync(got.ffprobe)).toBe(true);
   });
@@ -390,35 +542,57 @@ describe('installBuild', () => {
   it('fails a checksum mismatch and leaves no folder behind', async () => {
     const storage = tmp();
     const files = await twoFiles({ 'ffmpeg.zip': 'one' }, () => ({ sha256: 'b'.repeat(64) }));
-    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) }))
-      .rejects.toThrow(/^ffmpeg\.zip failed its checksum \(expected bbbbbbbbbbbb…, got [0-9a-f]{12}…\)$/);
+    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) })).rejects.toThrow(
+      /^ffmpeg\.zip failed its checksum \(expected bbbbbbbbbbbb…, got [0-9a-f]{12}…\)$/,
+    );
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
   });
 
   it('refuses a file with no published checksum', async () => {
     const storage = tmp();
     const files = await twoFiles({ 'ffmpeg.zip': 'one' }, () => ({}));
-    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) })).rejects.toThrow('no checksum published for ffmpeg.zip');
+    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) })).rejects.toThrow(
+      'no checksum published for ffmpeg.zip',
+    );
     const { base } = await serve({ '/x.zip': 'one', '/x.zip.sha256': 'nothing here' });
-    await expect(setup.installBuild({ files: [{ name: 'x.zip', url: `${base}x.zip`, sha256Url: `${base}x.zip.sha256` }] }, storage, null, undefined, { extract: fakeExtract([]) }))
-      .rejects.toThrow('no checksum published for x.zip');
+    await expect(
+      setup.installBuild(
+        { files: [{ name: 'x.zip', url: `${base}x.zip`, sha256Url: `${base}x.zip.sha256` }] },
+        storage,
+        null,
+        undefined,
+        { extract: fakeExtract([]) },
+      ),
+    ).rejects.toThrow('no checksum published for x.zip');
   });
 
   it('fails when extract finds no ffprobe', async () => {
     const storage = tmp();
     const files = await twoFiles({ 'ffmpeg.zip': 'one' }, (_n, body) => ({ sha256: sha(body) }));
-    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) }))
-      .rejects.toThrow('the archive did not contain ffmpeg and ffprobe');
+    await expect(setup.installBuild({ files }, storage, null, undefined, { extract: fakeExtract([]) })).rejects.toThrow(
+      'the archive did not contain ffmpeg and ffprobe',
+    );
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
   });
 
   it('fails a download that ends early', async () => {
     const storage = tmp();
     const { base } = await serve({
-      '/x.zip': (_req, res) => { res.writeHead(200, { 'Content-Length': '10' }); res.write('abc'); res.destroy(); },
+      '/x.zip': (_req, res) => {
+        res.writeHead(200, { 'Content-Length': '10' });
+        res.write('abc');
+        res.destroy();
+      },
     });
-    await expect(setup.installBuild({ files: [{ name: 'x.zip', url: `${base}x.zip`, sha256: sha('abc') }] }, storage, null, undefined, { extract: fakeExtract([]) }))
-      .rejects.toThrow();
+    await expect(
+      setup.installBuild(
+        { files: [{ name: 'x.zip', url: `${base}x.zip`, sha256: sha('abc') }] },
+        storage,
+        null,
+        undefined,
+        { extract: fakeExtract([]) },
+      ),
+    ).rejects.toThrow();
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
   });
 
@@ -426,10 +600,20 @@ describe('installBuild', () => {
     const storage = tmp();
     const abort = new AbortController();
     const { base } = await serve({
-      '/x.zip': (_req, res) => { res.writeHead(200, { 'Content-Length': '1000' }); res.write('abc', () => abort.abort()); },
+      '/x.zip': (_req, res) => {
+        res.writeHead(200, { 'Content-Length': '1000' });
+        res.write('abc', () => abort.abort());
+      },
     });
-    await expect(setup.installBuild({ files: [{ name: 'x.zip', url: `${base}x.zip`, sha256: HASH }] }, storage, null, abort.signal, { extract: fakeExtract([]) }))
-      .rejects.toThrow(/abort/i);
+    await expect(
+      setup.installBuild(
+        { files: [{ name: 'x.zip', url: `${base}x.zip`, sha256: HASH }] },
+        storage,
+        null,
+        abort.signal,
+        { extract: fakeExtract([]) },
+      ),
+    ).rejects.toThrow(/abort/i);
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
   });
 
@@ -458,11 +642,15 @@ describe('installBuild', () => {
 
   it('refuses an archive that climbs out of the build folder and keeps nothing', async () => {
     const work = tmp();
-    const body = ustar([{ name: 'ffmpeg-x/bin/ffmpeg', data: 'ffmpeg' }, { name: '../../escaped', data: 'x' }]);
+    const body = ustar([
+      { name: 'ffmpeg-x/bin/ffmpeg', data: 'ffmpeg' },
+      { name: '../../escaped', data: 'x' },
+    ]);
     const { base } = await serve({ '/build.tar': body });
     const storage = path.join(work, 'storage');
-    await expect(setup.installBuild({ files: [{ name: 'build.tar', url: `${base}build.tar`, sha256: sha(body) }] }, storage))
-      .rejects.toThrow('unsafe path in the archive: "../../escaped"');
+    await expect(
+      setup.installBuild({ files: [{ name: 'build.tar', url: `${base}build.tar`, sha256: sha(body) }] }, storage),
+    ).rejects.toThrow('unsafe path in the archive: "../../escaped"');
     expect(fs.readdirSync(path.join(storage, 'ffmpeg-builds'))).toEqual([]);
     expect(fs.existsSync(path.join(work, 'escaped'))).toBe(false);
   });

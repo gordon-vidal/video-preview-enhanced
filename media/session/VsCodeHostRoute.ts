@@ -27,7 +27,10 @@ export function routeHostMessage(message: unknown, to: HostRouteTargets): void {
   const type: unknown = (message as { readonly type?: unknown }).type;
   if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(message, 'type')) return;
   if (to.platform.receive(message)) return;
-  if (isSessionType(type)) { to.session.receive(message); return; }
+  if (isSessionType(type)) {
+    to.session.receive(message);
+    return;
+  }
   const tile = tileMessageOf(message);
   if (tile) to.view.onTileMessage(tile);
 }

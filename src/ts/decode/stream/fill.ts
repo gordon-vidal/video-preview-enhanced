@@ -20,37 +20,87 @@ export function fill(s: StreamView, m: FillRequest): void {
   const from = Math.max(0, Math.round(Number(m.from) * fps) / fps);
   const frames = Math.round((Number(m.to) - from) * fps);
   const no = (error: string): void => s.post({ type: 'fillBatch', id, video: [], done: true, error });
-  if (s.disposed || s.failed || s.hidden || !s.pr.video || !(fps > 0)) { no('unavailable'); return; }
-  if (!(frames > 0)) { no('nothing to fill'); return; }
+  if (s.disposed || s.failed || s.hidden || !s.pr.video || !(fps > 0)) {
+    no('unavailable');
+    return;
+  }
+  if (!(frames > 0)) {
+    no('nothing to fill');
+    return;
+  }
   // A copy of the source's own GOPs (B-frames, sparse keyframes) is not kept by the page: nothing to gain.
-  if (s.pipelineMode === 'direct-stream' || s.useDirectStream()) { no('direct stream'); return; }
-  if (s.host.fillsRunning >= s.host.maxFills) { no('busy'); return; }
+  if (s.pipelineMode === 'direct-stream' || s.useDirectStream()) {
+    no('direct stream');
+    return;
+  }
+  if (s.host.fillsRunning >= s.host.maxFills) {
+    no('busy');
+    return;
+  }
   let proc: FfmpegProc | null = null;
   let preempted = false;
   const token = isGpuEncoder(s.encoder)
-    ? s.gpu.acquireShort('fill', { preempt: () => { preempted = true; s.stopProcess(proc); } }) : null;
-  if (isGpuEncoder(s.encoder) && !token) { no('busy'); return; }
+    ? s.gpu.acquireShort('fill', {
+        preempt: () => {
+          preempted = true;
+          s.stopProcess(proc);
+        },
+      })
+    : null;
+  if (isGpuEncoder(s.encoder) && !token) {
+    no('busy');
+    return;
+  }
   // args() records the pipeline it builds on this stream: the fill must not change what the live stream reports.
   const keep = { mode: s.pipelineMode, tonemap: s.tonemapKind, gpuDecode: s.gpuDecode, playing: s.playing };
   let argv: string[];
-  try { s.playing = false; argv = s.args(from, false); } catch (e) { s.gpu.release(token); no(messageOf(e)); return; } finally {
+  try {
+    s.playing = false;
+    argv = s.args(from, false);
+  } catch (e) {
+    s.gpu.release(token);
+    no(messageOf(e));
+    return;
+  } finally {
     s.pipelineMode = keep.mode;
     s.tonemapKind = keep.tonemap;
     s.gpuDecode = keep.gpuDecode;
     s.playing = keep.playing;
   }
   limitFrames(argv, frames);
-  try { proc = s.spawnJob(argv); } catch (e) { s.gpu.release(token); no(messageOf(e)); return; }
+  try {
+    proc = s.spawnJob(argv);
+  } catch (e) {
+    s.gpu.release(token);
+    no(messageOf(e));
+    return;
+  }
   s.host.startFill();
   const job = proc;
   const buf = new SeekHistoryBuffer({ fps, hasAudio: false, remote: s.remote });
   buf.reset(from);
   buf.enc = s.host.nextEncode();
-  const f: FillJob = { id, proc: job, buf, sent: 0, ended: false, waiting: false, failed: '', t0: s.hostClock.now(), from, frames, bytes: 0 };
+  const f: FillJob = {
+    id,
+    proc: job,
+    buf,
+    sent: 0,
+    ended: false,
+    waiting: false,
+    failed: '',
+    t0: s.hostClock.now(),
+    from,
+    frames,
+    bytes: 0,
+  };
   s.filling = f;
   let err = '';
-  job.on('error', (e) => { err += String(e); });
-  job.stderr?.on('data', (d) => { err = (err + String(d)).slice(-500); });
+  job.on('error', (e) => {
+    err += String(e);
+  });
+  job.stderr?.on('data', (d) => {
+    err = (err + String(d)).slice(-500);
+  });
   job.stdout.on('data', (d) => {
     buf.pending = buf.pending.length ? Buffer.concat([buf.pending, d]) : d;
     buf.split(false);
@@ -67,7 +117,9 @@ export function fill(s: StreamView, m: FillRequest): void {
     else if (buf.vAll.length < frames) f.failed = `only ${buf.vAll.length} of ${frames} frames`;
     if (s.filling === f && f.waiting) s.fillMore({ id });
   });
-  s.log(`remote stream: filling ${from.toFixed(3)}-${(from + frames / fps).toFixed(3)} s behind the paused frame (${frames} frames)`);
+  s.log(
+    `remote stream: filling ${from.toFixed(3)}-${(from + frames / fps).toFixed(3)} s behind the paused frame (${frames} frames)`,
+  );
   f.waiting = true;
 }
 
@@ -82,7 +134,10 @@ export function fillMore(s: StreamView, m: { readonly id: unknown }): void {
     end++;
   }
   if (end === f.sent) {
-    if (!f.ended) { f.waiting = true; return; }
+    if (!f.ended) {
+      f.waiting = true;
+      return;
+    }
     s.filling = null;
     if (f.failed) s.log(`remote stream: fill failed (${f.failed})`);
     s.post({ type: 'fillBatch', id: f.id, video: [], done: true, ...(f.failed ? { error: f.failed } : {}) });
@@ -95,8 +150,10 @@ export function fillMore(s: StreamView, m: { readonly id: unknown }): void {
   const done = f.ended && end === vAll.length;
   if (done) {
     s.filling = null;
-    s.log(`remote stream: filled ${f.sent} frames behind the paused frame, ${(f.bytes / 1024).toFixed(0)} KiB in ${s.hostClock.now() - f.t0} ms`
-      + `${f.failed ? ` (failed part way: ${f.failed})` : ''}`);
+    s.log(
+      `remote stream: filled ${f.sent} frames behind the paused frame, ${(f.bytes / 1024).toFixed(0)} KiB in ${s.hostClock.now() - f.t0} ms` +
+        `${f.failed ? ` (failed part way: ${f.failed})` : ''}`,
+    );
   }
   s.post({ type: 'fillBatch', id: f.id, video, done, ...(done && f.failed ? { error: f.failed } : {}) });
 }

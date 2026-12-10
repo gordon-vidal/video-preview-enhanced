@@ -28,13 +28,17 @@ class FakeEl {
     o?.signal?.addEventListener('abort', () => list.splice(list.indexOf(fn), 1), { once: true });
   }
 
-  getBoundingClientRect(): { left: number; width: number } { return { left: 0, width: this.clientWidth }; }
+  getBoundingClientRect(): { left: number; width: number } {
+    return { left: 0, width: this.clientWidth };
+  }
   getContext(): unknown {
     this.contexts++;
     return new Proxy({}, { get: (_t, k) => (k === 'canvas' ? this : () => {}), set: () => true });
   }
 
-  fire(type: string, e: unknown = {}): void { for (const fn of [...(this.listeners.get(type) ?? [])]) fn(e); }
+  fire(type: string, e: unknown = {}): void {
+    for (const fn of [...(this.listeners.get(type) ?? [])]) fn(e);
+  }
   append(): void {}
   remove(): void {}
 }
@@ -60,37 +64,69 @@ function rig() {
     document: doc,
     window: win,
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
-    MutationObserver: class { observe(): void {} disconnect(): void {} },
+    MutationObserver: class {
+      observe(): void {}
+      disconnect(): void {}
+    },
     ResizeObserver: class {
       private readonly w: { cb: () => void; on: boolean };
-      constructor(cb: () => void) { this.w = { cb, on: false }; sizeWatchers.push(this.w); }
-      observe(): void { this.w.on = true; }
-      disconnect(): void { this.w.on = false; }
+      constructor(cb: () => void) {
+        this.w = { cb, on: false };
+        sizeWatchers.push(this.w);
+      }
+      observe(): void {
+        this.w.on = true;
+      }
+      disconnect(): void {
+        this.w.on = false;
+      }
     },
-    requestAnimationFrame: (fn: () => void) => { const id = next++; frames.set(id, fn); return id; },
-    cancelAnimationFrame: (id: number) => { frames.delete(id); },
+    requestAnimationFrame: (fn: () => void) => {
+      const id = next++;
+      frames.set(id, fn);
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => {
+      frames.delete(id);
+    },
     performance: { now: () => now },
     VpeModes: undefined,
     VpePlayback: { FALLBACK_FPS },
   };
-  const createXray = new Function(...Object.keys(globals), `${SRC}\nreturn createXray;`)(...Object.values(globals)) as (env: unknown) => {
+  const createXray = new Function(...Object.keys(globals), `${SRC}\nreturn createXray;`)(...Object.values(globals)) as (
+    env: unknown,
+  ) => {
     toggle(on?: boolean): void;
     dispose(): void;
   };
   const state: Player = { playing: false, t: 1, presented: new Set() };
   const player = {
-    meta: { duration: 10, size: 1e6 }, fps: 25, startT: 0, info: null,
+    meta: { duration: 10, size: 1e6 },
+    fps: 25,
+    startT: 0,
+    info: null,
     onWorkerRead: () => {},
     currentTime: () => state.t,
     isPlaying: () => state.playing,
-    pause: () => {}, seekTime: () => {},
-    onPresented: (fn: () => void) => { state.presented.add(fn); return () => { state.presented.delete(fn); }; },
+    pause: () => {},
+    seekTime: () => {},
+    onPresented: (fn: () => void) => {
+      state.presented.add(fn);
+      return () => {
+        state.presented.delete(fn);
+      };
+    },
   };
   const strip = new FakeEl();
   const canvas = new FakeEl();
   const xr = createXray({
-    cfg: { engine: {} }, parts: { hoverTarget: strip, canvas, legend: new FakeEl(), tip: new FakeEl() }, keys: false,
-    getPlayer: () => player, fmtTime: String, toast: () => {}, log: () => {},
+    cfg: { engine: {} },
+    parts: { hoverTarget: strip, canvas, legend: new FakeEl(), tip: new FakeEl() },
+    keys: false,
+    getPlayer: () => player,
+    fmtTime: String,
+    toast: () => {},
+    log: () => {},
   });
   /** Runs the animation frames queued now; the ones they queue wait for the next call. */
   const tick = (): number => {
@@ -100,11 +136,25 @@ function rig() {
     for (const [, fn] of due) fn();
     return due.length;
   };
-  const settle = (): number => { let n = 0; for (let i = 0; i < 40 && frames.size; i++) n += tick(); return n; };
+  const settle = (): number => {
+    let n = 0;
+    for (let i = 0; i < 40 && frames.size; i++) n += tick();
+    return n;
+  };
   return {
-    xr, state, strip, canvas, frames, tick, settle,
-    present: () => { for (const fn of state.presented) fn(); },
-    resize: () => { for (const w of sizeWatchers) if (w.on) w.cb(); },
+    xr,
+    state,
+    strip,
+    canvas,
+    frames,
+    tick,
+    settle,
+    present: () => {
+      for (const fn of state.presented) fn();
+    },
+    resize: () => {
+      for (const w of sizeWatchers) if (w.on) w.cb();
+    },
     watching: () => sizeWatchers.some((w) => w.on),
   };
 }
@@ -155,7 +205,11 @@ describe('Codec X-ray drawing', () => {
     const r = rig();
     r.xr.toggle(true);
     r.settle();
-    for (let t = 2; t < 6; t++) { r.state.t = t; r.present(); r.settle(); }
+    for (let t = 2; t < 6; t++) {
+      r.state.t = t;
+      r.present();
+      r.settle();
+    }
     expect(r.canvas.contexts).toBe(1);
     r.xr.dispose();
   });
