@@ -7,6 +7,7 @@
       "tools/land.js",
       "tools/policy-classify.js",
       "tools/policy-gate.js",
+      "tools/ci-gate.js",
       ".github/workflows/**",
       "config/github-main-ruleset.json",
       "tools/hooks/**",
