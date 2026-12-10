@@ -24,10 +24,14 @@
       "Bash(gh pr review *--approve*)",
       "Bash(gh pr edit *human-approved*)",
       "Bash(gh issue edit *human-approved*)",
+      "Bash(gh pr create *human-approved*)",
+      "Bash(gh issue create *human-approved*)",
       "PowerShell(gh pr merge *--admin*)",
       "PowerShell(gh pr review *--approve*)",
       "PowerShell(gh pr edit *human-approved*)",
-      "PowerShell(gh issue edit *human-approved*)"
+      "PowerShell(gh issue edit *human-approved*)",
+      "PowerShell(gh pr create *human-approved*)",
+      "PowerShell(gh issue create *human-approved*)"
     ]
   },
   "hooks": {

@@ -1,7 +1,7 @@
 'use strict';
 // The server-side Policy gate (tools/policy-gate.js over tools/policy-classify.js): the PR size rule, humanGate passing
-// only with the human-approved label, auto/autoVisual passing alone, a real base...head diff with a mechanical commit,
-// and the self-approval deny hook (tools/hooks/block-self-approval.js).
+// only with the human-approved label, auto/autoVisual passing alone, NUL-delimited diff parsing, a real base...head diff
+// with a mechanical commit and a pure rename, and the self-approval deny hook (tools/hooks/block-self-approval.js).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,12 +36,26 @@ const lock = pc.classifyDiff([f('src/a.js'), f('package-lock.json'), f('ui/packa
 assert.equal(lock.tier, 'auto', 'lockfiles do not count');
 assert.equal(lock.size.excludedPathLines, 8000);
 const mech = (reason, lines) => ({ sha: 'a'.repeat(40), subject: 'rename', reason, diffStat: stat([['src/a.js', lines]]) });
-const withMech = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('rename engine files, no logic', 900)] });
-assert.equal(withMech.tier, 'auto', 'a declared mechanical commit does not count');
-assert.equal(withMech.size.changed, 600);
-const shortReason = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('fmt', 900)] });
-assert.equal(shortReason.tier, 'humanGate', 'a mechanical trailer without a real reason is ignored');
-assert.equal(shortReason.size.ignoredMechanical.length, 1);
+const withMech = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('rename engine files, no logic', 1500)] });
+assert.equal(withMech.tier, 'humanGate', 'a self-declared Mechanical: trailer never lowers the count');
+assert.equal(withMech.size.changed, 1500);
+assert.deepEqual(withMech.size.mechanical.map((m) => [m.reason, m.lines]), [['rename engine files, no logic', 1500]], 'but is listed for the reviewer');
+assert.equal(pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 1500]]), policy, { mechanical: [mech('fmt', 900)] }).size.changed, 1500);
+
+// NUL-delimited git output: raw non-ASCII paths, renames and copies; anything still quoted fails closed
+assert.deepEqual(pc.parseNameStatus('A\0.github/workflows/\u00fc.yml\0R100\0src/old name.js\0src/new\tname.js\0C75\0a.js\0b.js\0M\0c.js\0'), [
+  { status: 'A', path: '.github/workflows/\u00fc.yml' },
+  { status: 'R', path: 'src/new\tname.js', from: 'src/old name.js' },
+  { status: 'C', path: 'b.js' },
+  { status: 'M', path: 'c.js' },
+]);
+assert.deepEqual(pc.parseNumstat('3\t1\tsrc/\u00fc.js\x000\t0\t\0src/old.js\0src/new.js\0-\t-\tlogo.png\0'),
+  { 'src/\u00fc.js': { added: 3, deleted: 1 }, 'src/new.js': { added: 0, deleted: 0 }, 'logo.png': { added: 0, deleted: 0 } });
+for (const p of ['".github/workflows/\\303\\274.yml"', 'src/a\tb.js', 'src/a\nb.js']) {
+  const quoted = pc.classifyDiff([f(p, 'A')], stat([[p, 1]]), policy);
+  assert.equal(quoted.tier, 'humanGate', `fail closed on ${JSON.stringify(p)}`);
+  assert.ok(quoted.gates.some((g) => g.rule === 'unreadable-path'));
+}
 assert.match(land.refusals(big, {}, policy).join(), /--allow-human-gate/, 'land.js refuses an oversized PR without approval');
 
 // the gate verdict
@@ -88,6 +102,7 @@ try {
   write('policy/autonomy.json', JSON.stringify(policy));
   write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 100 }));
   write('src/a.js', 'a\n');
+  write('src/table.js', lines(1200, 't'));
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
 
@@ -115,8 +130,26 @@ try {
   write('src/a.js', lines(5, 'w'));
   git('commit', '-q', '-am', 'use the table');
   const mechRun = run('feat/mech', []);
-  assert.equal(mechRun.status, 0, `the mechanical commit is excluded: ${mechRun.stdout}`);
-  assert.match(mechRun.stdout, /Mechanical commits \(not counted\)/);
+  assert.equal(mechRun.status, 1, `a Mechanical: trailer does not shrink a 1200+-line diff: ${mechRun.stdout}`);
+  assert.match(mechRun.stdout, /\b12\d\d changed lines exceed the 1000-line limit/);
+  assert.match(mechRun.stdout, /Commits declared mechanical \(still counted; check the claim\)[\s\S]*generated lookup table/);
+
+  git('checkout', '-q', '-b', 'feat/rename', 'main');
+  git('mv', 'src/table.js', 'src/lookup-table.js');
+  git('commit', '-q', '-m', 'move the table');
+  const renameRun = run('feat/rename', []);
+  assert.equal(renameRun.status, 0, `a pure rename (R100, 0/0) is not counted: ${renameRun.stdout}`);
+  assert.match(renameRun.stdout, /\| Changed lines \| 0 counted/);
+
+  git('checkout', '-q', '-b', 'feat/unicode', 'main');
+  write('.github/workflows/\u00fc.yml', 'on: push\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'add a workflow with a non-ASCII name');
+  const uni = pc.gatherDiff(dir, 'main', 'feat/unicode', policy);
+  assert.deepEqual(uni.files.map((x) => x.path), ['.github/workflows/\u00fc.yml'], 'git -z hands over the raw path, not a quoted one');
+  const uniCls = pc.classifyDiff(uni.files, uni.diffStat, policy, { mechanical: uni.mechanical });
+  assert.equal(uniCls.tier, 'humanGate', 'a non-ASCII workflow file is still a human-gated path');
+  assert.ok(uniCls.gates.some((g) => g.rule === 'path' && g.path === '.github/workflows/\u00fc.yml'));
 
   // main lowers a ceiling after the branch forked; the branch did not touch it, so it is not "raised"
   git('checkout', '-q', '-b', 'feat/ceiling', 'main');
@@ -155,6 +188,16 @@ for (const command of [
   'gh api repos/o/r/issues/12/labels -f "labels[]=human-approved"',
   'gh api graphql -f query="mutation { addPullRequestReview(input: {pullRequestId: \\"x\\", event: APPROVE}) { clientMutationId } }"',
   'curl -X POST -H "Authorization: token x" https://api.github.com/repos/o/r/statuses/abc -d "{}"',
+  'gh pr create --title t --body b --label human-approved',
+  'gh pr create -t t -b b -l "bug,human-approved"',
+  'gh pr create --title t --body b --label=Human-Approved',
+  'gh issue create --title t --body b -lhuman-approved',
+  'gh api -X PATCH repos/o/r/issues/12 -f "labels[]=human-approved"',
+  'gh api repos/o/r/issues/12 --input labels.json',
+  'gh api --method PUT repos/o/r/issues/12/labels --input l.json',
+  'gh api -X PATCH repos/o/r/pulls/12 -F body=@b.md',
+  'gh api -X POST repos/o/r/issues/12/labels',
+  'curl -X PATCH https://api.github.com/repos/o/r/issues/12 -d "{\\"labels\\":[\\"x\\"]}"',
 ]) {
   const r = hook(command);
   assert.equal(r.status, 2, `blocked: ${command}`);
@@ -166,6 +209,11 @@ for (const command of [
   'gh pr list --label human-approved',
   'gh pr checks 12',
   'gh pr create --base main --head fix/x --title t --body-file b.md',
+  'gh pr create --title t --body b',
+  'gh issue create --title t --body b --label bug',
+  'gh api repos/o/r/issues/12',
+  'gh api repos/o/r/issues/12/labels --jq "[.[].name] | index(\\"human-approved\\")"',
+  'gh api repos/o/r/pulls/12/files --jq ".[].filename"',
   'gh pr merge 12 --auto --rebase',
   'gh pr edit 12 --remove-label human-approved',
   'gh pr edit 12 --add-label bug',
@@ -182,4 +230,4 @@ for (const command of [
 const ag = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ toolCall: { args: { CommandLine: 'gh pr review 1 --approve' } } }), encoding: 'utf8' });
 assert.equal(JSON.parse(ag.stdout).decision, 'deny', 'Antigravity payloads get a deny decision');
 
-finish('policy gate: size rule, label verdict, base...head CLI with mechanical commits, self-approval hook');
+finish('policy gate: size rule, label verdict, NUL-delimited paths, base...head CLI with mechanical commits and renames, self-approval hook');

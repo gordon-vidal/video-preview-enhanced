@@ -115,25 +115,20 @@ function countLines(diffStat, excludePaths) {
 }
 
 /**
- * The PR size rule: added + deleted lines, minus excluded paths (lockfiles) and commits declared mechanical with a
- * `<trailer>: <reason>` trailer (a reason under MIN_REASON characters does not count), against maxChangedLines.
+ * The PR size rule: added + deleted lines against maxChangedLines. Only machine-verifiable non-logic diffs are left out:
+ * excluded paths (lockfiles) and pure renames, which git -M reports as 0/0. Commits with a `<trailer>: <reason>` trailer
+ * are self-declared, so they are listed for the reviewer and never subtracted.
  * @param {Record<string, {added: number, deleted: number}>} diffStat @param {object} policy
  * @param {{sha: string, subject: string, reason: string, diffStat: Record<string, {added: number, deleted: number}>}[]} [mechanical]
  */
 function measureSize(diffStat, policy, mechanical = []) {
   const limit = sizeLimit(policy);
   const total = countLines(diffStat, limit.excludePaths);
-  const accepted = [];
-  const ignored = [];
-  for (const m of mechanical) {
-    const lines = countLines(m.diffStat, limit.excludePaths).counted;
-    const entry = { sha: m.sha, subject: m.subject, reason: m.reason, lines };
-    if (String(m.reason || '').trim().length >= MIN_REASON) accepted.push(entry); else ignored.push(entry);
-  }
-  const mechanicalLines = accepted.reduce((n, m) => n + m.lines, 0);
-  const changed = Math.max(0, total.counted - mechanicalLines);
-  return { changed, limit: limit.maxChangedLines, excludedPathLines: total.excluded, mechanicalLines, mechanical: accepted, ignoredMechanical: ignored, over: changed > limit.maxChangedLines };
+  const declared = mechanical.map((m) => ({ sha: m.sha, subject: m.subject, reason: m.reason, lines: countLines(m.diffStat, limit.excludePaths).counted }));
+  return { changed: total.counted, limit: limit.maxChangedLines, excludedPathLines: total.excluded, mechanical: declared, over: total.counted > limit.maxChangedLines };
 }
+
+const UNREADABLE_PATH = /^"|[\x00-\x1f\x7f]/;
 
 /**
  * Pure classifier.
@@ -153,6 +148,7 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     const p = norm(f.path);
     const paths = [p, f.from && norm(f.from)].filter(Boolean);
     const stat = (diffStat && diffStat[f.path]) || (diffStat && diffStat[p]) || { added: 0, deleted: 0 };
+    for (const q of paths) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path: cannot be matched against the policy (fail closed)' });
     for (const q of paths) if (matchesAny(q, hg.paths)) gates.push({ rule: 'path', path: q, detail: q === p ? 'human-gated path' : `human-gated path (renamed to ${p})` });
     if (p === 'package.json') {
       const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
@@ -203,9 +199,10 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     }
     if (matchesAny(p, policy.autoVisual)) visual = true;
   }
+  for (const q of Object.keys(diffStat || {})) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path in the diff stat (fail closed)' });
   const size = measureSize(diffStat, policy, o.mechanical);
   if (size.over) {
-    gates.push({ rule: 'pr-size', path: '(whole diff)', detail: `${size.changed} changed lines exceed the ${size.limit}-line limit (split the PR, or move pure renames/formatting into a commit with a "${sizeLimit(policy).mechanicalTrailer}: <reason>" trailer)` });
+    gates.push({ rule: 'pr-size', path: '(whole diff)', detail: `${size.changed} changed lines exceed the ${size.limit}-line limit (split the PR; only lockfiles and pure renames are not counted)` });
   }
   const tier = gates.length || holdout.length || tamper.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
   return { tier, gates, tamper, holdout, size };
@@ -256,25 +253,45 @@ function git(cwd, ...args) {
   return { ok: r.status === 0, out: (r.stdout || '').replace(/\s+$/, ''), err: (r.stderr || '').trim() };
 }
 
+/**
+ * `git diff --name-status -z`: NUL-separated status and path tokens; R (rename) and C (copy) carry source then target.
+ * @param {string} text @returns {{status: string, path: string, from?: string}[]}
+ */
 function parseNameStatus(text) {
-  return text.split(/\r?\n/).filter(Boolean).map((line) => {
-    const parts = line.split('\t');
-    const status = parts[0][0];
-    return { status, path: parts[parts.length - 1], from: status === 'R' ? parts[1] : undefined };
-  });
+  const t = String(text).split('\0');
+  const out = [];
+  for (let i = 0; i < t.length; i++) {
+    if (!t[i]) continue;
+    const status = t[i][0];
+    if (status === 'R' || status === 'C') {
+      const [src, dst] = [t[i + 1], t[i + 2]];
+      i += 2;
+      out.push(status === 'R' ? { status, path: dst, from: src } : { status, path: dst });
+    } else out.push({ status, path: t[++i] });
+  }
+  return out;
 }
 
+/**
+ * `git diff --numstat -z`: `added\tdeleted\tpath\0`, or `added\tdeleted\t\0from\0to\0` for a rename or copy.
+ * @param {string} text @returns {Record<string, {added: number, deleted: number}>} keyed by the target path
+ */
 function parseNumstat(text) {
   const stat = {};
-  for (const line of text.split(/\r?\n/).filter(Boolean)) {
-    const [a, d, ...rest] = line.split('\t');
-    stat[rest.join('\t').replace(/.* => /, '').replace(/[{}]/g, '')] = { added: Number(a) || 0, deleted: Number(d) || 0 };
+  const t = String(text).split('\0');
+  for (let i = 0; i < t.length; i++) {
+    if (!t[i]) continue;
+    const [a, d, ...rest] = t[i].split('\t');
+    let p = rest.join('\t');
+    if (p === '') { p = t[i + 2]; i += 2; }
+    if (p !== undefined) stat[p] = { added: Number(a) || 0, deleted: Number(d) || 0 };
   }
   return stat;
 }
 
 /**
- * Commits in base..branch that declare themselves mechanical with a `<trailer>: <reason>` trailer, with their own numstat.
+ * Commits in base..branch that declare themselves mechanical with a `<trailer>: <reason>` trailer, with their own numstat
+ * (listed for the reviewer, never subtracted from the size count).
  * @param {string} root @param {string} base @param {string} branch @param {object} policy
  */
 function mechanicalCommits(root, base, branch, policy) {
@@ -284,7 +301,7 @@ function mechanicalCommits(root, base, branch, policy) {
   return log.out.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
     const [sha, subject, trailers] = r.split('\x1f');
     return { sha, subject, reason: String(trailers || '').split('\x1d')[0].trim() };
-  }).filter((m) => m.reason).map((m) => ({ ...m, diffStat: parseNumstat(git(root, 'show', '--numstat', '--format=', '-M', m.sha).out) }));
+  }).filter((m) => m.reason).map((m) => ({ ...m, diffStat: parseNumstat(git(root, 'show', '--numstat', '-z', '--format=', '-M', m.sha).out) }));
 }
 
 /**
@@ -296,8 +313,8 @@ function gatherDiff(root, base, branch, policy) {
   const range = `${base}...${branch}`;
   const mb = git(root, 'merge-base', base, branch);
   if (!mb.ok) throw new Error(`git merge-base ${base} ${branch} failed: ${mb.err}`);
-  const files = parseNameStatus(git(root, 'diff', '--name-status', '-M', range).out);
-  const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-M', range).out);
+  const files = parseNameStatus(git(root, 'diff', '--name-status', '-z', '-M', range).out);
+  const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-z', '-M', range).out);
   const hg = policy.humanGate || {};
   const needPatch = (p) => matchesAny(p, policy.protectedTests)
     || (hg.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));

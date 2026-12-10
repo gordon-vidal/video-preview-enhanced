@@ -166,10 +166,9 @@ function prTitle(branch, subjects) {
   return m && BRANCH_PREFIXES.includes(m[1]) ? `${m[1]}: ${m[2].replace(/-/g, ' ')}` : branch;
 }
 
-/** @param {{changed: number, limit: number, excludedPathLines: number, mechanicalLines: number}} s @returns {string} */
+/** @param {{changed: number, limit: number, excludedPathLines: number}} s @returns {string} */
 function sizeLine(s) {
-  const excluded = [s.excludedPathLines && `${s.excludedPathLines} in excluded paths`, s.mechanicalLines && `${s.mechanicalLines} in mechanical commits`].filter(Boolean);
-  return `${s.changed} changed lines (limit ${s.limit}${excluded.length ? `; not counted: ${excluded.join(', ')}` : ''})`;
+  return `${s.changed} changed lines (limit ${s.limit}${s.excludedPathLines ? `; not counted: ${s.excludedPathLines} in excluded paths` : ''})`;
 }
 
 /**

@@ -37,9 +37,11 @@ nobody declares it.
 | `autoVisual` | `autoVisual` globs (UI sources and player CSS) | Auto-merges like `auto`, but is reported as a visible change so the maintainer can look at the result afterwards (workbench render or twin screenshots). |
 | `humanGate` | `humanGate.paths`, `packageJsonFields` and `sizeLimit` | The pull request waits for maintainer review: the policy itself, the classifier, landing tool, workflows and agent hooks, protected tests, the parity ledger, `package.json` fields such as `version` and dependencies, and diffs over the size limit. |
 
-The size limit counts added plus deleted lines, without `sizeLimit.excludePaths` (lockfiles) and without commits that
-carry a `Mechanical: <reason>` trailer (pure renames, formatting, generated files); the Policy gate lists those commits
-so the reviewer can check them. The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
+The size limit counts added plus deleted lines. Only diffs a machine can verify as non-logic are left out:
+`sizeLimit.excludePaths` (lockfiles) and pure renames (git reports an unchanged rename as 0/0). A `Mechanical: <reason>`
+commit trailer is a self-declaration, so it never lowers the count; the Policy gate lists those commits so the reviewer
+can check the claim. Paths git would have to quote (non-ASCII or control characters) are read NUL-delimited; any path
+that still looks quoted fails closed to `humanGate`. The highest class touched by the diff wins. Protected tests (`protectedTests` in the policy) may not be weakened by
 the branch that needs them: `tools/land.js` runs a tamper guard over removed or assertion-stripped tests.
 
 ## Deterministic landing
