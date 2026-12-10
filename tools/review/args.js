@@ -39,6 +39,8 @@ Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: i
   --first-run           open the setup guide on start, as after a fresh install (needs a fresh profile: always here)
   --no-ffmpeg           no ffmpeg at all (PATH hidden and the lookup in the usual places off)
   --dry-run             print every command and path; create and launch nothing
+  --package-only        the review's build up to the VSIX (temp worktree, linked deps, npm run build, npm run
+                        package), check the VSIX's key files and version, delete it all; never fetches or launches VS Code
   --check               build the target (a branch checked out in a worktree) and verify its player bundle (vpe-ui.js); report 'player UI: Svelte 5'; never launches VS Code. With --dry-run: no build
   --no-wait             return once VS Code started; nothing is cleaned up
   --keep                keep the temp profile, worktree and folder
@@ -49,6 +51,7 @@ const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
   stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi', check: 'check',
+  packageonly: 'packageOnly',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
@@ -58,7 +61,7 @@ function parseArgs(argv) {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
     ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
-    svelteUi: false, check: false,
+    svelteUi: false, check: false, packageOnly: false,
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -85,6 +88,7 @@ function parseArgs(argv) {
   o.link = o.link.toLowerCase(); o.transcode = o.transcode.toLowerCase();
   if (!LINKS[o.link]) fail(`--link must be one of: ${Object.keys(LINKS).join(', ')}`);
   if (o.transcode && !TRANSCODES.includes(o.transcode)) fail(`--transcode must be one of: ${TRANSCODES.join(', ')}`);
+  if (o.packageOnly && (o.dev || o.check)) fail('--package-only cannot be combined with --dev or --check');
   if (o.ffmpeg && (o.noFfmpeg || o.noFfmpegOnPath)) fail('--ffmpeg cannot be combined with --no-ffmpeg / --no-ffmpeg-on-path');
   return o;
 }

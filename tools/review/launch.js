@@ -1,5 +1,6 @@
 'use strict';
 // The review run: print the plan, build and install the target, fill the folder, launch VS Code, clean up.
+// --package-only stops after the package: the same worktree, deps, build and VSIX, then checks the VSIX.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -9,10 +10,10 @@ const { defaultChecklist } = require('./checklist');
 const { ensureWorktreeDeps, unlinkLinkedDirs } = require('./deps');
 const { buildWorkspaceJson, gatherMedia, loadLocalConfig } = require('./media');
 const {
-  IS_WIN, fail, q, say, cmd, note, showLaunch, git, run, runCode, isFile, isDir, linkOrCopy, stamp, cleanEnv,
+  IS_WIN, fail, q, say, cmd, note, showLaunch, git, gitWithEnv, run, runCode, isFile, isDir, linkOrCopy, stamp, cleanEnv,
   makeWorkDir, hideFfmpeg, stopVsCode,
 } = require('./shell');
-const { TOOL_ROOT, findMain, resolveTarget, resolveVsCode } = require('./target');
+const { TOOL_ROOT, VSIX_REQUIRED, findMain, inspectVsix, resolveTarget, resolveVsCode } = require('./target');
 
 const BASE_SETTINGS = {
   'workbench.startupEditor': 'none',
@@ -29,15 +30,137 @@ const BASE_SETTINGS = {
   'window.restoreWindows': 'none',
 };
 
+/** The temp worktree, its deps, the bundles and the VSIX: one plan for a review and for --package-only. */
+function packagePlan(o, target, { main, toolRoot, work }) {
+  const { isVsix, sha, short, wt, hasBuild } = target;
+  let { vsix, buildDir } = target;
+  const src = path.join(work, 'src');
+  const needWorktree = !isVsix && !buildDir;
+  if (needWorktree) buildDir = src;
+  if (!isVsix) vsix = path.join(work, `vpe-${short}.vsix`);
+  // `npm run package` is the one vsce call (package.json); test/host/review_test.js keeps it the only one.
+  const packageArgs = ['run', 'package', '--', '--out', vsix];
+  return {
+    main, src, buildDir, vsix, needWorktree,
+    needCompile: !isVsix && hasBuild,
+    needPackage: !o.dev && !isVsix,
+    donorRoots: [...new Set([wt, toolRoot, main].filter(Boolean).map((d) => path.normalize(d)))],
+    worktreeArgs: ['worktree', 'add', '--detach', src, sha],
+    wtCmd: `(GIT_LFS_SKIP_SMUDGE=1) git -C ${q(main)} worktree add --detach ${q(src)} ${sha}`,
+    compileCmd: `(cd ${q(buildDir)}) npm run build`,
+    packageArgs,
+    packageCmd: `(cd ${q(buildDir)}) npm run package -- --out ${q(vsix)}`,
+  };
+}
+
+function printPackagePlan(p) {
+  if (p.needWorktree) cmd(p.wtCmd);
+  if (p.needWorktree && p.needCompile) {
+    cmd(`prepare deps in ${q(p.buildDir)} (link node_modules/ui if lockfile matches, else npm ci)`);
+  }
+  if (p.needCompile) cmd(p.compileCmd);
+  if (p.needPackage) cmd(p.packageCmd);
+}
+
+/** Runs the plan; `state.madeWorktree` and `state.linked` tell the caller's cleanup what to undo. */
+function runPackagePlan(p, env, state) {
+  if (p.needWorktree) {
+    cmd(p.wtCmd);
+    // The package holds no LFS file (.gitattributes): skip downloading the test clips into a throwaway tree.
+    state.madeWorktree = gitWithEnv({ ...env, GIT_LFS_SKIP_SMUDGE: '1' }, p.main, ...p.worktreeArgs).ok;
+    if (!state.madeWorktree) fail('git worktree add failed');
+  }
+  if (p.needCompile) {
+    ensureWorktreeDeps(p.buildDir, p.donorRoots, { dryRun: false, env, linked: state.linked });
+    cmd(p.compileCmd);
+    const c = run(IS_WIN ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: p.buildDir, stdio: 'inherit', env });
+    if (c.status !== 0) fail(`npm run build failed in ${p.buildDir}`);
+  }
+  if (p.needPackage) {
+    cmd(p.packageCmd);
+    const b = run(IS_WIN ? 'npm.cmd' : 'npm', p.packageArgs, { cwd: p.buildDir, stdio: 'inherit', env });
+    if (b.status !== 0 || !isFile(p.vsix)) {
+      fail("vsce failed. 'npm run package' fetches it with npx on first use (needs network once; later runs use "
+        + "the npm cache). Check 'npm run package -- --help', or build a .vsix yourself and pass its path.");
+    }
+  }
+}
+
+/** Undoes runPackagePlan: links first, so a junctioned donor node_modules is never deleted through the worktree. */
+function removeBuildTree(p, state) {
+  unlinkLinkedDirs(state.linked);
+  if (state.madeWorktree) {
+    git(p.main, 'worktree', 'remove', '--force', p.src); git(p.main, 'worktree', 'prune'); state.madeWorktree = false;
+  }
+}
+
+/** --package-only: the review's build up to the VSIX, checked and deleted again; no VS Code is fetched or started. */
+async function packageOnly(o) {
+  const toolRoot = TOOL_ROOT;
+  const main = findMain(toolRoot);
+  const target = resolveTarget(o, main);
+  if (target.isVsix) fail('--package-only builds a package from a git ref, not from a .vsix');
+  const work = o.dryRun ? path.join(os.tmpdir(), `vpe-review-${stamp()}-XXXXXX`) : makeWorkDir();
+  const p = packagePlan(o, target, { main, toolRoot, work });
+  say();
+  say(`Review package check (--package-only: no VS Code is fetched or launched)${o.dryRun ? ' (DRY RUN)' : ''}`);
+  say(`  target       : ${target.describe}`);
+  say(`  commit       : ${target.sha}`);
+  say(`  version      : ${target.version} (package.json)`);
+  say(`  work         : ${work}`);
+  say();
+  const inspectCmd = `inspect ${q(p.vsix)}  (${VSIX_REQUIRED.join(', ')}; version ${target.version})`;
+  if (o.dryRun) {
+    say('Plan:');
+    printPackagePlan(p);
+    cmd(inspectCmd);
+    if (!o.keep) {
+      if (p.needWorktree) cmd(`git -C ${q(main)} worktree remove --force ${q(p.src)}`);
+      cmd(`remove ${q(work)}`);
+    }
+    return;
+  }
+  const t0 = Date.now();
+  const state = { madeWorktree: false, linked: [] };
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (o.keep) { say(`Kept: ${work}`); return; }
+    removeBuildTree(p, state);
+    try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 2000 }); } catch {}
+  };
+  const onSignal = () => { cleanup(); process.exit(130); };
+  process.on('SIGINT', onSignal); process.on('SIGTERM', onSignal);
+  let result;
+  try {
+    runPackagePlan(p, cleanEnv(), state);
+    cmd(inspectCmd);
+    result = inspectVsix(p.vsix, target.version);
+  } finally {
+    process.removeListener('SIGINT', onSignal); process.removeListener('SIGTERM', onSignal);
+    cleanup();
+  }
+  if (!result.ok) fail(`the package is broken: ${result.problems.join('; ')}`);
+  if (!o.keep) {
+    const leftWorktree = git(main, 'worktree', 'list', '--porcelain').raw.split(/\r?\n/)
+      .some((l) => l.startsWith('worktree ') && path.normalize(l.slice(9)) === path.normalize(p.src));
+    if (fs.existsSync(work) || leftWorktree) fail(`could not fully remove ${work}`);
+    say(`Cleaned up ${work}`);
+  }
+  say(`package-only: OK  ${path.basename(p.vsix)}  version ${result.version}, ${result.files} files, `
+    + `${(result.bytes / 1048576).toFixed(1)} MB, in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+}
+
 async function launch(o) {
+  if (o.packageOnly) { await packageOnly(o); return; }
   const toolRoot = TOOL_ROOT;
   const main = findMain(toolRoot);
   const localCfg = loadLocalConfig(main, o);
   const allMedia = o.allMedia || localCfg.allMedia;
   const ffmpegPath = o.ffmpeg || (!o.noFfmpeg && !o.noFfmpegOnPath ? localCfg.ffmpeg : '');
   const target = resolveTarget(o, main);
-  const { isVsix, sha, short, version, describe, wt, hasBuild } = target;
-  let { vsix, buildDir } = target;
+  const { sha, version, describe } = target;
 
   let getCode = path.join(main, 'test', 'vscode', 'get_code.js');
   if (!isFile(getCode)) getCode = path.join(toolRoot, 'test', 'vscode', 'get_code.js');
@@ -50,7 +173,8 @@ async function launch(o) {
 
   // Made only now that nothing can be refused any more.
   const work = o.dryRun ? path.join(os.tmpdir(), `vpe-review-${stamp()}-XXXXXX`) : makeWorkDir();
-  const src = path.join(work, 'src');
+  const pkg = packagePlan(o, target, { main, toolRoot, work });
+  const { vsix, buildDir } = pkg;
   const userData = path.join(work, 'user-data');
   const extDir = path.join(work, 'extensions');
   const videos = path.join(work, 'videos');
@@ -58,14 +182,6 @@ async function launch(o) {
   const workspaceFile = extraFolders.length ? path.join(work, 'review.code-workspace') : '';
   const openTarget = workspaceFile || openFolder;
   const reviewMd = path.join(openFolder, 'REVIEW.md');
-  const needWorktree = !isVsix && !buildDir;
-  if (needWorktree) buildDir = src;
-  if (!isVsix) vsix = path.join(work, `vpe-${short}.vsix`);
-
-  const needCompile = !isVsix && hasBuild;
-  const needBuild = !o.dev && !isVsix;
-  const donorRoots = [...new Set([wt, toolRoot, main].filter(Boolean).map((d) => path.normalize(d)))];
-  const compileCmd = `(cd ${q(buildDir)}) npm run build`;
   const extra = linkEnv(o.link);
   say();
   say(`Review launcher${o.dryRun ? ' (DRY RUN: nothing is created or launched)' : ''}`);
@@ -95,11 +211,6 @@ async function launch(o) {
   // The extension opens its setup guide on the first start only with VS Code's default here.
   if (o.firstRun) settings['workbench.welcomePage.walkthroughs.openOnInstall'] = true;
   const settingsFile = path.join(userData, 'User', 'settings.json');
-  // --no-dependencies: node_modules may be a junction to a donor checkout, and npm then reports the linked
-  // workspace tree as broken; the extension is one bundle with no runtime dependencies, so the walk adds nothing.
-  const buildArgs = ['--yes', '--prefer-offline', '@vscode/vsce', 'package', '--no-dependencies', '-o', vsix];
-  const buildCmd = `(cd ${q(buildDir)}) npx --yes --prefer-offline @vscode/vsce package --no-dependencies -o ${q(vsix)}`;
-  const wtCmd = `git -C ${q(main)} worktree add --detach ${q(src)} ${sha}`;
   const installArgs = ['--extensions-dir', extDir, '--user-data-dir', userData, '--install-extension', vsix];
   const installCmd = `${q(vs.cli)} ${installArgs.map((a, i) => (i % 2 ? q(a) : a)).join(' ')}`;
   const launchArgs = ['--user-data-dir', userData, '--extensions-dir', extDir, '--new-window', '--skip-release-notes',
@@ -116,12 +227,7 @@ async function launch(o) {
     const env = cleanEnv();
     if (o.noFfmpeg || o.noFfmpegOnPath) hideFfmpeg(o, env, work, true);
     if (vs.fetch) cmd(`node ${q(getCode)} ${vs.version}`);
-    if (needWorktree) cmd(wtCmd);
-    if (needWorktree && needCompile) {
-      cmd(`prepare deps in ${q(buildDir)} (link node_modules/ui if lockfile matches, else npm ci)`);
-    }
-    if (needCompile) cmd(compileCmd);
-    if (needBuild) cmd(buildCmd);
+    printPackagePlan(pkg);
     cmd(`write ${q(settingsFile)}  (no welcome page, no trust prompt, no updates, telemetry off${
       o.transcode ? `, transcode ${o.transcode}` : ''}${ffmpegPath ? `, ffmpegPath ${path.resolve(ffmpegPath)}` : ''})`);
     if (!o.dev) cmd(installCmd);
@@ -136,20 +242,17 @@ async function launch(o) {
     for (const l of envLines) say(l);
     cmd(launchCmd);
     if (!o.keep) {
-      if (needWorktree) cmd(`git -C ${q(main)} worktree remove --force ${q(src)}`);
+      if (pkg.needWorktree) cmd(`git -C ${q(main)} worktree remove --force ${q(pkg.src)}`);
       cmd(`remove ${q(work)}  (after the window closes)`);
     }
     return;
   }
 
-  let madeWorktree = false, keep = o.keep;
-  const linkedDirs = [];
+  let keep = o.keep;
+  const state = { madeWorktree: false, linked: [] };
   const cleanup = () => {
     if (keep) { say(`Kept: ${work}`); return; }
-    unlinkLinkedDirs(linkedDirs);
-    if (madeWorktree) {
-      git(main, 'worktree', 'remove', '--force', src); git(main, 'worktree', 'prune'); madeWorktree = false;
-    }
+    removeBuildTree(pkg, state);
     try {
       fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 2000 });
     } catch {}
@@ -181,25 +284,7 @@ async function launch(o) {
       const f = spawnSync(process.execPath, [getCode, vs.version], { stdio: 'inherit', windowsHide: true });
       if (f.status !== 0 || !isFile(vs.exe)) fail(`could not fetch VS Code ${vs.version} (network? try --installed)`);
     }
-    if (needWorktree) {
-      cmd(wtCmd);
-      madeWorktree = git(main, 'worktree', 'add', '--detach', src, sha).ok;
-      if (!madeWorktree) fail('git worktree add failed');
-    }
-    if (needCompile) {
-      ensureWorktreeDeps(buildDir, donorRoots, { dryRun: false, env, linked: linkedDirs });
-      cmd(compileCmd);
-      const c = run(IS_WIN ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: buildDir, stdio: 'inherit', env });
-      if (c.status !== 0) fail(`npm run build failed in ${buildDir}`);
-    }
-    if (needBuild) {
-      cmd(buildCmd);
-      const b = run(IS_WIN ? 'npx.cmd' : 'npx', buildArgs, { cwd: buildDir, stdio: 'inherit', env });
-      if (b.status !== 0 || !isFile(vsix)) {
-        fail("vsce failed. It is fetched with npx on first use (needs network once; later runs use the npm cache). "
-          + "Check 'npx --yes @vscode/vsce --version', or build a .vsix yourself and pass its path.");
-      }
-    }
+    runPackagePlan(pkg, env, state);
     fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
     fs.mkdirSync(extDir, { recursive: true });
     fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
@@ -245,4 +330,4 @@ async function launch(o) {
   }
 }
 
-module.exports = { launch };
+module.exports = { launch, packageOnly };
