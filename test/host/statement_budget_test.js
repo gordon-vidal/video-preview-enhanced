@@ -10,8 +10,8 @@ const path = require('node:path');
 const { ESLint, Linter } = require('eslint');
 const tseslint = require('typescript-eslint');
 const {
-  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TRIPWIRE_ID, TRIPWIRE_RULES, countStatements, maxFileStatements,
-  statementBudgetProcessor,
+  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TEST_SHAPE_RULES, TRIPWIRE_ID, TRIPWIRE_RULES, countStatements,
+  maxFileStatements, statementBudgetProcessor,
 } = require('../../config/eslint-statement-budget.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -269,12 +269,13 @@ async function main() {
   const realTripwire = await lintReal(`// eslint-disable-next-line max-params\nexport function f(a: number, b: number, c: number, d: number, e: number): number { return a + b + c + d + e; }\n`);
   assert.ok(realTripwire.some((m) => m.ruleId === TRIPWIRE_ID && m.severity === 2), JSON.stringify(realTripwire));
 
-  // Grandfathered sites only name real files and tripwire rules; land.js gates growing the list like the ceilings.
+  // Grandfathered sites only name real files, tripwire rules on source and test-shape rules on tests; land.js gates growing the list.
   const suppressions = JSON.parse(fs.readFileSync(path.join(ROOT, SUPPRESSIONS_FILE), 'utf8'));
   for (const [file, rules] of Object.entries(suppressions)) {
     assert.ok(fs.existsSync(path.join(ROOT, file)), `${SUPPRESSIONS_FILE}: ${file} does not exist; run eslint --prune-suppressions`);
+    const grandfathered = /^(?:test\/vitest|ui\/test)\/.*\.test\.ts$/.test(file) ? TEST_SHAPE_RULES : TRIPWIRE_RULES;
     for (const [rule, { count }] of Object.entries(rules)) {
-      assert.ok(TRIPWIRE_RULES.includes(rule), `${SUPPRESSIONS_FILE}: ${file} suppresses ${rule}; only the complexity tripwires are grandfathered`);
+      assert.ok(grandfathered.includes(rule), `${SUPPRESSIONS_FILE}: ${file} suppresses ${rule}; only ${grandfathered.join(', ')} are grandfathered there`);
       assert.ok(Number.isInteger(count) && count > 0, `${SUPPRESSIONS_FILE}: ${file} ${rule} needs a positive integer count`);
     }
   }

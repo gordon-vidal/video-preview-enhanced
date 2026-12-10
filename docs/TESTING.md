@@ -88,7 +88,11 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 
 ### Test shape and quality
 
-Reviews reject tests that break these rules (the `evaluate` skill's rubric).
+Reviews reject tests that break these rules (the `evaluate` skill's rubric). ESLint enforces the mechanical part on
+`*.test.ts` in `test/vitest/` and `ui/test/` ([config/eslint.config.cjs](../config/eslint.config.cjs)): no `any`, no
+`.only`/`.skip`, no real `setTimeout`/`setInterval`, no conditional or standalone `expect`, at most 8 expects per test,
+an assertion in every test, and a valid title. These rules cannot be disabled inline; existing sites are grandfathered in
+[config/eslint-suppressions.json](../config/eslint-suppressions.json) and may only shrink.
 
 - **One behaviour per `test()`:** each case is named as a sentence about what a caller observes
   ("denies after the admission wait when the stopped job never exits"), grouped by unit in `describe`; tables of

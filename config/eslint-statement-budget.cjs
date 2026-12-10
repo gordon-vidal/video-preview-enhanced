@@ -93,16 +93,29 @@ const DIRECTIVE = /^(eslint-disable-next-line|eslint-disable-line|eslint-disable
 const TRIPWIRE_RULES = Object.freeze(['complexity', 'max-depth', 'max-params', 'max-statements', 'max-nested-callbacks']);
 const TRIPWIRE_ID = 'vpe/no-inline-tripwire-override';
 const SUPPRESSIONS_FILE = 'config/eslint-suppressions.json';
-const TRIPWIRE_NAMES = TRIPWIRE_RULES.map((rule) => ({
+const TEST_SHAPE_RULES = Object.freeze([
+  '@vitest/expect-expect', '@vitest/max-expects', '@vitest/no-conditional-expect', '@vitest/no-disabled-tests',
+  '@vitest/no-focused-tests', '@vitest/no-standalone-expect', '@vitest/valid-title', '@typescript-eslint/no-explicit-any',
+  'no-restricted-syntax',
+]);
+const TEST_SHAPE_ID = 'vpe/no-inline-test-shape-override';
+
+/** @param {readonly string[]} rules @returns {{ rule: string, pattern: RegExp }[]} */
+const namePatterns = (rules) => rules.map((rule) => ({
   rule,
   pattern: new RegExp(`(?:^|[\\s,{])["']?${rule}["']?(?=\\s*(?:[:,}]|$))`),
 }));
+const TRIPWIRE_NAMES = namePatterns(TRIPWIRE_RULES);
+const TEST_SHAPE_NAMES = namePatterns(TEST_SHAPE_RULES);
+
+/** @param {string} rules @param {{ rule: string, pattern: RegExp }[]} names @returns {string[]} */
+const namedIn = (rules, names) => names.filter(({ pattern }) => pattern.test(rules)).map(({ rule }) => rule);
 
 /**
  * @param {string} directive @param {string} rules the directive's rule list
  * @returns {{ ruleId: string, message: string } | null}
  */
-function overrideOf(directive, rules) {
+function budgetOverride(directive, rules) {
   if (directive.startsWith('eslint-disable') && !rules) {
     const message = `A blanket ${directive} would also silence ${RULE_ID} and the complexity tripwires; name the rules it disables.`;
     return { ruleId: RULE_ID, message };
@@ -111,7 +124,7 @@ function overrideOf(directive, rules) {
     const message = `${RULE_ID} cannot be configured or disabled inline; split the file instead (ceilings: ${RATCHET_FILE}).`;
     return { ruleId: RULE_ID, message };
   }
-  const named = TRIPWIRE_NAMES.filter(({ pattern }) => pattern.test(rules)).map(({ rule }) => rule);
+  const named = namedIn(rules, TRIPWIRE_NAMES);
   if (!named.length) return null;
   // Not the tripwire's own id: a suppression count for it would absorb a directive that silenced one real violation.
   const fix = `extract smaller functions instead (grandfathered sites: ${SUPPRESSIONS_FILE})`;
@@ -119,12 +132,27 @@ function overrideOf(directive, rules) {
 }
 
 /**
- * Inline directives that would switch off or reconfigure the budget or a complexity tripwire: any naming one of those
- * rules, and blanket disables. Parsed like ESLint: the `--` description is dropped before the directive keyword.
+ * @param {string} directive @param {string} rules the directive's rule list
+ * @returns {{ ruleId: string, message: string } | null}
+ */
+function testShapeOverride(directive, rules) {
+  if (directive.startsWith('eslint-disable') && !rules) {
+    return { ruleId: TEST_SHAPE_ID, message: `A blanket ${directive} would also silence the test-shape rules; name the rules it disables.` };
+  }
+  const named = namedIn(rules, TEST_SHAPE_NAMES);
+  if (!named.length) return null;
+  const fix = `reshape the test instead (docs/TESTING.md; grandfathered sites: ${SUPPRESSIONS_FILE})`;
+  return { ruleId: TEST_SHAPE_ID, message: `${named.join(', ')} cannot be configured or disabled inline; ${fix}.` };
+}
+
+/**
+ * Inline directives that would switch off or reconfigure a guarded rule: any naming one, and blanket disables.
+ * Parsed like ESLint: the `--` description is dropped before the directive keyword.
  * @param {readonly { type: string, value: string, loc: { start: { line: number, column: number } } }[]} comments parser comments
+ * @param {(directive: string, rules: string) => ({ ruleId: string, message: string } | null)} overrideOf
  * @returns {{ ruleId: string, line: number, column: number, message: string }[]} 1-based positions
  */
-function inlineBudgetOverrides(comments) {
+function inlineOverrides(comments, overrideOf) {
   const found = [];
   for (const comment of comments) {
     const body = comment.value.trim().split(/\s-{2,}\s/)[0];
@@ -137,6 +165,11 @@ function inlineBudgetOverrides(comments) {
   return found;
 }
 
+/** @param {Parameters<typeof inlineOverrides>[0]} comments the statement budget and the complexity tripwires */
+const inlineBudgetOverrides = (comments) => inlineOverrides(comments, budgetOverride);
+/** @param {Parameters<typeof inlineOverrides>[0]} comments the Vitest shape rules, `any` and the real-timer ban */
+const inlineTestShapeOverrides = (comments) => inlineOverrides(comments, testShapeOverride);
+
 /** @param {string} text @returns {readonly any[]} */
 function parseComments(text) {
   try {
@@ -146,30 +179,35 @@ function parseComments(text) {
   }
 }
 
-/** @type {Map<string, string>} */
-const pending = new Map();
-const statementBudgetProcessor = {
-  meta: { name: 'vpe-statement-budget' },
-  supportsAutofix: true,
-  /** @param {string} text @param {string} filename */
-  preprocess(text, filename) {
-    pending.set(filename, text);
-    parsedComments.delete(filename);
-    return [text];
-  },
-  /** @param {any[][]} messageLists @param {string} filename */
-  postprocess(messageLists, filename) {
-    const text = pending.get(filename) ?? '';
-    pending.delete(filename);
-    // An inline `rule: off` stops the rule from running at all, so its comments are re-parsed here.
-    const comments = parsedComments.get(filename) ?? parseComments(text);
-    parsedComments.delete(filename);
-    const overrides = inlineBudgetOverrides(comments).map((o) => ({ severity: 2, nodeType: null, ...o }));
-    return [...messageLists.flat(), ...overrides];
-  },
-};
+/** @param {string} name @param {typeof inlineBudgetOverrides} find */
+function guardProcessor(name, find) {
+  /** @type {Map<string, string>} */
+  const pending = new Map();
+  return {
+    meta: { name },
+    supportsAutofix: true,
+    /** @param {string} text @param {string} filename */
+    preprocess(text, filename) {
+      pending.set(filename, text);
+      parsedComments.delete(filename);
+      return [text];
+    },
+    /** @param {any[][]} messageLists @param {string} filename */
+    postprocess(messageLists, filename) {
+      const text = pending.get(filename) ?? '';
+      pending.delete(filename);
+      // An inline `rule: off` stops the rule from running at all, so its comments are re-parsed here.
+      const comments = parsedComments.get(filename) ?? parseComments(text);
+      parsedComments.delete(filename);
+      const overrides = find(comments).map((o) => ({ severity: 2, nodeType: null, ...o }));
+      return [...messageLists.flat(), ...overrides];
+    },
+  };
+}
+const statementBudgetProcessor = guardProcessor('vpe-statement-budget', inlineBudgetOverrides);
+const testShapeProcessor = guardProcessor('vpe-test-shape', inlineTestShapeOverrides);
 
 module.exports = {
-  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TRIPWIRE_ID, TRIPWIRE_RULES, countStatements, inlineBudgetOverrides,
-  maxFileStatements, statementBudgetProcessor,
+  DEFAULT_MAX, RATCHET_FILE, RULE_ID, SUPPRESSIONS_FILE, TEST_SHAPE_ID, TEST_SHAPE_RULES, TRIPWIRE_ID, TRIPWIRE_RULES,
+  countStatements, inlineBudgetOverrides, inlineTestShapeOverrides, maxFileStatements, statementBudgetProcessor, testShapeProcessor,
 };

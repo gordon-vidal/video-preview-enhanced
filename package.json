@@ -904,7 +904,7 @@
     "check:comments": "node tools/check-comments.js",
     "mockup": "node tools/mockup/render-svelte.js",
     "marketing": "node tools/hero-gif/make.js",
-    "lint:ts": "eslint --config config/eslint.config.cjs --suppressions-location config/eslint-suppressions.json src/ts media/engine media/page media/platform media/playback media/session media/ui media/wire ui/src apps/web/src test/vitest",
+    "lint:ts": "eslint --config config/eslint.config.cjs --suppressions-location config/eslint-suppressions.json src/ts media/engine media/page media/platform media/playback media/session media/ui media/wire ui/src apps/web/src test/vitest ui/test",
     "arch:deps": "node --require ./tools/svelte-from-ui.cjs node_modules/dependency-cruiser/bin/dependency-cruise.mjs --config config/dependency-cruiser.cjs src media ui/src",
     "arch:dupes": "jscpd src media",
     "arch:check": "npm run verify:fast && npm run arch:dupes"
@@ -916,6 +916,7 @@
     "@preact/signals-core": "^1.14.5",
     "@types/node": "^18.19.130",
     "@types/vscode": "1.82.0",
+    "@vitest/eslint-plugin": "1.6.27",
     "dependency-cruiser": "^17.4.3",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",

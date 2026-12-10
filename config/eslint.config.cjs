@@ -2,8 +2,9 @@
 // Bug-class-only type-aware ESLint guardrails (no style bikeshedding).
 const { builtinModules } = require('node:module');
 const path = require('node:path');
+const vitest = require('@vitest/eslint-plugin');
 const tseslint = require('typescript-eslint');
-const { maxFileStatements, statementBudgetProcessor } = require('./eslint-statement-budget.cjs');
+const { maxFileStatements, statementBudgetProcessor, testShapeProcessor } = require('./eslint-statement-budget.cjs');
 const statementCeilings = require('../tools/statement-ratchet.json');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -44,6 +45,31 @@ const BARE_BUILTIN_PATTERN = {
 };
 const BUILTIN_ONLY_IMPORTS = ['error', { patterns: [BARE_BUILTIN_PATTERN] }];
 
+const TEST_FILES = ['test/vitest/**/*.test.ts', 'ui/test/**/*.test.ts'];
+const REAL_SLEEP = 'No real timers or sleeps in tests: use vi.useFakeTimers() and vi.advanceTimersByTime (docs/TESTING.md).';
+// An injected clock may forward to the global timers (`setTimeout: (fn, ms) => setTimeout(fn, ms)`): fake timers replace them.
+const CLOCK_SEAM = ':not(Property > ArrowFunctionExpression.value > CallExpression.body)';
+const REAL_TIMERS = [
+  { selector: `CallExpression[callee.name=/^set(?:Timeout|Interval)$/]${CLOCK_SEAM}`, message: REAL_SLEEP },
+  {
+    selector: 'CallExpression[callee.object.name=/^(?:globalThis|global|window|self)$/][callee.property.name=/^set(?:Timeout|Interval)$/]',
+    message: REAL_SLEEP,
+  },
+  { selector: 'ImportDeclaration[source.value=/^(?:node:)?timers(?:\\x2fpromises)?$/]', message: REAL_SLEEP },
+];
+// Grandfathered sites sit in config/eslint-suppressions.json; the vpe/test-shape processor rejects inline overrides.
+const TEST_SHAPE = {
+  '@vitest/expect-expect': ['error', { assertFunctionNames: ['expect', 'expectTypeOf', 'assert', 'fc.assert'] }],
+  '@vitest/max-expects': ['error', { max: 8 }],
+  '@vitest/no-conditional-expect': 'error',
+  '@vitest/no-disabled-tests': 'error',
+  '@vitest/no-focused-tests': 'error',
+  '@vitest/no-standalone-expect': ['error', { additionalTestBlockFunctions: ['afterEach'] }],
+  '@vitest/valid-title': 'error',
+  '@typescript-eslint/no-explicit-any': 'error',
+  'no-restricted-syntax': ['error', DISPATCH_LOOKUP, ...REAL_TIMERS],
+};
+
 // Grandfathered functions sit in config/eslint-suppressions.json (--prune-suppressions shrinks it; growing it is human-gated).
 const COMPLEXITY_TRIPWIRES = {
   complexity: ['error', 20],
@@ -76,7 +102,7 @@ function isAbortListener(node) {
 
 /** Error-level: verify:fast runs eslint --quiet, so a warning here would never be seen. */
 const vpePlugin = {
-  processors: { 'statement-budget': statementBudgetProcessor },
+  processors: { 'statement-budget': statementBudgetProcessor, 'test-shape': testShapeProcessor },
   rules: {
     'max-file-statements': maxFileStatements,
     'no-unscoped-lifecycle': {
@@ -214,6 +240,17 @@ module.exports = [
       'no-restricted-syntax': ['error', DISPATCH_LOOKUP],
       'vpe/no-unscoped-lifecycle': 'off',
     },
+  },
+  {
+    files: ['ui/test/**/*.ts'],
+    languageOptions: { parser: tseslint.parser },
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+  },
+  {
+    files: TEST_FILES,
+    plugins: { '@typescript-eslint': tseslint.plugin, '@vitest': vitest, vpe: vpePlugin },
+    processor: 'vpe/test-shape',
+    rules: TEST_SHAPE,
   },
   {
     files: ['src/ts/process-runner.ts'],
