@@ -78,6 +78,9 @@ export interface DecodePipelineOptions {
 /** Measured: resuming on the first frame back bounced and crackled; 0.4 s queued rides out link jitter. */
 export const REBUFFER_S = 0.4;
 export const REBUFFER_MAX_MS = 2500;
+const REBUFFER_STREAK_MS = 15000;
+const REBUFFER_GROWN_MAX_S = 3.2;
+const REBUFFER_GROWN_MAX_MS = 8000;
 
 const IDLE: ReadState = Object.freeze({ kind: 'idle' });
 const REQUESTING: ReadState = Object.freeze({ kind: 'requesting' });
@@ -98,6 +101,8 @@ export class DecodePipeline {
   private live: LiveState | null;
   private readonly rebufferS: number;
   private readonly rebufferMaxMs: number;
+  private watermarkS: number;
+  private lastWaitMs: number | null = null;
 
   constructor(
     private readonly epochs: EpochTracker,
@@ -105,6 +110,7 @@ export class DecodePipeline {
   ) {
     this.rebufferS = options.rebufferS ?? REBUFFER_S;
     this.rebufferMaxMs = options.rebufferMaxMs ?? REBUFFER_MAX_MS;
+    this.watermarkS = this.rebufferS;
     this.live = epochs.disposed
       ? null
       : Object.freeze({
@@ -323,7 +329,14 @@ export class DecodePipeline {
       if (at !== undefined && at !== r.at) this.set({ rebuffer: Object.freeze({ ...r, at }) });
       return false;
     }
+    const streak = this.lastWaitMs !== null && nowMs - this.lastWaitMs < REBUFFER_STREAK_MS;
+    this.watermarkS = streak ? Math.min(REBUFFER_GROWN_MAX_S, this.watermarkS * 2) : this.rebufferS;
+    this.lastWaitMs = nowMs;
     return this.set({ rebuffer: Object.freeze({ kind: 'waiting', sinceMs: nowMs, at }) });
+  }
+
+  get rebufferTarget(): number {
+    return this.watermarkS;
   }
 
   /** The picture flows again (or a seek, pause or clock handoff ends the wait). */
@@ -333,16 +346,18 @@ export class DecodePipeline {
   }
 
   /**
-   * A dry remote stream refilling: false once REBUFFER_S is queued, at the end, when the queue cannot grow, or after
-   * REBUFFER_MAX_MS (a hold never lasts forever).
+   * A dry remote stream refilling: false once the watermark is queued (REBUFFER_S, doubled for each rebuffer soon after
+   * another), at the end, when the queue cannot grow, or after REBUFFER_MAX_MS, scaled likewise (never forever).
    */
   rebuffering(input: RebufferInput): boolean {
     const live = this.live;
     if (!live || live.read.kind === 'eof' || input.videoEnd) return false;
     const since = live.rebuffer.kind === 'waiting' ? live.rebuffer.sinceMs : 0;
-    if (input.nowMs - since >= this.rebufferMaxMs) return false;
+    const grown = this.watermarkS / this.rebufferS;
+    const maxMs = grown > 1 ? Math.min(REBUFFER_GROWN_MAX_MS, this.rebufferMaxMs * grown) : this.rebufferMaxMs;
+    if (input.nowMs - since >= maxMs) return false;
     if (input.queuedS === null) return true;
-    if (input.queuedS >= this.rebufferS) return false;
+    if (input.queuedS >= this.watermarkS) return false;
     return input.room;
   }
 
