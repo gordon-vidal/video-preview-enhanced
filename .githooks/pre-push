@@ -1,5 +1,6 @@
 #!/bin/sh
-# Refuses pushing a branch that breaks the naming rule in tools/land.js (main, or feat|fix|docs|refactor|perf|test|chore|ci/<kebab-topic>), then runs Git LFS.
+# Refuses pushing a branch that breaks the naming rule in tools/land.js (main, or feat|fix|docs|refactor|perf|test|chore|ci/<kebab-topic>),
+# warns (never blocks) about a large or old unpushed stack via tools/check-stack-limits.js, then runs Git LFS.
 # stdin carries one line per pushed ref and both steps need it, so it is read once (built-ins only, no external cat).
 input=''
 while IFS= read -r line || [ -n "$line" ]; do
@@ -10,6 +11,7 @@ root=$(git rev-parse --show-toplevel) || exit 1
 if [ -n "$input" ]; then
   printf '%s\n' "$input" | node "$root/tools/land.js" --check-push-refs || exit 1
 fi
+node "$root/tools/check-stack-limits.js" --root "$root" </dev/null || true
 command -v git-lfs >/dev/null 2>&1 || { printf >&2 "\n%s\n\n" "This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'pre-push' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks')."; exit 2; }
 if [ -n "$input" ]; then
   printf '%s\n' "$input" | git lfs pre-push "$@"
