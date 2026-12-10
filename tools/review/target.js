@@ -9,26 +9,52 @@ const { IS_WIN, fail, note, git, runCode, which, isFile, cleanEnv } = require('.
 
 const TOOL_ROOT = path.resolve(__dirname, '..', '..');
 
-function readVsixVersion(file) {
-  const buf = fs.readFileSync(file);
+function zipEntries(buf) {
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
   if (end < 0) throw new Error('not a zip file');
+  const entries = [];
   let p = buf.readUInt32LE(end + 16);
   for (let n = buf.readUInt16LE(end + 10); n > 0; n--) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
-    const method = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20);
     const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
-    const local = buf.readUInt32LE(p + 42);
-    if (buf.toString('utf8', p + 46, p + 46 + nameLen) === 'extension/package.json') {
-      const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-      const data = buf.subarray(start, start + size);
-      return JSON.parse((method === 8 ? zlib.inflateRawSync(data) : data).toString('utf8')).version;
-    }
+    entries.push({
+      name: buf.toString('utf8', p + 46, p + 46 + nameLen), method: buf.readUInt16LE(p + 10),
+      size: buf.readUInt32LE(p + 20), local: buf.readUInt32LE(p + 42),
+    });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  throw new Error('no extension/package.json');
+  return entries;
+}
+
+function zipRead(buf, e) {
+  const start = e.local + 30 + buf.readUInt16LE(e.local + 26) + buf.readUInt16LE(e.local + 28);
+  const data = buf.subarray(start, start + e.size);
+  return e.method === 8 ? zlib.inflateRawSync(data) : data;
+}
+
+function readVsixVersion(file) {
+  const buf = fs.readFileSync(file);
+  const e = zipEntries(buf).find((x) => x.name === 'extension/package.json');
+  if (!e) throw new Error('no extension/package.json');
+  return JSON.parse(zipRead(buf, e).toString('utf8')).version;
+}
+
+const VSIX_REQUIRED = ['extension/package.json', 'extension/dist/extension.js', 'extension/media/dist/vpe-ui.js'];
+
+/** --package-only: the entries a working extension cannot do without, and the version it was built from. */
+function inspectVsix(file, expectedVersion) {
+  const buf = fs.readFileSync(file);
+  const entries = zipEntries(buf);
+  const names = new Set(entries.map((e) => e.name));
+  const problems = VSIX_REQUIRED.filter((n) => !names.has(n)).map((n) => `missing ${n}`);
+  let version = '';
+  if (names.has('extension/package.json')) {
+    version = JSON.parse(zipRead(buf, entries.find((e) => e.name === 'extension/package.json')).toString('utf8')).version;
+    if (version !== expectedVersion) problems.push(`extension/package.json version ${version}, expected ${expectedVersion}`);
+  }
+  return { ok: problems.length === 0, problems, version, files: entries.length, bytes: buf.length };
 }
 
 function findMain(toolRoot) {
@@ -139,4 +165,4 @@ function resolveTarget(o, main) {
   return { isVsix, vsix, buildDir, sha, short, version, describe, wt, hasBuild };
 }
 
-module.exports = { TOOL_ROOT, readVsixVersion, findMain, resolveVsCode, resolveTarget, checkBuild };
+module.exports = { TOOL_ROOT, VSIX_REQUIRED, readVsixVersion, inspectVsix, findMain, resolveVsCode, resolveTarget, checkBuild };

@@ -1,6 +1,7 @@
 'use strict';
 // node test/host/review_test.js: tools/review.js --dry-run prints the right commands and launches nothing, on every
-// platform; the interactive menu is a pure state machine; the PowerShell wrapper still works on Windows.
+// platform; the interactive menu is a pure state machine; the PowerShell wrapper still works on Windows; `npm run
+// package` is the only vsce package call in the repo. The real --package-only run is CI's Package job.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
@@ -54,7 +55,8 @@ function checkCommon(out) {
 let out = dry('HEAD');
 let c = checkCommon(out);
 assert(c.some((x) => /worktree add --detach/.test(x)), 'temp worktree');
-assert(c.some((x) => /vsce package --no-dependencies -o ".*vpe-[0-9a-f]{7}\.vsix"/.test(x)), 'vsce package');
+assert(c.some((x) => /npm run package -- --out ".*vpe-[0-9a-f]{7}\.vsix"/.test(x)), 'npm run package');
+assert(c.some((x) => /^\(GIT_LFS_SKIP_SMUDGE=1\) git .* worktree add --detach/.test(x)), 'no LFS clips in the build tree');
 assert(c.some((x) => /code(\.cmd)?" --extensions-dir ".*" --user-data-dir ".*" --install-extension ".*\.vsix"/.test(x)),
   'VSIX install');
 assert(/version\s+:\s+\d+\.\d+\.\d+/.test(out) && /commit\s+:\s+[0-9a-f]{40}/.test(out), 'summary');
@@ -72,7 +74,7 @@ try {
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     out = r.stdout;
     c = checkCommon(out);
-    assert(!c.some((x) => /worktree add|vsce/.test(x)), 'no build for a vsix');
+    assert(!c.some((x) => /worktree add|npm run package/.test(x)), 'no build for a vsix');
     assert(c.some((x) => x.includes(`--install-extension "${vsix}"`)), 'installs the given vsix');
     assert(/version\s+: \(unknown\)/.test(out), 'unreadable package: version unknown');
   }
@@ -86,7 +88,8 @@ for (const flag of ['--dev', '-Dev']) {
   const r = node('--dry-run', 'HEAD', flag);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   c = cmds(r.stdout);
-  assert(c.some((x) => /--extensionDevelopmentPath="/.test(x)) && !c.some((x) => /--install-extension|vsce/.test(x)), flag);
+  assert(c.some((x) => /--extensionDevelopmentPath="/.test(x))
+    && !c.some((x) => /--install-extension|npm run package/.test(x)), flag);
 }
 
 // --link: simulated Remote-SSH link, in the summary, the environment and the checklist
@@ -368,26 +371,32 @@ assert.deepStrictEqual(review.parseKeys('\x1b'), ['esc']);
 assert.deepStrictEqual(review.parseKeys('\x7f\x03 '), ['backspace', 'ctrl-c', ' ']);
 assert.deepStrictEqual(review.parseKeys('\x1b[3~'), ['unknown']);
 
-// ---- .vsix version, read without a zip library ----
-function zip(name, content, deflate) {
-  const raw = Buffer.from(content);
-  const data = deflate ? zlib.deflateRawSync(raw) : raw;
-  const nameBuf = Buffer.from(name);
-  const local = Buffer.alloc(30);
-  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(deflate ? 8 : 0, 8);
-  local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(nameBuf.length, 26);
-  const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(deflate ? 8 : 0, 10);
-  central.writeUInt32LE(data.length, 20); central.writeUInt32LE(raw.length, 24); central.writeUInt16LE(nameBuf.length, 28);
-  const offset = 0;
-  central.writeUInt32LE(offset, 42);
-  const body = Buffer.concat([local, nameBuf, data]);
-  const dir = Buffer.concat([central, nameBuf]);
+// ---- .vsix version and contents, read without a zip library ----
+function zipMany(files, deflate) {
+  const bodies = [], dirs = [];
+  let offset = 0;
+  for (const [name, content] of files) {
+    const raw = Buffer.from(content);
+    const data = deflate ? zlib.deflateRawSync(raw) : raw;
+    const nameBuf = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(deflate ? 8 : 0, 8);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(nameBuf.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(deflate ? 8 : 0, 10);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(raw.length, 24); central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    const body = Buffer.concat([local, nameBuf, data]);
+    bodies.push(body); dirs.push(Buffer.concat([central, nameBuf]));
+    offset += body.length;
+  }
+  const dir = Buffer.concat(dirs);
   const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(body.length, 16);
-  return Buffer.concat([body, dir, end]);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...bodies, dir, end]);
 }
+const zip = (name, content, deflate) => zipMany([[name, content]], deflate);
 const pkgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-review-package-'));
 const pkgFile = path.join(pkgDir, 'test.vsix');
 try {
@@ -399,7 +408,78 @@ try {
   }
   fs.writeFileSync(pkgFile, zip('other.txt', 'x', false));
   assert.throws(() => review.readVsixVersion(pkgFile));
+
+  // --package-only's check: the files a working extension needs, and the version it was built from
+  const good = [['extension/readme.md', 'r'], ['extension/package.json', '{"version":"2.0.1"}'],
+    ['extension/dist/extension.js', 'x'], ['extension/media/dist/vpe-ui.js', 'y']];
+  for (const deflate of [false, true]) {
+    fs.writeFileSync(pkgFile, zipMany(good, deflate));
+    const r = review.inspectVsix(pkgFile, '2.0.1');
+    assert.deepStrictEqual([r.ok, r.problems, r.version, r.files], [true, [], '2.0.1', 4], 'a complete package');
+    assert.deepStrictEqual(review.inspectVsix(pkgFile, '2.0.2').problems,
+      ['extension/package.json version 2.0.1, expected 2.0.2'], 'the version must be the built commit\'s');
+  }
+  fs.writeFileSync(pkgFile, zipMany(good.filter(([n]) => !/vpe-ui/.test(n)), true));
+  assert.deepStrictEqual(review.inspectVsix(pkgFile, '2.0.1').problems, ['missing extension/media/dist/vpe-ui.js']);
+  fs.writeFileSync(pkgFile, zip('extension/readme.md', 'r', false));
+  assert.deepStrictEqual(review.inspectVsix(pkgFile, '2.0.1').problems, ['missing extension/package.json',
+    'missing extension/dist/extension.js', 'missing extension/media/dist/vpe-ui.js']);
+
+  // --package-only: the review's build up to the VSIX, never VS Code
+  assert.strictEqual(review.parseArgs(['HEAD', '--package-only']).packageOnly, true);
+  assert.strictEqual(review.parseArgs(['HEAD', '-PackageOnly']).packageOnly, true);
+  assert.strictEqual(review.parseArgs(['HEAD']).packageOnly, false);
+  for (const extra of ['--dev', '--check']) {
+    assert.throws(() => review.parseArgs(['HEAD', '--package-only', extra]), /cannot be combined/, extra);
+  }
+  const plan = dry('HEAD', '--package-only');
+  assert(/--package-only: no VS Code is fetched or launched/.test(plan) && /commit\s+:\s+[0-9a-f]{40}/.test(plan));
+  const p = cmds(plan);
+  const at = (re) => p.findIndex((x) => re.test(x));
+  const steps = [/^\(GIT_LFS_SKIP_SMUDGE=1\) git .* worktree add --detach "[^"]*vpe-review-[^"]*[\\/]src" [0-9a-f]{40}$/,
+    /^prepare deps in /, /npm run build$/, /npm run package -- --out ".*vpe-[0-9a-f]{7}\.vsix"$/,
+    /^inspect ".*\.vsix" {2}\(extension\/package\.json, extension\/dist\/extension\.js, extension\/media\/dist\/vpe-ui\.js; version \d+\.\d+\.\d+\)$/,
+    /worktree remove --force/, /^remove "/];
+  assert.deepStrictEqual(steps.map(at), steps.map((_, i) => i), `the review's build, in order:\n${p.join('\n')}`);
+  assert(!p.some((x) => /get_code|--install-extension|--user-data-dir|hardlink-or-copy|settings\.json/.test(x)),
+    'no VS Code, profile or media');
+  assert(!cmds(dry('HEAD', '--package-only', '--keep')).some((x) => /worktree remove|^remove /.test(x)), '--keep');
+  fs.writeFileSync(pkgFile, zipMany(good, false));
+  const vsixRun = node('--dry-run', '--package-only', pkgFile);
+  assert.notStrictEqual(vsixRun.status, 0);
+  assert(/not from a \.vsix/.test(vsixRun.stdout + vsixRun.stderr), 'a .vsix is refused');
 } finally { fs.rmSync(pkgDir, { recursive: true, force: true }); }
+
+// ---- one vsce package call: `npm run package` (package.json) in tools/, the workflows and npm scripts ----
+{
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const vscePackage = /vsce\b\S*?["']?\s*,?\s*["']?package\b/;
+  const owners = Object.entries(pkgJson.scripts).filter(([, v]) => vscePackage.test(v)).map(([k]) => k);
+  assert.deepStrictEqual(owners, ['package'], 'only the package script runs vsce package');
+  const pin = /@vscode\/vsce@(\d+\.\d+\.\d+) package --no-dependencies$/.exec(pkgJson.scripts.package);
+  assert(pin, `pinned and --no-dependencies: ${pkgJson.scripts.package}`);
+  const files = spawnSync('git', ['-C', root, 'ls-files', 'tools', '.github/workflows', '*.cmd', '*.sh', '*.ps1'],
+    { encoding: 'utf8' }).stdout.split(/\r?\n/).filter((f) => /\.(js|cjs|mjs|ts|ya?ml|sh|cmd|ps1)$/.test(f));
+  assert(files.some((f) => /workflows[\\/]ci\.yml$/.test(f)) && files.some((f) => /review[\\/]launch\.js$/.test(f)));
+  const stray = [];
+  for (const f of files) {
+    const text = fs.readFileSync(path.join(root, f), 'utf8');
+    text.split(/\r?\n/).forEach((l, i) => {
+      if (!/^\s*(#|\/\/|\*|\/\*)/.test(l) && vscePackage.test(l)) stray.push(`${f}:${i + 1}: ${l.trim()}`);
+    });
+    const versions = [...text.matchAll(/VSCE_VERSION:\s*['"]?([\d.]+)/g)].map((m) => m[1]);
+    for (const v of versions) assert.strictEqual(v, pin[1], `${f}: VSCE_VERSION matches the package script's pin`);
+  }
+  assert.deepStrictEqual(stray, [], 'package with `npm run package`, never vsce directly');
+  for (const wf of ['ci.yml', 'publish.yml']) {
+    const text = fs.readFileSync(path.join(root, '.github', 'workflows', wf), 'utf8');
+    assert(/^\s*(run: )?npm run package -- .*--out /m.test(text), `${wf} packages with npm run package`);
+  }
+  assert(/npm run package -- \$FLAGS --out "\$VSIX"/.test(
+    fs.readFileSync(path.join(root, '.github', 'workflows', 'publish.yml'), 'utf8')), 'publish keeps --pre-release');
+  assert(/run: node tools\/review\.js HEAD --package-only$/m.test(
+    fs.readFileSync(path.join(root, '.github', 'workflows', 'ci.yml'), 'utf8')), 'CI runs the review package path');
+}
 
 // ---- the old PowerShell entry point still works (Windows) ----
 if (process.platform === 'win32') {
@@ -607,7 +687,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
     assert(vsixPlan.some((x) => /npm run build/.test(x)), 'VSIX on a temp worktree plans npm run build');
     // The temp worktree's node_modules is a junction to a donor checkout; with root "workspaces" npm then sees
     // the linked tree as broken (ELSPROBLEMS), so vsce must not walk npm dependencies at all.
-    assert(vsixPlan.some((x) => /vsce package --no-dependencies /.test(x)), 'vsce skips the npm dependency walk');
+    assert(vsixPlan.some((x) => /npm run package -- --out /.test(x)), 'packages with npm run package');
+    assert(/ package --no-dependencies$/.test(require('../../package.json').scripts.package),
+      'vsce skips the npm dependency walk');
 
     assert.strictEqual(typeof review.ensureWorktreeDeps, 'function', 'exports ensureWorktreeDeps');
     assert.strictEqual(typeof review.unlinkLinkedDirs, 'function', 'exports unlinkLinkedDirs');
