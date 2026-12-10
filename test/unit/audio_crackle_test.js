@@ -50,14 +50,30 @@ const MODEL_AHEAD_MS = ((Math.ceil((0.01 * SR) / Q) * Q) / SR) * 1000;
 /** A follower's sound may lag its picture this much (EBU R37). */
 const MAX_LAG_MS = 60;
 
-/** The most the sound heard in [fromMs, toMs) of page time lags its clock (ms), sampled every 10 ms. */
-function maxLagMs(model, fromMs, toMs) {
-  let most = -Infinity;
+/**
+ * How late the sound heard in [fromMs, toMs) of page time is on its clock (ms, early below 0), sampled every 10 ms; the
+ * clock is at media time `clockAtS` at page time 0.
+ */
+function lagsMs(model, fromMs, toMs, clockAtS = 0) {
+  const out = [];
   for (let ms = fromMs; ms < toMs; ms += 10) {
     const n = Math.round((ms / 1000) * SR);
-    if (model.out1[n] > 1e-9) most = Math.max(most, ((n - model.dom[n]) / SR) * 1000 - MODEL_AHEAD_MS);
+    if (model.out1[n] > 1e-9) out.push(((n + clockAtS * SR - model.dom[n]) / SR) * 1000 - MODEL_AHEAD_MS);
   }
-  return +most.toFixed(1);
+  return out;
+}
+
+/** The most the sound heard in [fromMs, toMs) of page time lags its clock (ms), sampled every 10 ms. */
+const maxLagMs = (model, fromMs, toMs) => +Math.max(-Infinity, ...lagsMs(model, fromMs, toMs)).toFixed(1);
+
+/** Sound heard per second of the run (ms/s). */
+const heardMsPerS = (a, ms) => Math.round(((a.heard / SR) * 1000) / (ms / 1000));
+
+/** How long the run ends in silence (ms): sound that never comes back is no gap in analyse(). */
+function silentAtEndMs(model, endMs) {
+  let n = Math.min(model.rendered, Math.round((endMs / 1000) * SR)) - 1;
+  while (n >= 0 && !(model.out1[n] > 1e-9)) n--;
+  return +(endMs - ((n + 1) / SR) * 1000).toFixed(1);
 }
 
 /** Cut waveform: a jump in the decoded samples heard at more than a fade's gain. */
@@ -151,15 +167,19 @@ for (const sink of ['worklet', 'buffer-source']) {
     assert.ok(silences(a).length >= 1, `the sound never ran dry: ${brief(a)}`);
   });
 
-  test(`Compare follower decoded only 60 ms ahead: its sound starts and plays back to back (${sink})`, async () => {
-    // Its clock never waits for its sound, so the lead never reaches the watermark: a steady lead must do.
-    const { a } = await run({ ms: 3000, supply: (ms) => bursts(ms, 0.06, 1, 10) }, {
+  test(`Compare follower decoded only 60 ms ahead: its sound starts and plays back to back, barely late (${sink})`, async () => {
+    // Its clock never waits for its sound, so the lead never reaches the watermark: a steady lead must do. Its lowest
+    // lead (60 ms less a 21 ms decoded frame) leaves it under STEADY_S (40 ms) short: late by that, never MAX_LAG_MS.
+    const MOST_LATE_MS = 20;
+    const { a, model } = await run({ ms: 3000, supply: (ms) => bursts(ms, 0.06, 1, 10) }, {
       sink,
       beforePlay: (p) => P.setFollowerMode.call(p, () => ctx.perfNow / 1000),
     });
     assert.ok(a.firstSoundMs !== null && a.firstSoundMs <= 500, `the sound did not start: ${brief(a)}`);
     assertClean(a, { minRunMs: 0, dips: sink === 'worklet' });
     assert.equal(silences(a).length, 0, brief(a));
+    const lag = maxLagMs(model, a.firstSoundMs, 3000);
+    assert.ok(lag <= MOST_LATE_MS, `the sound lags its picture ${lag} ms: ${brief(a)}`);
   });
 
   // A decoder only just keeping up: under 15 ms ahead at a tick the sound runs dry, so on its clock it would chatter.
@@ -195,14 +215,146 @@ for (const sink of ['worklet', 'buffer-source']) {
   });
 
   test(`Compare follower that came back late goes back on its clock once its decoder is well ahead (${sink})`, async () => {
+    // Its decoder passes the clock at 3.3 s (1.5 + 1.2 (t - 1.8) = t), is 80 ms ahead from 3.7 s and has stayed so for
+    // 0.3 s at 4.0 s: late until then, on its clock (within the 1 ms sampling) from LATE_UNTIL_MS + a fade on.
+    const LATE_UNTIL_MS = 3900;
+    const ON_CLOCK_FROM_MS = 4500;
+    const ON_CLOCK_MS = 1;
+    /** Less than this late is no lag: the scenario would test nothing. */
+    const LATE_MS = 5;
     const supply = (ms) => (ms < 1000 ? bursts(ms, 0.5, 1, 20) : ms < 1800 ? 1.5 : 1.5 + bursts(ms - 1800, 0, 1.2, 20));
     const { a, model } = await run({ ms: 5000, supply }, { sink, ...follower });
     assertClean(a, { minRunMs: RESUME_RUN_MS });
     const back = silences(a)[0];
-    const late = maxLagMs(model, back.atMs + back.ms, 3900);
-    assert.ok(late > 5 && late <= MAX_LAG_MS, `it came back ${late} ms late: the scenario tests nothing, or too late: ${brief(a)}`);
-    const end = maxLagMs(model, 4500, 5000);
-    assert.ok(Math.abs(end) <= 1, `still ${end} ms behind its clock: ${brief(a)}`);
+    assert.ok(back, `the sound never ran dry: the scenario tests nothing: ${brief(a)}`);
+    const late = maxLagMs(model, back.atMs + back.ms, LATE_UNTIL_MS);
+    assert.ok(late > LATE_MS && late <= MAX_LAG_MS, `it came back ${late} ms late: the scenario tests nothing, or too late: ${brief(a)}`);
+    const end = maxLagMs(model, ON_CLOCK_FROM_MS, 5000);
+    assert.ok(Math.abs(end) <= ON_CLOCK_MS, `still ${end} ms behind its clock: ${brief(a)}`);
+  });
+
+  // A decoder at exactly 1x whose bursts dip behind the clock (Remote-SSH, a real-time Live transcode): playing without
+  // a break would need more than MAX_LAG_MS, so it plays that late and comes back at once from each dip.
+  // main: 752, 659 and 514 ms/s heard with 5-10 breaks a second; never heard again before this fix.
+  for (const { blockMs, leadS, minHeard, mostBreaks } of [
+    { blockMs: 200, leadS: 0.17, minHeard: 900, mostBreaks: 6 },
+    { blockMs: 200, leadS: 0.15, minHeard: 850, mostBreaks: Infinity },
+    { blockMs: 100, leadS: 0.07, minHeard: 900, mostBreaks: 6 },
+  ]) {
+    const MS = 6000;
+    const behindMs = Math.round((blockMs / 1000 - leadS) * 1000);
+    test(`Compare follower at 1x in ${blockMs} ms blocks from ${leadS * 1000} ms ahead to ${behindMs} ms behind: ${minHeard} ms/s heard or more, back within 1 s of each break (${sink})`, async () => {
+      const { a, model } = await run({ ms: MS, supply: (ms) => bursts(ms, leadS, 1, blockMs) }, { sink, ...follower });
+      assert.ok(a.firstSoundMs !== null && a.firstSoundMs <= 1000, `the sound did not start: ${brief(a)}`);
+      const long = silences(a).filter((g) => g.ms >= 1000);
+      assert.deepEqual(long, [], `the sound stayed away 1 s or more: ${brief(a)}`);
+      const end = silentAtEndMs(model, MS);
+      assert.ok(end < 1000, `silent for the last ${end} ms: ${brief(a)}`);
+      const heard = heardMsPerS(a, MS);
+      assert.ok(heard >= minHeard, `${heard} ms/s heard: ${brief(a)}`);
+      assert.ok(silences(a).length <= mostBreaks, `${silences(a).length} breaks in ${MS} ms: ${brief(a)}`);
+      assert.deepEqual(a.hardEdges, [], `a click: ${brief(a)}`);
+      assert.equal(a.repeatedMs, 0, `sound heard twice: ${brief(a)}`);
+      assert.deepEqual(loudSkips(a), [], `a cut waveform: ${brief(a)}`);
+      const lag = maxLagMs(model, a.firstSoundMs, MS);
+      assert.ok(lag <= MAX_LAG_MS, `the sound lags its picture ${lag} ms: ${brief(a)}`);
+    });
+  }
+
+  test(`Compare follower that ran dry and gets single frames back first: no frame plays alone (${sink})`, async () => {
+    // Dry at 1.493 s (70 decoded frames of 1024 samples); one more frame at 1.517 s, a second one at 1.56 s (still under
+    // STEADY_S queued past what was heard), then the rest from 1.8 s on, 50 ms ahead.
+    const FRAME_S = 1024 / SR;
+    const supply = (ms) =>
+      ms < 1517
+        ? Math.min(70 * FRAME_S, bursts(ms, 0.5, 1, 20))
+        : ms < 1560
+          ? 71 * FRAME_S
+          : ms < 1800
+            ? 72 * FRAME_S
+            : bursts(ms, 0.05, 1, 50);
+    const { a } = await run({ ms: 3000, supply }, { sink, ...follower });
+    assertClean(a, { minRunMs: RESUME_RUN_MS });
+    const [dry, ...more] = silences(a);
+    assert.ok(dry && dry.ms < 1000, `the sound did not come back within 1 s: ${brief(a)}`);
+    assert.deepEqual(more, [], `breaks after it came back: ${brief(a)}`);
+  });
+
+  test(`Compare follower that came back late and stays 80-100 ms ahead goes back on its clock once, for good (${sink})`, async () => {
+    // 84-105 ms ahead (a decoded frame is 21 ms): over SHED_S (80 ms), mostly under the 100 ms start watermark. Back on
+    // its clock by its leads, not only when the watermark happens to be queued.
+    const ON_CLOCK_FROM_MS = 2800;
+    const supply = (ms) => (ms < 1500 ? Math.min(1.5, bursts(ms, 0.5, 1, 20)) : ms < 1700 ? 1.5 : bursts(ms, 0.105, 1, 10));
+    const { a, model } = await run({ ms: 4000, supply }, { sink, ...follower });
+    const late = maxLagMs(model, 1800, 2000);
+    assert.ok(late > MAX_LAG_MS - 5, `${late} ms late after it came back: the scenario tests nothing: ${brief(a)}`);
+    const end = lagsMs(model, ON_CLOCK_FROM_MS, 4000).map((l) => +l.toFixed(1));
+    assert.deepEqual(end.filter((l) => Math.abs(l) > 1), [], `off its clock at the end (ms): ${brief(a)}`);
+    assert.ok(silences(a).length <= 2, `breaks after it went back on its clock: ${brief(a)}`);
+  });
+
+  // A decoder 0-50 ms ahead in 50 ms bursts: the follower's sound plays late (lowest lead 0, so STEADY_S late).
+  const lateFollower = { ms: 3000, supply: (ms) => bursts(ms, 0.05, 1, 50) };
+  /** Less than this late is no lag: the scenario would test nothing. */
+  const LATE_MS = 5;
+
+  test(`Compare follower seeking while its sound plays late: the sound after the seek starts at the target, on its clock (${sink})`, async () => {
+    const TARGET = 10;
+    const SEEK_MS = 1500;
+    let clockAtS = 0;
+    let seekedAt = null;
+    const supply = (ms) => (seekedAt === null ? lateFollower.supply(ms) : TARGET + bursts(ms - seekedAt, 0.5, 1, 20));
+    const { a, model } = await run({ ms: lateFollower.ms, supply }, {
+      sink,
+      beforePlay: (p) => P.setFollowerMode.call(p, () => clockAtS + ctx.perfNow / 1000),
+      onTick: (p, ms, ctl) => {
+        if (seekedAt !== null || ms < SEEK_MS) return;
+        seekedAt = ms;
+        clockAtS = TARGET - ms / 1000;
+        ctl.seekTo(TARGET);
+      },
+    });
+    const late = maxLagMs(model, SEEK_MS - 500, SEEK_MS);
+    assert.ok(late > LATE_MS, `${late} ms late before the seek: the scenario tests nothing: ${brief(a)}`);
+    const jump = a.skips.find((s) => s.aheadMs > 1000);
+    assert.ok(jump, `no sound after the seek: ${brief(a)}`);
+    // Its clock never waits: the sound after the seek starts where the clock is then, neither late nor early.
+    const off = lagsMs(model, jump.atMs, lateFollower.ms, clockAtS).map((l) => +l.toFixed(1));
+    assert.deepEqual(off.filter((l) => Math.abs(l) > 1), [], `the sound after the seek is off its clock (ms): ${brief(a)}`);
+  });
+
+  test(`Compare follower re-anchored while its sound plays late: the late voices go on, nothing overlaps or breaks (${sink})`, async () => {
+    const ANCHOR_MS = 1500;
+    let anchored = false;
+    const { a, model } = await run(lateFollower, {
+      sink,
+      ...follower,
+      // What MediaClock.syncMaster does when the sound's clock comes or goes: a new anchor that keeps the voices.
+      onTick: (p, ms) => {
+        if (anchored || ms < ANCHOR_MS) return;
+        anchored = true;
+        p.mediaClock.anchor(p.mediaClock.mediaNow(), 'source');
+      },
+    });
+    const late = maxLagMs(model, ANCHOR_MS - 500, ANCHOR_MS);
+    assert.ok(late > LATE_MS, `${late} ms late before the anchor: the scenario tests nothing: ${brief(a)}`);
+    assert.equal(a.overlapMs, 0, `two voices overlap: ${brief(a)}`);
+    assert.equal(a.repeatedMs, 0, `sound heard twice: ${brief(a)}`);
+    assert.deepEqual(loudSkips(a), [], `a cut waveform: ${brief(a)}`);
+    assert.deepEqual(silences(a), [], `a break: ${brief(a)}`);
+    const lag = maxLagMs(model, a.firstSoundMs, lateFollower.ms);
+    assert.ok(lag <= MAX_LAG_MS, `the sound lags its picture ${lag} ms: ${brief(a)}`);
+  });
+
+  test(`Compare follower playing late to the end of its clip: its last sample is heard, without a click (${sink})`, async () => {
+    // 96 frames of 1024 samples: the last frame arrives with a burst, not in the tick the clip ends.
+    const DURATION = (96 * 1024) / SR;
+    const { a, model } = await run({ ...lateFollower, duration: DURATION }, { sink, ...follower });
+    const late = maxLagMs(model, 1000, 2000);
+    assert.ok(late > LATE_MS, `${late} ms late: the scenario tests nothing: ${brief(a)}`);
+    const cutMs = +(((Math.round(DURATION * SR) - 1 - a.lastIndex) / SR) * 1000).toFixed(1);
+    assert.equal(cutMs, 0, `the last ${cutMs} ms were not heard: ${brief(a)}`);
+    assert.deepEqual(a.hardEdges, [], `a click: ${brief(a)}`);
   });
 }
 
