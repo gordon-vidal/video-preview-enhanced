@@ -239,7 +239,6 @@ function listAll(dir) {
       machineId: machineId(nodeMachineIdSources()),
     });
     const { hostKey, managedKey: { key: managed }, label: name } = sshHost;
-    const storage2 = path.join(os.tmpdir(), 'vpe_host_test_storage', 'ffmpeg-builds');
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
     // "Set up ffmpeg" opens the setup list for the host; its download lands in the remote's extension folder, under its key.
@@ -260,6 +259,7 @@ function listAll(dir) {
     assert.strictEqual(list.items[3].description, 'sudo apt install ffmpeg   # or: sudo dnf install ffmpeg / sudo pacman -S ffmpeg', 'an emulated host: the common ones');
     assert.match(list.o.title, new RegExp(`^Video Preview: optional ffmpeg · ${esc(name)} · linux arm64 · `));
     const rec = x.h.context.globalState.get(managed);
+    const storage2 = path.join(x.h.context.globalStorageUri.fsPath, 'ffmpeg-builds');
     assert.ok(rec.ffmpeg.startsWith(storage2) && /linuxarm64/.test(rec.ffmpeg), rec.ffmpeg);
     assert.strictEqual(fs.readFileSync(rec.ffmpeg, 'utf8'), 'ffmpeg linuxarm64');
     assert.strictEqual(x.h.context.globalState.get(MANAGED_KEY), undefined, 'the local build record is untouched');
