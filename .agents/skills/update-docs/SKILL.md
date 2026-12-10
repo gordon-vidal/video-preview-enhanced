@@ -36,7 +36,8 @@ Never hand-maintain lists of files, counts or ADRs in docs: link the folder or t
    headline feature or claim changes. Link to docs, never copy them into README.
 2. `CHANGELOG.md`: one user-facing line under **Unreleased**.
 3. Every number you write must come from a run you can cite (date, machine); otherwise leave it out.
-4. Check relative links resolve (CI runs a markdown link check).
+4. Check relative links resolve and every backticked repo path, `npm run` script and `node` command you name exists
+   (`npm run verify:fast -- --only check-links,check-doc-refs`).
 5. No personal data: no home paths, e-mails or private names (the public maintainer handle is fine).
 6. UI text and setting descriptions: short and plain.
 

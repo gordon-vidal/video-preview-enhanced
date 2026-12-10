@@ -51,7 +51,7 @@ Every other stylesheet and script (`player.css`, `compare.css`, `folder-rail.css
 `media/` or `src/` that mentions `--vscode-`, and on a `var(--vpe-…)` that nothing defines.
 
 Another shell (web, touch) supplies its own tokens file instead: it defines the same `--vpe-*` names on `:root` and is
-loaded first in the page's stylesheet list (`UNIFIED_CSS` in `src/unified-html.js`). A new colour need is a new
+loaded first in the page's stylesheet list (`UNIFIED_CSS` in `src/ts/unified-html.ts`). A new colour need is a new
 role-named token there, not a `--vscode-*` reference elsewhere. The mock-up harness loads the real file and stands in
 for VS Code by defining the `--vscode-*` variables itself.
 
