@@ -77,14 +77,24 @@ Push the tag only when you want it on GitHub (a draft release can also create it
    VSIX once; **ci-gate** ([tools/ci-gate.js](../tools/ci-gate.js)) waits for the CI workflow
    (`ci.yml`, which starts on the same push) on exactly this commit and passes only when a run of it on
    `main` concluded success: CI failed, cancelled, never started (5 minutes' grace) or still running after
-   50 minutes fails the gate, and nothing is published; **marketplace** publishes that VSIX
+   75 minutes fails the gate, and nothing is published; **marketplace** publishes that VSIX
    (`vsce publish --oidc --packagePath`); **open-vsx** publishes it too if `OVSX_PAT` is set; **github-release** then creates the tag `v<version>` on the
    merged commit and the release `v<version>` with the CHANGELOG section as notes and the VSIX attached
-   (an existing draft release for the tag is updated and published instead). If **ci-gate** fails, fix
-   or re-run CI on that commit (Actions > CI > Re-run failed jobs) until it is green, then re-run the
-   failed jobs of the Publish run; the gate picks up the new result. If the Marketplace
+   (an existing draft release for the tag is updated and published instead). If the Marketplace
    publish fails, no tag or release is created; fix the cause and re-run the failed jobs, or run the
    workflow by hand. Runs are serialised (`concurrency: publish`) and only run from `main`.
+
+   If **ci-gate** fails, nothing was published; its `::error::` line names the CI run it saw. CI on `main`
+   has one concurrency group per commit, so a later merge no longer cancels the bump's CI run. Then:
+   - **CI failed or was cancelled** (a flaky test, a lost runner, a manual cancel): open that CI run
+     (Actions > CI, the run for the bump commit) and re-run its jobs until it is green. Re-run that run;
+     **Run workflow** on `main` would test the current head, not the bump commit. Then re-run the failed
+     jobs of the Publish run; the gate reads the new attempt.
+   - **CI still running at the deadline** (a long queue): re-run the failed jobs of the Publish run; the
+     gate waits another 75 minutes.
+   - **CI fails for a real bug:** fix it in a new pull request. Its merge leaves `package.json` unchanged,
+     so Publish does not start by itself: run it by hand on `main` (manual fallback below). It gates on
+     the new head commit and publishes the same version, whose tag does not exist yet.
 4. Install from the Marketplace in a clean profile and check the page: icon, banner, images, links.
    Verification of a new publisher by Microsoft can take a day.
 

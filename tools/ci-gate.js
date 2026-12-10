@@ -5,7 +5,7 @@
 // or skipped run, unreadable runs, or a run still going at the deadline all fail, so nothing is published from a
 // commit CI did not pass. docs/RELEASING.md has the recovery steps.
 // Usage: node tools/ci-gate.js --sha <commit> [--repo owner/name] [--workflow ci.yml] [--branch main]
-//          [--timeout-min 50] [--missing-min 5] [--poll-s 30]
+//          [--timeout-min 75] [--missing-min 5] [--poll-s 30]
 //   --repo defaults to $GITHUB_REPOSITORY; runs are read with `gh api` (GH_TOKEN with actions: read)
 // Exit: 0 CI passed on the commit, 1 it did not (failed, missing, unreadable or timed out), 2 usage.
 
@@ -80,7 +80,7 @@ async function waitForCi(o) {
 
 /** @param {string[]} argv @param {NodeJS.ProcessEnv} env */
 function parseArgs(argv, env = process.env) {
-  const o = { sha: '', repo: env.GITHUB_REPOSITORY || '', workflow: 'ci.yml', branch: 'main', timeoutMin: '50', missingMin: '5', pollS: '30' };
+  const o = { sha: '', repo: env.GITHUB_REPOSITORY || '', workflow: 'ci.yml', branch: 'main', timeoutMin: '75', missingMin: '5', pollS: '30' };
   const keys = { '--sha': 'sha', '--repo': 'repo', '--workflow': 'workflow', '--branch': 'branch', '--timeout-min': 'timeoutMin', '--missing-min': 'missingMin', '--poll-s': 'pollS' };
   for (let i = 0; i < argv.length; i++) {
     const key = keys[argv[i]];
@@ -100,10 +100,20 @@ function parseArgs(argv, env = process.env) {
   };
 }
 
-/** @param {string} repo @param {Target} t @returns {Promise<WorkflowRun[]>} */
-async function ghRuns(repo, t) {
-  const r = spawnSync('gh', ['api', '-X', 'GET', `repos/${repo}/actions/workflows/${t.workflow}/runs`, '-f', `head_sha=${t.sha}`, '-f', `branch=${t.branch}`, '-f', 'per_page=100'],
-    { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+/**
+ * @typedef {(args: string[]) => { status: number | null, stdout: string, stderr: string, error?: Error }} Gh
+ * @typedef {{ argv: string[], env: NodeJS.ProcessEnv, gh: Gh, sleep: (ms: number) => Promise<void>, now: () => number,
+ *   out: (line: string) => void, err: (line: string) => void }} MainDeps
+ */
+
+/** @type {Gh} */
+function runGh(args) {
+  return spawnSync('gh', args, { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+}
+
+/** @param {Gh} gh @param {string} repo @param {Target} t @returns {Promise<WorkflowRun[]>} */
+async function ghRuns(gh, repo, t) {
+  const r = gh(['api', '-X', 'GET', `repos/${repo}/actions/workflows/${t.workflow}/runs`, '-f', `head_sha=${t.sha}`, '-f', `branch=${t.branch}`, '-f', 'per_page=100']);
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`gh api exited ${r.status}: ${(r.stderr || r.stdout).trim()}`);
   const body = JSON.parse(r.stdout);
@@ -111,23 +121,24 @@ async function ghRuns(repo, t) {
   return body.workflow_runs;
 }
 
-async function main() {
+/** @param {Partial<MainDeps>} [deps] @returns {Promise<number>} the exit code; non-zero fails the gate job */
+async function main(deps = {}) {
+  /** @type {MainDeps} */
+  const d = {
+    argv: process.argv.slice(2), env: process.env, gh: runGh,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => Date.now(),
+    out: (line) => console.log(line), err: (line) => console.error(line), ...deps,
+  };
   let o;
-  try { o = parseArgs(process.argv.slice(2)); } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+  try { o = parseArgs(d.argv, d.env); } catch (err) {
+    d.err(err instanceof Error ? err.message : String(err));
     return 2;
   }
-  const result = await waitForCi({
-    ...o,
-    fetchRuns: () => ghRuns(o.repo, o),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now: () => Date.now(),
-    log: (line) => console.log(line),
-  });
-  console.log(result.pass ? `::notice::${result.detail}` : `::error::${result.detail}; nothing is published`);
+  const result = await waitForCi({ ...o, fetchRuns: () => ghRuns(d.gh, o.repo, o), sleep: d.sleep, now: d.now, log: d.out });
+  d.out(result.pass ? `::notice::${result.detail}` : `::error::${result.detail}; nothing is published`);
   return result.pass ? 0 : 1;
 }
 
 if (require.main === module) main().then((code) => { process.exitCode = code; });
 
-module.exports = { ciVerdict, waitForCi, parseArgs };
+module.exports = { ciVerdict, waitForCi, parseArgs, main };
