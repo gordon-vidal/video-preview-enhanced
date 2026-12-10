@@ -125,6 +125,23 @@ const renamedPort = shape({ ...patched('test/vitest/foo.test.ts', 'R', '-assert.
 assert.ok(renamedPort.gates.some((g) => g.rule === 'one-kind-of-change'), 'a port git reports as a rename is still a port');
 assert.equal(shape(f('test/host/foo_test.js', 'D'), f('src/ts/foo.ts')).tier, 'auto', 'deleting a test without a port is not a port');
 assert.equal(shape(vitestAdded, f('src/ts/foo.ts')).tier, 'auto', 'a new test with its feature is one kind of change');
+for (const to of ['src/ts/foo_test.js', 'test/host/foo_test.md', 'docs/foo_test.js']) {
+  const out = shape({ ...f(to, 'R'), from: 'test/host/foo_test.js' });
+  assert.equal(out.tier, 'humanGate', `renaming a test to ${to} loses its assertions`);
+  assert.match(weakened(out)[0].detail, /test file renamed out of the test paths/);
+}
+assert.equal(shape({ ...f('test/engine/seek2_test.js', 'R'), from: 'test/engine/seek_test.js' }).tier, 'auto', 'a rename within the test paths is fine');
+assert.equal(shape({ ...f('docs/a.md', 'R'), from: 'test/media/a.md' }).tier, 'auto', 'non-test files may move out of test/');
+const intoExisting = shape(legacyGone, patched('test/vitest/bar.test.ts', 'M', '+  expect(foo(1)).toBe(2);', '+  expect(foo([])).toEqual([]);'), f('src/ts/foo.ts'));
+assert.deepEqual(intoExisting.gates.map((g) => g.rule), ['one-kind-of-change'], 'a port pasted into an existing vitest file is still a port');
+assert.equal(shape(patched('test/vitest/bar.test.ts', 'M', '+  expect(x).toBe(1);'), f('src/ts/foo.ts')).tier, 'auto', 'growing a vitest file with its feature is one kind of change');
+for (const comment of ['+  // assert.equal(frame, 12);', '+  /* assert.equal(frame, 12); */', '+   * assert.equal(frame, 12);']) {
+  assert.equal(shape(patched('test/engine/a_test.js', 'M', '-  assert.equal(frame, 12);', comment)).tier, 'humanGate', `${comment} keeps no assertion`);
+}
+assert.equal(shape(patched('test/engine/a_test.js', 'M', '-  // assert.equal(frame, 12);')).tier, 'auto', 'deleting a commented-out assertion loses nothing');
+for (const line of ['-  P.expectFrame(12);', '-  clip.expectFrame(3, { tolerance: 0 });', '-  J.assertClose(a, b);']) {
+  assert.equal(shape(patched('test/engine/seek_test.js', 'M', line)).tier, 'humanGate', `${line} is an assertion`);
+}
 
 // CLI arguments and summary
 assert.deepEqual(gate.parseArgs(['--base', 'b', '--head', 'h'], { PR_LABELS: '["human-approved"]' }).labels, ['human-approved']);

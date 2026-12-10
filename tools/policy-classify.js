@@ -7,7 +7,9 @@
 const { spawnSync } = require('child_process');
 
 const MIN_REASON = 10;
-const ASSERTION = /\b(assert(?:\.\w+)?|expect(?:\.\w+)?|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
+const ASSERTION = /\b(assert\w*(?:\.\w+)?|expect\w*(?:\.\w+)?|strictEqual|deepStrictEqual|deepEqual|ok)\s*\(/;
+const COMMENTED = /^(?:\/\/|\/\*|\*)/;
+const TEST_FILE = /\.[jt]s$/;
 const SKIP_OR_ONLY = /\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(|\b(?:test|it|describe)\.(?:skip|only)\b/;
 const TEST_WEAKENED = 'test assertion removed or skipped';
 const DEFAULT_MAX_CHANGED_LINES = 1000;
@@ -158,7 +160,7 @@ function measureSize(diffStat, policy, mechanical = []) {
 /** @param {string|undefined} patch @returns {{removed: number, added: number, skips: number}} */
 function assertionCounts(patch) {
   const lines = changedLines(patch);
-  const count = (sign, re) => lines.filter((l) => l[0] === sign && re.test(l)).length;
+  const count = (sign, re) => lines.filter((l) => l[0] === sign && !COMMENTED.test(l.slice(1).trim()) && re.test(l)).length;
   return { removed: count('-', ASSERTION), added: count('+', ASSERTION), skips: count('+', SKIP_OR_ONLY) };
 }
 
@@ -185,9 +187,13 @@ function diffShapeGates(files, policy) {
     if (paths.some((q) => matchesAny(q, ds.productionPaths))) production.push(p);
     const legacyGone = f.status === 'D' && matchesAny(p, port.from);
     if (legacyGone || (from && matchesAny(from, port.from))) deleted.push(from || p);
-    if ((f.status === 'A' || from) && matchesAny(p, port.to)) ported.push(p);
-    if (!paths.some((q) => matchesAny(q, ds.testPaths))) continue;
     const c = assertionCounts(f.patch);
+    if (matchesAny(p, port.to) && (f.status === 'A' || from || c.added > c.removed)) ported.push(p);
+    if (from && TEST_FILE.test(from) && matchesAny(from, ds.testPaths) && !(TEST_FILE.test(p) && matchesAny(p, ds.testPaths))) {
+      gates.push({ rule: 'test-weakening', path: from, detail: `${TEST_WEAKENED}: test file renamed out of the test paths (to ${p})` });
+      continue;
+    }
+    if (!paths.some((q) => matchesAny(q, ds.testPaths))) continue;
     if (c.skips) gates.push({ rule: 'test-weakening', path: p, detail: `${TEST_WEAKENED}: ${c.skips} skip/only added` });
     if (legacyGone) { lost += c.removed; continue; }
     if (matchesAny(p, port.to)) readded += Math.max(0, c.added - c.removed);
@@ -256,9 +262,7 @@ function classifyDiff(files, diffStat, policy, o = {}) {
       if (f.status === 'D') tamper.push({ path: p, detail: 'protected test file deleted' });
       else if (f.status === 'R' && !f.from) tamper.push({ path: p, detail: 'protected test file renamed (source unknown)' });
       else {
-        const lines = changedLines(f.patch);
-        const removed = lines.filter((l) => l[0] === '-' && ASSERTION.test(l)).length;
-        const added = lines.filter((l) => l[0] === '+' && ASSERTION.test(l)).length;
+        const { removed, added } = assertionCounts(f.patch);
         if (removed > added) tamper.push({ path: p, detail: `${removed - added} net assertion(s) removed` });
       }
     }
