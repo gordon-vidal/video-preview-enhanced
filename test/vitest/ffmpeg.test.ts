@@ -412,6 +412,7 @@ describe('parseProbe', () => {
     };
     const r = parseProbe(j, false);
     expect(r.duration).toBe(10.5);
+    expect(r.bitRate).toBe(6000000);
     expect(r.video).toMatchObject({
       index: 1,
       codec: 'h264',
@@ -447,6 +448,7 @@ describe('parseProbe', () => {
     expect(parseProbe({ streams: [video({ avg_frame_rate: '2000/1', r_frame_rate: '' })] }, false).video?.fps).toBe(30);
     expect(parseProbe({}, false)).toEqual({
       duration: 0,
+      bitRate: 0,
       video: null,
       audio: null,
       counts: { audio: 0, sub: 0 },

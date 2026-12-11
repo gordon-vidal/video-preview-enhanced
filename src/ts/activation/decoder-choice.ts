@@ -157,6 +157,7 @@ export class DecoderChoice {
         compare: !!o.compare,
         maxBitrateMbps: c.transcodeMaxBitrate,
         viewHeight,
+        sourceKbps: transcodePolicy.fileKbpsOf(pr, stat.size),
         toneMap: transcodeArgs.toneMapSupport(t.gpuFilters),
       });
       if (decision.action !== 'stream') log(`${name}: live transcode skipped: ${decision.reason}`);

@@ -5,6 +5,9 @@
 // built-in (off); "Use full resolution" (pixel tools) switches the clip to the built-in decoder. Skipped without ffmpeg.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const ff = require('../../src/ffmpeg');
 const { load } = require('./mock_vscode');
@@ -65,6 +68,30 @@ ${log}`);
   }
   delete settings['videoPreviewEnhanced.transcode'];
   delete settings['videoPreviewEnhanced.remoteStream'];
+
+  // Over SSH an 8-bit H.264 file plays directly unless it crosses the bit rate cap; its direct reads carry its sound
+  // too, so 0.3 Mb/s of video with 1.5 Mb/s of PCM goes Live under a 1 Mb/s cap.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-native-choice-'));
+  const pcm = path.join(dir, 'h264_pcm.mov');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=2',
+    '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=2', '-ac', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-b:v', '300k',
+    '-c:a', 'pcm_s16le', '-y', pcm], { timeout: 30000 });
+  settings['videoPreviewEnhanced.transcodeMaxBitrate'] = 1;
+  {
+    const h2 = load({ settings });
+    h2.vscode.window.withProgress = async () => null;
+    h2.vscode.env.remoteName = 'ssh-remote';
+    await h2.context.globalState.update('videoPreviewEnhanced.probe', record);
+    const s2 = h2.open(pcm);
+    await s2.send({ type: 'ready' });
+    await s2.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
+    const log = logOf(h2);
+    assert.match(log, /decoder: remote stream/, `the whole file's rate crosses the 1 Mb/s cap
+${log}`);
+    s2.panel.dispose(); h2.dispose();
+  }
+  delete settings['videoPreviewEnhanced.transcodeMaxBitrate'];
+  fs.rmSync(dir, { recursive: true, force: true });
   await wait(10);
   finish('native choice: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

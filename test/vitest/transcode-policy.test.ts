@@ -12,6 +12,7 @@ import {
   effectiveMaxKbps,
   evaluateLocalStall,
   exceedsRawTransfer,
+  fileKbpsOf,
   isDvProfile5,
   isHdr,
   remoteQualifies,
@@ -147,6 +148,37 @@ describe('remoteQualifies', () => {
     expect(remoteQualifies(h264({ bitRate: 7e6 }), { viewHeight: 720 })).toBe(true);
     expect(remoteQualifies(h264({ bitRate: 5e6 }), { viewHeight: 720 })).toBe(false);
     expect(remoteQualifies({ codec: 'vp8', width: 1920, height: 1080, bitRate: 50e6 })).toBe(false);
+  });
+
+  it('rates an H.264 file by everything its direct reads carry: 11.5 Mb/s of video with 1.5 Mb/s of PCM is 13', () => {
+    expect(remoteQualifies(h264({ bitRate: 11.5e6 }))).toBe(false);
+    expect(remoteQualifies(h264({ bitRate: 11.5e6 }), { sourceKbps: 13036 })).toBe(true);
+    expect(remoteQualifies(h264({ bitRate: 4.8e6 }), { maxBitrateMbps: 5, sourceKbps: 6336 })).toBe(true);
+    expect(remoteQualifies(h264({ bitRate: 5.5e6 }), { viewHeight: 720, sourceKbps: 6100 })).toBe(true);
+    expect(remoteQualifies(h264({ bitRate: 4.8e6 }), { maxBitrateMbps: 5, sourceKbps: 4928 })).toBe(false);
+    expect(remoteQualifies({ codec: 'vp8', width: 1920, height: 1080 }, { sourceKbps: 50000 })).toBe(false);
+  });
+
+  it('passes the file rate through the open decision in a remote window', () => {
+    const at = (sourceKbps: number) =>
+      shouldTranscodeOnOpen({ mode: 'auto', remote: 'ssh-remote', video: h264({ bitRate: 11.5e6 }), sourceKbps })
+        .action;
+    expect([at(0), at(13036)]).toEqual(['skip', 'stream']);
+  });
+});
+
+describe('fileKbpsOf', () => {
+  it("takes the container's rate first, sound and every other stream included", () => {
+    expect(fileKbpsOf({ bitRate: 13036000, duration: 10, video: h264({ bitRate: 11.5e6 }) }, 1)).toBe(13036);
+  });
+
+  it('takes the size over the length when the container names no rate', () => {
+    expect(fileKbpsOf({ bitRate: 0, duration: 8, video: h264({ bitRate: 0 }) }, 1_000_000)).toBe(1000);
+  });
+
+  it("falls back to the video stream's rate, and 0 when nothing names one", () => {
+    expect(fileKbpsOf({ bitRate: 0, duration: 0, video: h264({ bitRate: 4e6 }) }, 1_000_000)).toBe(4000);
+    expect(fileKbpsOf(null, 0)).toBe(0);
   });
 });
 

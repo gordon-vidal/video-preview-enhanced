@@ -86,6 +86,7 @@ export interface ProbedAudio {
 
 export interface ProbeResult {
   readonly duration: number;
+  readonly bitRate: number;
   readonly video: ProbedVideo | null;
   readonly audio: ProbedAudio | null;
   readonly counts: { readonly audio: number; readonly sub: number };
@@ -155,6 +156,7 @@ export function parseProbe(j: RawProbe, url: boolean, want = ''): ProbeResult {
   const bitRate = v ? num(v.bit_rate) || Math.max(0, num(format?.bit_rate) - others) : 0;
   return {
     duration,
+    bitRate: num(format?.bit_rate),
     video: v
       ? {
           index: v.index,
