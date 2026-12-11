@@ -70,7 +70,7 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
   rs.adapt(bad(1500));
   assert.strictEqual(rs.tier, last, 'skips tiers that cannot fit with the PCM');
   assert.strictEqual(rs.restarts, 1);
-  assert.strictEqual(rs.h, 360);
+  assert.strictEqual(rs.h, 180);
   for (let i = 0; i < 10; i++) rs.adapt(bad(1500));
   assert.strictEqual(rs.tier, last);
   assert.strictEqual(rs.restarts, 1, 'no restarts at the floor');
@@ -174,7 +174,8 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
 { // Opus makes 360p with sound fit below 0.6 Mb/s; s16 would require nearly 2 Mb/s.
   const { rs, posts } = stream({ audioEncoder: 'libopus' });
   rs.adapt(bad(650)); rs.adapt(bad(650));
-  assert.strictEqual(rs.tier, last);
+  assert.strictEqual(rs.h, 360);
+  assert.strictEqual(rs.activeCapKbps(), 450);
   assert.deepStrictEqual(notices(posts).map((m) => m.kind), ['quality']);
   const { rs: fit, posts: fitPosts } = stream();
   fit.fps = 30;

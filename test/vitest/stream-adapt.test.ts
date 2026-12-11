@@ -440,8 +440,27 @@ describe('LinkSessionMemory', () => {
 });
 
 describe('LINK_TIERS', () => {
-  it('runs from uncapped down to 360p', () => {
+  it('runs from uncapped down to 180p at 150 kb/s, so a link too slow for 360p still plays', () => {
     expect(LINK_TIERS[0]).toBeNull();
-    expect(LINK_TIERS.slice(1).map((t) => t?.height)).toEqual([1080, 720, 480, 360]);
+    expect(LINK_TIERS.slice(1)).toEqual([
+      { height: 1080, kbps: 5500 },
+      { height: 720, kbps: 3000 },
+      { height: 480, kbps: 1200 },
+      { height: 360, kbps: 450 },
+      { height: 270, kbps: 280 },
+      { height: 180, kbps: 150 },
+    ]);
+  });
+
+  it('steps a 300 kb/s link without sound to 270p and a 200 kb/s one to 180p', () => {
+    for (const [kbps, height] of [
+      [300, 270],
+      [200, 180],
+    ] as const) {
+      const { c, feed } = settled();
+      feed(bad(kbps));
+      expect(feed(bad(kbps)).change).toBe('tier');
+      expect(LINK_TIERS[c.tier]?.height).toBe(height);
+    }
   });
 });

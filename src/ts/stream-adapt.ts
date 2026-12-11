@@ -58,6 +58,8 @@ export const LINK_TIERS: readonly (LinkTier | null)[] = [
   { height: 720, kbps: 3000 },
   { height: 480, kbps: 1200 },
   { height: 360, kbps: 450 },
+  { height: 270, kbps: 280 },
+  { height: 180, kbps: 150 },
 ];
 const TOP_TIER_CAP_KBPS = 5500;
 // Ignore samples until this long after ffmpeg's first output, so its start-up stall is not taken for a slow link.
