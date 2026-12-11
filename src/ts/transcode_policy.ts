@@ -39,6 +39,7 @@ export interface DirectStreamOptions {
 export interface RemoteBudget {
   readonly maxBitrateMbps?: number;
   readonly viewHeight?: number;
+  readonly sourceKbps?: number;
 }
 
 export interface TileSpec {
@@ -80,6 +81,7 @@ export interface OpenPolicyInput {
   readonly video: TranscodeVideo | null | undefined;
   readonly maxBitrateMbps?: number;
   readonly viewHeight?: number;
+  readonly sourceKbps?: number;
   readonly forced?: boolean;
   readonly compare?: boolean;
   readonly toneMap?: ToneMapSupport | null;
@@ -176,14 +178,28 @@ export function canDirectStreamVideo(
   return true;
 }
 
+export function fileKbpsOf(
+  probed:
+    | { readonly bitRate?: number; readonly duration?: number; readonly video?: { readonly bitRate?: number } | null }
+    | null
+    | undefined,
+  sizeBytes: number,
+): number {
+  const container = Number(probed?.bitRate) || 0;
+  if (container > 0) return container / 1000;
+  const duration = Number(probed?.duration) || 0;
+  if (sizeBytes > 0 && duration > 0) return (sizeBytes * 8) / duration / 1000;
+  return (Number(probed?.video?.bitRate) || 0) / 1000;
+}
+
 export function remoteQualifies(
   v: TranscodeVideo | null | undefined,
-  { maxBitrateMbps = 0, viewHeight = 0 }: RemoteBudget = {},
+  { maxBitrateMbps = 0, viewHeight = 0, sourceKbps = 0 }: RemoteBudget = {},
 ): boolean {
   if (!v) return false;
   if (!webcodecsPlays(v)) return true;
   if (v.codec === 'h264') {
-    const bps = Number(v.bitRate) || 0;
+    const bps = sourceKbps > 0 ? sourceKbps * 1000 : Number(v.bitRate) || 0;
     if (maxBitrateMbps > 0 && bps > maxBitrateMbps * 1e6 * 1.1) return true;
     if (bps > REMOTE_H264_AUTO_BPS) return true;
     if (viewHeight > 0 && v.height > viewHeight * 1.3 && bps > REMOTE_H264_DOWNSCALE_BPS) return true;
@@ -275,7 +291,7 @@ export function shouldTranscodeOnOpen(o: OpenPolicyInput): OpenDecision {
   }
 
   if (isRemoteLink) {
-    if (!remoteQualifies(video, { maxBitrateMbps, viewHeight })) {
+    if (!remoteQualifies(video, { maxBitrateMbps, viewHeight, sourceKbps: o.sourceKbps ?? 0 })) {
       return { action: 'skip', reason: '8-bit H.264/VP8 within link budget plays directly on WebCodecs' };
     }
     return { action: 'stream', reason: `remote window (${remote}), transcode ${mode}` };
