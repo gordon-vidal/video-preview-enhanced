@@ -76,6 +76,7 @@ const PANIC_BUFFER_S = 0.1;
 const PANIC_MEDIA_RATE = 0.5;
 // Need this much buffer before stepping up, or restart latency rebuffers right away.
 const UP_BUFFER_S = 0.35;
+const UP_HEADROOM = 1.3;
 const OSCILLATION_WINDOW_MS = 45000;
 const UP_COOLDOWN_MS = 28000;
 const LINK_MEMORY_TTL_MS = 10 * 60 * 1000;
@@ -168,6 +169,19 @@ export class LinkAdaptController {
     };
   }
 
+  carries(extraKbps: number, now: number): boolean {
+    const tierKbps = LINK_TIERS[this.tier]?.kbps ?? Math.max(TOP_TIER_CAP_KBPS, this.topKbps, this.topPeak);
+    const kbps = Math.min(this.fastKbps, this.slowKbps);
+    return this.bwSamples > 0 && now >= this.upAfter && kbps > UP_HEADROOM * (tierKbps + extraKbps);
+  }
+
+  refit(from: number): void {
+    const last = LINK_TIERS.length - 1;
+    let tier = Math.min(from + 1, last);
+    while (tier < last && (LINK_TIERS[tier]?.kbps ?? 0) > this.fastKbps) tier++;
+    this.tier = tier;
+  }
+
   /** `now` is ms; `pcm` is the kb/s the sound adds (0 without sound). */
   onSample(m: LinkSample, now: number, pcm: number): LinkDecision | null {
     const afterOutage = this.sampled && now - this.lastLinkSample > SAMPLE_GAP_MS;
@@ -204,7 +218,7 @@ export class LinkAdaptController {
       m.buffer >= UP_BUFFER_S &&
       !m.starved &&
       !m.behind &&
-      upKbps > 1.3 * (nextCap + pcm);
+      upKbps > UP_HEADROOM * (nextCap + pcm);
     if (!down && this.lastUpgradeAt !== -Infinity && now - this.lastUpgradeAt > OSCILLATION_WINDOW_MS) {
       this.upRun = UP_RUN;
       this.lastUpgradeAt = -Infinity;

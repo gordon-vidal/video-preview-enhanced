@@ -55,6 +55,7 @@
 /decode/stream/fill.js
 /decode/stream/gpu-admission.js
 /decode/stream/history.js
+/decode/stream/link-sound.js
 /decode/stream/output-size.js
 /decode/stream/quick.js
 /decode/stream/sharp.js

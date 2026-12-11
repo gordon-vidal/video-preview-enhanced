@@ -1119,7 +1119,7 @@ function createEngine(env) {
       const aStalled = this.vmode !== 'none' && this.readVT !== undefined && this.readVT > Math.max(aEnd, now) + 3;
       // Edge's AAC decoder releases sound at about real time: at 2x 500+ packets queued while the sound ran dry.
       const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
-      const needA = this.amode !== 'none' && this.wantsAudio !== false && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
+      const needA = this.amode !== 'none' && this.wantsAudio !== false && this.info?.transcode?.audioMuted !== true && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
       // Sound running low reads on past a full picture budget, within a bounded overshoot and in small reads.
       const demand = audioDemand({ needAudio: needA, soundAheadS: aEnd - now, rate: this.rate, playing: !!this.playing, bytes, budget: this.budget() });
       if ((this.catchUp && !this.hidden) || ((needV || needA || this.seekTarget !== null) && bytes < this.budget()) || demand.read) {
