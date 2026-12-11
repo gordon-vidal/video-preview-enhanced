@@ -133,6 +133,7 @@
 /stream-adapt.js
 /stream-buffer.js
 /stream.js
+/strict-vbv.js
 /thumb-decode.js
 /thumbhost.js
 /tool-stamp.js

@@ -18,6 +18,7 @@ import {
   toneMapSupport,
 } from '../../src/ts/transcode_args';
 import type { PipelineOptions, PipelineVideo } from '../../src/ts/transcode_args';
+import { STRICT_VBV_KBPS } from '../../src/ts/strict-vbv';
 
 const after = (args: readonly string[], flag: string): string | undefined => args[args.indexOf(flag) + 1];
 
@@ -529,5 +530,61 @@ describe('pipelineLabel', () => {
     expect(pipelineLabel({ encoder: 'libx264', mode: 'direct-stream', w: 3840 })).toBe(
       'Direct stream (video copy) locally → WebCodecs, lossless',
     );
+  });
+});
+
+describe('encoderArgs on the lowest Live transcode steps', () => {
+  const ENCODERS = [
+    'libx264',
+    'h264_nvenc',
+    'h264_vaapi',
+    'h264_mf',
+    'h264_videotoolbox',
+    'libopenh264',
+    'h264_qsv',
+    'h264_amf',
+  ];
+  const at = (args: readonly string[], k: string): string | undefined => {
+    const i = args.indexOf(k);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const rows = ENCODERS.flatMap((enc) => [150, 280].map((kbps) => ({ enc, kbps, args: encoderArgs(enc, 30, kbps) })));
+
+  it('gives every encoder -maxrate at 150 and 280 kb/s, with -bufsize and -b:v within the cap', () => {
+    const bad = rows.filter(({ enc, kbps, args }) => {
+      const buf = at(args, '-bufsize');
+      const bv = at(args, '-b:v');
+      const bufOk = enc === 'libopenh264' || (buf !== undefined && Number.parseInt(buf, 10) <= kbps);
+      const bvOk = bv === undefined || bv === '0' || Number.parseInt(bv, 10) <= kbps;
+      return at(args, '-maxrate') !== `${kbps}k` || !bufOk || !bvOk;
+    });
+    expect(bad.map((r) => `${r.enc}@${r.kbps}`)).toEqual([]);
+  });
+
+  it('switches quality modes that ignore the cap to bit-rate modes, except libx264 and NVENC whose VBV holds', () => {
+    const ignoresCap: readonly (readonly [string, string | undefined])[] = [
+      ['-qp', undefined],
+      ['-global_quality', undefined],
+      ['-rate_control', 'quality'],
+      ['-rc_mode', 'quality'],
+      ['-crf', undefined],
+    ];
+    const bad = rows
+      .filter(({ enc }) => enc !== 'libx264' && enc !== 'h264_nvenc')
+      .filter(({ args }) =>
+        ignoresCap.some(([flag, value]) => args.includes(flag) && (value === undefined || at(args, flag) === value)),
+      );
+    expect(bad.map((r) => `${r.enc}@${r.kbps}`)).toEqual([]);
+  });
+
+  it('never lets OpenH264 skip frames (frame-exact stepping keeps every frame), and keeps the usual args above the low rungs', () => {
+    const open = rows
+      .filter((r) => r.enc === 'libopenh264')
+      .map((r) => [at(r.args, '-allow_skip_frames'), at(r.args, '-rc_mode')]);
+    expect(open).toEqual([
+      ['0', 'bitrate'],
+      ['0', 'bitrate'],
+    ]);
+    expect(encoderArgs('h264_vaapi', 30, STRICT_VBV_KBPS + 1)).toContain('-qp');
   });
 });

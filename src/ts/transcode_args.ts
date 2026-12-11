@@ -2,6 +2,7 @@ import type { FilterSet, FilterVideo } from './hwaccel';
 import { isHdr } from './transcode_policy';
 import type { ToneMapSupport, TranscodeVideo } from './transcode_policy';
 import { fpsOr } from './frame-rate';
+import { strictVbvArgs } from './strict-vbv';
 
 /** The probed video stream fields the pipeline reads (src/probe.js). */
 export interface PipelineVideo extends TranscodeVideo {
@@ -115,6 +116,8 @@ export function encoderArgs(
     positive(firstKeyBits) && enc === 'libx264'
       ? ['-rc_init_occupancy', String(Math.max(8000, Math.min(Math.round(firstKeyBits), cap * 1000)))]
       : [];
+  const strict = strictVbvArgs(enc, maxKbps, g);
+  if (strict) return strict;
   switch (enc) {
     case 'h264_nvenc':
       return [
