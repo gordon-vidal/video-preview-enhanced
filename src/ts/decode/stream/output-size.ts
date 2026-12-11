@@ -3,7 +3,7 @@ import { leadStart } from '../../back-lead';
 import { LINK_TIERS } from '../../stream-adapt';
 import type { LinkSnapshot } from '../../stream-adapt';
 import { effectiveMaxKbps, resolutionOf } from '../../transcode_policy';
-import { OPUS_KBPS, PCM_KBPS } from './audio-track';
+import { PCM_KBPS } from './audio-track';
 import type { StreamLinkReport } from '../contracts';
 import type { ViewSize } from '../../geometry';
 import type { StreamView, StreamVideo } from './stream-view';
@@ -13,6 +13,7 @@ export const STEP_BACK_SPAN_S = 4;
 export const STEP_BACK_LEAD_S = 1;
 export const REMOTE_STEP_BACK_LEAD_S = 2.5;
 const VIEW_HEIGHTS = [540, 720, 1080, 1440, 2160];
+const SOUND_BACK_BUFFER_S = 0.35;
 
 export interface StepBackFrom {
   readonly from: number;
@@ -236,11 +237,19 @@ export function adapt(
 ): void {
   if (!s.allowLinkAdapt || s.lockHeight) return;
   if (m.gen !== s.gen || (!s.proc && s.vNext === s.vAll.length)) return;
-  const pcm = s.audioOn ? (s.audioEncoder ? OPUS_KBPS : PCM_KBPS) : 0;
+  const pcm = s.linkSound.kbps();
   const timestamp = s.hostClock.now();
   const samples = s.link.bwSamples;
+  const from = s.tier;
   const d = s.link.onSample(m, timestamp, pcm);
   if (!d) return;
+  const last = LINK_TIERS.length - 1;
+  const floorShort = s.tier === last && (LINK_TIERS[last]?.kbps ?? 0) + pcm > d.fastKbps;
+  const muted =
+    pcm === PCM_KBPS && (d.change === 'floor' || (d.change === 'tier' && d.down && floorShort)) && s.linkSound.mute();
+  if (muted && d.change === 'tier') s.link.refit(from);
+  if (!m.starved && !m.behind && m.buffer >= SOUND_BACK_BUFFER_S)
+    s.linkSound.unmuteIf((kbps) => s.link.carries(kbps, timestamp));
   if (onLinkUpdate && !m.debugRate && (samples !== s.link.bwSamples || d.change === 'tier')) {
     onLinkUpdate({ fastKbps: d.fastKbps, slowKbps: d.slowKbps, tier: s.tier, upAfter: s.link.upAfter, timestamp });
   }
@@ -251,16 +260,15 @@ export function adapt(
     );
   if (d.change === 'none') return;
   if (d.change === 'floor') {
-    s.slowLink(detail);
+    if (!muted) s.slowLink(detail);
     return;
   }
   s.buf.invalidateRegions();
   s.takeStandby(NaN);
-  const last = LINK_TIERS.length - 1;
   s.sizeVideo();
   s.log(`remote stream: quality ${down ? 'down' : 'up'} to ${s.h}p (${detail})`);
-  if (down && s.tier === last && (LINK_TIERS[last]?.kbps ?? 0) + pcm > d.fastKbps) s.slowLink(detail);
-  else if (down)
+  if (down && !muted && floorShort) s.slowLink(detail);
+  else if (down && !muted)
     s.notice(
       'quality',
       `Slow connection: live transcode lowered the picture to ${s.h}p to keep playing. It goes back up when the connection allows.`,
@@ -273,11 +281,11 @@ export function adapt(
 export function slowLink(s: StreamView, detail: string): void {
   s.debugSlowLink = true;
   s.log(
-    `remote stream: the link can't carry the lowest quality${s.pr.audio ? ' with its sound' : ''} (${detail}); staying at ${s.h}p`,
+    `remote stream: the link can't carry the lowest quality${s.audioOn ? ' with its sound' : ''} (${detail}); staying at ${s.h}p`,
   );
   s.notice(
     'slow',
-    `The connection is too slow for this video${s.pr.audio ? ' with its sound' : ''}, even at ${s.h}p. Playback may pause to load.`,
+    `The connection is too slow for this video${s.audioOn ? ' with its sound' : ''}, even at ${s.h}p. Playback may pause to load.`,
   );
 }
 

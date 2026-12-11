@@ -51,6 +51,7 @@ import type {
   TranscodeInfo,
   WarmChild,
 } from './stream-view';
+import { LinkSound } from './link-sound';
 import { transcodeHostState } from './transcode-host-state';
 import type { TranscodeHostState } from './transcode-host-state';
 import * as tr from './transitions';
@@ -59,6 +60,7 @@ import * as warmup from './warm';
 import { fpsOr } from '../../frame-rate';
 
 export class EncodedStream implements StreamView, HostDecoder<StreamRequest, StreamDebugState> {
+  readonly linkSound: LinkSound = new LinkSound(this);
   readonly buf: SeekHistoryBuffer;
   readonly processHost: MediaProcessHost;
   readonly hostClock: HostClock;
@@ -289,6 +291,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
       locked: this.lockHeight,
       adaptingDir: extra && extra.adaptingDir ? extra.adaptingDir : null,
       label,
+      audioMuted: this.linkSound.muted,
     };
   }
 
@@ -297,7 +300,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     switch (m.type) {
       case 'open':
         if (m.hidden) this.setHidden(true);
-        if (m.wantsAudio === false) this.setWantsAudio(false);
+        if (m.wantsAudio === false) this.linkSound.setPageWants(false);
         this.setView(m.view);
         return this.open();
       case 'view':
@@ -313,7 +316,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
         }
         return undefined;
       case 'wantsAudio':
-        return this.setWantsAudio(m.on !== false, Number(m.t));
+        return this.linkSound.setPageWants(m.on !== false, Number(m.t));
       case 'remoteAudioFailed':
         if (!this.audioEncoder) return undefined;
         this.audioFallback(String(m.message));
@@ -575,9 +578,6 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   }
   audioFallback(why: string): void {
     audio.audioFallback(this, why);
-  }
-  setWantsAudio(on: boolean, t?: number): void {
-    audio.setWantsAudio(this, on, t);
   }
   audioFailed(why: string): void {
     audio.audioFailed(this, why);

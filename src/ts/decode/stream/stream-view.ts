@@ -164,6 +164,7 @@ export interface TranscodeInfo {
   readonly locked: number;
   readonly adaptingDir: string | null;
   readonly label: string;
+  readonly audioMuted: boolean;
 }
 
 export interface EncodedStreamOptions {
@@ -202,6 +203,14 @@ export interface EncodedStreamOptions {
   readonly processHost?: MediaProcessHost | undefined;
   readonly hostClock?: HostClock | undefined;
   readonly hostState?: TranscodeHostState | undefined;
+}
+
+export interface LinkSoundPort {
+  readonly muted: boolean;
+  kbps(): number;
+  setPageWants(on: boolean, t?: number): void;
+  mute(): boolean;
+  unmuteIf(room: (kbps: number) => boolean): void;
 }
 
 /** Everything the extracted steps read and move on the one EncodedStream instance (legacy tests poke the same names). */
@@ -354,6 +363,7 @@ export interface StreamView {
   exitReason(proc: StreamProc, code: number | null, signal: string | null): string;
   notice(kind: string, text: string): void;
   slowLink(detail: string): void;
+  readonly linkSound: LinkSoundPort;
   sizeVideo(): void;
   fitSize(linkLimited: boolean): { w: number; h: number };
   inspectSize(): { w: number; h: number };

@@ -2686,6 +2686,18 @@ test('Compare: a follower behind its clock never fast-forwards: a gap is never s
   assert.ok(Math.abs(q.shownT - clockT) <= 1 / 30 + 1e-6, `caught up (${q.shownT} vs ${clockT})`);
 });
 
+test('Live transcode: a stream whose host turned its sound off for a slow link stops pulling for sound', () => {
+  const p = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'opus', playing: true, startT: 0,
+    queue: Array.from({ length: 60 }, (_, i) => frame(i / 30)), now: () => 0.5, budget: () => 1e9,
+    info: { transcode: { audioMuted: true } } });
+  const mores = () => p.worker.msgs.filter((m) => m.type === 'more').length;
+  p.pump();
+  assert.strictEqual(mores(), 0, 'picture enough, and no sound will come');
+  p.info.transcode = { audioMuted: false };
+  p.pump();
+  assert.strictEqual(mores(), 1, 'back on: it pulls its sound again');
+});
+
 test('Compare: follower sound stays running across a short back-seek or < 0.5 s A-B loop', () => {
   ctx.perfNow = 0;
   const p = player({ playing: true, fps: 30, holdAt: () => { p.heldCount = (p.heldCount || 0) + 1; } });

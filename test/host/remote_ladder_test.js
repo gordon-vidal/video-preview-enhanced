@@ -63,22 +63,69 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
   assert.strictEqual(stream({ allowLinkAdapt: false, initialLink }).rs.tier, 0);
 }
 
-{ // #1: with s16 sound on a 1.5 Mb/s link no tier fits: go straight to the lowest, say so once, never fail.
+{ // #1: with s16 sound on a 1.5 Mb/s link no step fits: the sound goes off once, the picture takes the step that fits
+  // without it, and the sound comes back once the link carries it with that step and the usual 30% headroom.
   const { rs, posts, fails } = stream();
+  const info = () => posts.filter((m) => m.type === 'transcodeInfo').at(-1)?.transcode;
   rs.adapt(bad(1500));
   assert.strictEqual(rs.tier, 0, 'one bad window is not enough');
   rs.adapt(bad(1500));
-  assert.strictEqual(rs.tier, last, 'skips tiers that cannot fit with the PCM');
+  assert.strictEqual(rs.wantsAudio, false, 'the host stops the sound');
+  assert.strictEqual(info().audioMuted, true, 'the page hears that its sound is off');
+  assert.strictEqual(rs.h, 480, '480p (1.2 Mb/s) fits 1.5 Mb/s without the 1.5 Mb/s of PCM');
   assert.strictEqual(rs.restarts, 1);
-  assert.strictEqual(rs.h, 180);
-  for (let i = 0; i < 10; i++) rs.adapt(bad(1500));
-  assert.strictEqual(rs.tier, last);
-  assert.strictEqual(rs.restarts, 1, 'no restarts at the floor');
+  assert.deepStrictEqual(notices(posts).map((m) => m.kind), ['soundOff'], 'the sound notice says why, no quality notice on top');
+  for (let i = 0; i < 15; i++) rs.adapt(good(3000));
+  assert.strictEqual(rs.wantsAudio, false, '3 Mb/s does not carry 480p with PCM (3.56 Mb/s with headroom)');
+  for (let i = 0; i < 3; i++) rs.adapt(good(4000));
+  assert.strictEqual(rs.wantsAudio, true, 'back on once the link carries it');
+  assert.strictEqual(info().audioMuted, false);
+  assert.strictEqual(rs.h, 480, 'the sound comes back at the same step');
+  rs.adapt(bad(1500)); rs.adapt(bad(1500));
+  assert.strictEqual(rs.wantsAudio, true, 'a step with its sound still fits the slower link: 360p keeps the sound');
+  assert.strictEqual(rs.h, 360);
+  rs.adapt(bad(500)); rs.adapt(bad(500));
+  assert.strictEqual(rs.wantsAudio, false, 'off again when no step fits with it');
   assert.deepStrictEqual(fails, [], 'link speed never fails over to the built-in decoder');
   const n = notices(posts);
-  assert.strictEqual(n.length, 1, 'one notice');
-  assert.strictEqual(n[0].kind, 'slow');
-  assert.match(n[0].text, /sound/);
+  assert.deepStrictEqual(n.map((m) => m.kind), ['soundOff', 'quality'], 'each notice once: the 360p step with sound said quality');
+  assert.match(n[0].text, /sound is off/);
+  assert.match(n[0].text, /comes back/);
+}
+
+{ // Even without its sound 180p does not fit: the sound goes off first, then the floor says playback may pause.
+  const { rs, posts } = stream();
+  rs.adapt(bad(100)); rs.adapt(bad(100));
+  assert.strictEqual(rs.wantsAudio, false);
+  assert.strictEqual(rs.tier, last);
+  for (let i = 0; i < 4; i++) rs.adapt(bad(100));
+  assert.deepStrictEqual(notices(posts).map((m) => m.kind), ['soundOff', 'slow']);
+  assert.doesNotMatch(notices(posts)[1].text, /with its sound/, 'the sound is already off');
+}
+
+{ // A Compare tile the page does not hear never sends sound, so it is never turned off; turned off, the page's choice
+  // still counts: hearing it again while off keeps it off, and not hearing it keeps it off when the link recovers.
+  const { rs, posts } = stream();
+  rs.handle({ type: 'wantsAudio', on: false });
+  rs.adapt(bad(1500)); rs.adapt(bad(1500));
+  assert.strictEqual(rs.h, 480, 'no sound to count: 480p fits');
+  assert.deepStrictEqual(notices(posts).map((m) => m.kind), ['quality']);
+  const { rs: heard } = stream();
+  heard.adapt(bad(1500)); heard.adapt(bad(1500));
+  heard.handle({ type: 'wantsAudio', on: false });
+  heard.handle({ type: 'wantsAudio', on: true, t: 1 });
+  assert.strictEqual(heard.wantsAudio, false, 'heard again while the link is too slow: still off');
+  heard.handle({ type: 'wantsAudio', on: false });
+  for (let i = 0; i < 4; i++) heard.adapt(good(4000));
+  assert.strictEqual(heard.wantsAudio, false, 'the link recovered, but the page no longer hears this tile');
+}
+
+{ // With an Opus encoder the sound is never turned off: 180p with Opus fits 0.3 Mb/s.
+  const { rs, posts } = stream({ audioEncoder: 'libopus' });
+  rs.adapt(bad(320)); rs.adapt(bad(320));
+  assert.strictEqual(rs.wantsAudio, true);
+  assert.strictEqual(rs.h, 180);
+  assert.deepStrictEqual(notices(posts).map((m) => m.kind), ['quality']);
 }
 
 { // Without sound, 2 Mb/s fits 480p (1.2 Mb/s) but not 720p (3 Mb/s); the notice says quality went down.
