@@ -95,10 +95,19 @@
   container: vpe-tile / size;
 }
 
-@custom-variant tile-cramped (@container vpe-tile (max-height: 83.98px) and (max-width: 239.98px));
-@custom-variant tile-roomy (@container vpe-tile (min-height: 84px) or (min-width: 240px));
-@custom-variant tile-tight (@container vpe-tile (max-height: 83.98px) and (max-width: 149.98px));
-@custom-variant tile-tiny (@container vpe-tile (max-height: 83.98px) and (max-width: 109.98px));
+@custom-variant tile-cramped (
+  @container vpe-tile (max-height: 83.98px) and (max-width: 239.98px) and ((max-height: 77.98px) or (min-width: 96px))
+);
+@custom-variant tile-roomy (
+  @container vpe-tile (min-height: 84px) or (min-width: 240px) or ((min-height: 78px) and (max-width: 95.98px))
+);
+@custom-variant tile-tight (
+  @container vpe-tile (max-height: 83.98px) and (max-width: 149.98px) and ((max-height: 77.98px) or (min-width: 96px))
+);
+@custom-variant tile-tiny (
+  @container vpe-tile (max-height: 83.98px) and (max-width: 109.98px) and ((max-height: 77.98px) or (min-width: 96px))
+);
+@custom-variant tile-narrow (@container vpe-tile (max-width: 149.98px));
 
 @utility vpe-card {
   background: var(--vpe-surface-float);

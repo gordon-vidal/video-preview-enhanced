@@ -33,7 +33,7 @@
   let { session, tile, count = 2, syncMode, side = null, muted = false, frame = null, index = 0, idle = false, onInfo }: Props = $props();
 
   // IconButton's md min-width outranks a plain min-w-0 here; only the variant lets a cramped tile's stepper shrink.
-  const MINI = 'size-[17px] min-w-0 rounded-full p-0 tile-cramped:min-w-0 tile-cramped:px-0 [&_svg]:size-2.5';
+  const MINI = 'size-[17px] min-w-0 rounded-full p-0 tile-cramped:min-w-0 tile-cramped:px-0 tile-narrow:min-w-0 tile-narrow:px-0 [&_svg]:size-2.5';
   const PILL_BTN = [
     'vpe-focus-ring inline-flex size-[16px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0',
     'bg-transparent p-0 text-fg hover:bg-hover aria-pressed:bg-hover [&_svg]:size-2.5',
@@ -83,12 +83,12 @@
   >
     {#if syncMode}
       <div role="group" aria-label="Offset of {k}" title="Offset of {k}: {offsetText}" data-tile-offset
-        class={['vpe-card pointer-events-auto flex h-[20px] w-max shrink-0 items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low tile-cramped:box-border', merged && [MERGED, 'tile-tight:gap-0']]}>
+        class={['vpe-card pointer-events-auto flex h-[20px] w-max shrink-0 items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low tile-cramped:box-border tile-narrow:box-border', merged && [MERGED, 'tile-tight:gap-0']]}>
         <IconButton label="{k} earlier" class={MINI} onkeydown={keepActivation}
           onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: -1 })}>
           <span aria-hidden="true">&minus;</span>
         </IconButton>
-        <output aria-label="Offset of {k}: {describeOffset(tile.offset)}" class="min-w-[5ch] text-center font-mono tabular-nums tile-cramped:sr-only">{offsetText}</output>
+        <output aria-label="Offset of {k}: {describeOffset(tile.offset)}" class="min-w-[5ch] text-center font-mono tabular-nums tile-cramped:sr-only tile-narrow:sr-only">{offsetText}</output>
         <IconButton label="{k} later" class={MINI} onkeydown={keepActivation}
           onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: 1 })}>
           <span aria-hidden="true">+</span>
@@ -122,7 +122,7 @@
     >{k}</span>
     <span class={['min-w-0 truncate', SHRINKS_BEFORE_FRAME, merged && 'tile-tight:sr-only']} title={tile.name}>{tile.name}</span>
     {#if frame !== null}
-      <span data-tile-frame aria-label="Frame {frame} of {k}" class={['min-w-0 truncate font-mono text-dim tabular-nums', merged && 'tile-tiny:sr-only']}>{frame}</span>
+      <span data-tile-frame aria-label="Frame {frame} of {k}" class={['shrink-0 font-mono text-dim tabular-nums', merged && 'tile-tight:min-w-0 tile-tight:shrink tile-tight:truncate tile-tiny:sr-only']}>{frame}</span>
     {/if}
     {#if onInfo}
       <button type="button" aria-label="Media info for {k}" data-tile-info={tile.clipId} title="Media info for {k}"
