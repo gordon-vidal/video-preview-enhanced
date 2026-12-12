@@ -1634,6 +1634,7 @@ function createEngine(env) {
         } else {
           const why = this.eof ? 'the data ends before the length the file declares' : 'the feed ended without EOF';
           this.finishPlayback(at, reason, !!this.eof, why);
+          now = this.now();
         }
       }
       // Hold the clock at the next frame instead of running past a frozen picture and snapping back; once dry, a
