@@ -41,6 +41,7 @@
     { id: 'single', label: 'Single clip' },
     { id: 'split', label: '2-up Split' },
     { id: 'grid', label: '3-up Grid' },
+    { id: 'dense', label: '16-up Sync' },
     { id: 'spotlight', label: 'Spotlight' },
     { id: 'adding', label: 'Adding' },
     { id: 'rail', label: 'FolderRail' },

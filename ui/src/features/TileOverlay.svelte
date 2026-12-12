@@ -46,6 +46,13 @@
   const heard = $derived(tile.isSound && !muted);
   const soundLabel = $derived(!tile.isSound ? `Sound from ${k}` : muted ? `Unmute ${k}` : `Mute ${k}`);
   const PRIMARY_TITLE = 'Make primary (move to slot A & control timeline)';
+  const cardTitle = $derived(
+    [tile.name, frame !== null && `frame ${frame}`, tile.isClock && 'primary video (controls timeline)'].filter(Boolean).join(' · '),
+  );
+  const merged = $derived(side === null && syncMode);
+  const SHRINKS_BEFORE_FRAME = 'shrink-[999]';
+  const MERGED =
+    'tile-tight:h-auto tile-tight:border-0 tile-tight:bg-transparent tile-tight:px-0 tile-tight:shadow-none tile-tight:[backdrop-filter:none]';
 
   function onRemove(): void {
     session.execute({ type: 'removeClip', clipId: tile.clipId });
@@ -76,7 +83,7 @@
   >
     {#if syncMode}
       <div role="group" aria-label="Offset of {k}" title="Offset of {k}: {offsetText}" data-tile-offset
-        class="vpe-card pointer-events-auto flex h-[20px] w-max shrink-0 items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low">
+        class={['vpe-card pointer-events-auto flex h-[20px] w-max shrink-0 items-center gap-[2px] rounded-full px-[2px] font-sans text-[11px] shadow-low tile-cramped:box-border', merged && [MERGED, 'tile-tight:gap-0']]}>
         <IconButton label="{k} earlier" class={MINI} onkeydown={keepActivation}
           onclick={() => session.execute({ type: 'nudgeOffset', clipId: tile.clipId, direction: -1 })}>
           <span aria-hidden="true">&minus;</span>
@@ -102,19 +109,20 @@
 {/snippet}
 
 {#snippet card()}
-  <div data-tile-name class="vpe-card pointer-events-auto box-border flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low">
+  <div data-tile-name title={cardTitle}
+    class={['vpe-card pointer-events-auto box-border flex h-[20px] max-w-full min-w-0 items-center gap-1 rounded-full pr-[2px] pl-1 font-sans text-[11px] shadow-low', merged && [MERGED, 'tile-tight:gap-px']]}>
     <span
       aria-label={tile.isClock ? `${k} primary video` : undefined}
-      title={tile.isClock ? 'Primary video (controls timeline)' : undefined}
       data-tile-primary={tile.isClock ? '' : undefined}
       class={[
         'inline-flex h-[15px] min-w-[15px] shrink-0 items-center justify-center rounded-full px-1 text-[9.5px] font-semibold',
         tile.isClock ? 'bg-focus/25 text-fg' : 'text-dim',
+        merged && 'tile-tight:px-0',
       ]}
     >{k}</span>
-    <span class="min-w-0 truncate" title={tile.name}>{tile.name}</span>
+    <span class={['min-w-0 truncate', SHRINKS_BEFORE_FRAME, merged && 'tile-tight:sr-only']} title={tile.name}>{tile.name}</span>
     {#if frame !== null}
-      <span data-tile-frame aria-label="Frame {frame} of {k}" class="shrink-0 font-mono text-dim tabular-nums">{frame}</span>
+      <span data-tile-frame aria-label="Frame {frame} of {k}" class={['min-w-0 truncate font-mono text-dim tabular-nums', merged && 'tile-tiny:sr-only']}>{frame}</span>
     {/if}
     {#if onInfo}
       <button type="button" aria-label="Media info for {k}" data-tile-info={tile.clipId} title="Media info for {k}"
@@ -143,9 +151,9 @@
 
 {#if side === null}
   <div class="vpe-tile-frame pointer-events-none absolute inset-0 z-tile-chrome">
-    <div class={['absolute inset-x-1 top-1 flex flex-row-reverse flex-wrap items-start gap-1 transition-opacity duration-200', chromeOpacity]}>
+    <div class={['absolute inset-x-1 top-1 flex flex-row-reverse flex-wrap items-start gap-1 tile-cramped:gap-y-[3px] transition-opacity duration-200', chromeOpacity]}>
       <!-- DOM order is focus order, so order-last draws the pill left of the bar; tile-roomy/-cramped are exact complements because a later sheet's plain utility outranks a variant. -->
-      {@render pill(['order-last items-start', syncMode ? 'tile-roomy:flex-[1_1_112px] tile-roomy:flex-col tile-cramped:flex-[1_1_180px] tile-cramped:flex-wrap' : 'flex-[1_1_112px] flex-col'].join(' '), true)}
+      {@render pill(['order-last items-start', syncMode ? 'tile-roomy:flex-[1_1_112px] tile-roomy:flex-col tile-cramped:flex-[1_1_180px] tile-tight:vpe-card tile-tight:pointer-events-auto tile-tight:box-border tile-tight:h-[20px] tile-tight:items-stretch tile-tight:gap-px tile-tight:rounded-full tile-tight:px-px tile-tight:shadow-low' : 'flex-[1_1_112px] flex-col'].join(' '), true)}
       <div
         data-tile-actions
         {@attach stopEvents(...POINTER_SHIELD, 'contextmenu')}

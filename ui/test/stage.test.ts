@@ -967,6 +967,88 @@ describe('Compare tile pill controls', () => {
     screen.unmount();
   });
 
+  it.each([
+    ['16-up grid with sync offsets', 400, 240, 16, false, true],
+    ['16-up grid without sync offsets', 400, 240, 16, false, false],
+    ['16-up grid with sync offsets', 640, 240, 16, false, true],
+    ['9-up grid with sync offsets', 400, 240, 9, false, true],
+    ['8-up grid with sync offsets', 400, 240, 8, false, true],
+    ['4-up grid with sync offsets', 400, 240, 4, false, true],
+    ['Spotlight strip with sync offsets', 360, 240, 4, true, true],
+    ['Spotlight strip with sync offsets', 480, 240, 4, true, true],
+  ] as const)(
+    'keeps every control, the letter and the frame inside its own tile on a %s in a %i x %i px panel',
+    async (_, width, height, tiles, spotlight, sync) => {
+      await page.viewport(1024, 768);
+      const ids = Array.from({ length: tiles }, (_, i) => `clip-${i}`);
+      const session = fakeSession({ tiles, layout: 'grid', maxVideos: 16 });
+      const screen = await render(StageHarness, {
+        session,
+        surfaces: fakeSurfaces(ids),
+        width,
+        height,
+        onTileInfo: () => {},
+      });
+      if (spotlight) session.execute({ type: 'toggleEnlarge', clipId: 'clip-0' });
+      if (!sync) session.execute({ type: 'toggleSyncMode' });
+      session.apply({ type: 'seekFrame', frame: 48 });
+      session.apply({ type: 'setOffset', clipId: 'clip-1', offset: { unit: 'frames', value: 3 } });
+      await tick();
+      const inside = (box: DOMRect, tile: DOMRect) =>
+        box.left >= tile.left - 0.5 &&
+        box.right <= tile.right + 0.5 &&
+        box.top >= tile.top - 0.5 &&
+        box.bottom <= tile.bottom + 0.5;
+      const hits = (el: Element, x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+      const problems: string[] = [];
+      const labels: string[][] = [];
+      const expected: string[][] = [];
+      for (const tile of screen.container.querySelectorAll<HTMLElement>('[data-tile]')) {
+        const id = tile.dataset['tile']!;
+        const k = String.fromCharCode(65 + Number(id.replace('clip-', '')));
+        const t = tile.getBoundingClientRect();
+        const where = `${id} (${t.width.toFixed(0)} x ${t.height.toFixed(0)} px)`;
+        const card = tile.querySelector<HTMLElement>('[data-tile-name]')!;
+        const letter = card.querySelector('span')!.getBoundingClientRect();
+        if (!inside(card.getBoundingClientRect(), t)) problems.push(`name pill outside ${where}`);
+        if (!hits(card, letter.left + letter.width / 2, letter.top + letter.height / 2))
+          problems.push(`letter covered ${where}`);
+        const barTop = tile.querySelector('[data-tile-actions]')!.getBoundingClientRect().top;
+        for (const button of tile.querySelectorAll('button')) {
+          const name = `${button.getAttribute('aria-label')} on ${where}`;
+          button.focus();
+          if (!button.disabled && document.activeElement !== button) problems.push(`${name} takes no focus`);
+          const box = button.getBoundingClientRect();
+          if (box.width < 16 || box.height < 16) problems.push(`${name} smaller than 16 px`);
+          if (!inside(box, t)) problems.push(`${name} outside its tile`);
+          if (!hits(button, box.left + box.width / 2, box.top + box.height / 2)) problems.push(`${name} covered`);
+        }
+        if (tile.querySelector('[data-tile-actions]')!.getBoundingClientRect().top !== barTop)
+          problems.push(`focus scrolled ${where}`);
+        const frame = card.querySelector<HTMLElement>('[data-tile-frame]')!;
+        const shown = id === 'clip-1' ? '51' : '48';
+        const primary = id === 'clip-0' ? ' · primary video (controls timeline)' : '';
+        const stepper = sync ? [`${k} earlier`, `${k} later`, `Reset offset of ${k}`] : [];
+        labels.push([
+          ...[...tile.querySelectorAll('[data-tile-pill] button')].map((b) => b.getAttribute('aria-label')!),
+          frame.getAttribute('aria-label')!,
+          frame.textContent!,
+          card.title,
+        ]);
+        expected.push([
+          ...stepper,
+          `Media info for ${k}`,
+          `Frame ${shown} of ${k}`,
+          shown,
+          `${id}.mp4 · frame ${shown}${primary}`,
+        ]);
+      }
+      expect(problems).toEqual([]);
+      expect(labels).toEqual(expected);
+      screen.unmount();
+    },
+  );
+
   it('focuses the left pill before the right-hand bar, matching what the eye reads', async () => {
     const { stage } = await mountStage(
       { tiles: 3, layout: 'grid' },

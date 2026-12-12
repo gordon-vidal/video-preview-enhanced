@@ -24,6 +24,9 @@ describe('Workbench', () => {
     await expect.poll(() => frame().querySelector('[data-stage]')?.getAttribute('data-stage')).toBe('split');
     await click('3-up Grid');
     await expect.poll(() => frame().querySelector('[data-stage]')?.getAttribute('data-stage')).toBe('grid');
+    await click('16-up Sync');
+    await expect.poll(() => frame().querySelectorAll('[data-tile-offset]').length).toBe(16);
+    await expect.element(page.getByRole('group', { name: 'Offset of B' }).getByRole('status')).toHaveTextContent('+3f');
     await click('Spotlight');
     await expect.element(page.getByRole('separator', { name: 'Spotlight size' })).toBeVisible();
     await click('Shortcuts');
