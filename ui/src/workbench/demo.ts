@@ -25,6 +25,7 @@ export type ScenarioId =
   | 'single'
   | 'split'
   | 'grid'
+  | 'dense'
   | 'spotlight'
   | 'adding'
   | 'rail'
@@ -39,7 +40,7 @@ export type ScenarioId =
 
 const FPS = 24;
 const DURATION = 12;
-const MAX_VIDEOS = 6;
+const MAX_VIDEOS = 16;
 const NAMES = ['harbour-dawn.mp4', 'harbour-dawn_x265.mkv', 'harbour-dawn_av1.webm', 'harbour-dawn_vp9.webm'];
 const HUES = [205, 25, 140, 285, 50, 330];
 
@@ -171,6 +172,16 @@ export class DemoSession implements ISessionController {
           break;
         case 'grid':
           this.layoutState.value = this.#layoutFor(3, 'grid');
+          break;
+        case 'dense':
+          this.layoutState.value = {
+            ...this.#layoutFor(MAX_VIDEOS, 'grid'),
+            syncMode: true,
+            canAdd: false,
+          };
+          this.#patchTiles((tile) =>
+            tile.clipId === 'clip-1' ? { ...tile, offset: { unit: 'frames', value: 3 } } : tile,
+          );
           break;
         case 'spotlight':
           this.layoutState.value = this.#layoutFor(4, 'grid');
