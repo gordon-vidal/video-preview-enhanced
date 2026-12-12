@@ -904,6 +904,7 @@
     "format:check": "biome format",
     "check:no-new-js": "node tools/check-no-new-js.js",
     "check:comments": "node tools/check-comments.js",
+    "check:ruleset": "node tools/check-ruleset.js",
     "mockup": "node tools/mockup/render-svelte.js",
     "marketing": "node tools/hero-gif/make.js",
     "lint:ts": "eslint --config config/eslint.config.cjs --suppressions-location config/eslint-suppressions.json src/ts media/engine media/page media/platform media/playback media/session media/ui media/wire ui/src apps/web/src test/vitest ui/test",

@@ -1,0 +1,51 @@
+# The ruleset drift sensor: the live main ruleset on GitHub must mean the same as config/github-main-ruleset.json
+# (tools/check-ruleset.js). Runs daily, when the file or the checker changes on main, and on demand. A difference or a
+# ruleset it cannot read fully fails the run; GitHub mails the failure of a scheduled run to the workflow's owner.
+#
+# Token: GITHUB_TOKEN and anonymous reads get the ruleset without bypass_actors (GitHub returns them only to a token with
+# write access to the ruleset), so the job reads with the RULESET_TOKEN secret of the ruleset-sensor environment, whose
+# deployment branch policy allows main only: no pull request workflow can read it. Setup: docs/FACTORY.md,
+# "The main ruleset".
+name: Ruleset drift
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ruleset-drift.yml
+      - tools/check-ruleset.js
+      - config/github-main-ruleset.json
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ruleset-drift
+  cancel-in-progress: true
+
+jobs:
+  ruleset:
+    name: Live main ruleset matches the file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ruleset-sensor
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Compare the live ruleset with config/github-main-ruleset.json
+        env:
+          GH_TOKEN: ${{ secrets.RULESET_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The ruleset-sensor environment has no RULESET_TOKEN secret: the ruleset cannot be checked (docs/FACTORY.md)."; exit 1; fi
+          node tools/check-ruleset.js --repo "$GITHUB_REPOSITORY"
