@@ -559,10 +559,6 @@ export class DemoSurfaces implements ClipSurfacePort {
     return true;
   }
 
-  async readPixels(): Promise<ImageData | null> {
-    return null;
-  }
-
   dispose(): void {
     cancelAnimationFrame(this.#raf);
     this.#unsubscribe();

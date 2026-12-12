@@ -6,7 +6,7 @@ export { WorkspaceModel } from './WorkspaceModel';
 export { applySessionState, clipsOf, readCfg } from './clipSpecs';
 export { DECODER_TYPES, deliverToDecoder } from './decoderRoutes';
 export { ClipSurfaces, PlaybackClockFeed, STOPPED_CLOCK } from './ClipSurfaces';
-export type { ClipSurfacesDeps, PixelReader } from './ClipSurfaces';
+export type { ClipSurfacesDeps } from './ClipSurfaces';
 export type { BootEnv } from './types';
 export type { UnifiedApp } from './UnifiedPage';
 export { InspectionSurface } from './InspectionSurface';

@@ -16,8 +16,6 @@ export interface ClipSurfacePort {
   canvasOf(clipId: ClipId): HTMLCanvasElement | null;
   /** Event-driven: updated every animation frame while playing, idle when paused. */
   readonly clock: ReadonlySignal<PlaybackClockSnapshot>;
-  /** null when the clip changed or the mount ended during the read. */
-  readPixels(clipId: ClipId): Promise<ImageData | null>;
   /**
    * Paints the clip's picture at `seconds` into the seek preview, now or once it is decoded; false when there is
    * none to wait for. A later call or leavePreview() drops a paint still due.

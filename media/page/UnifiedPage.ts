@@ -6,7 +6,7 @@ import type { StartLanding, StartTarget } from '../session/StartTarget';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import { MountLifetime } from '../ui/ViewShell';
 import { ClipCatalog } from './ClipCatalog';
-import { CanvasPixelReader, ClipSurfaces, PlaybackClockFeed } from './ClipSurfaces';
+import { ClipSurfaces, PlaybackClockFeed } from './ClipSurfaces';
 import { ClockReport } from './ClockReport';
 import { DecoderFactory } from './DecoderFactory';
 import { DecoderRoster } from './DecoderRoster';
@@ -128,7 +128,6 @@ export class UnifiedPage implements UnifiedApp {
   private readonly overlay: OpeningOverlay;
   private readonly startup: StartupLog;
   private readonly feed = new PlaybackClockFeed();
-  private surfaces: ClipSurfaces | null = null;
   private readonly debugRestored = new Map<string, { frame: number; playing: boolean }>();
   private readonly lastShown = new Map<string, number>();
   private readonly behindNotified = new Set<string>();
@@ -518,20 +517,18 @@ export class UnifiedPage implements UnifiedApp {
     const lifetime = new MountLifetime(win || globalThis);
     // The scope goes after the view's own dispose: view, scope, then the session and the platform.
     this.undo.add(() => lifetime.dispose());
-    const surfaces = (this.surfaces = new ClipSurfaces(
+    const surfaces = new ClipSurfaces(
       {
-        decoderOf: (id) => this.players.get(id) || null,
         canvasOf: (id) => {
           const p = this.players.get(id);
           return p?.cv || p?.canvas || null;
         },
         tiles: () => (scope.view ? scope.tab().tiles : []),
         feed: this.feed,
-        reader: parts.env.pixelReader || new CanvasPixelReader(doc),
         preview: this.facade.previewPainter(),
       },
       lifetime.signal,
-    ));
+    );
     const session = this.playerSession;
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     const webviewUi = parts.widgets.require('VpeWebviewUi') as unknown as SveltePageViewDeps['ui'];
@@ -690,7 +687,6 @@ export class UnifiedPage implements UnifiedApp {
   private onChange(ws: WorkspaceState): void {
     if (this.scope.disposed) return;
     const t = S.getTab(ws);
-    this.surfaces?.tilesChanged();
     this.doc.body.classList.toggle('compare', t.tiles.length >= 2);
     this.syncBudgets();
     if (this.cfg.debug) this.probes.syncLumaCapture();
