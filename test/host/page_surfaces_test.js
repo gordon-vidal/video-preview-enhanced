@@ -1,107 +1,27 @@
 'use strict';
-// The clip surfaces the page root hands its view (media/ui/view-mount.ts ClipSurfacePort): a read of a clip's pixels
-// answers only while that clip is still the one shown and the mount still lives; the playback clock moves with
-// playback and rests when it does; a dispose in the middle of a read or a drag leaves the page as it was.
+// The clip surfaces the page root hands its view (media/ui/view-mount.ts ClipSurfacePort): the playback clock moves
+// with playback and rests when it does; the seek preview reaches the engine only for a shown clip while the mount
+// lives; a dispose leaves the page as it was.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('page surfaces: all tests ran'));
 const U = require('../../media/dist/page-entry');
-const S = U.WorkspaceModel;
 const { watchTeardown } = require('../lib/teardown');
-const { withPage, stubPlayer, fakeSvelteUi, CLIPS } = require('./unified-page-fixture');
+const { withPage, stubPlayer, fakeSvelteUi } = require('./unified-page-fixture');
 
-/** A reader whose reads wait until the test answers them; `seen` keeps each read's abort signal. */
-function heldReader() {
-  const pending = [];
-  return {
-    pending,
-    read: (canvas, signal) => new Promise((resolve) => pending.push({ canvas, signal, resolve })),
-    answerAll: (pixels) => { for (const p of pending.splice(0)) p.resolve(pixels); },
-  };
-}
-
-const PIXELS = Object.freeze({ width: 2, height: 1, data: new Uint8ClampedArray(8) });
-
-/** Surfaces over a tile list and decoders the test changes. */
-function surfacesOver(tiles, reader = heldReader(), preview = null) {
+/** Surfaces over a tile list the test changes. */
+function surfacesOver(tiles, preview = null) {
   const scope = new AbortController();
-  const state = { tiles: [...tiles], decoders: new Map(tiles.map((id) => [id, { id }])) };
+  const state = { tiles: [...tiles] };
   const surfaces = new U.ClipSurfaces({
-    decoderOf: (id) => state.decoders.get(id) || null,
-    canvasOf: (id) => (state.decoders.has(id) ? { width: 2, height: 1 } : null),
+    canvasOf: () => null,
     tiles: () => state.tiles,
     feed: new U.PlaybackClockFeed(),
-    reader,
     preview,
   }, scope.signal);
-  return { surfaces, state, scope, reader };
+  return { surfaces, state, scope };
 }
-
-test('a read of the clip still shown gives its pixels', async () => {
-  const { surfaces, reader } = surfacesOver(['A']);
-  const read = surfaces.readPixels('A');
-  reader.answerAll(PIXELS);
-  assert.equal(await read, PIXELS);
-});
-
-test('a clip replaced during the read gives null', async () => {
-  const { surfaces, state, reader } = surfacesOver(['A']);
-  const read = surfaces.readPixels('A');
-  state.tiles = ['B'];
-  reader.answerAll(PIXELS);
-  assert.equal(await read, null);
-});
-
-test('a clip that left and came back during the read gives null: it is a new one', async () => {
-  const { surfaces, state, reader } = surfacesOver(['A', 'B']);
-  const read = surfaces.readPixels('A');
-  state.tiles = ['B'];
-  surfaces.tilesChanged();
-  state.tiles = ['A', 'B'];
-  surfaces.tilesChanged();
-  reader.answerAll(PIXELS);
-  assert.equal(await read, null);
-  state.tiles = ['B'];
-  assert.equal(await surfaces.readPixels('A'), null, 'a clip not shown reads nothing');
-});
-
-test('a decoder restarted under the same clip during the read gives null', async () => {
-  const { surfaces, state, reader } = surfacesOver(['A']);
-  const read = surfaces.readPixels('A');
-  state.decoders.set('A', { id: 'A', again: true });
-  reader.answerAll(PIXELS);
-  assert.equal(await read, null);
-});
-
-test('a mount that ends during the read gives null, and the reader sees the end', async () => {
-  const { surfaces, scope, reader } = surfacesOver(['A']);
-  const read = surfaces.readPixels('A');
-  scope.abort();
-  assert.equal(reader.pending[0].signal.aborted, true, 'the reader can stop early');
-  reader.answerAll(PIXELS);
-  assert.equal(await read, null);
-  assert.equal(await surfaces.readPixels('A'), null, 'and later reads give null at once');
-  assert.equal(reader.pending.length, 0);
-});
-
-test('a mount that ends during a stalled read gives null without waiting for the reader', async () => {
-  const { surfaces, scope, reader } = surfacesOver(['A']);
-  const read = surfaces.readPixels('A');
-  scope.abort();
-  const settled = await Promise.race([read.then((v) => ({ v })), new Promise((r) => setTimeout(() => r('pending'), 50))]);
-  assert.deepEqual(settled, { v: null }, 'the read settles with null while the reader still holds it');
-  reader.answerAll(PIXELS);
-});
-
-test('no canvas, or a reader that fails, gives null', async () => {
-  const { surfaces, state, reader } = surfacesOver(['A']);
-  state.decoders.delete('A');
-  assert.equal(await surfaces.readPixels('A'), null);
-  assert.equal(reader.pending.length, 0, 'nothing is read without a canvas');
-  const failing = surfacesOver(['A'], { read: () => Promise.reject(new Error('tainted')) });
-  assert.equal(await failing.surfaces.readPixels('A'), null);
-});
 
 test('the clock feed tells its watchers only of a change', () => {
   const feed = new U.PlaybackClockFeed();
@@ -124,76 +44,40 @@ function contextSpy() {
 /** Stub decoders with a canvas, as the real ones have. */
 const withCanvas = (clip, host, hooks) => Object.assign(stubPlayer(clip, host, hooks), { cv: { width: 2, height: 1 } });
 
-test('the page: a read of A across a tab round trip (A, B in a new tab, A) gives null', async () => {
+test('the page: the surfaces give each shown clip its decoder canvas', () => {
   const spy = contextSpy();
-  const reader = heldReader();
-  await withPage(async ({ app, send }) => {
+  withPage(({ app, send }) => {
     send({ type: 'open' });
-    const first = S.getTab(app.ui.getState()).id;
-    const read = spy.contexts[0].surfaces.readPixels('A');
-    app.ui.setState(S.openVideo(app.ui.getState(), 'B', { forceNewTab: true }).state);
-    assert.notEqual(S.getTab(app.ui.getState()).id, first, 'B opened in a new tab');
-    app.ui.setState({ ...app.ui.getState(), activeTabId: first });
-    assert.deepEqual(S.getTab(app.ui.getState()).tiles, ['A'], 'back on A');
-    assert.ok(app.players.has('A'), 'A kept its decoder');
-    reader.answerAll(PIXELS);
-    assert.equal(await read, null);
-  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader }, cfg: { clips: [CLIPS[0], CLIPS[1]] } });
-});
-
-test('the page: a read of a tile replaced during it gives null; one of the shown tile gives its pixels', async () => {
-  const spy = contextSpy();
-  const reader = heldReader();
-  await withPage(async ({ app, send }) => {
-    send({ type: 'open' });
-    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
     const { surfaces } = spy.contexts[0];
     assert.equal(surfaces.canvasOf('A'), app.players.get('A').cv, 'the decoder canvas');
     assert.equal(surfaces.canvasOf('nope'), null);
-    const shown = surfaces.readPixels('B');
-    const replaced = surfaces.readPixels('A');
-    app.playerSession.execute({ type: 'removeClip', clipId: 'A' });
-    reader.answerAll(PIXELS);
-    assert.deepEqual([await shown, await replaced], [PIXELS, null]);
-  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas });
 });
 
-test('the page: a dispose in the middle of a read gives null and leaves nothing running', async () => {
+test('the page: a dispose ends the mount the surfaces belong to and leaves nothing running', () => {
   const spy = contextSpy();
-  const reader = heldReader();
   let watch = null;
-  let read = null;
-  await withPage(async ({ app, send }) => {
+  withPage(({ app, send }) => {
     send({ type: 'open' });
-    const { surfaces } = spy.contexts[0];
-    read = surfaces.readPixels('A');
     app.dispose();
-    assert.equal(reader.pending[0].signal.aborted, true, 'the read is told the mount ended');
   }, {
-    extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader },
+    extraWidgets: spy.widgets, createPlayer: withCanvas,
     beforeBoot: (dom) => { watch = watchTeardown(dom); },
   });
-  reader.answerAll(PIXELS);
-  assert.equal(await read, null);
   watch.assertClean('the page is as it was before the boot');
 });
 
-test('the page: a reboot mid-read gives the old read null and the new mount its own surfaces', async () => {
+test('the page: a reboot gives the new mount its own surfaces', () => {
   const spy = contextSpy();
-  const reader = heldReader();
-  await withPage(async ({ app, send }) => {
+  withPage(({ app, send }) => {
     send({ type: 'open' });
-    const old = spy.contexts[0].surfaces.readPixels('A');
     app.dispose();
-    reader.answerAll(PIXELS);
-    assert.equal(await old, null);
-  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
-  await withPage(async ({ send }) => {
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas });
+  withPage(({ app, send }) => {
     send({ type: 'open' });
-    const fresh = spy.contexts[1].surfaces.readPixels('A');
-    reader.answerAll(PIXELS);
-    assert.equal(await fresh, PIXELS);
-  }, { extraWidgets: spy.widgets, createPlayer: withCanvas, env: { pixelReader: reader } });
+    assert.notEqual(spy.contexts[1].surfaces, spy.contexts[0].surfaces);
+    assert.equal(spy.contexts[1].surfaces.canvasOf('A'), app.players.get('A').cv);
+  }, { extraWidgets: spy.widgets, createPlayer: withCanvas });
 });
 
 test('the page: the clock moves with play and frames, and rests with no frame asked while paused', () => {
@@ -237,7 +121,7 @@ test('the seek preview goes to the engine for a clip shown, and nowhere once the
     show: (clipId, seconds, target) => { calls.push(['show', clipId, seconds, target]); return true; },
     leave: (immediate) => { calls.push(['leave', immediate]); },
   };
-  const { surfaces, state, scope } = surfacesOver(['A'], heldReader(), preview);
+  const { surfaces, state, scope } = surfacesOver(['A'], preview);
   const canvas = { width: 228, height: 128 };
   assert.equal(surfaces.drawPreview(canvas, 'A', -1), true);
   assert.deepEqual(calls, [['show', 'A', 0, canvas]], 'a time before the start is the first frame');
@@ -259,6 +143,6 @@ test('without engine thumbnails there is no seek preview', () => {
   const { surfaces } = surfacesOver(['A']);
   assert.equal(surfaces.drawPreview({ width: 1, height: 1 }, 'A', 1), false);
   assert.doesNotThrow(() => surfaces.leavePreview(true));
-  const none = surfacesOver(['A'], heldReader(), { show: () => false, leave: () => {} }).surfaces;
+  const none = surfacesOver(['A'], { show: () => false, leave: () => {} }).surfaces;
   assert.equal(none.drawPreview({ width: 1, height: 1 }, 'A', 1), false, 'an engine without thumbnails says so');
 });

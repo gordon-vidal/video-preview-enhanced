@@ -449,6 +449,4 @@ export interface BootEnv {
   readonly engineApi?: EngineAdapterApi;
   readonly log?: (...a: unknown[]) => void;
   readonly clock?: Clock;
-  /** How a surface reads a decoder's pixels (tests). */
-  readonly pixelReader?: import('./ClipSurfaces').PixelReader;
 }

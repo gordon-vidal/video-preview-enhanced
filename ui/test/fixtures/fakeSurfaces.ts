@@ -25,6 +25,5 @@ export function fakeSurfaces(clipIds: readonly string[] = []): FakeSurfaces {
     clock: clockState,
     open,
     canvasOf: (clipId) => canvases.get(clipId) ?? null,
-    readPixels: async () => null,
   };
 }

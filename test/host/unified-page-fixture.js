@@ -87,7 +87,7 @@ const CLIPS = [
  * `engineApi` replaces the production adapter module; `extraWidgets.VpeSvelteUi` replaces the stand-in Svelte player. `clock` is the page's injected Clock;
  * `noRaf` boots on a window without animation frames. `clipboard`: the window's navigator.clipboard (with ClipboardItem
  * and Blob), there from the start as in a webview. `beforeBoot(dom)` runs on the page before the boot.
- * `env`: more boot inputs (a `pixelReader` ...).
+ * `env`: more boot inputs.
  */
 function withPage(fn, {
   cfg = {}, createPlayer = stubPlayer, hostSink = null, engineApi = EngineAdapter, raf = false,
