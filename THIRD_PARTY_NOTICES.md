@@ -23,7 +23,7 @@ their full upstream copyright notices and MIT licence texts are included below.
 | Package | Version | Licence | Source |
 |---|---|---|---|
 | `@preact/signals-core` | 1.14.5 | MIT | https://github.com/preactjs/signals |
-| `valibot` | 1.5.0 | MIT | https://github.com/open-circle/valibot |
+| `valibot` | 1.6.0 | MIT | https://github.com/open-circle/valibot |
 
 ### Preact Signals (`@preact/signals-core`)
 
@@ -105,7 +105,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | `@floating-ui/core` | 1.8.0 | MIT | https://github.com/floating-ui/floating-ui |
 | `@floating-ui/utils` | 0.2.12 | MIT | https://github.com/floating-ui/floating-ui |
 | `svelte-toolbelt` | 0.10.7 | MIT | https://github.com/huntabyte/svelte-toolbelt |
-| `@lucide/svelte` | 1.88.0 | ISC | https://github.com/lucide-icons/lucide |
+| `@lucide/svelte` | 1.89.0 | ISC | https://github.com/lucide-icons/lucide |
 | `tailwindcss` (generated CSS) | 4.3.5 | MIT | https://github.com/tailwindlabs/tailwindcss |
 | `tabbable` | 6.5.3 | MIT | https://github.com/focus-trap/tabbable |
 | `clsx` | 2.1.1 | MIT | https://github.com/lukeed/clsx |
