@@ -12,7 +12,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, SoundIntake, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -251,6 +251,7 @@ function createEngine(env) {
         case 'subs': this.onSubs(m); break;
         case 'videoMode': this.onVideoMode(m); break;
         case 'videoReread': this.onVideoReread(m); break;
+        case 'audioReread': this.onAudioReread(m); break;
         case 'log': log(m.msg); break;
         case 'error':
           // A reply to an older request (the worker stamps its gen) neither counts nor shows.
@@ -265,6 +266,7 @@ function createEngine(env) {
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
           this.pipeline().answered();
           if (m.where === 'rereadVideo') this.onVideoReread({ gen: this.gen, rewound: false });
+          if (m.where === 'rereadAudio') this.onAudioReread({ gen: m.gen, rewound: false });
           if (m.where === 'config' && this.pipeline().configured(String(m.message))) this.resumeInSoftware();
           if (m.where === 'videoMode') this.onVideoMode({ error: m.message });
           break;
@@ -436,6 +438,18 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'rereadVideo', gen, t: from });
     }
 
+    onAudioReread(m) {
+      if (!this.soundIn().answer(m.gen, this.gen)) return;
+      if (m.rewound) {
+        this.pcm.clear();
+        this.audioKeepUntil = undefined;
+        if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
+        this.pipeline().rewound();
+        this.readVT = undefined;
+      } else log('the sound could not be read again; it continues where it was read to');
+      this.pump();
+    }
+
     onVideoReread(m) {
       const outcome = this.pipeline().rereadDone(m.gen, !!m.rewound);
       if (outcome === 'stale') return;
@@ -546,6 +560,8 @@ function createEngine(env) {
     }
 
     get pcm() { return this.ownPcm || (this.ownPcm = new PcmQueue()); }
+
+    soundIn() { return (this.ownSoundIn ??= new SoundIntake()); }
 
     /** The decoded sound (media/playback/pcm-queue.ts), oldest first. */
     get audio() { return this.pcm.chunks; }
@@ -747,36 +763,16 @@ function createEngine(env) {
           this.addFrame({ t, yuv: it, bytes: it.data.byteLength });
         }
       }
-      for (let it of m.audio) {
-        if (it.aid !== undefined && it.aid !== this.audioId) continue;
+      for (const it of this.soundIn().take(m.gen, m.audio, this.audioId)) {
         if (it.kind === 'packet') {
           if (!this.adec || this.adec.state !== 'configured' || it.t === null) continue;
           try {
             this.adec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(it.t * 1e6), data: it.data }));
             this.aSubmitT = Math.max(this.aSubmitT === undefined ? -Infinity : this.aSubmitT, it.t);
           } catch (e) { log(`audio decode: ${e.message}`); }
-        } else if (it.kind === 's16') {
-          if (this.audioKeepUntil !== undefined && it.t < this.audioKeepUntil - 1e-4) {
-            const cut = typeof VpeEngine !== 'undefined' ? VpeEngine.trimSound(it, this.audioKeepUntil) : null;
-            if (!cut) continue;
-            it = cut;
-          }
-          const samples = new DataView(it.data.buffer, it.data.byteOffset, it.data.byteLength);
-          const planes = [new Float32Array(it.data.byteLength / 4), new Float32Array(it.data.byteLength / 4)];
-          for (let i = 0; i < planes[0].length; i++) {
-            planes[0][i] = samples.getInt16(i * 4, true) / 32768;
-            planes[1][i] = samples.getInt16(i * 4 + 2, true) / 32768;
-          }
-          this.addAudio(it.t, it.sampleRate, planes);
-        } else if (it.kind === 'pcm' && it.t !== null) {
-          let { t, planes } = it;
-          if (this.audioKeepUntil !== undefined && t < this.audioKeepUntil - 1e-4) {
-            const skip = Math.round((this.audioKeepUntil - t) * it.sampleRate);
-            if (!planes.length || skip >= planes[0].length) continue;
-            planes = planes.map((p) => p.subarray(skip));
-            t = this.audioKeepUntil;
-          }
-          this.addAudio(t, it.sampleRate, planes, it.mask);
+        } else {
+          const got = SoundIntake.decoded(it, this.audioKeepUntil);
+          if (got) this.addAudio(got.t, got.sampleRate, got.planes, got.mask);
         }
       }
       if (m.eof) this.finishEof();
@@ -1879,6 +1875,10 @@ function createEngine(env) {
         stop: this.seekTarget ?? end?.at, reason: end?.reason,
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
+      const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && this.wantsAudio !== false && !this.meta.live,
+        heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.cfg.native ? 'native' : 'worker' });
+      if (refill === 'restart') { this.seekAbs(this.pauseT, true); return; }
+      if (refill === 'reread') this.worker.postMessage({ type: 'rereadAudio', gen: this.gen, t: this.pauseT });
       this.runFromT = this.pauseT;
       this.transport({ type: 'play', at: this.pauseT });
     }
@@ -1945,6 +1945,7 @@ function createEngine(env) {
       if (t === (this.startT || 0)) this.beginLoopCache();
       this.resetRate();
       this.readVT = undefined;
+      this.ownSoundIn?.reset();
       this.catchUp = false;
       for (const f of this.queue) this.release(f);
       this.queue = [];

@@ -90,6 +90,7 @@ self.onmessage = (e) => {
         case 'fastDecode': return await fastDecode(m);
         case 'videoMode': return await videoToSoft();
         case 'rereadVideo': return await rereadVideo(m);
+        case 'rereadAudio': return await rereadAudio(m);
         default: log(`unknown message type ${JSON.stringify(m.type)} ignored`); return undefined;
       }
     } catch (err) {
@@ -801,6 +802,13 @@ async function rereadVideo(m) {
   let rewound = false;
   if (m.gen === gen && V.idx >= 0 && V.mode === 'webcodecs' && !V.off) rewound = await rewind(m.t, true, false);
   post({ type: 'videoReread', gen: m.gen, rewound });
+}
+
+async function rereadAudio(m) {
+  let rewound = false;
+  if (m.gen === gen && A.idx >= 0 && A.mode !== 'none' && !T.videoOnly) rewound = await rewind(m.t, false, true);
+  if (rewound) log(`sound read again from ${m.t.toFixed(3)} s; the pictures read so far are skipped`);
+  post({ type: 'audioReread', gen: m.gen, rewound });
 }
 
 async function selectAudio(m) {

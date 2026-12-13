@@ -47,6 +47,7 @@ export type WorkerCommand =
   | { readonly type: 'fastDecode'; readonly on: boolean }
   | { readonly type: 'videoMode' }
   | { readonly type: 'rereadVideo'; readonly gen: number; readonly t: number }
+  | { readonly type: 'rereadAudio'; readonly gen: number; readonly t: number }
   | { readonly type: 'recycle'; readonly bufs: readonly ArrayBuffer[] }
   | { readonly type: 'remoteAudio'; readonly id: number; readonly audio: readonly RemoteAudioItem[] }
   | {
@@ -115,6 +116,7 @@ export type WorkerEvent =
     }
   | { readonly type: 'videoMode'; readonly video: TrackMode; readonly error?: string }
   | { readonly type: 'videoReread'; readonly gen: number; readonly rewound: boolean }
+  | { readonly type: 'audioReread'; readonly gen: number; readonly rewound: boolean }
   | {
       readonly type: 'audioSelected';
       readonly id: number;
@@ -156,6 +158,7 @@ const COMMAND_TYPES: Readonly<Record<WorkerCommandType, true>> = {
   fastDecode: true,
   videoMode: true,
   rereadVideo: true,
+  rereadAudio: true,
   recycle: true,
   remoteAudio: true,
   segment: true,

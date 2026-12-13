@@ -25,6 +25,7 @@ const SAMPLES: { readonly [K in WorkerCommandType]: Extract<WorkerCommand, { typ
   fastDecode: { type: 'fastDecode', on: false },
   videoMode: { type: 'videoMode' },
   rereadVideo: { type: 'rereadVideo', gen: 1, t: 0 },
+  rereadAudio: { type: 'rereadAudio', gen: 1, t: 0 },
   recycle: { type: 'recycle', bufs: [] },
   remoteAudio: { type: 'remoteAudio', id: 1, audio: [] },
   segment: { type: 'segment', sid: 1, gen: 1, mode: 'max', t: 0, start: 0, next: 1 },

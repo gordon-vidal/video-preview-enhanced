@@ -5,6 +5,8 @@
 // at the AudioContext boundary: a started buffer source whose samples at the context's current time are not silent.
 const { runJobs, J } = require('./frames_lib');
 const frames = require('../lib/frames');
+const { transport } = require('../../media/dist/playback-core');
+const { decideEnd } = require('../../media/dist/session-core');
 
 const CLIP = 's_h264.mp4'; // 3 s, 90 frames, a 440 Hz tone from start to end
 const WINDOW_S = 0.01;
@@ -103,6 +105,64 @@ async function homeAfterPause(P, stopAt, eof) {
   await soundWithPictures(P, sound, 0, `Home from frame ${paused}, then play`);
 }
 
+/** Home after a pause near the end, twice: the second time the sound was read again once already. */
+async function homeTwiceNearEnd(P) {
+  await homeAfterPause(P, 80, true);
+  J.assert(await P.until(() => P.frame() >= 80, 'frame 80 again', 10000), `never reached frame 80 again: frame ${P.frame()}`);
+  P.pause();
+  const logsBefore = P.logs.length;
+  P.home();
+  await P.expectFrame(0, 'Home again');
+  J.assert(P.logs.slice(logsBefore).some((l) => /step back from memory/.test(l)), `Home again did not step back from memory: ${P.logs.slice(-5).join(' | ')}`);
+  P.play();
+  await soundWithPictures(P, P.sound, 0, 'Home again from frame 80, then play');
+}
+
+/** Waits for the picture to be back at the start after a wrap, so the next pass samples from there. */
+async function backAtStart(P, what) {
+  J.assert(await P.until(() => P.frame() < 5, `${what}: back at the start`, 5000), `${what}: not back at the start: frame ${P.frame()}`);
+}
+
+/** A single video's own Loop (restartLoop): several passes, each with its sound, replayed from the loop's memory. */
+async function singleLoop(P) {
+  const sound = P.sound;
+  P.play();
+  for (let pass = 2; pass <= 4; pass++) {
+    J.assert(await P.until(() => (P.player.loopWraps || 0) >= pass - 1, `wrap ${pass - 1}`, 10000), `the loop did not wrap ${pass - 1} times`);
+    await backAtStart(P, `single loop, pass ${pass}`);
+    await soundWithPictures(P, sound, 0, `single loop, pass ${pass}`);
+  }
+  J.assert(P.logs.some((l) => /loop: replaying \d+ cached frames/.test(l)), `the loop did not replay from its memory: ${P.logs.slice(-5).join(' | ')}`);
+}
+
+/**
+ * Compare's Loop as the session drives it: the decoder does not loop (transport.decoderLoop with 2 tiles); at the end
+ * the session's EndPolicy decides 'loop' and the tile gets a want for frame 0, playing, through the engine's decoder
+ * port (EnginePortAdapter: seekFrame, then play). Several passes.
+ */
+async function compareLoopPort(P) {
+  const sound = P.sound;
+  const loop = transport.decoderLoop(2, 'loop');
+  J.assert(loop === false, 'in Compare the decoder does not loop by itself');
+  let gen = 0;
+  const want = (pos, playing) => P.player.setWant({ gen: ++gen, pos, playing, rate: 1, loop, follow: null, hidden: false });
+  let ends = 0;
+  P.onEnded = (info) => {
+    const d = decideEnd({ reason: info?.reason ?? 'natural', natural: info?.natural !== false, hidden: false, inFolder: true },
+      { onEnd: 'loop', rangeTarget: null, rate: 1, tiles: 2, canGoNext: false });
+    if (d.action !== 'loop') return;
+    ends++;
+    want({ frame: 0, gen: gen + 1 }, true);
+  };
+  want(null, true);
+  for (let pass = 2; pass <= 4; pass++) {
+    J.assert(await P.until(() => ends >= pass - 1, `end ${pass - 1}`, 10000), `never reached the end ${pass - 1} times`);
+    await backAtStart(P, `Compare loop through the port, pass ${pass}`);
+    await soundWithPictures(P, sound, 0, `Compare loop through the port, pass ${pass}`);
+  }
+  J.assert(P.logs.some((l) => /step back from memory to 0\.000/.test(l)), `the loop did not play on from memory: ${P.logs.slice(-5).join(' | ')}`);
+}
+
 /** Compare's Loop: no decoder loops on its own; at the end the session seeks to 0 and plays (SessionController onEnded). */
 async function compareLoop(P) {
   const sound = P.sound;
@@ -129,6 +189,12 @@ runJobs('engine frames: sound with the pictures when playback goes back from mem
   ['sound/home-mid-clip', CLIP, withSound((P) => homeAfterPause(P, 45, false)), opts],
   // A single video paused near the end, the decoder at the end of the file: Home then play.
   ['sound/home-near-end', CLIP, withSound((P) => homeAfterPause(P, 80, true)), opts],
-  // Compare's loop over a short clip, played on from memory.
+  // Compare's loop over a short clip, played on from memory: the session's calls alone, then through the real
+  // decoder port and end policy for several passes.
   ['sound/compare-loop', CLIP, withSound(compareLoop), opts],
+  ['sound/compare-loop-port', CLIP, withSound(compareLoopPort), opts],
+  // Home near the end a second time, after the sound was read again once.
+  ['sound/home-near-end-twice', CLIP, withSound(homeTwiceNearEnd), opts],
+  // A single video's own Loop keeps the sound with its cached pictures (control, unchanged by the fix).
+  ['sound/single-loop', CLIP, withSound(singleLoop), { ...opts, loop: true }],
 ]);

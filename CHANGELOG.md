@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Sound plays again when playback goes back to pictures kept in memory:** with the built-in decoder, going back to a picture still in memory and playing on (Home then Play after pausing, or each pass of a short looping video in Compare) played the pictures without sound until playback reached the sound still decoded: from about 0.5 s before where you paused, or, after the end of the file, only the last ~0.5–0.9 s. The sound is now decoded again from where playback starts (it is heard within about 50 ms in our tests), while the pictures still come from memory. With native ffmpeg, which cannot decode the sound alone again, playback starts over at that picture instead. Remote Live transcode streams are unchanged.
 - **Looping sound keeps its pitch with native ffmpeg:** when the sound device runs at a rate other than 48 kHz (such as 44.1 kHz), the second and later passes of a looping video played its sound about 8 % slower and lower, so a 3 s clip's sound ran about 0.27 s past its picture. The ffmpeg prepared for the loop's restart now produces sound at the device's rate.
 - **Less sound data at the end of a remote stream:** over Remote-SSH with Opus sound, once the sound was fully read but the picture was still coming, each new frame sent a separate few-frame piece of sound that repeated about 80 ms of the previous sound, which pushed the sound data over its 128 kb/s budget near the end of a video. Sound now goes in half-second pieces until its last piece.
 
