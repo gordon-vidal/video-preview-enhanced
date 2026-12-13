@@ -323,6 +323,33 @@ assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, (
     const after = drive(wrap, 600, (t) => (t < 1016 + waitMs ? 0 : 1), () => false, 1016);
     assert.ok(before.open.every(([, o]) => o) && after.open.every(([, o]) => o), `a wrap that waits ${waitMs} ms on its first picture stays heard: closed at ${after.open.find(([, o]) => !o)?.[0]} ms`);
   }
+  // A native follower started over at the wrap (~20 ms) is off cadence for a tick or two while it seeks: part of the jump.
+  for (const [waitMs, seekMs] of [[0, 16], [0, 32], [70, 32], [0, 100]]) {
+    const wrap = new Y.GroupCadence();
+    wrap.start(true);
+    drive(wrap, 1000, () => 1, () => false);
+    wrap.step({ ms: 1016, sec: 0, rate: 1, fps: FPS, offCadence: true });
+    const after = drive(wrap, 600, (t) => (t < 1016 + waitMs ? 0 : 1), (t) => t <= 1016 + seekMs, 1016);
+    assert.ok(after.open.every(([, o]) => o), `a follower seeking ${seekMs} ms after a wrap (clock waits ${waitMs} ms) stays heard: closed at ${after.open.find(([, o]) => !o)?.[0]} ms`);
+  }
+  // Still off cadence once the clock has run a window past the wrap, or stuck seeking while it stands: slow again.
+  for (const [what, speed, bound] of [['runs', () => 1, 1016 + (Y.CADENCE_WINDOW_FRAMES / FPS) * 1000 + 32],
+    ['stands', () => 0, 1016 + 2 * (Y.CADENCE_WINDOW_FRAMES / FPS) * 1000 + 32]]) {
+    const late = new Y.GroupCadence();
+    late.start(true);
+    drive(late, 1000, () => 1, () => false);
+    late.step({ ms: 1016, sec: 0, rate: 1, fps: FPS, offCadence: true });
+    const closed = drive(late, 600, speed, () => true, 1016).open.find(([, o]) => !o)?.[0];
+    assert.ok(closed !== undefined && closed <= bound, `a follower still seeking while the clock ${what} after the wrap mutes by ${bound} ms: ${closed}`);
+  }
+  // Off cadence without a jump closes at once, even shortly after a wrap's lead-in ended.
+  const mid = new Y.GroupCadence();
+  mid.start(true);
+  drive(mid, 1000, () => 1, () => false);
+  mid.step({ ms: 1016, sec: 0, rate: 1, fps: FPS, offCadence: false });
+  const midOff = drive(mid, 800, () => 1, (t) => t === 1512, 1016, 0);
+  assert.equal(midOff.open.find(([, o]) => !o)?.[0], 1512, 'a tile off cadence mid-playback closes the gate on that tick');
+
   // Once the clock has moved after the jump, a stall in a window is slowness again.
   const stall = new Y.GroupCadence();
   stall.start(true);
