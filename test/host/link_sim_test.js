@@ -584,7 +584,7 @@ function assertNoFlap(events, label) {
   for (const mbps of [10, 12]) {
     const { events } = playStream([[30000, `mbps=${mbps},rtt=40`], [90000, `mbps=${mbps},rtt=500`]]);
     assertNoFlap(events, `${mbps} Mb/s`);
-    assert.ok(events.every((e) => e.kind === 'down' && e.at > 30000), `${mbps} Mb/s: ${JSON.stringify(events)}`);
+    assert.ok(events.length > 0 && events.every((e) => e.kind === 'down' && e.at > 30000), `${mbps} Mb/s: ${JSON.stringify(events)}`);
   }
 }
 
