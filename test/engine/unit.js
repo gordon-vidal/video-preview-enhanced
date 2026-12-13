@@ -1315,6 +1315,18 @@ test('a loop cache keeps each piece of sound once and in order when a re-read br
   assertInOrder(p.pcm.chunks, 'the loop replayed from memory');
 });
 
+test('a loop cache charges its memory budget only for the sound it keeps', () => {
+  const p = stepBackPastTheSound({}, { loopCache: true });
+  P.play.call(p);
+  P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: true });
+  const bytes = p.loopCache.bytes;
+  readSound(p, 1.9, 0.2);
+  assert.strictEqual(p.loopCache.audio.length, 1, 'the sound read again is held once');
+  assert.strictEqual(p.loopCache.bytes, bytes, 'sound the loop cache already holds costs nothing again');
+  readSound(p, 2.1, 0.2);
+  assert.strictEqual(p.loopCache.bytes, bytes + 2 * 9600 * 4, 'new sound costs what it holds');
+});
+
 test('the worker failing to read the sound again leaves the sound held, the read asked for and the loop cache alone', () => {
   const p = stepBackPastTheSound({}, { loopCache: true });
   P.play.call(p);

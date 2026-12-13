@@ -51,6 +51,24 @@ describe('keepInOrder', () => {
     expect(l.kept[2]?.src).toBeNull();
   });
 
+  it('says whether it kept any of the chunk: sound it already holds is not kept again', () => {
+    const pcm = new PcmQueue();
+    const kept: PcmChunk[] = [];
+    const keep = (t: number, s: number) => {
+      const added = pcm.push(t, RATE, planes(t, s));
+      return added ? keepInOrder(kept, added.chunk) : null;
+    };
+    expect(keep(0, 1)).toBe(true);
+    pcm.clear();
+    expect(keep(0, 1)).toBe(false);
+    expect(keep(1, 0.02)).toBe(true);
+    expect(keep(1.02, 0.02)).toBe(true);
+    expect(spans(kept)).toEqual([
+      [0, 1],
+      [1, 1.04],
+    ]);
+  });
+
   it('cuts a chunk again when a join grows it after it was cut', () => {
     const l = loop();
     l.push(0, 0.5);
