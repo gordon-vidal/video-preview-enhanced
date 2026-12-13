@@ -1197,19 +1197,38 @@ test('steps back are served from the frames decoded on the way to the target', (
   assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
-/** Paused at frame 61 with frames 50-62 decoded and the sound read to `readTo` but held only from 1.9 s; steps back to 55. */
-function stepBackPastTheSound(extra, readTo = 62 / 30) {
+/** Sound the decoder read from `t` for `s` seconds, through the route the player's decoder answers on. */
+function readSound(p, t, s = 0.2) {
+  if (p.cfg.native) {
+    const n = Math.round(48000 * s);
+    P.onNativeReply.call(p, { type: 'audio', audio: { gen: p.gen, t, n, rate: 48000, data: new Uint8Array(n * 8) } });
+  } else P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(t, s)] });
+}
+
+/**
+ * Paused at frame 61 with frames 50-62 decoded and the sound read from 1.9 s (to 2.1 s); steps back to 55. `read`
+ * false: no sound read at all.
+ */
+function stepBackPastTheSound(extra, { read = true, loopCache = false } = {}) {
   const p = player({ firstShown: true, shownT: 61 / 30, shownCount: 1, pauseT: 61 / 30, ac: fakeAc(), ...extra });
   P.stepFrame.call(p, -1);
+  // The cache a loop keeps from its start, here from the pictures and sound read after this seek.
+  if (loopCache) { p.meta.duration = 3; P.beginLoopCache.call(p); }
   for (let k = 50; k <= 62; k++) P.addFrame.call(p, yuvFrame(k / 30));
   shown(p);
-  p.soundIn().take(p.gen, [{ t: readTo }], undefined);
-  p.pcm.push(1.9, 48000, [new Float32Array(9600), new Float32Array(9600)]);
+  if (read) readSound(p, 1.9);
   for (let k = 59; k >= 55; k--) { P.stepFrame.call(p, -1); shown(p); }
   return p;
 }
 const rereadsOf = (p) => p.worker.msgs.filter((m) => m.type === 'rereadAudio');
-const pcmItem = (t, s = 0.2) => ({ kind: 'pcm', t, sampleRate: 48000, planes: [new Float32Array(48000 * s), new Float32Array(48000 * s)] });
+const pcmItem = (t, s = 0.2) => ({ kind: 'pcm', t, sampleRate: 48000, planes: [new Float32Array(Math.round(48000 * s)), new Float32Array(Math.round(48000 * s))] });
+/** Each chunk starts where the one before ended (5 ms snap), none twice. */
+const assertInOrder = (chunks, what) => {
+  for (let i = 1; i < chunks.length; i++) {
+    const end = chunks[i - 1].t + chunks[i - 1].dur;
+    assert.ok(chunks[i].t >= end - 0.005, `${what}: chunk ${i} at ${chunks[i].t.toFixed(3)} s starts before the one before ends (${end.toFixed(3)} s)`);
+  }
+};
 
 test('playing from pictures kept in memory reads their sound again, and only the sound', () => {
   const p = stepBackPastTheSound();
@@ -1223,12 +1242,12 @@ test('playing from pictures kept in memory reads their sound again, and only the
   // A batch read before the worker rewound carries sound from where it was: not queued.
   P.onBatch.call(p, { gen: p.gen, eof: true, video: [], audio: [pcmItem(2.1)] });
   assert.ok(p.pcm.chunks.every((c) => c.t < 2.1), 'sound read before the rewind is dropped');
-  P.onAudioReread.call(p, { gen: p.gen + 1, rewound: true });
+  P.onWorker.call(p, { type: 'audioReread', gen: p.gen + 1, rewound: true });
   assert.ok(p.pcm.length > 0, 'an answer to an older request changes nothing');
-  P.onAudioReread.call(p, { gen: p.gen, rewound: true });
+  P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: true });
   assert.strictEqual(p.pcm.length, 0, 'the sound held from 1.9 s goes: the re-read brings it again in order');
   assert.ok(!p.eof, 'the end is not reached any more');
-  P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(55 / 30)] });
+  readSound(p, 55 / 30);
   assert.ok(p.pcm.contiguousEnd(55 / 30) > 55 / 30 + 0.1, 'the sound is there again where the pictures play');
   P.pause.call(p);
   P.play.call(p);
@@ -1236,13 +1255,13 @@ test('playing from pictures kept in memory reads their sound again, and only the
 });
 
 test('no sound read again without sound, before it was read, or when it is still held', () => {
-  for (const [what, extra, prep, readTo] of [
+  for (const [what, extra, opts, prep] of [
     ['no sound', { amode: 'none' }],
-    ['not read past here yet', {}, null, 55 / 30],
-    ['held', {}, (p) => { p.pcm.clear(); p.pcm.push(1.8, 48000, [new Float32Array(4800), new Float32Array(4800)]); }],
+    ['nothing read yet', {}, { read: false }],
+    ['held', {}, {}, (p) => readSound(p, 1.8, 0.2)],
   ]) {
-    const p = stepBackPastTheSound(extra, readTo);
-    if (prep) prep(p);
+    const p = stepBackPastTheSound(extra, opts);
+    if (prep) { p.pcm.clear(); prep(p); }
     const seeks = seeksOf(p).length;
     P.play.call(p);
     assert.strictEqual(rereadsOf(p).length, 0, `${what}: no re-read`);
@@ -1250,18 +1269,86 @@ test('no sound read again without sound, before it was read, or when it is still
   }
 });
 
-test('the worker failing to read the sound again leaves the sound held and reads on', () => {
-  const p = stepBackPastTheSound();
+test('a Compare tile that is not the sound tile reads its sound again too: it can become the sound tile while playing', () => {
+  const p = stepBackPastTheSound({ wantsAudio: false });
   P.play.call(p);
+  assert.strictEqual(rereadsOf(p).length, 1, 'the built-in decoder reads its sound for every tile');
+  P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: true });
+  P.setWantsAudio.call(p, true);
+  readSound(p, 55 / 30);
+  assert.ok(p.pcm.contiguousEnd(55 / 30) > 55 / 30 + 0.1, 'chosen as the sound tile, its sound is there where its pictures play');
+});
+
+test('replies to re-reads asked for one after the other: only the last one finishes the re-read', () => {
+  for (const lastRewound of [true, false]) {
+    const p = stepBackPastTheSound();
+    P.play.call(p);
+    P.pause.call(p);
+    P.stepFrame.call(p, -1);
+    shown(p);
+    P.play.call(p);
+    assert.strictEqual(rereadsOf(p).length, 2, 'two re-reads in one presentation');
+    const held = p.pcm.length;
+    P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: true });
+    assert.strictEqual(p.pcm.length, held, 'the answer to the first one does not finish the re-read');
+    P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(55 / 30)] });
+    assert.strictEqual(p.pcm.length, held, 'sound read from the first re-read is not queued while the second is pending');
+    P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: lastRewound });
+    assert.strictEqual(p.pcm.length, 0, `the last answer (${lastRewound ? 'rewound' : 'failed after the first rewound'}) finishes it`);
+    readSound(p, 54 / 30);
+    assert.ok(p.pcm.contiguousEnd(54 / 30) > 54 / 30 + 0.1, 'the sound is queued again from the picture played');
+  }
+});
+
+test('a loop cache keeps each piece of sound once and in order when a re-read brings it again', () => {
+  const p = stepBackPastTheSound({}, { loopCache: true });
+  assert.ok(p.loopCache && p.loopCache.audio.length === 1, 'the loop cache holds the sound read');
+  P.play.call(p);
+  P.onWorker.call(p, { type: 'audioReread', gen: p.gen, rewound: true });
+  readSound(p, 55 / 30, 0.4);
+  readSound(p, 55 / 30 + 0.4, 0.4);
+  assert.ok(p.loopCache, 'the loop cache stays');
+  assertInOrder(p.loopCache.audio, 'the loop cache');
+  const end = p.loopCache.audio.at(-1);
+  assert.ok(Math.abs(end.t + end.dur - (55 / 30 + 0.8)) < 1e-3, `the loop cache reaches the sound read last: ${end.t + end.dur}`);
+  P.restartLoop.call(p, 3, 3);
+  assertInOrder(p.pcm.chunks, 'the loop replayed from memory');
+});
+
+test('the worker failing to read the sound again leaves the sound held, the read asked for and the loop cache alone', () => {
+  const p = stepBackPastTheSound({}, { loopCache: true });
+  P.play.call(p);
+  P.pump.call(p);
+  assert.ok(p.requesting, 'a read is outstanding');
   const held = p.pcm.length;
+  const cache = p.loopCache;
+  const reads = p.worker.msgs.filter((m) => m.type === 'more').length;
   P.onWorker.call(p, { type: 'error', where: 'rereadAudio', gen: p.gen, message: 'x' });
   assert.ok(!p.soundIn().rereading(p.gen), 'no re-read pending');
+  assert.ok(p.requesting, 'the outstanding read is not taken as answered');
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'more').length, reads, 'no second read while one is outstanding');
+  assert.strictEqual(p.loopCache, cache, 'the loop cache stays');
   assert.strictEqual(p.pcm.length, held, 'the sound held stays');
   P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(2.2)] });
   assert.ok(p.pcm.chunks.some((c) => c.t >= 2.2), 'reads on are queued again');
 });
 
-test('native ffmpeg cannot read the sound alone again: playing starts it over at the picture', () => {
+test('a re-read failing after a seek changes nothing of the presentation sought to', () => {
+  const p = stepBackPastTheSound({}, { loopCache: true });
+  P.play.call(p);
+  const old = p.gen;
+  P.seekAbs.call(p, 0, true);
+  assert.ok(p.gen !== old && p.requesting, 'the seek is outstanding');
+  const cache = p.loopCache;
+  assert.ok(cache, 'a seek to the start begins a loop cache');
+  const reads = p.worker.msgs.filter((m) => m.type === 'more').length;
+  P.onWorker.call(p, { type: 'error', where: 'rereadAudio', gen: old, message: 'x' });
+  assert.ok(p.requesting, 'the seek is not taken as answered');
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'more').length, reads, 'no read before the seek is answered');
+  assert.strictEqual(p.loopCache, cache, 'the loop cache of the new presentation stays');
+});
+
+test('native ffmpeg cannot read the sound alone again: playing starts it over at the picture, once', () => {
   const p = stepBackPastTheSound({ cfg: { native: true } });
   const seeks = seeksOf(p).length;
   P.play.call(p);
@@ -1269,10 +1356,42 @@ test('native ffmpeg cannot read the sound alone again: playing starts it over at
   const all = seeksOf(p);
   assert.strictEqual(all.length, seeks + 1, 'one seek');
   assert.ok(Math.abs(all[all.length - 1].t - 55 / 30) < 1e-6 && p.playing, `playing from frame 55: ${all[all.length - 1].t * 30}`);
+  // The restarted ffmpeg sends the sound from there: playing on after a pause restarts nothing.
+  readSound(p, 55 / 30, 0.4);
+  P.pause.call(p);
+  P.play.call(p);
+  assert.strictEqual(seeksOf(p).length, seeks + 1, 'exactly one restart');
   const quiet = stepBackPastTheSound({ cfg: { native: true }, wantsAudio: false });
   const n = seeksOf(quiet).length;
   P.play.call(quiet);
-  assert.strictEqual(seeksOf(quiet).length, n, 'a Compare tile that asked for no sound plays on from memory');
+  assert.strictEqual(seeksOf(quiet).length, n, 'a Compare tile that asked ffmpeg for no sound plays on from memory');
+});
+
+test('pool: a re-read of the sound after the end starts the sound over and drops what was read before it', async () => {
+  const pool = parallelPool();
+  const out = [];
+  pool.onmessage = (e) => out.push(e.data);
+  // At the end: the sound read to 2.95 s, 2.9 s not handed out yet, a read of the primary in flight.
+  pool.videoEnd = true;
+  pool.audioEof = true;
+  pool.eofSent = true;
+  pool.lastAT = 2.95;
+  pool.dropAUpTo = 2.5;
+  pool.audioItems = [{ t: 2.9 }];
+  pool.primaryBusy = true;
+  pool.postMessage({ type: 'rereadAudio', gen: 0, t: 1 });
+  assert.ok(pool.primary.msgs.some((m) => m.type === 'rereadAudio'), 'the primary reads the sound');
+  pool.fromPrimary({ type: 'batch', gen: 0, eof: true, video: [], audio: [{ t: 2.95 }] });
+  pool.fromPrimary({ type: 'audioReread', gen: 0, rewound: true });
+  pool.onMore({ type: 'more', gen: 0, limit: 8 });
+  const more = pool.primary.msgs.filter((m) => m.type === 'more');
+  assert.strictEqual(more.length, 1, 'the sound is read on from the re-read');
+  pool.fromPrimary({ type: 'batch', gen: 0, eof: false, video: [], audio: [{ t: 1 }] });
+  await tick0();
+  assert.ok(out.some((m) => m.type === 'audioReread'), 'the answer reaches the engine');
+  const sound = out.filter((m) => m.type === 'batch').flatMap((m) => m.audio.map((a) => a.t));
+  assert.deepStrictEqual(sound, [1], 'only the sound read again is handed out');
+  assert.ok(!out.some((m) => m.type === 'batch' && m.eof), 'no end before the sound read again ends');
 });
 
 test('native ffmpeg: 30 paused steps back ask for a lead before each miss, need few seeks and land on every frame', () => {
