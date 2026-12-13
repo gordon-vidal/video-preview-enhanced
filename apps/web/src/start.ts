@@ -7,29 +7,59 @@ export type WebStartState = 'booting' | 'ready' | 'failed';
 /** The player's one host-owned action: pick a file on this computer. The browser's own picker, no upload. */
 class OpenFileAction {
   readonly button: HTMLButtonElement;
+  private readonly bar: HTMLDivElement;
+  private readonly status: HTMLSpanElement;
   private readonly input: HTMLInputElement;
   private disposed = false;
 
   constructor(doc: Document, open: (file: File) => void) {
+    this.bar = doc.createElement('div');
+    // The page's CSP allows no inline <style>; the CSSOM is not inline style.
+    Object.assign(this.bar.style, {
+      position: 'fixed',
+      top: '8px',
+      left: '8px',
+      right: '8px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      pointerEvents: 'none',
+      // Inside #vpe-svelte's stacking context (z-index 100): over the stage and tile chrome, under every panel and scrim.
+      zIndex: 'calc(var(--vpe-z-panel, 7) - 1)',
+      font: '13px system-ui, sans-serif',
+    });
     this.button = doc.createElement('button');
     this.button.type = 'button';
     this.button.className = 'vpe-web-open';
     this.button.textContent = 'Open video…';
-    // The page's CSP allows no inline <style>; the CSSOM is not inline style.
     Object.assign(this.button.style, {
-      position: 'fixed',
-      top: '8px',
-      left: '8px',
-      // Inside #vpe-svelte's stacking context (z-index 100): over the stage and tile chrome, under every panel and scrim.
-      zIndex: 'calc(var(--vpe-z-panel, 7) - 1)',
+      flex: 'none',
       padding: '4px 10px',
       border: '0',
       borderRadius: '4px',
-      font: '13px system-ui, sans-serif',
+      font: 'inherit',
       background: 'var(--vpe-button-bg, #0e639c)',
       color: 'var(--vpe-button-fg, #fff)',
       cursor: 'pointer',
+      pointerEvents: 'auto',
     });
+    this.status = doc.createElement('span');
+    this.status.className = 'vpe-web-status';
+    this.status.setAttribute('role', 'status');
+    Object.assign(this.status.style, {
+      minWidth: '0',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      padding: '3px 8px',
+      border: '1px solid var(--vpe-panel-border)',
+      borderRadius: 'var(--vpe-card-radius)',
+      background: 'var(--vpe-surface-float)',
+      backdropFilter: 'var(--vpe-card-blur)',
+      color: 'var(--vpe-panel-fg)',
+      pointerEvents: 'auto',
+    });
+    this.status.hidden = true;
     this.input = doc.createElement('input');
     this.input.type = 'file';
     this.input.hidden = true;
@@ -41,15 +71,23 @@ class OpenFileAction {
       if (file && !this.disposed) open(file);
     });
     this.button.addEventListener('click', () => this.input.click());
+    this.bar.append(this.button, this.status);
   }
 
   attach(parent: HTMLElement): void {
-    parent.append(this.button, this.input);
+    parent.append(this.bar, this.input);
+  }
+
+  say(text: string): void {
+    if (this.disposed) return;
+    this.status.textContent = text;
+    this.status.title = text;
+    this.status.hidden = !text;
   }
 
   dispose(): void {
     this.disposed = true;
-    this.button.remove();
+    this.bar.remove();
     this.input.remove();
   }
 }
@@ -73,8 +111,8 @@ export class WebStart {
         throw new Error('the page scripts did not load (VpeSession, VpePlatform or VpeUnified is missing)');
       }
       const files = new WebClipFiles();
-      const host = new LocalFileHost(files);
       const open = new OpenFileAction(this.doc, (file) => host.open(file));
+      const host = new LocalFileHost(files, { onStatus: (text) => open.say(text) });
       action = open;
       const root = this.doc.getElementById('vpe-svelte');
       if (!root) throw new Error('the page has no #vpe-svelte root');

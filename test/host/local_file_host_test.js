@@ -1,6 +1,8 @@
 'use strict';
 // node test/run.js unit --grep local_file_host: apps/web/src/local-file-host.ts keeps a picked file under its clip id
-// and sends its session state only once the page is ready; a second file replaces the first and drops its Blob.
+// and shows the first through the session state once the page is ready. A later file replaces it through openVideo
+// with replace (frame 0, paused) while the previous file stays held until the new clip's decoder shows a picture; if
+// it cannot play, the previous clip comes back at its reported place and the file action says so.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -16,18 +18,41 @@ const mod = new Module('local-file-host');
 mod._compile(out.outputFiles[0].text, path.join(WEB, 'local-file-host.bundle.js'));
 const { LocalFileHost, WebClipFiles } = mod.exports;
 
-function setup() {
+function setup({ ready = false } = {}) {
   const files = new WebClipFiles();
   const added = [];
   const add = files.add.bind(files);
   files.add = (id, blob) => { added.push(id); add(id, blob); };
-  const host = new LocalFileHost(files);
+  const statuses = [];
+  const host = new LocalFileHost(files, { onStatus: (text) => statuses.push(text) });
   const sent = [];
   host.connect((m) => sent.push(m));
-  return { files, host, sent, added };
+  if (ready) host.pageReady();
+  const has = (id) => { try { files.fileOf(id); return true; } catch { return false; } };
+  return { files, host, sent, added, statuses, has };
 }
 const file = (name, size = 4) => new File([new Uint8Array(size)], name);
 const clipIds = (m) => m.clips.map((c) => c.clipId);
+const playing = { type: 'playing' };
+const cannotPlay = { type: 'cannotPlay', message: 'This file could not be opened.' };
+const replaceOf = (id, name, size = 4) => ({
+  type: 'openVideo',
+  clipId: id,
+  label: name,
+  clip: { clipId: id, label: name, name, size, kind: 'file' },
+  replace: true,
+});
+
+/** Ready, file A shown (its decoder reported a picture), then a `pos` at `t` (none when null). */
+function withShownA(t = 1 / 3) {
+  const s = setup({ ready: true });
+  s.host.open(file('a.mp4'));
+  const [idA] = s.added;
+  s.host.onEngineReport(idA, playing);
+  if (t !== null) s.host.onPageMessage({ type: 'pos', clipId: idA, t, d: 4 });
+  s.sent.length = 0;
+  return { ...s, idA };
+}
 
 {
   const { files, host, sent, added } = setup();
@@ -56,35 +81,169 @@ const clipIds = (m) => m.clips.map((c) => c.clipId);
 }
 
 {
-  const { files, host, sent, added } = setup();
-  host.pageReady();
-  const a = file('a.mp4');
-  host.open(a);
-  assert.equal(sent.length, 1, 'a file opened after ready is sent at once');
-  const [idA] = added;
-  assert.deepEqual(clipIds(sent[0]), [idA]);
-  const b = file('b.mp4');
-  let previousOnSend = null;
-  host.connect((m) => { previousOnSend = files.fileOf(idA); sent.push(m); });
-  host.open(b);
-  const idB = added[1];
-  assert.notEqual(idB, idA, 'the second file gets its own clip id');
-  assert.equal(previousOnSend, a, 'the previous Blob is still readable while the new state is applied');
-  assert.equal(sent.length, 2);
-  assert.deepEqual(clipIds(sent[1]), [idB], 'the second file replaces the first in the state');
-  assert.deepEqual(sent[1].order, [idB]);
-  assert.equal(files.fileOf(idB), b);
-  assert.throws(() => files.fileOf(idA), /no file for clip/, 'the previous WebClipFiles entry is removed after the new state');
+  const { host, sent, added } = setup({ ready: true });
+  host.open(file('a.mp4'));
+  assert.equal(sent.length, 1, 'a first file opened after ready is sent at once');
+  assert.equal(sent[0].type, 'sessionState', 'the first file is the session state');
+  assert.deepEqual(clipIds(sent[0]), [added[0]]);
 }
 
 {
-  const { files, host, sent, added } = setup();
-  host.open(file('a.mp4'));
+  // Replacement: openVideo with replace (the page resets to frame 0, paused), not a second session state.
+  const { host, sent, added, has, idA } = withShownA();
+  host.open(file('b.mp4', 9));
+  const idB = added[1];
+  assert.notEqual(idB, idA, 'the second file gets its own clip id');
+  assert.deepEqual(sent, [replaceOf(idB, 'b.mp4', 9)], 'a replacement is openVideo with replace, never sessionState');
+  assert.ok(has(idA), 'the previous Blob is held until the new clip shows a picture');
+  assert.ok(has(idB));
+  host.onEngineReport(idB, playing);
+  assert.equal(has(idA), false, 'the new clip showed a picture: the previous Blob is released');
+  assert.ok(has(idB));
+  assert.equal(sent.length, 1, 'confirmation sends nothing to the page');
+}
+
+{
+  // Failed replacement: the previous clip comes back, then returns to its reported place once it shows a picture.
+  const { host, sent, added, has, statuses, idA } = withShownA(10 / 30);
+  host.open(file('broken.mp4'));
+  const idB = added[1];
+  host.onPageMessage({ type: 'pos', clipId: idB, t: 0, d: 0.1 });
+  host.onEngineReport(idB, cannotPlay);
+  assert.deepEqual(sent.slice(1), [replaceOf(idA, 'a.mp4')], 'the previous clip is opened again in place of the failed one');
+  assert.equal(has(idB), false, 'the failed file is released');
+  assert.ok(has(idA), 'the previous file is kept');
+  assert.deepEqual(statuses.slice(-1), ['“broken.mp4”: This file could not be opened. Still showing “a.mp4”.'], 'the file action says what happened');
+  host.onEngineReport(idA, playing);
+  assert.deepEqual(sent.slice(2), [{ type: 'goto', clipId: idA, t: 10 / 30 }], 'the previous clip returns to its place once it shows a picture');
+  host.onEngineReport(idA, playing);
+  assert.equal(sent.length, 3, 'the place is restored once');
+  host.onEngineReport(idB, playing);
+  host.onEngineReport(idB, cannotPlay);
+  assert.equal(sent.length, 3, 'late reports of the failed clip change nothing');
+}
+
+{
+  // A previous clip at its start needs no goto.
+  const { host, sent, added, idA } = withShownA(null);
+  host.open(file('broken.mp4'));
+  host.onEngineReport(added[1], cannotPlay);
+  host.onEngineReport(idA, playing);
+  assert.deepEqual(sent.map((m) => m.type), ['openVideo', 'openVideo'], 'no position reported: no goto');
+}
+
+{
+  // A failure after the new clip showed a picture is the page's to show: the previous file is long gone.
+  const { host, sent, added, has, statuses, idA } = withShownA();
   host.open(file('b.mp4'));
-  assert.throws(() => files.fileOf(added[0]), /no file for clip/, 'a file replaced before ready is dropped too');
-  host.pageReady();
+  const idB = added[1];
+  host.onEngineReport(idB, playing);
+  host.onEngineReport(idB, cannotPlay);
   assert.equal(sent.length, 1);
-  assert.deepEqual(clipIds(sent[0]), [added[1]], 'ready sends only the latest file');
+  assert.ok(has(idB));
+  assert.equal(has(idA), false);
+  assert.equal(statuses.filter(Boolean).length, 0, 'no status for a clip that already played');
+}
+
+{
+  // Rapid double replacement: B is dropped when C is picked, A stays held until C settles.
+  const { host, sent, added, has, idA } = withShownA(0.5);
+  host.open(file('b.mp4'));
+  const idB = added[1];
+  host.open(file('c.mp4'));
+  const idC = added[2];
+  assert.deepEqual(sent.map((m) => m.clipId), [idB, idC]);
+  assert.equal(sent[1].replace, true, 'C replaces B through openVideo too');
+  assert.equal(has(idB), false, 'the unsettled B is released when C is picked');
+  assert.ok(has(idA), 'A is still held: nothing has shown a picture since');
+  host.onEngineReport(idB, playing);
+  assert.ok(has(idA), 'a late picture of B confirms nothing');
+  host.onEngineReport(idB, cannotPlay);
+  assert.equal(sent.length, 2, 'a late failure of B restores nothing');
+  host.onEngineReport(idC, cannotPlay);
+  assert.deepEqual(sent[2], replaceOf(idA, 'a.mp4'), 'C failing brings back A, the last clip that played');
+  host.onEngineReport(idA, playing);
+  assert.deepEqual(sent[3], { type: 'goto', clipId: idA, t: 0.5 });
+}
+
+{
+  // Rapid double replacement where C plays: A and B are both gone.
+  const { host, added, has, idA } = withShownA();
+  host.open(file('b.mp4'));
+  host.open(file('c.mp4'));
+  host.onEngineReport(added[2], playing);
+  assert.deepEqual([has(idA), has(added[1]), has(added[2])], [false, false, true]);
+}
+
+{
+  // A pick while A is coming back: A stays held for the new file, and its stale place is not applied over it.
+  const { host, sent, added, has, idA } = withShownA(1);
+  host.open(file('b.mp4'));
+  host.onEngineReport(added[1], cannotPlay);
+  host.open(file('c.mp4'));
+  const idC = added[2];
+  assert.deepEqual(sent[2], replaceOf(idC, 'c.mp4'));
+  host.onEngineReport(idA, playing);
+  assert.equal(sent.length, 3, 'no goto for A once C was picked');
+  assert.ok(has(idA));
+  host.onEngineReport(idC, playing);
+  assert.equal(has(idA), false);
+}
+
+{
+  // A file that fails with nothing before it: the page shows its own message, the file stays.
+  const { host, sent, added, has, statuses } = setup({ ready: true });
+  host.open(file('broken.mp4'));
+  host.onEngineReport(added[0], cannotPlay);
+  assert.equal(sent.length, 1);
+  assert.ok(has(added[0]));
+  assert.deepEqual(statuses.filter(Boolean), []);
+}
+
+{
+  // The status line clears on the next pick.
+  const { host, added, statuses } = withShownA();
+  host.open(file('broken.mp4'));
+  host.onEngineReport(added[1], cannotPlay);
+  host.open(file('c.mp4'));
+  assert.equal(statuses[statuses.length - 1], '', 'a new pick clears the failure status');
+}
+
+{
+  // The position comes from the shown clip's own pos reports only.
+  const { host, sent, added, idA } = withShownA(2);
+  host.onPageMessage({ type: 'pos', clipId: 'other', t: 3, d: 4 });
+  host.onPageMessage({ type: 'pos', clipId: idA, t: Number.NaN, d: 4 });
+  host.onPageMessage({ type: 'pos', clipId: idA, t: -1, d: 4 });
+  host.open(file('broken.mp4'));
+  host.onEngineReport(added[1], cannotPlay);
+  host.onEngineReport(idA, playing);
+  assert.deepEqual(sent[sent.length - 1], { type: 'goto', clipId: idA, t: 2 });
+}
+
+{
+  // The page's messages are never forwarded, logged or answered: the host keeps a number from pos and nothing else.
+  const { host, sent } = withShownA();
+  const logged = [];
+  const saved = {};
+  for (const k of ['log', 'info', 'warn', 'error', 'debug']) {
+    saved[k] = console[k];
+    console[k] = (...a) => logged.push(a.join(' '));
+  }
+  try {
+    for (const m of [
+      { type: 'log', msg: 'secret-name.mp4 opened' },
+      { type: 'tiles', tiles: ['x'], current: 'x' },
+      { type: 'readBlock', clipId: 'x', pos: 0, len: 10 },
+      { type: 'pref', key: 'k', value: 'secret-name.mp4' },
+      null,
+      'secret-name.mp4',
+    ]) host.onPageMessage(m);
+  } finally {
+    Object.assign(console, saved);
+  }
+  assert.deepEqual(sent, [], 'no page message is answered or echoed');
+  assert.deepEqual(logged, [], 'no page message is logged');
 }
 
 {
@@ -98,4 +257,14 @@ const clipIds = (m) => m.clips.map((c) => c.clipId);
   for (const id of ids) assert.doesNotMatch(id, /same|mp4/, `the clip id carries no part of the file name: ${id}`);
 }
 
-finish('local file host: pre-ready open waits for ready, post-ready open sends at once, replacing drops the previous Blob, ids differ across loads');
+{
+  const { files, host, sent, added } = setup();
+  host.open(file('a.mp4'));
+  host.open(file('b.mp4'));
+  assert.throws(() => files.fileOf(added[0]), /no file for clip/, 'a file replaced before ready is dropped');
+  host.pageReady();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(clipIds(sent[0]), [added[1]], 'ready sends only the latest file, as the session state');
+}
+
+finish('local file host: first open is the session state, a replacement is openVideo with replace, the previous Blob is held until a picture and restored at its place on failure, rapid picks settle on the last');

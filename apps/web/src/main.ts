@@ -1,6 +1,7 @@
 import type { BootEnv, EngineHostFactory, PageHostChannel, PageWidgets } from '../../../media/page/types';
 import type { UnifiedApp } from '../../../media/page/UnifiedPage';
 import type { BlobEngineHost } from '../../../media/platform/blob-engine-host';
+import type { EngineReport } from '../../../media/platform/engine-host';
 import type { WebPagePlatform } from '../../../media/session/WebPagePlatform';
 
 /** The classic page bundles the web page loads in media/page-manifest.json order; the classes come from them, never a second copy. */
@@ -15,6 +16,8 @@ export interface WebHost {
   /** How the host speaks first (the session state once the page is ready): the channel hands it its wire. */
   connect(post: (message: unknown) => void): void;
   onPageMessage(message: unknown): void;
+  /** What a clip's decoder reports: its first picture, or that it cannot play. */
+  onEngineReport(clipId: string, report: EngineReport): void;
 }
 
 /** The host wire of a browser tab: the page posts to the web host, the host's replies arrive as 'message' events. */
@@ -60,7 +63,11 @@ export interface WebBootOptions {
 /** The composition root of the web app: WebPagePlatform and BlobEngineHost instead of the VS Code webview's. */
 export function webBootEnv(options: WebBootOptions): BootEnv {
   const { VpeSession, VpePlatform } = options.globals;
-  const engineHostFactory: EngineHostFactory = (clip) => new VpePlatform.BlobEngineHost(options.files.fileOf(clip.id));
+  const engineHostFactory: EngineHostFactory = (clip) =>
+    new VpePlatform.BlobEngineHost(options.files.fileOf(clip.id), (report) => {
+      // Reported from inside the decoder's own handler: replacing its tile there would dispose it mid-call.
+      queueMicrotask(() => options.host.onEngineReport(clip.id, report));
+    });
   return {
     channel: new WebHostChannel(options.host),
     widgets: options.globals.VpeUnified.browserWidgets(),

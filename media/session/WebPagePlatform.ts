@@ -18,6 +18,7 @@ import type {
 import { Lifetime, type LifetimeScheduler } from './lifetime';
 import { openLinkOf } from './OpenLink';
 import { savedOf, sharedPrefsOf } from './PagePrefs';
+import { platformWireOf } from './PlatformWire';
 import { PageStateStore, type PageState, type TimerPort } from './PageStateStore';
 
 /** A browser tab: no folder rail, no native ffmpeg (so no Live transcode), and fewer tiles than the desktop. */
@@ -221,9 +222,14 @@ export class WebPagePlatform implements IPagePlatform {
     };
   }
 
-  /** No host message is the platform's. */
-  receive(_message: unknown): boolean {
-    return false;
+  /** Only a goto: the web host puts a clip back at its place with it (apps/web/src/local-file-host.ts). */
+  receive(message: unknown): boolean {
+    if (this.disposed) return false;
+    const result = platformWireOf(message);
+    const wire = result.owned ? result.wire : null;
+    if (wire?.type !== 'event' || wire.event.type !== 'goto') return false;
+    this.emit(wire.event);
+    return true;
   }
 
   dispose(): void {

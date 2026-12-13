@@ -188,12 +188,24 @@ const settle = () => new Promise((r) => setImmediate(r));
     q.dispose();
   }
 
-  { // ready() is the web host's cue; no host message is the platform's; tile sizes go nowhere.
+  { // ready() is the web host's cue; of the host's messages only a goto is the platform's; tile sizes go nowhere.
     let readies = 0;
     const p = new WebPagePlatform({ timers: fakeTimers(), storage: null, onReady: () => readies++ });
     p.ready();
     assert.strictEqual(readies, 1);
     assert.strictEqual(p.receive({ type: 'sharedPrefs', prefs: {} }), false);
+    for (const m of [{ type: 'prefs', prefs: { rate: 2 } }, { type: 'setVisible', visible: false }, { type: 'playbackPrefs', prefs: {} }]) {
+      assert.strictEqual(p.receive(m), false, `${m.type} is the VS Code platform's, not the browser tab's`);
+    }
+    const events = [];
+    p.subscribe((e) => events.push(e));
+    assert.strictEqual(p.receive({ type: 'goto', clipId: 'a', t: 1 / 3 }), true, 'a goto is the platform\'s');
+    assert.strictEqual(p.receive({ type: 'goto', clipId: 'a', frame: 4 }), true);
+    assert.strictEqual(p.receive({ type: 'goto', t: -1 }), false, 'a goto that names no place is no one\'s');
+    assert.deepStrictEqual(events, [
+      { type: 'goto', link: { kind: 'time', seconds: 1 / 3 } },
+      { type: 'goto', link: { kind: 'frame', frame: 3 } },
+    ], 'the web host puts a clip back at its place through the same link the URL fragment uses');
     p.reportTileSize(() => ({ w: 1, h: 1 }), true);
     p.dispose();
     p.ready();

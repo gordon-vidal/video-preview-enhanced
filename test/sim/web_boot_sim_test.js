@@ -31,7 +31,7 @@ function memoryStorage() {
  * createEngine) so each gets its engine host from `engineHostFactory`.
  */
 function webShell() {
-  const w = { sent: [], readies: 0, hosts: [], received: [], storage: memoryStorage(), events: new CountedTarget(), win: null };
+  const w = { sent: [], readies: 0, hosts: [], received: [], reports: [], engines: [], storage: memoryStorage(), events: new CountedTarget(), win: null };
   w.deliver = (m) => w.events.dispatchEvent(new MessageEvent('message', { data: m }));
   class SpyHost extends BlobEngineHost {
     receive(m) { w.received.push(m.type); super.receive(m); }
@@ -40,7 +40,7 @@ function webShell() {
     const { vscode: _vscode, createPlayer: _createPlayer, ...rest } = env;
     w.win = env.win;
     // Classic engine.js's global: the page's DecoderFactory reads it off the window.
-    env.win.createEngine = (o) => ({
+    env.win.createEngine = (o) => (w.engines.push(o), {
       LibavPlayer: function LibavPlayer(meta) {
         const c = [A].find((x) => x.name === meta.label) || A;
         return fake(c, null, {
@@ -57,7 +57,7 @@ function webShell() {
         timers: ctx.timers, win: ctx.win, doc: ctx.doc, storage: w.storage, goto: ctx.cfg.goto, onReady: () => w.readies++,
       }),
       engineHostFactory: (c, o) => {
-        const h = new SpyHost(new Blob([new Uint8Array(16)]));
+        const h = new SpyHost(new Blob([new Uint8Array(16)]), (r) => w.reports.push({ clipId: c.id, ...r }));
         w.hosts.push({ clipId: c.id, host: h, channel: o.channel });
         return h;
       },
@@ -119,6 +119,30 @@ test('channel: host messages arrive through the channel; the window\'s messages 
     w.hosts[0].channel.postMessage({ type: 'readBlock', pos: 0, len: 4 });
     assert.deepStrictEqual(w.sent[w.sent.length - 1], { type: 'readBlock', pos: 0, len: 4, page: 7, boot: 1, key: 'A', clipId: 'A' },
       'the decoder channel tags its clip');
+  });
+});
+
+test('cannot play: a message the engine shows instead of the clip also reaches its engine host', () => {
+  withWebPage('cannotPlay', (page, w) => {
+    w.deliver({ type: 'open' });
+    page.runUntil(() => { const p = page.player('A'); return !!(p && p.firstShown); }, 2000, 'open');
+    const [engine] = w.engines;
+    engine.showMessage('');
+    assert.deepStrictEqual(w.reports, [], 'taking a message away reports nothing');
+    engine.showMessage('This file could not be opened.', 'It may be damaged.');
+    assert.deepStrictEqual(w.reports, [{ clipId: 'A', type: 'cannotPlay', message: 'This file could not be opened.' }],
+      'the web host hears it from the clip\'s own engine host, without the hint');
+  });
+});
+
+test('goto: the web host\'s time link on the channel puts the clip at that frame, paused', () => {
+  withWebPage('goto', (page, w) => {
+    w.deliver({ type: 'open' });
+    page.runUntil(() => { const p = page.player('A'); return !!(p && p.firstShown); }, 2000, 'open');
+    w.deliver({ type: 'goto', clipId: 'A', t: 10 / 30 });
+    page.advance(200);
+    assert.strictEqual(page.tab().frame, 10);
+    assert.strictEqual(page.tab().playing, false);
   });
 });
 
