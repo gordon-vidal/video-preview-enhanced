@@ -6,6 +6,7 @@ import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { IPagePlatform } from '../session/contracts';
 import type { TimerPort } from '../session/PageStateStore';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
+import type { EngineReport } from '../platform/engine-host';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
 import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
@@ -149,6 +150,7 @@ export interface PageEngine extends PageAdapter {
 
 export interface EngineHostLink {
   receive(message: unknown): void;
+  report(report: EngineReport): void;
   dispose(): void;
 }
 

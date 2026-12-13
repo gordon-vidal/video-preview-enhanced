@@ -18,13 +18,20 @@ the browser. Videos never leave the browser.
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
 - **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The "Open video…" button
   (keyboard-reachable, inside `#vpe-svelte` under its panels and scrims) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
-  session state the extension's host sends (one clip, its name and size). Each decoder reads its file through
+  session state the extension's host sends (one clip, its name and size). A later file replaces it as the extension's
+  "open another file in this tab" does (`openVideo` with `replace`: frame 0, paused). The file that played before is
+  kept until the new clip's decoder reports its first picture (`BlobEngineHost`'s `playing` report); if it reports
+  `cannotPlay` instead, the previous clip comes back at its last `pos` (a `goto`, the only host message
+  `WebPagePlatform` takes) and a status beside the button says why. Each decoder reads its file through
   `BlobEngineHost`; the file and its name never leave the tab. The page reads the classic scripts' modules through
   `VpeUnified.browserWidgets`, as the extension's page does. [`test/web/local-session.js`](../../test/web/local-session.js)
   (also run by `npm run test:web`, after the smoke test) opens through that button, by pointer and by Tab then Enter or
   Space, numbered clips it makes with ffmpeg in a temporary folder (H.264 through WebCodecs, MPEG-4 Part 2 through the
   WebAssembly decoder) and reads each frame number off the screen while it steps, plays, pauses and jumps to both
-  ends. WebCodecs needs a secure context: `localhost` or HTTPS.
+  ends. [`test/web/file-replacement.js`](../../test/web/file-replacement.js) replaces one clip with another across both
+  decoders, cancels the chooser while paused and playing, and opens a file that cannot play between two that can; it
+  also checks that no request names a file or carries a body and that no file name is stored. WebCodecs needs a secure
+  context: `localhost` or HTTPS.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.
@@ -47,4 +54,5 @@ npm run typecheck --workspace apps/web
 npm run build --workspace apps/web    # typecheck, then tools/build-web.js into dist/
 node test/web/smoke.js                # rebuilds dist/ first; --no-build serves the existing one
 node test/web/local-session.js        # ffmpeg on PATH; rebuilds dist/ first; --no-build uses the existing one
+node test/web/file-replacement.js     # the same, for replacing, cancelling and a file that cannot play
 ```

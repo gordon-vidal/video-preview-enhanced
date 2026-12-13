@@ -114,7 +114,11 @@ export class DecoderFactory {
       clock: hooks.clock,
       host: engineHost,
       log: hooks.log,
-      showMessage: (msg: unknown, hint: unknown) => hooks.showMessage(msg, hint),
+      showMessage: (msg: unknown, hint: unknown) => {
+        hooks.showMessage(msg, hint);
+        // The web host keeps the previous file until this clip plays, and brings it back on this.
+        if (msg) engineHost.report({ type: 'cannotPlay', message: String(msg) });
+      },
       toast: (text: unknown, ms: unknown) => hooks.toast(text, ms),
       getState: () => ({}),
       setMuteUi: (blocked: boolean) => hooks.onAudioBlocked(blocked),

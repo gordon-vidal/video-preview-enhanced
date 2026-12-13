@@ -253,7 +253,8 @@ node test/run.js                     # layers 1-4 (npm test)
 node test/run.js unit engine         # layers 1-2 (npm run test:unit, test:engine): what CI runs
 node test/run.js twin                # the webview twin (headless Chromium): also run by CI
 node test/web/smoke.js               # the static web app (apps/web) built and started in headless Chromium (after npm run build)
-node test/web/local-session.js       # the static web app playing numbered local files through the real engine (ffmpeg on PATH); npm run test:web runs both
+node test/web/local-session.js       # the static web app playing numbered local files through the real engine (ffmpeg on PATH)
+node test/web/file-replacement.js    # the same app replacing one file with another, a cancelled chooser and a file that cannot play; npm run test:web runs all three
 node test/run.js vscode              # layer 4 (npm run test:vscode)
 node test/run.js vscode --smoke      # fast-merge layer-4 preset (~3-4 min, every real-VS-Code boundary)
 node test/run.js perf                # layer 5 (npm run test:perf)

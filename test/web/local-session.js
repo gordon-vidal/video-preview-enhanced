@@ -9,7 +9,7 @@
 // plays on the GPU through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which).
 // After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
 // site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
-// every request: none may leave the site or carry the file's name, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
+// every request: none may leave the site, carry the file's name or carry a body, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/local-session.js [--no-build]
 // Chromium for Playwright, once per machine: cd ui && npx playwright install chromium
 
@@ -330,6 +330,9 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
     requests.push(url.href);
+    // A static player sends no body: none may carry the file's bytes anywhere, the site included.
+    const body = route.request().postDataBuffer();
+    if (body && body.length) errors.push(`a request carried a body (${body.length} bytes): ${url.href}`);
     if (url.origin !== ORIGIN) return route.abort();
     const f = path.resolve(OUT, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
     const rel = path.relative(OUT, f);
@@ -384,6 +387,8 @@ async function main() {
   console.log(problems.length ? `web local session: ${problems.length} failed` : 'web local session: all passed');
   return problems.length ? 1 : 0;
 }
+
+module.exports = { CLIPS, ORIGIN, chooseFile, makeClip, playwright, runCase };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });

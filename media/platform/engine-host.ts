@@ -2,6 +2,7 @@ import type { ByteSource } from './byte-source';
 
 export type EngineReport =
   | { readonly type: 'playing' }
+  | { readonly type: 'cannotPlay'; readonly message: string }
   /** `codec` is 'audio-<codec>' for sound. */
   | { readonly type: 'wcFailed'; readonly codec: string; readonly reason: string }
   | DecodeSpeedSample;
