@@ -16,7 +16,6 @@ import type { IPageNotices } from '../session/NoticeCenter';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import type { NavSize } from '../ui/playerText';
 import type { PageViewContext, PageViewHandle, PageViewMount } from '../ui/view-mount';
-import { MediaInfoKey } from './MediaInfoKey';
 
 /**
  * What the Svelte player reads besides the view context: the page's standalone view (SveltePageView) lends it.
@@ -126,8 +125,6 @@ export class SvelteShell {
     this.api.ownsPlayerKey(event, this.root.ownerDocument.defaultView ?? undefined);
 
   readonly showMediaInfo = (): boolean => this.live?.showMediaInfo?.() ?? false;
-
-  readonly mediaInfoKey = new MediaInfoKey(this.showMediaInfo).press;
 
   /** `inspection`: the page's InspectionSurface over `sources.inspection`. */
   mount(

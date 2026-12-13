@@ -213,6 +213,21 @@ module.exports.tests = [
       t.assert(/long_20s\.mp4/.test(text), `Media info title: ${text}`);
       t.assert(/320\s*[×x]\s*180/.test(text), `Media info has no 320×180: ${text}`);
       t.assert(/H\.?264|avc/i.test(text), `Media info has no codec: ${text}`);
+
+      await page.evaluate(() => {
+        window.__iKeys = [];
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'i') window.__iKeys.push({ repeat: e.repeat, prevented: e.defaultPrevented });
+        });
+      });
+      await page.keyboard.down('i');
+      for (let n = 0; n < 3; n++) await page.keyboard.down('i');
+      await page.keyboard.up('i');
+      const keys = await page.evaluate(() => window.__iKeys);
+      t.assert(keys.length === 4 && keys.slice(1).every((k) => k.repeat), `held I: ${JSON.stringify(keys)}`);
+      t.assert(keys[0].prevented, 'the fresh press of a held I is the player\'s');
+      t.assert(keys.slice(1).every((k) => !k.prevented), `held I repeats pass through: ${JSON.stringify(keys)}`);
+      await t.waitFor(async () => !(await info.isVisible()), { message: 'a held I closes Media info once' });
     },
   },
   {
