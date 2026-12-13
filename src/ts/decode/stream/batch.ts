@@ -95,7 +95,9 @@ export function answer(s: StreamView): void {
   const vT = end > 0 && last ? last.t + 1 / s.fps : s.base;
   const tail = s.videoEnded && s.vNext === s.vAll.length;
   const aCap = tail
-    ? s.aNext + Math.max(1, Math.floor(Math.min(limit, MAX_AUDIO_BATCH) / 4))
+    ? s.audioEncoder
+      ? s.aNext + AUDIO_RATE / 2
+      : s.aNext + Math.max(1, Math.floor(Math.min(limit, MAX_AUDIO_BATCH) / 4))
     : Math.round((vT + AUDIO_LEAD_S - s.base) * AUDIO_RATE);
   const aHi = !s.audioOn
     ? s.aNext
