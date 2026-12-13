@@ -15,7 +15,15 @@ the browser. Videos never leave the browser.
   reports `<html data-vpe-web="ready">` (or `failed`); [`test/web/smoke.js`](../../test/web/smoke.js) serves `dist/`
   with `_headers` in headless Chromium and checks that start, the mounted page and that the head's four early decoder
   fetches finish with complete bodies, then turns each check red with a missing start script, page bundle or
-  WebAssembly and a WebAssembly slower than the bound. No test media is copied, and opening a file is not wired yet.
+  WebAssembly and a WebAssembly slower than the bound. No test media is copied.
+- **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The player's "Open video…"
+  input hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
+  session state the extension's host sends (one clip, its name and size). Each decoder reads its file through
+  `BlobEngineHost`; the file and its name never leave the tab. The page reads the classic scripts' modules through
+  `VpeUnified.browserWidgets`, as the extension's page does. [`test/web/local-session.js`](../../test/web/local-session.js)
+  opens numbered clips it makes with ffmpeg in a temporary folder (H.264 through WebCodecs, MPEG-4 Part 2 through the
+  WebAssembly decoder) and reads each frame number off the screen while it steps, plays, pauses and jumps to both
+  ends. WebCodecs needs a secure context: `localhost` or HTTPS.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.
@@ -37,4 +45,5 @@ npm run build                         # src/*.js from src/ts and media/dist/ bun
 npm run typecheck --workspace apps/web
 npm run build --workspace apps/web    # typecheck, then tools/build-web.js into dist/
 node test/web/smoke.js                # rebuilds dist/ first; --no-build serves the existing one
+node test/web/local-session.js        # ffmpeg on PATH; rebuilds dist/ first; --no-build uses the existing one
 ```
