@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.2 (2026-12-13)
+
+Quality and reliability release: larger, sharper seek-bar previews, truthful action toasts, unified Compare tile controls that stay inside small tiles, crackle-free Compare audio recovery, no freeze on short looping Compare clips, and stronger recovery for damaged files and remote outages.
+
 - **Short looping Compare videos no longer freeze on their last frame:** with Loop on and the built-in decoder, two or more short videos in Compare (small enough for every frame to stay in memory, such as 3 s at 320 × 180) played once, then showed their last frame while the clock kept looping. They now play again from the start on every loop. The same applied to one video whose A–B range ran to the end of the file.
 - **No crackle when a Compare tile's sound comes back:** when the sound you hear comes from a tile other than the primary one and runs out (a slow Remote-SSH link, a decoder that only just keeps up), it came back as many short pieces that each faded in and out, heard as crackle, until enough was decoded ahead again. At normal speed it now starts once 0.1 s is decoded ahead after a play or seek. A tile whose decoder only just keeps up plays up to 60 ms behind its picture instead of in pieces, so a decoder whose bursts fall 0.05 s behind its picture plays about 0.95 s of every second instead of 0.65 s, with short breaks where it falls further behind. It moves back in step once it has stayed 0.08 s ahead for 0.3 s.
 - **A damaged file no longer ends early after switching to software decoding:** when the hardware decoder failed three times and the player was still switching to software, the end of the old decoder's work could count as the end of the file, so playback stopped early (for example at 2.5 s of a 5 s clip). Playback now continues in software to the real end, also when the built-in decoder reports an error while it takes over (playback used to freeze there, or end only after a 1.5 s wait past the end).
