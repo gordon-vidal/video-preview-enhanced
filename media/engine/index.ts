@@ -78,6 +78,8 @@ export type {
 export { contiguousAudioEnd, FOLLOW_HOLD_MS, FollowerHoldTracker } from './follower-audio';
 export type { AudioChunkSpan, FollowerHoldOutcome } from './follower-audio';
 export { BackLeadPlanner, DEFAULT_BACK_LEAD_POLICY } from './back-lead';
+export { SoundIntake } from './sound-intake';
+export type { BatchSound, DecodedSound, SoundAt, SoundRefill, SoundRoute } from './sound-intake';
 export type { BackLeadPolicy, BackLeadRequest } from './back-lead';
 export { WORKER_COMMAND_TYPES, describeUnknownWorkerMessage, isWorkerCommand } from './worker-protocol';
 export type {

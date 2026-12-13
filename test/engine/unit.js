@@ -1197,6 +1197,84 @@ test('steps back are served from the frames decoded on the way to the target', (
   assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
+/** Paused at frame 61 with frames 50-62 decoded and the sound read to `readTo` but held only from 1.9 s; steps back to 55. */
+function stepBackPastTheSound(extra, readTo = 62 / 30) {
+  const p = player({ firstShown: true, shownT: 61 / 30, shownCount: 1, pauseT: 61 / 30, ac: fakeAc(), ...extra });
+  P.stepFrame.call(p, -1);
+  for (let k = 50; k <= 62; k++) P.addFrame.call(p, yuvFrame(k / 30));
+  shown(p);
+  p.soundIn().take(p.gen, [{ t: readTo }], undefined);
+  p.pcm.push(1.9, 48000, [new Float32Array(9600), new Float32Array(9600)]);
+  for (let k = 59; k >= 55; k--) { P.stepFrame.call(p, -1); shown(p); }
+  return p;
+}
+const rereadsOf = (p) => p.worker.msgs.filter((m) => m.type === 'rereadAudio');
+const pcmItem = (t, s = 0.2) => ({ kind: 'pcm', t, sampleRate: 48000, planes: [new Float32Array(48000 * s), new Float32Array(48000 * s)] });
+
+test('playing from pictures kept in memory reads their sound again, and only the sound', () => {
+  const p = stepBackPastTheSound();
+  const seeks = seeksOf(p).length;
+  assert.strictEqual(rereadsOf(p).length, 0, 'paused steps back read nothing again');
+  P.play.call(p);
+  const asked = rereadsOf(p);
+  assert.strictEqual(asked.length, 1, 'play asks once for the sound');
+  assert.ok(Math.abs(asked[0].t - 55 / 30) < 1e-9 && asked[0].gen === p.gen, `from the picture played: ${asked[0].t * 30}`);
+  assert.strictEqual(seeksOf(p).length, seeks, 'the pictures stay in memory: no seek');
+  // A batch read before the worker rewound carries sound from where it was: not queued.
+  P.onBatch.call(p, { gen: p.gen, eof: true, video: [], audio: [pcmItem(2.1)] });
+  assert.ok(p.pcm.chunks.every((c) => c.t < 2.1), 'sound read before the rewind is dropped');
+  P.onAudioReread.call(p, { gen: p.gen + 1, rewound: true });
+  assert.ok(p.pcm.length > 0, 'an answer to an older request changes nothing');
+  P.onAudioReread.call(p, { gen: p.gen, rewound: true });
+  assert.strictEqual(p.pcm.length, 0, 'the sound held from 1.9 s goes: the re-read brings it again in order');
+  assert.ok(!p.eof, 'the end is not reached any more');
+  P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(55 / 30)] });
+  assert.ok(p.pcm.contiguousEnd(55 / 30) > 55 / 30 + 0.1, 'the sound is there again where the pictures play');
+  P.pause.call(p);
+  P.play.call(p);
+  assert.strictEqual(rereadsOf(p).length, 1, 'sound held: nothing read again');
+});
+
+test('no sound read again without sound, before it was read, or when it is still held', () => {
+  for (const [what, extra, prep, readTo] of [
+    ['no sound', { amode: 'none' }],
+    ['not read past here yet', {}, null, 55 / 30],
+    ['held', {}, (p) => { p.pcm.clear(); p.pcm.push(1.8, 48000, [new Float32Array(4800), new Float32Array(4800)]); }],
+  ]) {
+    const p = stepBackPastTheSound(extra, readTo);
+    if (prep) prep(p);
+    const seeks = seeksOf(p).length;
+    P.play.call(p);
+    assert.strictEqual(rereadsOf(p).length, 0, `${what}: no re-read`);
+    assert.strictEqual(seeksOf(p).length, seeks, `${what}: no seek`);
+  }
+});
+
+test('the worker failing to read the sound again leaves the sound held and reads on', () => {
+  const p = stepBackPastTheSound();
+  P.play.call(p);
+  const held = p.pcm.length;
+  P.onWorker.call(p, { type: 'error', where: 'rereadAudio', gen: p.gen, message: 'x' });
+  assert.ok(!p.soundIn().rereading(p.gen), 'no re-read pending');
+  assert.strictEqual(p.pcm.length, held, 'the sound held stays');
+  P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(2.2)] });
+  assert.ok(p.pcm.chunks.some((c) => c.t >= 2.2), 'reads on are queued again');
+});
+
+test('native ffmpeg cannot read the sound alone again: playing starts it over at the picture', () => {
+  const p = stepBackPastTheSound({ cfg: { native: true } });
+  const seeks = seeksOf(p).length;
+  P.play.call(p);
+  assert.strictEqual(rereadsOf(p).length, 0);
+  const all = seeksOf(p);
+  assert.strictEqual(all.length, seeks + 1, 'one seek');
+  assert.ok(Math.abs(all[all.length - 1].t - 55 / 30) < 1e-6 && p.playing, `playing from frame 55: ${all[all.length - 1].t * 30}`);
+  const quiet = stepBackPastTheSound({ cfg: { native: true }, wantsAudio: false });
+  const n = seeksOf(quiet).length;
+  P.play.call(quiet);
+  assert.strictEqual(seeksOf(quiet).length, n, 'a Compare tile that asked for no sound plays on from memory');
+});
+
 test('native ffmpeg: 30 paused steps back ask for a lead before each miss, need few seeks and land on every frame', () => {
   const fps = 30;
   const from = 300;
