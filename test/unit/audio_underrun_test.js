@@ -241,6 +241,20 @@ for (const sink of require.main === module ? ['worklet', 'buffer-source'] : []) 
   });
 }
 
+// --- Compare: only the tile heard holds the group clock for its sound ------------------------------------------------
+
+// The sound runs out at 0.2 s while the pictures go on: a heard tile holds its clock on the sound, a leader tile that
+// is not the sound tile has nothing to hold for (the follower that is heard would play early, then go silent).
+const DRY = { ms: 400, supply: () => 0.2, video: { decoded: (ms) => ms / 1000 + 0.3 } };
+for (const sink of require.main === module ? ['worklet'] : []) {
+  test(`a leader tile that is not the sound tile runs on when its sound runs out; a heard one holds (${sink})`, async () => {
+    const heard = await run(DRY, { sink });
+    const quiet = await run(DRY, { sink, beforePlay: (p) => { p.wantsAudio = false; } });
+    assert.ok(heard.p.now() < 0.3, `the heard tile did not hold on its sound: ${heard.p.now().toFixed(3)} s`);
+    assert.ok(quiet.p.now() > 0.35, `the leader that is not heard held the group on sound it does not play: ${quiet.p.now().toFixed(3)} s`);
+  });
+}
+
 // --- AudioOutput directly on the model: what drained by itself was heard too --------------------------------------
 
 /**
