@@ -313,6 +313,23 @@ assert.equal(Y.clockPosition({ startT: null, shownT: null, seekTarget: null }, (
   jump.step({ ms: 0, sec: 10, rate: 1, fps: FPS, offCadence: false });
   assert.equal(jump.step({ ms: 200, sec: 500, rate: 1, fps: FPS, offCadence: false }), true);
   assert.equal(jump.step({ ms: 400, sec: 2, rate: 1, fps: FPS, offCadence: false }), true);
+  // A loop wrap whose clock waits on its first picture (a sound read again: measured ~29 ms, plus that picture's own
+  // frame) before it runs at real time: the wait is part of the jump, not slowness.
+  for (const waitMs of [70, 110]) {
+    const wrap = new Y.GroupCadence();
+    wrap.start(true);
+    const before = drive(wrap, 1000, () => 1, () => false);
+    wrap.step({ ms: 1016, sec: 0, rate: 1, fps: FPS, offCadence: false });
+    const after = drive(wrap, 600, (t) => (t < 1016 + waitMs ? 0 : 1), () => false, 1016);
+    assert.ok(before.open.every(([, o]) => o) && after.open.every(([, o]) => o), `a wrap that waits ${waitMs} ms on its first picture stays heard: closed at ${after.open.find(([, o]) => !o)?.[0]} ms`);
+  }
+  // Once the clock has moved after the jump, a stall in a window is slowness again.
+  const stall = new Y.GroupCadence();
+  stall.start(true);
+  drive(stall, 1000, () => 1, () => false);
+  stall.step({ ms: 1016, sec: 0, rate: 1, fps: FPS, offCadence: false });
+  const stalled = drive(stall, 600, (t) => (t >= 1100 && t < 1170 ? 0 : 1), () => false, 1016);
+  assert.ok(stalled.open.some(([, o]) => !o), 'a clock that ran after the wrap and then stood still 70 ms is not at real time');
 
   // Ready: on its picture with the next one decoded.
   const st = { startT: 0, shownT: 5, pauseT: 5, seekTarget: null, nextQueuedT: 5.033, eof: false, gen: 1, fps: 30 };
