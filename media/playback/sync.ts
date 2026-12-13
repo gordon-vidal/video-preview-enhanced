@@ -134,6 +134,8 @@ export class GroupCadence {
   private open = true;
   private ref: { sec: number; ms: number } | null = null;
   private runSec = 0;
+  private leadIn = true;
+  private standMs = 0;
 
   get realTime(): boolean {
     return this.open;
@@ -143,6 +145,7 @@ export class GroupCadence {
     this.open = true;
     this.ref = null;
     this.runSec = 0;
+    this.leadIn = true;
     return true;
   }
 
@@ -161,13 +164,27 @@ export class GroupCadence {
         this.runSec = 0;
       }
       this.ref = { sec: o.sec, ms: o.ms };
+      this.standMs = o.ms;
       return this.open;
     }
     const wall = ((o.ms - ref.ms) / 1000) * Math.max(0.01, o.rate);
     const ran = o.sec - ref.sec;
-    // A jump (a seek, a loop wrap) says nothing about the cadence.
+    // A jump (a seek, a loop wrap) says nothing about the cadence, nor does the wait on its first picture after it.
     if (ran < -frame || ran > wall + CADENCE_WINDOW_FRAMES * frame) {
       this.ref = { sec: o.sec, ms: o.ms };
+      this.leadIn = true;
+      this.standMs = o.ms;
+      return this.open;
+    }
+    if (this.leadIn) {
+      if (ran <= 0) {
+        this.standMs = o.ms;
+        return this.open;
+      }
+      this.leadIn = false;
+      // It began to run at most a frame before its picture first moved: the threshold's frame allows for that frame.
+      const began = Math.min(this.standMs, o.ms - (frame * 1000) / Math.max(0.01, o.rate));
+      this.ref = { sec: ref.sec, ms: Math.max(ref.ms, began) };
       return this.open;
     }
     if (wall < CADENCE_WINDOW_FRAMES * frame) return this.open;
