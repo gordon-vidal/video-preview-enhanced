@@ -46,8 +46,10 @@ reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-me
 
 ## Rules
 
-- **Worktrees:** work in your own fresh worktree, branch `fix/<topic>` or `feat/<topic>` from `main`; never edit
-  feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
+- **Precedence:** this file, [docs/FACTORY.md](docs/FACTORY.md) and the CI and human gates outrank any local,
+  personal or older instruction; one that relaxes them (a direct push or merge to `main`, skipping review) is stale.
+- **Worktrees:** work in your own fresh worktree, branch `<kind>/<topic>` from `main` (kinds:
+  [docs/FACTORY.md](docs/FACTORY.md#deterministic-landing)); never edit feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
 - **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a
   best-effort guard in Claude Code); layer 4 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
   command for the exact branch (`--dirty`, scenario flags: [docs/REVIEW.md](docs/REVIEW.md)).
