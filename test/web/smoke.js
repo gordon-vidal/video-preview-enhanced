@@ -275,6 +275,8 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
+module.exports = { parseHeaders, headersFor };
+
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web smoke: ${e && e.stack || e}`); process.exitCode = 1; });
 }

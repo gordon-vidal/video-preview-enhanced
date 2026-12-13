@@ -8,14 +8,12 @@ const os = require('os');
 const path = require('path');
 const { TwinServer } = require('./server');
 const { TwinTest, ROOT } = require('./lib');
+const { LIBAV_LOG } = require('../lib/libav-log');
 
 const SPECS = path.join(__dirname, 'specs');
 const OUT = path.join(__dirname, 'out');
 const DEFAULT_TIMEOUT = 20000;
 const ACTION_TIMEOUT = 5000;
-// libav.js prints FFmpeg's own log (av_log) with console.error: "[mov,mp4 @ 0x5b6e00] moov atom not found". Only that
-// exact shape is not a page error; the page's own console.error always fails the test.
-const LIBAV_LOG = /^\[(?:[\w,.-]+ @ 0x[0-9a-f]+|avformat_open_input_js)\] /;
 // The twin's own defaults, the same for every spec: a clip opens paused so each spec starts from frame 0.
 const SETTINGS = { 'videoPreviewEnhanced.autoplay': false };
 

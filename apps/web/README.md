@@ -16,12 +16,13 @@ the browser. Videos never leave the browser.
   with `_headers` in headless Chromium and checks that start, the mounted page and that the head's four early decoder
   fetches finish with complete bodies, then turns each check red with a missing start script, page bundle or
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
-- **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The player's "Open video…"
-  input hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
+- **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The "Open video…" button
+  (keyboard-reachable, inside `#vpe-svelte` under its panels and scrims) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
   session state the extension's host sends (one clip, its name and size). Each decoder reads its file through
   `BlobEngineHost`; the file and its name never leave the tab. The page reads the classic scripts' modules through
   `VpeUnified.browserWidgets`, as the extension's page does. [`test/web/local-session.js`](../../test/web/local-session.js)
-  opens numbered clips it makes with ffmpeg in a temporary folder (H.264 through WebCodecs, MPEG-4 Part 2 through the
+  (also run by `npm run test:web`, after the smoke test) opens through that button, by pointer and by Tab then Enter or
+  Space, numbered clips it makes with ffmpeg in a temporary folder (H.264 through WebCodecs, MPEG-4 Part 2 through the
   WebAssembly decoder) and reads each frame number off the screen while it steps, plays, pauses and jumps to both
   ends. WebCodecs needs a secure context: `localhost` or HTTPS.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
