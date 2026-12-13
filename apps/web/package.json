@@ -4,11 +4,12 @@
   "description": "Static web app (Cloudflare Pages). Web-only dependencies live here and never enter the VS Code extension.",
   "license": "MIT",
   "type": "module",
+  "main": "src/start.ts",
   "engines": {
     "node": ">=22.15.0"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "build": "tsc -p tsconfig.json && esbuild src/main.ts --bundle --format=esm --target=es2022 --outfile=dist/main.js"
+    "build": "tsc -p tsconfig.json && node ../../tools/build-web.js"
   }
 }
