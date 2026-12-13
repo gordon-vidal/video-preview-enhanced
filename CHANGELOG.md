@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Less sound data at the end of a remote stream:** over Remote-SSH with Opus sound, once the sound was fully read but the picture was still coming, each new frame sent a separate few-frame piece of sound that repeated about 80 ms of the previous sound, which pushed the sound data over its 128 kb/s budget near the end of a video. Sound now goes in half-second pieces until its last piece.
+
 ## 0.15.2 (2026-12-13)
 
 Quality and reliability release: larger, sharper seek-bar previews, truthful action toasts, unified Compare tile controls that stay inside small tiles, crackle-free Compare audio recovery, no freeze on short looping Compare clips, and stronger recovery for damaged files and remote outages.

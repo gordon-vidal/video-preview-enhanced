@@ -106,10 +106,7 @@ export function answer(s: StreamView): void {
         s.tier ? s.aNext + Math.floor(MAX_AUDIO_BATCH / 4) : Infinity,
       );
   const canSendAudioTail = s.audioEnded || (s.restored && !s.audioProc);
-  if (
-    end === s.vNext &&
-    (aHi - s.aNext < 1 || (s.audioEncoder && !canSendAudioTail && aHi - s.aNext < AUDIO_RATE / 2))
-  ) {
+  if (end === s.vNext && !s.buf.audioDue(aHi, canSendAudioTail)) {
     if (tail && s.audioEnded) {
       s.waiting = null;
       s.post({ type: 'batch', gen, eof: true, video: [], audio: [], hostWaitMs: s.hostClock.now() - s.waitingSince });

@@ -363,12 +363,17 @@ export class SeekHistoryBuffer {
     return (this.aEnd - this.aNext) * 4 >= MAX_QUEUED_AUDIO;
   }
 
+  audioDue(hi: number, audioEnded: boolean): boolean {
+    const n = hi - this.aNext;
+    if (n < 1) return false;
+    return !this.audioEncoder || n >= AUDIO_RATE / 2 || (audioEnded && hi >= this.aEnd);
+  }
+
   takeAudio(hi: number, audioEnded: boolean): AudioOut[] {
     const from = this.aNext;
     const n = hi - from;
-    if (n < 1) return [];
+    if (!this.audioDue(hi, audioEnded)) return [];
     if (this.audioEncoder) {
-      if (!audioEnded && n < AUDIO_RATE / 2) return [];
       const first = this.aStore.find((p) => audioEnd(p) > from && p.s < hi);
       if (!first) return [];
       const seg = first.seg;
