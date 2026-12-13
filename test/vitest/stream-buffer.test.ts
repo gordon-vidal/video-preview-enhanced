@@ -333,12 +333,24 @@ describe('Opus audio', () => {
     expect(Array.from(b.ogg?.head?.subarray(10, 12) ?? [])).toEqual([0, 0]);
   });
 
-  it('waits for half a second unless the sound ended', () => {
+  it('waits for half a second unless it is the final remainder of ended sound', () => {
     const b = opus();
     b.addAudio(opusStream(10));
-    expect(b.takeAudio(9000, false)).toEqual([]);
-    const [out] = b.takeAudio(9000, true) as OpusAudioOut[];
-    expect(out).toMatchObject({ kind: 'opus', t: 0, sampleRate: AUDIO_RATE, skip: PRE_SKIP, samples: 9000 });
+    const all = 10 * 960 - PRE_SKIP;
+    expect(b.audioDue(all, false)).toBe(false);
+    expect(b.takeAudio(all, false)).toEqual([]);
+    expect(b.audioDue(all - 1, true)).toBe(false);
+    expect(b.takeAudio(all - 1, true)).toEqual([]);
+    expect(b.aNext).toBe(0);
+    expect(b.audioDue(all, true)).toBe(true);
+  });
+
+  it('sends the final remainder of ended sound in one item', () => {
+    const b = opus();
+    b.addAudio(opusStream(10));
+    const all = 10 * 960 - PRE_SKIP;
+    const [out] = b.takeAudio(all, true) as OpusAudioOut[];
+    expect(out).toMatchObject({ kind: 'opus', t: 0, sampleRate: AUDIO_RATE, skip: PRE_SKIP, samples: all });
     expect(out?.packets).toHaveLength(10);
     expect(out?.head).toBe(b.aStore[0]?.head);
   });
@@ -368,6 +380,21 @@ describe('Opus audio', () => {
     expect(b.aStore.find((p) => p.seg === 2)?.s).toBe(48000 - PRE_SKIP);
     const [out] = b.takeAudio(80000, true) as OpusAudioOut[];
     expect(out?.samples).toBe(30 * 960 - PRE_SKIP);
+  });
+
+  it('sends a short end of a segment once half a second is due across it, then the next segment', () => {
+    const b = opus();
+    b.addAudio(opusStream(15));
+    const segEnd = 15 * 960 - PRE_SKIP;
+    b.resumeAudio(segEnd);
+    b.addAudio(opusStream(30));
+    expect(b.takeAudio(segEnd + 1000, false)).toEqual([]);
+    const [end] = b.takeAudio(AUDIO_RATE / 2, false) as OpusAudioOut[];
+    expect(end).toMatchObject({ t: 0, samples: segEnd });
+    expect(b.audioDue(AUDIO_RATE / 2, false)).toBe(false);
+    const [next] = b.takeAudio(segEnd + AUDIO_RATE / 2, false) as OpusAudioOut[];
+    expect(next).toMatchObject({ t: segEnd / AUDIO_RATE, samples: AUDIO_RATE / 2 });
+    expect(next?.skip).toBe(PRE_SKIP);
   });
 
   it('refuses sound after clear()', () => {
