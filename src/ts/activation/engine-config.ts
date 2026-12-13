@@ -1,6 +1,6 @@
-import * as fs from 'node:fs';
 import * as os from 'node:os';
 import type * as vs from 'vscode';
+import { decoderUrls, LIBAV_DIR, LIBAV_VARIANT, type LibavVariant, loaderIn } from '../decoder-assets';
 import * as frameserver from '../frameserver';
 import type { WebviewPort } from '../viewer/ports';
 import type { Core } from './core';
@@ -10,7 +10,7 @@ import { memoryBasisGB, memoryBudgets, type MemoryBudgets } from './media-js';
 export interface LibavBuild {
   readonly dir: vs.Uri;
   readonly loader: string;
-  readonly variant: 'vpe';
+  readonly variant: LibavVariant;
 }
 
 export interface EngineConfigDeps {
@@ -29,9 +29,8 @@ export class EngineConfig {
   ) {}
 
   libavBuild(): LibavBuild {
-    const dir = this.core.vscode.Uri.joinPath(this.core.context.extensionUri, 'media', 'libav-vpe');
-    const loader = fs.readdirSync(dir.fsPath).find((n) => /^libav-[\d.]+-vpe\.js$/.test(n)) ?? '';
-    return { dir, loader, variant: 'vpe' };
+    const dir = this.core.vscode.Uri.joinPath(this.core.context.extensionUri, 'media', LIBAV_DIR);
+    return { dir, loader: loaderIn(dir.fsPath) ?? '', variant: LIBAV_VARIANT };
   }
 
   memBudgets(forNative = false): MemoryBudgets | null {
@@ -67,11 +66,7 @@ export class EngineConfig {
       w.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', f)).toString();
     const debug = switches.debug;
     return {
-      workerUrl: media('decoder-worker.js'),
-      xrayWorkerUrl: media('xray-worker.js'),
-      libavBase: base,
-      loader: `${base}/${build.loader}`,
-      variant: build.variant,
+      ...decoderUrls({ media, base, loader: build.loader }),
       remote: !!this.core.remoteName(),
       whenSlow: c.whenSlow,
       fastWhenBehind: c.fastWhenBehind,

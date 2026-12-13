@@ -1,3 +1,4 @@
+import { decoderUrls, earlyFetchUrls } from './decoder-assets';
 import { assetTags, earlyFetchScript, frameSourcesOf, jsonForScript } from './page-assets';
 import * as pageManifest from '../../media/page-manifest.json';
 
@@ -74,10 +75,7 @@ export function unifiedHtml(p: UnifiedHtmlInput): string {
     ].join(' '),
   ].join('; ');
   // Early decoder fetch: engine.js takes self.vpeEarly; image sequences have no decoder.
-  const stem = `${base}/${p.loader}`.replace(/\.js$/, '');
-  const early = p.sequence
-    ? []
-    : [uri('decoder-worker.js'), `${base}/${p.loader}`, `${stem}.wasm.js`, `${stem}.wasm.wasm`];
+  const early = p.sequence ? [] : earlyFetchUrls(decoderUrls({ media: (f) => uri(f), base, loader: p.loader }));
   const earlyJs = early.length ? `${earlyFetchScript(early, nonce)}\n` : '';
   const { cssFiles, scriptFiles } = unifiedAssets({ entry: p.entryScript, debug: !!p.debug });
   const { styles, scripts } = assetTags({

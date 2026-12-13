@@ -51,4 +51,19 @@ function sourceOf(relPath, root) {
   return fs.existsSync(path.join(root, source)) ? source : p;
 }
 
-module.exports = { BANNER, walk, copyOf, sourceOf };
+/**
+ * A src/ts module's per-module copy, which only exists after `npm run build:host` (or `npm run build`): a fresh
+ * checkout fails here with that step named instead of a bare MODULE_NOT_FOUND.
+ * @param {string} root repository root
+ * @param {string} name module path under src/ts, without extension
+ * @returns {any}
+ */
+function requireHostModule(root, name) {
+  const file = path.join(root, 'src', `${name}.js`);
+  if (!fs.existsSync(file)) {
+    throw new Error(`src/${name}.js is generated from src/ts/${name}.ts: run \`npm run build:host\` (or \`npm run build\`) first`);
+  }
+  return require(file);
+}
+
+module.exports = { BANNER, walk, copyOf, sourceOf, requireHostModule };
