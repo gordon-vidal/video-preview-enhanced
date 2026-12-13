@@ -401,28 +401,27 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
   }
 
   launch(t: number, seekAt = t): DecodeRun {
-    const cmd = launchCommand({
-      tools: this.tools,
-      input: this.input,
-      video: this.pr?.video,
-      audio: this.pr?.audio,
-      method: this.method,
-      width: this.w,
-      height: this.h,
-      fps: this.fps,
-      rate: this.rate,
-      deep: this.deep,
-      seekAt,
-      noStamps: this.noStamps,
-    });
-    return spawnRun(this.processHost, this.clock, this.tools.ffmpeg, cmd, {
-      t,
-      seekAt,
-      method: this.method,
-      deep: this.deep,
-      w: this.w,
-      h: this.h,
-    });
+    const rate = this.nextRate || this.rate || AUDIO_RATE;
+    return spawnRun(
+      this.processHost,
+      this.clock,
+      this.tools.ffmpeg,
+      launchCommand({
+        tools: this.tools,
+        input: this.input,
+        video: this.pr?.video,
+        audio: this.pr?.audio,
+        method: this.method,
+        width: this.w,
+        height: this.h,
+        fps: this.fps,
+        rate,
+        deep: this.deep,
+        seekAt,
+        noStamps: this.noStamps,
+      }),
+      { t, seekAt, method: this.method, deep: this.deep, w: this.w, h: this.h, rate },
+    );
   }
 
   picture(proc: DecodeRun, parts: FrameParts): void {
@@ -475,7 +474,17 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.standby = null;
     if (!sb) return null;
     this.clock.clear(sb.timer);
-    if (canAdopt(sb, { t, method: this.method, w: this.w, h: this.h, deep: !!this.deep, tools: this.tools })) {
+    if (
+      canAdopt(sb, {
+        t,
+        method: this.method,
+        w: this.w,
+        h: this.h,
+        deep: !!this.deep,
+        rate: this.rate,
+        tools: this.tools,
+      })
+    ) {
       sb.adopted = true;
       return sb;
     }

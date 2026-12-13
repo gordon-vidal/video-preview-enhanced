@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Looping sound keeps its pitch with native ffmpeg:** when the sound device runs at a rate other than 48 kHz (such as 44.1 kHz), the second and later passes of a looping video played its sound about 8 % slower and lower, so a 3 s clip's sound ran about 0.27 s past its picture. The ffmpeg prepared for the loop's restart now produces sound at the device's rate.
 - **Less sound data at the end of a remote stream:** over Remote-SSH with Opus sound, once the sound was fully read but the picture was still coming, each new frame sent a separate few-frame piece of sound that repeated about 80 ms of the previous sound, which pushed the sound data over its 128 kb/s budget near the end of a video. Sound now goes in half-second pieces until its last piece.
 
 ## 0.15.2 (2026-12-13)

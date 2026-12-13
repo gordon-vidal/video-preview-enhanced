@@ -161,18 +161,56 @@ describe('native-args', () => {
 
   it('adopts a prepared run only when it matches and still runs', () => {
     const t = tools();
-    const sb = { t: 0, method: 'none', w: 320, h: 240, deep: false, gpuFilter: '', gpuFilterKey: '', exitCode: null };
-    const want = { t: 0, method: 'none', w: 320, h: 240, deep: false, tools: t };
+    const sb = {
+      t: 0,
+      method: 'none',
+      w: 320,
+      h: 240,
+      deep: false,
+      rate: 48000,
+      gpuFilter: '',
+      gpuFilterKey: '',
+      exitCode: null,
+    };
+    const want = { t: 0, method: 'none', w: 320, h: 240, deep: false, rate: 48000, tools: t };
     expect(canAdopt(sb, want)).toBe(true);
     expect(canAdopt({ ...sb, exitCode: 0 }, want)).toBe(false);
     expect(canAdopt(sb, { ...want, t: 1 })).toBe(false);
     expect(canAdopt(sb, { ...want, w: 640 })).toBe(false);
   });
 
+  it('never adopts a prepared run resampling to another audio rate', () => {
+    const t = tools();
+    const sb = {
+      t: 0,
+      method: 'none',
+      w: 320,
+      h: 240,
+      deep: false,
+      rate: 48000,
+      gpuFilter: '',
+      gpuFilterKey: '',
+      exitCode: null,
+    };
+    const want = { t: 0, method: 'none', w: 320, h: 240, deep: false, rate: 44100, tools: t };
+    expect(canAdopt(sb, want)).toBe(false);
+    expect(canAdopt({ ...sb, rate: 44100 }, want)).toBe(true);
+  });
+
   it('never adopts a prepared run a signal killed before its close event', () => {
     const t = tools();
-    const sb = { t: 0, method: 'cuda', w: 320, h: 240, deep: false, gpuFilter: '', gpuFilterKey: '', exitCode: null };
-    const want = { t: 0, method: 'cuda', w: 320, h: 240, deep: false, tools: t };
+    const sb = {
+      t: 0,
+      method: 'cuda',
+      w: 320,
+      h: 240,
+      deep: false,
+      rate: 48000,
+      gpuFilter: '',
+      gpuFilterKey: '',
+      exitCode: null,
+    };
+    const want = { t: 0, method: 'cuda', w: 320, h: 240, deep: false, rate: 48000, tools: t };
     expect(canAdopt({ ...sb, signalCode: 'SIGKILL' as const }, want)).toBe(false);
     expect(canAdopt({ ...sb, signalCode: 'SIGTERM' as const }, want)).toBe(false);
     expect(canAdopt({ ...sb, signalCode: null }, want)).toBe(true);
@@ -536,6 +574,25 @@ describe('NativeDecoder', () => {
     expect(streams?.info.audio.sampleRate).toBe(AUDIO_RATE);
     a.nd.dispose();
     b.nd.dispose();
+  });
+
+  it('prepares the loop at an audio rate told mid-run and adopts it on the wrap', async () => {
+    const { nd, host } = rig({ ...plain, audio: { index: 1, codec: 'aac' } });
+    await nd.handle({ type: 'open' });
+    const first = host.last();
+    expect(first.spec.args).toEqual(expect.arrayContaining(['-ar', String(AUDIO_RATE)]));
+    await nd.handle({ type: 'audioRate', rate: 44100 });
+    nd.prepareLoop();
+    const standby = host.last();
+    expect(standby).not.toBe(first);
+    expect(standby.spec.args).toEqual(expect.arrayContaining(['-ar', '44100']));
+    expect(nd.rate).toBe(AUDIO_RATE);
+    nd.startAt(0);
+    expect(host.procs).toHaveLength(2);
+    expect(standby.kills).toEqual([]);
+    expect(nd.proc).toBe(standby);
+    expect(nd.rate).toBe(44100);
+    nd.dispose();
   });
 
   it("drops a replaced run's late pictures and exit after a seek", async () => {
