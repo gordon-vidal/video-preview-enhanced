@@ -37,8 +37,8 @@ Evidence:  <each acceptance item as an observation at the boundary that matters:
 Excludes:  <neighbouring work this ticket does not do>
 ```
 
-A behaviour that gains a second consumer or host, or an owner, timing or API shape that changes, needs an
-architecture review of a short brief before code. A change over 2 files or 200 lines gets a `scope-contract` (and the diagram
+A behaviour that gains a second consumer or host, or an owner, timing or API shape that changes, goes through
+`architecture-acceptance` first. A change over 2 files or 200 lines gets a `scope-contract` (and the diagram
 AGENTS.md asks for).
 
 ## 3. Build
