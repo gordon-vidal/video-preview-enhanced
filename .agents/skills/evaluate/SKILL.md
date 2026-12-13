@@ -24,8 +24,8 @@ You judge a branch someone else built. Your verdict is only worth something if i
   taste go in a non-blocking list. A branch gets at most 2 review rounds; what is still disputed
   after round 2 goes to the maintainer, not to round 3.
 - **No independent review, no auto-merge.** A branch lands on its own only after a diff-only review from a fresh
-  context that did not write it. If the reviewing model or provider hits its quota, rerun the review with a
-  fresh-context Claude Opus reviewer. Never skip the review and never let the author review their own diff.
+  context that did not write it. If the assigned reviewer cannot run, ask whoever assigned the review for another
+  fresh-context reviewer. Never skip the review and never let the author review their own diff.
 - **Holdouts are not yours to change.** If the branch edits `test/vscode/journeys/**`, `test/twin/specs/**` or
   `test/twin/parity-ledger.json` (the `protectedTests` in [policy/autonomy.json](../../../policy/autonomy.json)),
   say so first: a test that was weakened to pass proves nothing.
