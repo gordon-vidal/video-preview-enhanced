@@ -182,7 +182,6 @@ export class GroupCadence {
         return this.open;
       }
       this.leadIn = false;
-      // It began to run at most a frame before its picture first moved: the threshold's frame allows for that frame.
       const began = Math.min(this.standMs, o.ms - (frame * 1000) / Math.max(0.01, o.rate));
       this.ref = { sec: ref.sec, ms: Math.max(ref.ms, began) };
       return this.open;

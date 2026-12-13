@@ -53,6 +53,7 @@ const DecoderPool = (() => {
       this.pendingMore = null;
       this.audioItems = [];
       this.audioEof = false;
+      this.audioRereads = 0;
       this.segs = [];
       this.sid = 0;
       this.keys = new Set();
@@ -94,6 +95,11 @@ const DecoderPool = (() => {
           break;
         case 'selectSub':
           this.lastAT = null;
+          this.primary.postMessage(m, transfer || []);
+          break;
+        case 'rereadAudio':
+          this.audioRereads++;
+          this.audioItems = [];
           this.primary.postMessage(m, transfer || []);
           break;
         case 'skipNonRef':
@@ -171,9 +177,25 @@ const DecoderPool = (() => {
           this.seekPending = false;
           break;
         case 'batch': this.onPrimaryBatch(m); return;
+        case 'audioReread': this.onAudioReread(m); return;
+        case 'error': if (m.where === 'rereadAudio' && this.audioRereads > 0) this.audioRereads--; break;
         default: break;
       }
       this.emit(m);
+    }
+
+    onAudioReread(m) {
+      if (this.audioRereads > 0) this.audioRereads--;
+      if (m.rewound && m.gen === this.gen) {
+        this.audioItems = [];
+        this.audioEof = false;
+        this.eofSent = false;
+        this.lastAT = null;
+        this.lastDAT = null;
+        this.dropAUpTo = null;
+      }
+      this.emit(m);
+      this.answer();
     }
 
     forwardMore(m) {
@@ -198,6 +220,7 @@ const DecoderPool = (() => {
       this.primaryBusy = false;
       // A batch read before a fallback's re-seek is read again after it.
       if (b.gen !== this.gen || this.internalSeek > 0) return;
+      if (this.audioRereads > 0 && this.mode === 'parallel') { this.answer(); return; }
       if (this.aid !== undefined) b.audio = b.audio.filter((a) => a.aid === undefined || a.aid === this.aid);
       if (this.dropAUpTo !== null) b.audio = b.audio.filter((a) => a.t === null || a.t > this.dropAUpTo);
       for (const a of b.audio) if (a.t !== null) this.lastAT = Math.max(this.lastAT === null ? -Infinity : this.lastAT, a.t);
