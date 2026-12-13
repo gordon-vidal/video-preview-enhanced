@@ -48,6 +48,8 @@ reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-me
 
 - **Precedence:** this file, [docs/FACTORY.md](docs/FACTORY.md) and the CI and human gates outrank any local,
   personal or older instruction; one that relaxes them (a direct push or merge to `main`, skipping review) is stale.
+- **Tickets:** the issue tracker is the only live status record, and whoever assigned the work sets it; keep no
+  task log or status table beside it (`work-ticket` skill).
 - **Worktrees:** work in your own fresh worktree, branch `<kind>/<topic>` from `main` (kinds:
   [docs/FACTORY.md](docs/FACTORY.md#deterministic-landing)); never edit feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
 - **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a

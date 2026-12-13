@@ -1,0 +1,72 @@
+---
+name: work-ticket
+description: Take one assigned ticket from the team's issue tracker to a reviewable branch - read it, restate its acceptance evidence, fence the scope, build, verify and hand back a report that can be judged without the thread. Use when given a ticket ID or asked to implement, fix or investigate a tracked ticket.
+metadata:
+  internal: true
+---
+
+# Work a ticket
+
+The tracker is the only live record of a ticket. Whoever assigned the work (a coordinator or the maintainer) owns
+its state; the implementer produces a branch and evidence, never a second record.
+
+**Rules**
+
+- **One record.** Never change a ticket's state, and never keep a task log, status table or board for it in the
+  repo or a side file. Comment on the ticket only when the assignment asks; otherwise the report carries everything.
+- **The ticket stays out of tracked text.** Ticket IDs and tracker links go in the thread title and the report.
+  Files, commit messages and code describe the change for a reader who has no tracker access.
+- **Gates are unchanged.** Landing, review and release follow [AGENTS.md](../../../AGENTS.md) and
+  [docs/FACTORY.md](../../../docs/FACTORY.md). Land only when the assignment says so, and only through `tools/land.js`.
+
+## 1. Read
+
+Read the ticket itself: outcome, acceptance evidence, dependencies, linked decisions. If you cannot open the
+tracker, say so at the top of the report and work only from the brief, listing what you assumed. Stop and report
+**Blocked** with one concrete question when a dependency is unfinished, the ticket needs a decision first, or its
+acceptance evidence contradicts [docs/PRODUCT.md](../../../docs/PRODUCT.md).
+
+## 2. Restate
+
+Before editing, write four lines in the thread:
+
+```text
+Ticket:    <ID> <title>
+Outcome:   <one sentence a reviewer can check>
+Evidence:  <each acceptance item as an observation at the boundary that matters: what is run, what is seen>
+Excludes:  <neighbouring work this ticket does not do>
+```
+
+A behaviour that gains a second consumer or host, or an owner, timing or API shape that changes, needs an
+architecture review of a short brief before code. A change over 2 files or 200 lines gets a `scope-contract` (and the diagram
+AGENTS.md asks for).
+
+## 3. Build
+
+- Fresh worktree from `main`, branch `<kind>/<topic>` ([docs/FACTORY.md](../../../docs/FACTORY.md#deterministic-landing)).
+- A reported bug starts as a failing test (`write-tests`); keep existing behaviour tests green before a refactor.
+- Several tickets in one assignment: one commit per ticket, in the assigned order, so each can be reviewed and
+  reverted alone. Leave edits you did not make untouched.
+
+## 4. Verify
+
+Run the thin loop from AGENTS.md, then produce each **Evidence** line yourself at its boundary (a unit test for
+logic, the twin or a named layer-4 scenario for what only the page or editor shows). A spy that received a command
+is not evidence that the user sees the result.
+
+## 5. Hand back
+
+```text
+Ticket:          <ID> (tracker read: yes | no, from the brief only)
+Branch / base:   <branch> from <base SHA>
+Commits:         <SHA> <subject>   -> <ID>       (one line each)
+Diff scope:      git diff --stat <base>...HEAD  (files and lines)
+Evidence:        | item | command or test, and the line that shows it | PASS / FAIL / not run, why |
+Root cause:      <for a fix>
+Not done:        <deferred, split or blocked items, each with the reason>
+Implied decisions: <or None>
+Proposed state:  <Review | Blocked | Split> for the owner to set
+Look at it:      review.cmd <branch> / review.sh <branch>   (docs/REVIEW.md)
+```
+
+Then stop: the owner sets the state, picks the reviewer and decides on landing.
