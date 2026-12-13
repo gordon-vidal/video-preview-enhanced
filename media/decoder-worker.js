@@ -789,6 +789,7 @@ async function rewind(t, keepAudio, keepVideo = true) {
   pendingRead = null;
   readPos = target;
   if (!keepVideo) V.skip = null;
+  if (!keepAudio) A.skip = null;
   for (const [X, mark] of skips) X.skip = mark;
   if (!keepAudio && A.mode === 'soft' && A.c) await libav.avcodec_flush_buffers(A.c);
   eof = false;

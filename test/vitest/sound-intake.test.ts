@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type SoundAt, SoundIntake } from '../../media/engine/index';
 
-const worker: SoundAt = { sound: true, heldEnd: 1, route: 'worker' };
+const worker: SoundAt = { sound: true, heard: true, heldEnd: 1, route: 'worker' };
 
 /** An intake whose decoder has read the sound up to `to` (media s). */
 function readTo(to: number): SoundIntake {
@@ -42,27 +42,43 @@ describe('SoundIntake.plan', () => {
     intake.reset();
     expect(intake.plan(1, 0, worker)).toBe('none');
   });
+
+  it('reads every tile again from the worker, and restarts ffmpeg only for the tile heard', () => {
+    expect(readTo(3).plan(1, 0, { ...worker, heard: false })).toBe('reread');
+    expect(readTo(3).plan(1, 0, { ...worker, heard: false, route: 'native' })).toBe('none');
+  });
 });
 
 describe('SoundIntake re-reads', () => {
-  it('drops the sound read before the rewind until every re-read is answered', () => {
+  it('drops the sound read before the rewind until every re-read is answered; only the last answer finishes', () => {
     const intake = readTo(3);
     intake.plan(1, 0, worker);
     intake.plan(0.5, 0, { ...worker, heldEnd: 0.5 });
     expect(intake.take(0, [{ t: 2.5 }], undefined)).toEqual([]);
-    expect(intake.answer(0, 0)).toBe(true);
+    expect(intake.answer(0, 0, true)).toBeNull();
     expect(intake.take(0, [{ t: 2.6 }], undefined)).toEqual([]);
-    expect(intake.answer(0, 0)).toBe(true);
+    expect(intake.answer(0, 0, true)).toEqual({ rewound: true });
     expect(intake.rereading(0)).toBe(false);
     expect(intake.take(0, [{ t: 0.5 }], undefined)).toEqual([{ t: 0.5 }]);
   });
 
+  it('counts as rewound when any re-read of the presentation rewound, even if the last one failed', () => {
+    const intake = readTo(3);
+    intake.plan(1, 0, worker);
+    expect(intake.plan(0.5, 0, { ...worker, heldEnd: 0.5 })).toBe('reread');
+    expect(intake.answer(0, 0, true)).toBeNull();
+    expect(intake.answer(0, 0, false)).toEqual({ rewound: true });
+    intake.take(0, [{ t: 3 }], undefined);
+    intake.plan(1, 0, worker);
+    expect(intake.answer(0, 0, false)).toEqual({ rewound: false });
+  });
+
   it('ignores answers for another presentation or none pending', () => {
     const intake = readTo(3);
-    expect(intake.answer(0, 0)).toBe(false);
+    expect(intake.answer(0, 0, true)).toBeNull();
     intake.plan(1, 0, worker);
-    expect(intake.answer(0, 1)).toBe(false);
-    expect(intake.answer(1, 1)).toBe(false);
+    expect(intake.answer(0, 1, true)).toBeNull();
+    expect(intake.answer(1, 1, true)).toBeNull();
     expect(intake.take(1, [{ t: 1 }], undefined)).toEqual([{ t: 1 }]);
     expect(intake.rereading(0)).toBe(true);
   });

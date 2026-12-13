@@ -34,7 +34,7 @@ export { MediaClock } from './media-clock';
 export type { AnchorEvent, AnchorWhy, ClockSource } from './media-clock';
 export { createFramePlayer } from './frame-player';
 export type { AudioHost } from './audio-output';
-export { PcmBlock, PcmQueue } from './pcm-queue';
+export { keepInOrder, PcmBlock, PcmQueue } from './pcm-queue';
 export type { PcmBuffer, PcmChunk } from './pcm-queue';
 export { FADE_S, renderAheadOf } from './audio-sink';
 export type { AudioContextLike, AudioLease, AudioSink, SinkKind, SinkVoice, ResetAck } from './audio-sink';

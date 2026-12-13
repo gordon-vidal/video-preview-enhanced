@@ -27,6 +27,8 @@ export type SoundRefill = 'none' | 'reread' | 'restart';
 
 export interface SoundAt {
   readonly sound: boolean;
+  /** The tile is heard; ffmpeg reads only a heard tile's sound, the worker every tile's (one may be chosen while playing). */
+  readonly heard: boolean;
   readonly heldEnd: number;
   readonly route: SoundRoute;
 }
@@ -37,7 +39,7 @@ const KEEP_EPS_S = 1e-4;
 /** A tile's sound from the decoder, read again where a step back from memory brought back only its pictures. */
 export class SoundIntake {
   private readTo = Number.NEGATIVE_INFINITY;
-  private reread: { readonly gen: number; pending: number } | null = null;
+  private reread: { readonly gen: number; pending: number; rewound: boolean } | null = null;
 
   reset(): void {
     this.readTo = Number.NEGATIVE_INFINITY;
@@ -67,19 +69,21 @@ export class SoundIntake {
   /** What playing from `t` in presentation `gen` needs; a 'reread' counts as asked for until answer(). */
   plan(t: number, gen: number, at: SoundAt): SoundRefill {
     if (!at.sound || !(this.readTo > t + READ_PAST_S) || at.heldEnd > t) return 'none';
-    if (at.route === 'native') return 'restart';
+    if (at.route === 'native') return at.heard ? 'restart' : 'none';
     if (at.route !== 'worker') return 'none';
     if (this.reread?.gen === gen) this.reread.pending++;
-    else this.reread = { gen, pending: 1 };
+    else this.reread = { gen, pending: 1, rewound: false };
     return 'reread';
   }
 
-  /** The worker answered a re-read: true when it belongs to the presentation shown (`current`) and was pending. */
-  answer(gen: number, current: number): boolean {
+  /** Replies come in order: null until the last pending in the shown presentation, then whether any rewound. */
+  answer(gen: number, current: number, rewound: boolean): { readonly rewound: boolean } | null {
     const r = this.reread;
-    if (!r || r.gen !== gen || gen !== current) return false;
-    if (--r.pending <= 0) this.reread = null;
-    return true;
+    if (!r || r.gen !== gen || gen !== current) return null;
+    r.rewound ||= rewound;
+    if (--r.pending > 0) return null;
+    this.reread = null;
+    return { rewound: r.rewound };
   }
 
   /** Samples to queue from a decoded item, without what comes before `keepUntil`; null for none (or a packet). */

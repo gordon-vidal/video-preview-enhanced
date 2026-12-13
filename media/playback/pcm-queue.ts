@@ -38,6 +38,7 @@ export interface PcmChunk {
   dur: number;
   buf: PcmBuffer;
   src: unknown;
+  cutFrom?: PcmChunk;
 }
 
 // Container times are often rounded to the ms: a chunk within this of the previous end continues it exactly.
@@ -134,4 +135,26 @@ export class PcmQueue {
     for (const c of chunks) c.src = null;
     this.chunks = chunks.slice();
   }
+}
+
+function partFrom(chunk: PcmChunk, t: number): PcmChunk | null {
+  const { sampleRate, numberOfChannels, length } = chunk.buf;
+  const skip = Math.max(0, Math.round((t - chunk.t) * sampleRate));
+  if (skip >= length) return null;
+  const planes = Array.from({ length: numberOfChannels }, (_, c) => chunk.buf.getChannelData(c).subarray(skip));
+  const buf = new PcmBlock(planes, sampleRate);
+  return { t: chunk.t + skip / sampleRate, dur: buf.duration, buf, src: null, cutFrom: chunk };
+}
+
+export function keepInOrder(kept: PcmChunk[], chunk: PcmChunk): void {
+  if (kept[kept.length - 1] === chunk) return;
+  if (kept[kept.length - 1]?.cutFrom === chunk) kept.pop();
+  const prev = kept[kept.length - 1];
+  const end = prev ? prev.t + prev.dur : Number.NEGATIVE_INFINITY;
+  if (chunk.t >= end - SNAP_S) {
+    kept.push(chunk);
+    return;
+  }
+  const cut = partFrom(chunk, end);
+  if (cut) kept.push(cut);
 }

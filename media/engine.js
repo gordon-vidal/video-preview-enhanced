@@ -6,7 +6,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue,
+const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
   SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
@@ -254,6 +254,7 @@ function createEngine(env) {
         case 'audioReread': this.onAudioReread(m); break;
         case 'log': log(m.msg); break;
         case 'error':
+          if (m.where === 'rereadAudio') { log(`worker rereadAudio error: ${m.message}`); this.onAudioReread({ gen: m.gen, rewound: false }); break; }
           // A reply to an older request (the worker stamps its gen) neither counts nor shows.
           if (DECODE_STEPS.has(m.where) && m.gen !== undefined && m.gen !== this.gen) break;
           this.loopCache = null;
@@ -266,7 +267,6 @@ function createEngine(env) {
           else if (m.where === 'init') showMessage('The decoder could not be loaded.', m.message);
           this.pipeline().answered();
           if (m.where === 'rereadVideo') this.onVideoReread({ gen: this.gen, rewound: false });
-          if (m.where === 'rereadAudio') this.onAudioReread({ gen: m.gen, rewound: false });
           if (m.where === 'config' && this.pipeline().configured(String(m.message))) this.resumeInSoftware();
           if (m.where === 'videoMode') this.onVideoMode({ error: m.message });
           break;
@@ -439,8 +439,8 @@ function createEngine(env) {
     }
 
     onAudioReread(m) {
-      if (!this.soundIn().answer(m.gen, this.gen)) return;
-      if (m.rewound) {
+      const done = this.soundIn().answer(m.gen, this.gen, !!m.rewound); if (!done) return;
+      if (done.rewound) {
         this.pcm.clear();
         this.audioKeepUntil = undefined;
         if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
@@ -899,6 +899,7 @@ function createEngine(env) {
     onNativeAudio(m) {
       if (m.gen !== this.gen) return;
       this.pipeline().answered();
+      if (!this.soundIn().take(m.gen, [m], undefined).length) return;
       // Interleaved stereo f32 from the host.
       const raw = m.data.byteOffset % 4 ? m.data.slice() : m.data;
       const f = new Float32Array(raw.buffer, raw.byteOffset, m.n * 2);
@@ -1096,7 +1097,7 @@ function createEngine(env) {
       }
       const keep = this.keepLoopBytes(planes.length * planes[0].length * 4);
       const added = this.pcm.push(t, sampleRate, planes);
-      if (added && !added.joined && keep) this.loopCache.audio.push(added.chunk);
+      if (added && keep) keepInOrder(this.loopCache.audio, added.chunk);
     }
 
     pump() {
@@ -1875,7 +1876,7 @@ function createEngine(env) {
         stop: this.seekTarget ?? end?.at, reason: end?.reason,
       });
       if (restart !== null) { this.seekAbs(restart, true); return; }
-      const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && this.wantsAudio !== false && !this.meta.live,
+      const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && !this.meta.live, heard: this.wantsAudio !== false,
         heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.cfg.native ? 'native' : 'worker' });
       if (refill === 'restart') { this.seekAbs(this.pauseT, true); return; }
       if (refill === 'reread') this.worker.postMessage({ type: 'rereadAudio', gen: this.gen, t: this.pauseT });
