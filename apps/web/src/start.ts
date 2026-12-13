@@ -8,7 +8,10 @@ class IdleHost implements WebHost {
   onPageMessage(_message: unknown, _reply: (message: unknown) => void): void {}
 }
 
-/** The web page's start: boots the shared page with the classes its manifest scripts defined, and reports how it went. */
+/**
+ * The web page's start: boots the shared page with the classes its manifest scripts defined, and reports how it went.
+ * WebPagePlatform's own pagehide listener disposes the page.
+ */
 export class WebStart {
   constructor(
     private readonly win: Window & Partial<PageGlobals>,
@@ -22,13 +25,12 @@ export class WebStart {
       if (!VpeSession || !VpePlatform || !VpeUnified) {
         throw new Error('the page scripts did not load (VpeSession, VpePlatform or VpeUnified is missing)');
       }
-      const app = bootWebPage({
+      bootWebPage({
         globals: { VpeSession, VpePlatform, VpeUnified },
         host: new IdleHost(),
         files: new WebClipFiles(),
         onReady: () => this.report('ready'),
       });
-      this.win.addEventListener('pagehide', () => app.dispose(), { once: true });
     } catch (error) {
       this.report('failed', error instanceof Error ? error.message : String(error));
       throw error;

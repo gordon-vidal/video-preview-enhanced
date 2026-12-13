@@ -5,7 +5,8 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { quietArgs } = require('../vscode/hidden');
-const { vscodeIgnoreFilter, pageAssets, checkVsixAssets } = require('../../tools/check-vsix-assets');
+const { vscodeIgnoreFilter, checkVsixAssets } = require('../../tools/check-vsix-assets');
+const { requireHostModule } = require('../../tools/host-js');
 const { verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -25,7 +26,7 @@ assert.equal(ships('media/a.mp4'), false);
 assert.equal(ships('media/probe/a.mkv'), true, 'a negation re-includes whatever else excluded it');
 assert.equal(ships('ui/src/a.svelte'), false);
 
-const assets = pageAssets(ROOT);
+const assets = requireHostModule(ROOT, 'package-inventory').packageInventory(ROOT).files;
 for (const f of ['media/player.css', 'media/dist/page-entry.js', 'media/decoder-worker.js', 'media/engine.js']) {
   assert.ok(assets.includes(f), `the page loads ${f}`);
 }
