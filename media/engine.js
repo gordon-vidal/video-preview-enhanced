@@ -587,7 +587,7 @@ function createEngine(env) {
           const Stretch = globalThis.TimeStretch;
           return Stretch && ((channels, sampleRate) => new Stretch({ channels, sampleRate }));
         },
-        holdOnUnderrun: () => !this.followerClock,
+        holdOnUnderrun: () => !this.followerClock && this.wantsAudio !== false,
         endT: () => (this.startT !== null && this.meta.duration ? (this.startT || 0) + this.meta.duration : Infinity),
         onBuffering: (held) => { this.transport({ type: held ? 'underrun' : 'refilled' }); },
       });
