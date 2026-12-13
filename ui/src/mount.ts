@@ -99,7 +99,7 @@ export function createSvelteMount(options: SvelteMountOptions = {}): PageViewMou
       void unmount(app);
     };
     ctx.scope.onDispose(dispose);
-    return { dispose };
+    return { dispose, showMediaInfo: () => mounted && app.showMediaInfo() };
   };
 }
 
