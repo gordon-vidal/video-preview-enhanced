@@ -77,9 +77,10 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   ffmpeg/GPU has no test result, and runs from "Video Preview: Re-test ffmpeg". ffmpeg stays the recommended setup: a
   video opened without it recommends setting it up, and it is used whenever it plays a file better than the built-in
   decoder.
-  Exception, seek-bar previews (2026-11-27, widened 2026-11-28; replaces the lazy rule of 2026-11-20): after open a
+  Exception, seek-bar previews (2026-11-27, widened 2026-11-28, remote direct-play clarified 2026-12-13; replaces the lazy rule of 2026-11-20): after open a
   low-priority pass fills the bar with small pictures, keyframes first, then a picture of its own for every place on
-  the bar, and runs to the end for every file, local or remote. It must stay unnoticeable: one request at a time,
+  the bar, and runs to the end for local files and remote Live-transcode streams. Files read directly over Remote-SSH
+  by the built-in decoder skip the background pass and show the nearest keyframe on hover only. It must stay unnoticeable: one request at a time,
   keyframes about half the time and the rest about a quarter (half while the pointer rests on the bar), below-normal
   priority, native ffmpeg on the GPU where
   available (hover pictures stay software), paused while playback is behind or the tab is hidden. No preview pictures
