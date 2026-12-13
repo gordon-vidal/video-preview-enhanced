@@ -78,7 +78,8 @@ export function keyCommand(e: KeyStroke, o: { altGr?: boolean } = {}) {
       return command('minus');
     case 'i':
     case 'I':
-      return shift ? null : command('info');
+      // AltGr (Ctrl+Alt on Windows) reaches here for typed symbols; a modified I stays VS Code's.
+      return shift || e.ctrlKey || e.altKey ? null : command('info');
     case 's':
     case 'S':
       return command('saveFrame');

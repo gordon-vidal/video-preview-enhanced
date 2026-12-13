@@ -80,7 +80,7 @@ export interface SveltePageViewDeps {
   readonly inspectWidgets: InspectionWidgets;
   /** Keys a Svelte overlay owns: the hotkeys leave them alone. */
   readonly ownsKey: (event: KeyboardEvent) => boolean;
-  readonly mediaInfoKey: (event: KeyboardEvent) => boolean;
+  readonly showMediaInfo: () => boolean;
   readonly signal: AbortSignal;
   onChange(ws: WorkspaceState): void;
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
@@ -1190,7 +1190,7 @@ export class SveltePageView implements PageViewApi {
           this.goto.open();
           return true;
         }
-        if (shortcut.action === 'info') return this.d.mediaInfoKey(event);
+        if (shortcut.action === 'info') return !event.repeat && !event.defaultPrevented && this.d.showMediaInfo();
         if (shortcut.action === 'fullscreen' && event.repeat) return true;
         const fn = table[shortcut.action];
         return typeof fn === 'function' && fn('arg' in shortcut ? shortcut.arg : undefined) !== false;

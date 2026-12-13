@@ -10,7 +10,6 @@ export type { ClipSurfacesDeps } from './ClipSurfaces';
 export type { BootEnv } from './types';
 export type { UnifiedApp } from './UnifiedPage';
 export { InspectionSurface } from './InspectionSurface';
-export { SvelteShell } from './SvelteShell';
 export type { InspectionToolHosts } from './InspectionSurface';
 export { TileBudgets, frameCacheSettingOf } from './TileBudgets';
 export type { BudgetTarget, BudgetTile, FrameCacheSetting } from './TileBudgets';

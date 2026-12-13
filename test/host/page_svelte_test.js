@@ -6,7 +6,7 @@ const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('page svelte: all tests ran'));
-const { WorkspaceModel: S, SvelteShell } = require('../../media/dist/page-entry');
+const S = require('../../media/dist/page-entry').WorkspaceModel;
 const { watchTeardown } = require('../lib/teardown');
 const { withPage, stubPlayer } = require('./unified-page-fixture');
 
@@ -467,7 +467,7 @@ test('I opens Media info once through the page hotkeys, and only for an unmodifi
     assert.equal(svelte.info.shown, 2, 'Caps Lock I is the same key');
     e = press({ key: 'i', repeat: true });
     assert.equal(svelte.info.shown, 2, 'a held key does not toggle the sidebar again');
-    assert.equal(e.defaultPrevented, true, 'the held key stays the player\'s');
+    assert.equal(e.defaultPrevented, false, 'the held key passes through unclaimed');
     press({ key: 'I', shiftKey: true });
     assert.equal(svelte.info.shown, 2, 'Shift+I is the stats overlay, not Media info');
     for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
@@ -513,56 +513,77 @@ test('I that an earlier handler already took is left alone', () => {
   }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('a held I follows its first press: VS Code keeps the repeats when Media info is unavailable', () => {
+test('a held I never toggles or claims: each repeat passes through, whatever the first press did', () => {
   const svelte = fakeSvelteUi([]);
   withPage(({ doc, send }) => {
     send({ type: 'open' });
-    const press = (repeat) => doc.fire('keydown', { key: 'i', repeat, bubbles: true, cancelable: true });
+    const press = (repeat, init = {}) =>
+      doc.fire('keydown', { key: 'i', repeat, bubbles: true, cancelable: true, ...init });
     svelte.info.available = false;
-    assert.equal(press(false).defaultPrevented, false, 'the first press goes on to VS Code');
+    assert.equal(press(false).defaultPrevented, false, 'without Media info the first press goes on to VS Code');
     assert.equal(press(true).defaultPrevented, false, 'so do its repeats');
     svelte.info.available = true;
     assert.equal(press(true).defaultPrevented, false, 'a repeat never opens Media info on its own');
     assert.equal(svelte.info.shown, 0);
     assert.equal(press(false).defaultPrevented, true, 'a fresh press opens it');
-    assert.equal(press(true).defaultPrevented, true, 'and its repeats stay the player\'s');
+    for (let n = 0; n < 3; n++) assert.equal(press(true).defaultPrevented, false, 'its repeats pass through');
+    assert.equal(svelte.info.shown, 1, 'holding the key toggles once');
+    const altGr = { ctrlKey: true, altKey: true, getModifierState: (k) => k === 'AltGraph' };
+    assert.equal(press(true, altGr).defaultPrevented, false, 'an AltGr repeat after a handled press is VS Code\'s');
+    assert.equal(press(false, altGr).defaultPrevented, false, 'and so is a fresh AltGr press');
     assert.equal(svelte.info.shown, 1);
+    assert.equal(press(false).defaultPrevented, true, 'the next plain press toggles again');
+    assert.equal(svelte.info.shown, 2);
   }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('the shell routes I to its newest live mount and lets a disposed one go', () => {
-  const { createDom } = require('./fake-dom');
-  const { doc } = createDom('<div id="vpe-svelte"></div>');
+test('a held I that moves focus keeps nothing: repeats in a field or back on the player do not toggle', () => {
   const svelte = fakeSvelteUi([]);
-  const shell = SvelteShell.open(doc, svelte.api);
-  const ctx = { session: {}, platform: {}, surfaces: {}, scope: {} };
-  const older = shell.mount(ctx, null);
-  const newer = shell.mount(ctx, null);
-  older.dispose();
-  assert.equal(shell.showMediaInfo(), true, 'disposing an older mount keeps the newer one');
-  assert.equal(svelte.info.shown, 1);
-  newer.dispose();
-  assert.equal(shell.showMediaInfo(), false, 'no live mount, no Media info');
-  assert.equal(shell.live, null, 'the shell does not keep the disposed view alive');
+  withPage(({ doc, send }) => {
+    send({ type: 'open' });
+    const input = doc.createElement('input');
+    doc.body.appendChild(input);
+    assert.equal(doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true }).defaultPrevented, true);
+    input.focus();
+    let e = input.fire('keydown', { key: 'i', repeat: true, bubbles: true, cancelable: true });
+    assert.equal(e.defaultPrevented, false, 'the repeat types into the field');
+    input.blur();
+    e = doc.fire('keydown', { key: 'i', repeat: true, bubbles: true, cancelable: true });
+    assert.equal(e.defaultPrevented, false, 'back on the player the repeat still passes through');
+    assert.equal(svelte.info.shown, 1, 'only the first press toggled');
+    input.focus();
+    e = input.fire('keydown', { key: 'i', bubbles: true, cancelable: true });
+    assert.equal(e.defaultPrevented, false, 'a fresh press in the field types');
+    input.blur();
+    assert.equal(doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true }).defaultPrevented, true);
+    assert.equal(svelte.info.shown, 2, 'a fresh press on the player toggles');
+  }, { extraWidgets: { VpeSvelteUi: svelte.api } });
 });
 
-test('I reaches only the live mount: none after dispose, one per press after a remount', () => {
+test('I reaches only the live page: a key held across dispose and remount neither toggles nor is claimed', () => {
   const first = fakeSvelteUi([]);
   let firstDoc = null;
   withPage(({ app, doc, send }) => {
     send({ type: 'open' });
     firstDoc = doc;
+    assert.equal(doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true }).defaultPrevented, true);
+    assert.equal(first.info.shown, 1);
     app.dispose();
+    const held = doc.fire('keydown', { key: 'i', repeat: true, bubbles: true, cancelable: true });
+    assert.equal(held.defaultPrevented, false, 'a disposed page leaves the held key alone');
     doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true });
-    assert.equal(first.info.shown, 0, 'a disposed page no longer answers I');
+    assert.equal(first.info.shown, 1, 'a disposed page no longer answers I');
   }, { extraWidgets: { VpeSvelteUi: first.api } });
   const second = fakeSvelteUi([]);
   withPage(({ doc, send }) => {
     send({ type: 'open' });
-    doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true });
+    const held = doc.fire('keydown', { key: 'i', repeat: true, bubbles: true, cancelable: true });
+    assert.equal(held.defaultPrevented, false, 'the remounted page does not inherit the held key');
+    assert.equal(second.info.shown, 0);
+    assert.equal(doc.fire('keydown', { key: 'i', bubbles: true, cancelable: true }).defaultPrevented, true);
     assert.equal(second.info.shown, 1, 'the new mount opens Media info once');
     firstDoc.fire('keydown', { key: 'i', bubbles: true, cancelable: true });
-    assert.equal(first.info.shown, 0, 'the old mount stays silent');
+    assert.equal(first.info.shown, 1, 'the old mount stays silent');
   }, { extraWidgets: { VpeSvelteUi: second.api } });
 });
 
