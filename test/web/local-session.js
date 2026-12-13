@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 // The assembled static web app (tools/build-web.js) in headless Chromium, playing a file from this computer through
-// the real session and engine: the file goes in through the player's own file input, and only the player's visible
-// controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
+// the real session and engine: the file goes in through the browser's file chooser, opened by the visible Open video…
+// button (by pointer, and by Tab then Enter or Space), and only the player's visible controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
 // reads the number off the picture on screen, not the clock: no picture shows while the file's reads are held back,
 // frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again; Play moves the picture
 // on and Pause holds it; End and Home show the last and first frame and stepping past them stays there. An H.264 clip
 // plays through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which). The
-// site is served from apps/web/dist by Playwright's router, which also records every request: none may leave the site
-// or carry the file's name. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
+// site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
+// every request: none may leave the site or carry the file's name, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/local-session.js [--no-build]
 // Chromium for Playwright, once per machine: cd ui && npx playwright install chromium
 
@@ -18,7 +18,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { buildWeb, OUT } = require('../../tools/build-web');
+const { LIBAV_LOG } = require('../lib/libav-log');
 const { removeTempDir } = require('../lib/remove-temp-dir');
+const { parseHeaders, headersFor } = require('./smoke');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 // localhost is a secure context (WebCodecs needs one); the router answers it, so nothing listens on the port.
@@ -80,6 +82,8 @@ class Player {
   constructor(page) { this.page = page; }
 
   button(name) { return this.page.getByRole('button', { name, exact: true }); }
+
+  openButton() { return this.button('Open video…'); }
 
   async clock() {
     const text = await this.page.locator('#vpe-svelte [data-timecode]').innerText();
@@ -175,9 +179,26 @@ class Player {
 /** One page, one file, every check in order; each throws on failure. */
 function checksOf(p, clip, file, requests) {
   return [
-    ['opens through the player\'s file input: no picture while its reads wait, then frame 0', async () => {
+    ['the Open video… button is reached by Tab and opens the chooser on Enter and on Space; the input is not', async () => {
+      const open = p.openButton();
+      assert.strictEqual(await open.count(), 1, 'one Open video… button by role and name');
+      assert.strictEqual(await p.page.locator('input[type=file]').evaluate((i) => i.tabIndex), -1, 'the hidden file input is not in the tab order');
+      for (const key of ['Enter', ' ']) {
+        await p.page.evaluate(() => { document.activeElement?.blur(); });
+        let reached = false;
+        for (let i = 0; i < 200 && !reached; i++) {
+          await p.page.keyboard.press('Tab');
+          reached = await open.evaluate((b) => document.activeElement === b);
+        }
+        assert.ok(reached, 'Tab never reaches the Open video… button');
+        await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.page.keyboard.press(key)])
+          .catch(() => assert.fail(`${key === ' ' ? 'Space' : key} on the focused button opened no file chooser`));
+      }
+    }],
+    ['opens through the Open video… button: no picture while its reads wait, then frame 0', async () => {
       await p.page.evaluate(() => window.__vpeReads.hold());
-      await p.page.locator('input[type=file]').setInputFiles(file);
+      const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
+      await chooser.setFiles(file);
       const t0 = Date.now();
       await p.page.waitForFunction(() => window.__vpeReads.waiting > 0, null, { timeout: 10000 })
         .catch(() => assert.fail('no read of the file began within 10 s: the page never opened it'));
@@ -226,6 +247,7 @@ function checksOf(p, clip, file, requests) {
     }],
     ['Next frame then Previous frame mid-clip show N, N+1, N', async () => {
       const n = p.paused;
+      assert.ok(n < FRAMES - 1, `paused at frame ${n}: no frame after it to step to`);
       await p.button('Next frame').click();
       await p.settledAt(n + 1, 'Next frame');
       await p.button('Previous frame').click();
@@ -266,6 +288,7 @@ function checksOf(p, clip, file, requests) {
 
 async function runCase(browser, clip, file) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const rules = parseHeaders(fs.readFileSync(path.join(OUT, '_headers'), 'utf8'));
   const requests = [];
   const errors = [];
   await context.route('**/*', (route) => {
@@ -275,14 +298,18 @@ async function runCase(browser, clip, file) {
     const f = path.resolve(OUT, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
     const rel = path.relative(OUT, f);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(f)) return route.fulfill({ status: 404 });
-    return route.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream' });
+    return route.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream', headers: headersFor(rules, url.pathname) });
   });
   await context.addInitScript(readGate);
   const page = await context.newPage();
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !LIBAV_LOG.test(m.text())) errors.push(`console: ${m.text()}`); });
+  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()}: ${r.url()}`); });
   const failed = [];
   try {
-    await page.goto(`${ORIGIN}/`);
+    const main = await page.goto(`${ORIGIN}/`);
+    assert.strictEqual(main.headers()['cross-origin-embedder-policy'], 'require-corp', 'apps/web/public/_headers reaches the page');
     await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: 20000 });
     const p = new Player(page);
     for (const [name, fn] of checksOf(p, clip, file, requests)) {
@@ -292,7 +319,7 @@ async function runCase(browser, clip, file) {
         break;
       }
     }
-    if (errors.length) { failed.push('page errors'); console.log(`  FAIL no page error\n       ${errors.join('\n       ')}`); }
+    if (errors.length) { failed.push('page errors'); console.log(`  FAIL no page error, console error or failed request\n       ${errors.join('\n       ')}`); }
   } finally {
     await context.close();
   }
