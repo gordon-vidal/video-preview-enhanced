@@ -93,6 +93,19 @@ assert.ok(PCM_KBPS === 1536, `PCM ${PCM_KBPS}`);
   assert.match(n[0].text, /comes back/);
 }
 
+{ // A fixed resolution stops Auto's link steps, so sound Auto turned off comes back with it, and stays on back in Auto.
+  const { rs, posts } = stream();
+  const info = () => posts.filter((m) => m.type === 'transcodeInfo').at(-1)?.transcode;
+  rs.adapt(bad(1500)); rs.adapt(bad(1500));
+  assert.strictEqual(rs.wantsAudio, false);
+  rs.setResolution(720);
+  assert.strictEqual(rs.wantsAudio, true, 'a fixed resolution brings the sound back');
+  assert.strictEqual(info().audioMuted, false);
+  rs.setResolution('auto');
+  assert.strictEqual(rs.wantsAudio, true, 'back in Auto the sound stays on until the link says otherwise');
+  assert.strictEqual(info().audioMuted, false);
+}
+
 { // Even without its sound 180p does not fit: the sound goes off first, then the floor says playback may pause.
   const { rs, posts } = stream();
   rs.adapt(bad(100)); rs.adapt(bad(100));
