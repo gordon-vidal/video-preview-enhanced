@@ -1406,6 +1406,28 @@ test('pool: a re-read of the sound after the end starts the sound over and drops
   assert.ok(!out.some((m) => m.type === 'batch' && m.eof), 'no end before the sound read again ends');
 });
 
+test('pool: a batch read before a re-read of the sound at the end reports no end while the re-read is pending', async () => {
+  const pool = parallelPool();
+  const out = [];
+  pool.onmessage = (e) => out.push(e.data);
+  pool.videoEnd = true;
+  pool.audioEof = true;
+  pool.eofSent = true;
+  pool.lastAT = 2.95;
+  pool.primaryBusy = true;
+  pool.postMessage({ type: 'rereadAudio', gen: 0, t: 1 });
+  pool.onMore({ type: 'more', gen: 0, limit: 8 });
+  pool.fromPrimary({ type: 'batch', gen: 0, eof: true, video: [], audio: [{ t: 2.95 }] });
+  await tick0();
+  assert.ok(!out.some((m) => m.type === 'batch' && m.eof), 'no end while the sound is read again');
+  pool.fromPrimary({ type: 'audioReread', gen: 0, rewound: true });
+  pool.fromPrimary({ type: 'batch', gen: 0, eof: true, video: [], audio: [{ t: 1 }] });
+  await tick0();
+  const batches = out.filter((m) => m.type === 'batch');
+  assert.deepStrictEqual(batches.flatMap((m) => m.audio.map((a) => a.t)), [1], 'only the sound read again is handed out');
+  assert.ok(batches.at(-1).eof, 'the end once the sound read again ends');
+});
+
 test('native ffmpeg: 30 paused steps back ask for a lead before each miss, need few seeks and land on every frame', () => {
   const fps = 30;
   const from = 300;
