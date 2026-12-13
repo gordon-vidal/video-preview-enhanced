@@ -141,8 +141,8 @@ export function setResolution(s: StreamView, height: unknown): void {
   const tier = s.tier;
   if (next) s.tier = 0;
   s.log(`live transcode: resolution ${next ? `${next}p (fixed)` : 'auto'}`);
-  if (next) s.linkSound.unmuteIf(() => true);
   if (s.disposed || !s.pr || !s.pr.video) return;
+  if (next) s.linkSound.unmuteIf(() => true);
   s.buf.invalidateRegions();
   s.takeStandby(NaN);
   const { w, h } = s;
