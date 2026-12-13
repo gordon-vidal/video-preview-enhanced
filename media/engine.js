@@ -1095,9 +1095,9 @@ function createEngine(env) {
         ps.soundReadyMs = Math.round(performance.now() - ps.t0);
         this.notePlayStart();
       }
-      const keep = this.keepLoopBytes(planes.length * planes[0].length * 4);
       const added = this.pcm.push(t, sampleRate, planes);
-      if (added && keep) keepInOrder(this.loopCache.audio, added.chunk);
+      // A cut kept of a chunk is a view of all of it: the whole piece read is charged.
+      if (added && this.loopCache && keepInOrder(this.loopCache.audio, added.chunk)) this.keepLoopBytes(planes.length * planes[0].length * 4);
     }
 
     pump() {
