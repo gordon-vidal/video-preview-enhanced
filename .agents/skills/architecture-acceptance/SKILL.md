@@ -52,8 +52,11 @@ the same action through every host, then look for:
 
 ```
 git grep -n '<symbol or key>'                     # every place that still decides it
-npx dependency-cruiser --config config/dependency-cruiser.cjs --output-type mermaid <dirs>
+node --require ./tools/svelte-from-ui.cjs node_modules/dependency-cruiser/bin/dependency-cruiser.mjs --config config/dependency-cruiser.cjs --output-type mermaid <dirs>
 ```
+
+Keep the `--require` preload (the same one `npm run verify:fast` uses): without it the graph silently drops every
+import made from a `.svelte` file.
 
 Ask what else could be deleted with the same tests still passing. Keep compatibility or fallback code only for a
 named platform, data-loss or accessibility case.

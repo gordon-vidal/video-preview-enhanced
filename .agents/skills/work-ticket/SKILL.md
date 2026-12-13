@@ -61,12 +61,24 @@ Ticket:          <ID> (tracker read: yes | no, from the brief only)
 Branch / base:   <branch> from <base SHA>
 Commits:         <SHA> <subject>   -> <ID>       (one line each)
 Diff scope:      git diff --stat <base>...HEAD  (files and lines)
-Evidence:        | item | command or test, and the line that shows it | PASS / FAIL / not run, why |
 Root cause:      <for a fix>
 Not done:        <deferred, split or blocked items, each with the reason>
 Implied decisions: <or None>
 Proposed state:  <Review | Blocked | Split> for the owner to set
 Look at it:      review.cmd <branch> / review.sh <branch>   (docs/REVIEW.md)
+
+Evidence (one block per acceptance item):
+  Item:     <the Evidence line from step 2>
+  Ran:      <command, test or scenario>
+  Saw:      <the output line or observation that shows it>
+  Result:   PASS | FAIL | not run - <why>
 ```
 
-Then stop: the owner sets the state, picks the reviewer and decides on landing.
+Then stop. The owner decides what happens next:
+
+- **Review:** the owner picks an independent reviewer and decides on landing.
+- **Blocked:** the owner answers the question, settles the dependency or records a decision, then reassigns.
+- **Split:** the owner creates or reorders the follow-up tickets; the implementer does not.
+- **Done:** the owner marks a ticket Done only after checking that the merged revision is on `main` (the PR's
+  merged commits, which rebase landing gives new SHAs, are reachable from `origin/main`), or after recording the
+  decision that closes it without code.
