@@ -3,7 +3,6 @@
   import type { ClipSurfacePort } from '../lib/clock';
   import type { FolderRailSource, RailDock, RailSide } from '../lib/folder';
   import type { AutoplayControls, HostActions, StepSizeControls, TimeDisplayControls, UiPrefsStore, UiPrefValues } from '../lib/host';
-  import { ownsPlayerKey } from '../lib/inputRouter';
   import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import type { PageNoticeSource } from '../lib/notices';
   import type { IPagePlatform, ISessionController } from '../lib/session';
@@ -231,20 +230,12 @@
   );
   const canExternal = $derived(sourceActions ? fromSignal(sourceActions.canExternal) : null);
 
-  // I opens Media Info in the sidebar; captured before the legacy hotkeys, which would open their own hidden panel.
-  $effect(() => {
-    if (!mediaInfo) return;
-    const win = window;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'i' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (ownsPlayerKey(event, win)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      openTool('info');
-    };
-    win.addEventListener('keydown', onKey, { capture: true });
-    return () => win.removeEventListener('keydown', onKey, { capture: true });
-  });
+  /** The page's I key: its hotkeys own the key and call this. */
+  export function showMediaInfo(): boolean {
+    if (!mediaInfo) return false;
+    openTool('info');
+    return true;
+  }
 
   function onWindowKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;

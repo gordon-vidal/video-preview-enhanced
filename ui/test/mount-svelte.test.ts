@@ -6,6 +6,7 @@ import { MountLifetime } from '../../media/ui/ViewShell';
 import type { PageViewContext } from '../src/lib/clock';
 import { createSvelteMount, mountSvelte } from '../src/mount';
 import { fakeFolder } from './fixtures/fakeFolder';
+import { fakeMediaInfo } from './fixtures/fakeInspection';
 import { fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import type { IPagePlatform } from '../../media/session/contracts';
@@ -319,6 +320,39 @@ describe('mountSvelte', () => {
     await row.click();
     expect(run).toHaveBeenCalledOnce();
     handle.dispose();
+  });
+
+  it('leaves the I key to the page: the shell alone never opens Media info from a key', async () => {
+    const { ctx } = context({ tiles: 1 });
+    const handle = createSvelteMount({ mediaInfo: fakeMediaInfo() })(ctx);
+    await expect.element(page.getByRole('button', { name: 'Open tools and folder sidebar' })).toBeInTheDocument();
+    for (const repeat of [false, true, true]) {
+      const event = new KeyboardEvent('keydown', { key: 'i', repeat, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented, 'the page hotkeys decide I').toBe(false);
+    }
+    await tick();
+    expect(page.getByRole('tabpanel', { name: 'Tools' }).query()).toBeNull();
+    handle.dispose();
+  });
+
+  it('showMediaInfo() opens the sidebar on Media info, toggles it, and answers false without Media info or once disposed', async () => {
+    const { ctx } = context({ tiles: 1 });
+    const handle = createSvelteMount({ mediaInfo: fakeMediaInfo() })(ctx);
+    expect(handle.showMediaInfo?.()).toBe(true);
+    const tools = page.getByRole('tabpanel', { name: 'Tools' });
+    await expect.element(tools.getByRole('button', { name: /Media info/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(handle.showMediaInfo?.()).toBe(true);
+    await expect.poll(() => tools.query()).toBeNull();
+    handle.dispose();
+    expect(handle.showMediaInfo?.()).toBe(false);
+    expect(root.childNodes).toHaveLength(0);
+
+    const bare = createSvelteMount()(context({ tiles: 1 }).ctx);
+    expect(bare.showMediaInfo?.()).toBe(false);
+    await tick();
+    expect(page.getByRole('tabpanel', { name: 'Tools' }).query()).toBeNull();
+    bare.dispose();
   });
 
   it('forwards custom shortcut jump intervals through createSvelteMount', async () => {

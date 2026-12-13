@@ -549,6 +549,7 @@ export class UnifiedPage implements UnifiedApp {
       audio: this.audioTracks,
       inspectWidgets: { scopes: scopesHost, inspector: pixelHost, xray: xrayHost },
       ownsKey: svelte.ownsKey,
+      mediaInfoKey: svelte.mediaInfoKey,
       signal: lifetime.signal,
       onChange: (ws) => this.onChange(ws),
       onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
