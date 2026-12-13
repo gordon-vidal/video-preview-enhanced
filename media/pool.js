@@ -596,7 +596,7 @@ const DecoderPool = (() => {
       if (this.mode !== 'parallel' || !this.pendingMore || this.seekPending) return;
       const video = this.take();
       this.grant();
-      const audioDone = !this.audioActive() || this.audioEof;
+      const audioDone = !this.audioActive() || (this.audioEof && !this.audioRereads);
       const eof = this.videoEnd && audioDone && !this.primaryBusy;
       if (video.length || this.audioItems.length || eof) {
         const audio = this.audioItems;
