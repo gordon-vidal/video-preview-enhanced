@@ -37,6 +37,8 @@ export interface PageViewContext {
 /** `dispose()` is idempotent and leaves the session and the platform intact. */
 export interface PageViewHandle {
   dispose(): void;
+  /** Toggles the sidebar's Media info for the page's I key; false without one or once disposed. */
+  showMediaInfo?(): boolean;
 }
 
 export type PageViewMount = (ctx: PageViewContext) => PageViewHandle;

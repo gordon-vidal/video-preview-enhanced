@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Holding I no longer flickers the sidebar:** holding the I key opened and closed Media info in the sidebar with every key repeat. Each press now opens it, or closes it again, once.
 - **Less sound data at the end of a remote stream:** over Remote-SSH with Opus sound, once the sound was fully read but the picture was still coming, each new frame sent a separate few-frame piece of sound that repeated about 80 ms of the previous sound, which pushed the sound data over its 128 kb/s budget near the end of a video. Sound now goes in half-second pieces until its last piece.
 
 ## 0.15.2 (2026-12-13)
