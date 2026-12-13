@@ -154,6 +154,7 @@ export interface PreparedRun extends ExitState {
   readonly w: number;
   readonly h: number;
   readonly deep: boolean;
+  readonly rate: number;
   readonly gpuFilter: string;
   readonly gpuFilterKey: string;
 }
@@ -164,6 +165,7 @@ export interface RunWanted {
   readonly w: number;
   readonly h: number;
   readonly deep: boolean;
+  readonly rate: number;
   readonly tools: DecoderTools;
 }
 
@@ -175,6 +177,7 @@ export function canAdopt(sb: PreparedRun, want: RunWanted, memory: ToolMemory = 
     sb.w === want.w &&
     sb.h === want.h &&
     sb.deep === want.deep &&
+    sb.rate === want.rate &&
     stillRunning(sb) &&
     !(sb.gpuFilter && memory.gpuFilterFailed(want.tools, sb.gpuFilterKey))
   );

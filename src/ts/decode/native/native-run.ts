@@ -24,6 +24,7 @@ export interface DecodeRun extends MediaProcess, StampRun {
   deep: boolean;
   w: number;
   h: number;
+  rate: number;
   read: number;
   err: StderrTail;
   adopted?: boolean;
@@ -59,6 +60,7 @@ export interface RunTarget {
   readonly deep: boolean;
   readonly w: number;
   readonly h: number;
+  readonly rate: number;
 }
 
 export function spawnRun(
