@@ -6,12 +6,12 @@ const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
-const { EncodedStream } = require('../../src/stream');
+const { EncodedStream, OPUS_KBPS } = require('../../src/stream');
 const { AUDIO_RATE } = require('../../src/stream-buffer');
 
 const FPS = 30;
 const PRE_SKIP = 312;
-const PACKET_BYTES = 320; // 20 ms at 128 kb/s
+const PACKET_BYTES = 240; // 20 ms at 96 kb/s, the sound ffmpeg's -b:a 96k
 const HEAD_BYTES = 19; // each Opus item carries its OpusHead, as the remote stream test counts it
 
 const idr = Buffer.from([0, 0, 1, 9, 0xf0, 0, 0, 1, 0x67, 0x11, 0, 0, 1, 0x68, 0x11, 0, 0, 1, 0x65, 0x11]);
@@ -120,8 +120,10 @@ for (const { name, packets, seconds } of [
   const { items, bytes, samples, kbps } = opusItems(batches());
   console.log(`${name}: ${items.length} Opus items, ${samples} samples, ${bytes} bytes, ${kbps.toFixed(3)} kb/s; shortest non-final ${Math.min(...items.slice(0, -1).map((a) => a.samples))} samples`);
   assertWholeItems(items, aEnd, name);
-  // 128 kb/s of packets plus one OpusHead and at most 5 warm-up packets per half-second item.
-  assert.ok(kbps <= 128 * (1 + (HEAD_BYTES + 5 * PACKET_BYTES) / (PACKET_BYTES * 25)), `${name}: payload ${kbps.toFixed(3)} kb/s`);
+  // The packets' own rate plus one OpusHead and at most 5 warm-up packets per half-second item.
+  const packetKbps = (PACKET_BYTES * 8 * 50) / 1000;
+  assert.ok(kbps <= packetKbps * (1 + (HEAD_BYTES + 5 * PACKET_BYTES) / (PACKET_BYTES * 25)), `${name}: payload ${kbps.toFixed(3)} kb/s`);
+  assert.ok(kbps < OPUS_KBPS, `${name}: payload ${kbps.toFixed(3)} kb/s stays under ${OPUS_KBPS} kb/s`);
   assert.deepStrictEqual(batches().filter((b) => !b.video.length && !b.audio.length && !b.eof), [], `${name}: no empty replies`);
   s.dispose();
 }
@@ -184,6 +186,42 @@ for (const { name, packets, seconds } of [
   console.log(`restored region: ${items.length} Opus items, ${samples} samples, ${kbps.toFixed(3)} kb/s; shortest non-final ${Math.min(...items.slice(0, -1).map((a) => a.samples))} samples`);
   assertWholeItems(items, packets * 960 - PRE_SKIP, 'restored region');
   s.dispose();
+}
+
+// The page asks with a small byte limit (64 KiB paused prefetch, 1 before its first frame) once the picture has ended:
+// the sound still goes out in half seconds, never an early end-of-stream or a request left open with sound queued.
+for (const limit of [64 * 1024, 1]) {
+  for (const ended of [true, false]) {
+    const name = `limit ${limit}, sound ${ended ? 'ended' : 'still running'}`;
+    const { s, launches, batches } = make();
+    s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    const video = launches.find((p) => !p.audio);
+    const sound = launches.find((p) => p.audio);
+    const packets = 300;
+    sound.stdout.write(opusStream(packets));
+    if (ended) sound.emit('close', 0, null);
+    video.stdout.write(Buffer.concat([idr, ...Array(FPS - 1).fill(inter)]));
+    video.emit('close', 0, null);
+    for (let i = 0; i < 4 && s.vNext < FPS; i++) s.more({ gen: 0 });
+    assert.deepStrictEqual([s.videoEnded, s.vNext], [true, FPS], `${name}: the picture is sent and ended`);
+    const aEnd = packets * 960 - PRE_SKIP;
+    assert.ok(aEnd - s.aNext > AUDIO_RATE, `${name}: over a second of sound is still queued (${aEnd - s.aNext} samples)`);
+    for (let i = 0; i < 40 && !batches().some((b) => b.eof); i++) {
+      const sent = batches().length;
+      s.more({ gen: 0, limit });
+      if (batches().length === sent) break;
+    }
+    if (!ended) {
+      assert.ok(aEnd - s.aNext < AUDIO_RATE / 2, `${name}: only the sliver short of half a second waits (${aEnd - s.aNext} samples left)`);
+      assert.ok(!batches().some((b) => b.eof), `${name}: no end-of-stream while the sound runs`);
+      sound.emit('close', 0, null);
+      for (let i = 0; i < 4 && !batches().some((b) => b.eof); i++) s.more({ gen: 0, limit });
+    }
+    assert.ok(batches().some((b) => b.eof), `${name}: the stream ends`);
+    const { items } = opusItems(batches());
+    assertWholeItems(items, aEnd, name);
+    s.dispose();
+  }
 }
 
 finish();
