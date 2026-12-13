@@ -155,11 +155,14 @@ async function load(browser, origin, served, earlyMs) {
     });
     let early = null;
     if (urls) {
-      const left = Math.max(0, earlyMs - (Date.now() - started));
-      const done = await page.waitForFunction(() => !!window.__vpeProbe.report, null, { timeout: left }).then(() => true, () => false);
+      const left = earlyMs - (Date.now() - started);
+      // Playwright reads timeout 0 as no limit: a spent budget gets one look instead of a wait.
+      const done = left > 0
+        ? await page.waitForFunction(() => !!window.__vpeProbe.report, null, { timeout: left }).then(() => true, () => false)
+        : await page.evaluate(() => !!window.__vpeProbe.report);
       early = done
         ? { urls, results: await page.evaluate(() => window.__vpeProbe.report), pending: [] }
-        : { urls, results: null, pending: await page.evaluate(() => Object.entries(window.__vpeProbe.settled).filter(([, s]) => !s).map(([u]) => u)) };
+        : { urls, results: null, expired: left <= 0, pending: await page.evaluate(() => Object.entries(window.__vpeProbe.settled).filter(([, s]) => !s).map(([u]) => u)) };
     }
     return { main, start, mounted, early, errors, failed, offsite, served: [...served], page };
   } catch (e) {
@@ -185,7 +188,8 @@ function checksOf(r, earlyMs) {
       const unmatched = EARLY.filter((re) => !r.early.urls.some((u) => re.test(u)));
       assert.strictEqual(r.early.urls.length, EARLY.length, `early fetch URLs: ${r.early.urls.join(', ')}`);
       assert.deepStrictEqual(unmatched, [], `no early fetch for ${unmatched.join(', ')}`);
-      assert.ok(r.early.results, `still pending after ${earlyMs} ms: ${r.early.pending.join(', ')}`);
+      const spent = r.early.expired ? ' (the start used the whole budget before the early wait began)' : '';
+      assert.ok(r.early.results, `still pending after ${earlyMs} ms${spent}: ${r.early.pending.join(', ') || 'none, the report was not ready'}`);
       for (const x of r.early.results) {
         assert.ok(!x.isNull, `${x.url}: the early fetch resolved to null (${x.error || `HTTP ${x.status}`})`);
         assert.strictEqual(x.error, undefined, `${x.url}: ${x.error}`);
@@ -223,12 +227,14 @@ async function main() {
     ? walk(OUT, () => true).map((f) => path.relative(OUT, f).replace(/\\/g, '/'))
     : await buildWeb();
   const site = staticServer(OUT);
-  const port = await bindSafePort(site.server);
-  const origin = `http://127.0.0.1:${port}`;
-  const { chromium } = playwright();
-  const browser = await chromium.launch({ headless: true, args: ['--disable-audio-output'] });
   const problems = [];
+  let browser = null;
+  let failure = null;
   try {
+    const port = await bindSafePort(site.server);
+    const origin = `http://127.0.0.1:${port}`;
+    const { chromium } = playwright();
+    browser = await chromium.launch({ headless: true, args: ['--disable-audio-output'] });
     console.log('the built site');
     const r = await load(browser, origin, site.served, EARLY_MS);
     problems.push(...run(checksOf(r, EARLY_MS)));
@@ -256,10 +262,15 @@ async function main() {
       await f.page.close();
       problems.push(...run({ [`${c.name} turns "${c.red}" red`]: () => assert.deepStrictEqual(red, [c.red]) }));
     }
-  } finally {
-    await browser.close();
-    site.close();
+  } catch (e) {
+    failure = e;
   }
+  try { await browser?.close(); } catch (e) {
+    if (failure) console.error(`web smoke: closing the browser also failed: ${e && e.message || e}`);
+    else failure = e;
+  }
+  site.close();
+  if (failure) throw failure;
   console.log(problems.length ? `web smoke: ${problems.length} failed` : 'web smoke: all passed');
   return problems.length ? 1 : 0;
 }
