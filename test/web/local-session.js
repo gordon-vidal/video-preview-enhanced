@@ -6,7 +6,8 @@
 // reads the number off the picture on screen, not the clock: no picture shows while the file's reads are held back,
 // frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again; Play moves the picture
 // on and Pause holds it; End and Home show the last and first frame and stepping past them stays there. An H.264 clip
-// plays through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which). The
+// plays on the GPU through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which).
+// After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
 // site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
 // every request: none may leave the site or carry the file's name, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/local-session.js [--no-build]
@@ -219,7 +220,7 @@ function checksOf(p, clip, file, requests) {
       assert.ok(by, `no "Played by" in the info panel:\n${text.slice(0, 600)}`);
       console.log(`       the info panel: played by ${by[1]}`);
       if (clip.software) assert.match(by[1], /WebAssembly/);
-      else assert.doesNotMatch(by[1], /WebAssembly/);
+      else assert.match(by[1], /^your GPU\b/);
     }],
     ['Next frame then Previous frame while paused show 0, 1, 0', async () => {
       await p.button('Next frame').click();
@@ -286,7 +287,42 @@ function checksOf(p, clip, file, requests) {
   ];
 }
 
-async function runCase(browser, clip, file) {
+/** Opens `file` through the Open video… button and the browser's chooser. */
+async function chooseFile(p, file) {
+  const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
+  await chooser.setFiles(file);
+}
+
+/** After a reload in the same browser (same localStorage), an unrelated file starts at frame 0, not at the last file's place. */
+function resumeChecksOf(p, fileA, fileB) {
+  return [
+    ['the first file, paused past 0.5 s, saves its place in localStorage', async () => {
+      await chooseFile(p, fileA);
+      await p.settledAt(0, 'after open');
+      await p.button('Play').click();
+      await p.until((n) => n >= 30, 'playback past frame 30', 15000);
+      await p.button('Pause').click();
+      await p.button('Play').waitFor({ timeout: 5000 });
+      await p.page.waitForFunction(() => (JSON.parse(localStorage.getItem('vpe.page') || '{}').time ?? 0) > 0.5, null, { timeout: 10000 })
+        .catch(async () => assert.fail(`no saved place past 0.5 s: ${await p.page.evaluate(() => localStorage.getItem('vpe.page'))}`));
+    }],
+    ['after a reload an unrelated file starts at frame 0 with no resume toast', async () => {
+      await p.page.reload();
+      await p.page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: 20000 });
+      await chooseFile(p, fileB);
+      const t0 = Date.now();
+      let text = '';
+      while (Date.now() - t0 < 3000 && !/Resumed at/.test(text)) {
+        text = await p.page.locator('body').innerText();
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.doesNotMatch(text, /Resumed at/, 'the new file resumed at the previous file\'s place');
+      await p.settledAt(0, 'the unrelated file after reload');
+    }],
+  ];
+}
+
+async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p, clip, file, requests)) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const rules = parseHeaders(fs.readFileSync(path.join(OUT, '_headers'), 'utf8'));
   const requests = [];
@@ -312,7 +348,7 @@ async function runCase(browser, clip, file) {
     assert.strictEqual(main.headers()['cross-origin-embedder-policy'], 'require-corp', 'apps/web/public/_headers reaches the page');
     await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: 20000 });
     const p = new Player(page);
-    for (const [name, fn] of checksOf(p, clip, file, requests)) {
+    for (const [name, fn] of checks(p, requests)) {
       try { await fn(); console.log(`  ok   ${name}`); } catch (e) {
         failed.push(name);
         console.log(`  FAIL ${name}\n${String(e.message).replace(/^/gm, '       ')}`);
@@ -335,8 +371,12 @@ async function main() {
   try {
     for (const clip of CLIPS) {
       console.log(clip.name);
-      problems.push(...(await runCase(browser, clip, makeClip(dir, clip))).map((n) => `${clip.name}: ${n}`));
+      clip.file = makeClip(dir, clip);
+      problems.push(...(await runCase(browser, clip, clip.file)).map((n) => `${clip.name}: ${n}`));
     }
+    console.log('reload, then an unrelated file');
+    const [a, b] = CLIPS;
+    problems.push(...(await runCase(browser, a, a.file, (p) => resumeChecksOf(p, a.file, b.file))).map((n) => `reload: ${n}`));
   } finally {
     await browser.close();
     removeTempDir(dir);

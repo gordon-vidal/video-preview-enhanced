@@ -14,13 +14,13 @@ export interface PageGlobals {
 export interface WebHost {
   /** How the host speaks first (the session state once the page is ready): the channel hands it its wire. */
   connect(post: (message: unknown) => void): void;
-  onPageMessage(message: unknown, reply: (message: unknown) => void): void;
+  onPageMessage(message: unknown): void;
 }
 
 /** The host wire of a browser tab: the page posts to the web host, the host's replies arrive as 'message' events. */
 export class WebHostChannel implements PageHostChannel {
   readonly events = new EventTarget();
-  readonly api = { postMessage: (message: unknown): void => this.host.onPageMessage(message, this.reply) };
+  readonly api = { postMessage: (message: unknown): void => this.host.onPageMessage(message) };
   private readonly reply = (message: unknown): void => {
     this.events.dispatchEvent(new MessageEvent('message', { data: message }));
   };

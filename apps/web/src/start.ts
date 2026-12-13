@@ -8,6 +8,7 @@ export type WebStartState = 'booting' | 'ready' | 'failed';
 class OpenFileAction {
   readonly button: HTMLButtonElement;
   private readonly input: HTMLInputElement;
+  private disposed = false;
 
   constructor(doc: Document, open: (file: File) => void) {
     this.button = doc.createElement('button');
@@ -37,7 +38,7 @@ class OpenFileAction {
     this.input.addEventListener('change', () => {
       const file = this.input.files?.[0];
       this.input.value = '';
-      if (file) open(file);
+      if (file && !this.disposed) open(file);
     });
     this.button.addEventListener('click', () => this.input.click());
   }
@@ -47,6 +48,7 @@ class OpenFileAction {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.button.remove();
     this.input.remove();
   }
@@ -78,7 +80,6 @@ export class WebStart {
       if (!root) throw new Error('the page has no #vpe-svelte root');
       // In the DOM before boot, so ready is never observed without it; Svelte's mount appends beside it.
       open.attach(root);
-      this.win.addEventListener('pagehide', () => open.dispose(), { once: true });
       bootWebPage({
         globals: { VpeSession, VpePlatform, VpeUnified },
         host,
@@ -88,6 +89,8 @@ export class WebStart {
           this.report('ready');
         },
       });
+      // After boot: a boot that throws leaves no listener behind.
+      this.win.addEventListener('pagehide', () => open.dispose(), { once: true });
     } catch (error) {
       action?.dispose();
       this.report('failed', error instanceof Error ? error.message : String(error));

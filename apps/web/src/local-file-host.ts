@@ -1,3 +1,4 @@
+import type { HostToPage } from '../../../media/wire';
 import type { WebClipFiles, WebHost } from './main';
 
 /** A file the user picked: the page reads it through its own clip id, never by name or path. */
@@ -7,15 +8,16 @@ interface LocalClip {
 }
 
 /**
- * The web page's host for files on this computer: it keeps each picked file under its clip id and tells the page
- * which clip to show with the session state the extension's host sends, once the page is ready. The file and its
- * name stay in the tab: the wire is the in-memory channel, and nothing here fetches.
+ * The web page's host for files on this computer: each picked file is kept under its clip id and shown through the
+ * session state the extension's host sends, once the page is ready. The file stays in the tab; nothing here fetches.
  */
 export class LocalFileHost implements WebHost {
   private post: ((message: unknown) => void) | null = null;
   private ready = false;
   private current: LocalClip | null = null;
   private next = 0;
+  // Per load: the page saves its place under the clip id, so an id from an earlier load must never name a new file.
+  private readonly load = randomId();
 
   constructor(private readonly files: WebClipFiles) {}
 
@@ -24,7 +26,7 @@ export class LocalFileHost implements WebHost {
   }
 
   /** The page's reports (tiles, sizes, decoder requests) need no answer: the decoders read their file themselves. */
-  onPageMessage(_message: unknown, _reply: (message: unknown) => void): void {}
+  onPageMessage(_message: unknown): void {}
 
   /** The platform's ready: a file picked before it opens now. */
   pageReady(): void {
@@ -36,7 +38,7 @@ export class LocalFileHost implements WebHost {
   open(file: File): void {
     const previous = this.current;
     this.next += 1;
-    const clip: LocalClip = { id: `local-${this.next}`, file };
+    const clip: LocalClip = { id: `local-${this.load}-${this.next}`, file };
     this.files.add(clip.id, file);
     this.current = clip;
     this.sendState();
@@ -47,7 +49,7 @@ export class LocalFileHost implements WebHost {
   private sendState(): void {
     const clip = this.current;
     if (!this.ready || !this.post || !clip) return;
-    this.post({
+    const state: HostToPage<'sessionState'> = {
       type: 'sessionState',
       clips: [
         {
@@ -56,10 +58,18 @@ export class LocalFileHost implements WebHost {
           name: clip.file.name,
           size: clip.file.size,
           kind: 'file',
-          sourceKind: 'file',
         },
       ],
       order: [clip.id],
-    });
+      capture: false,
+      maxVideos: 1,
+      sourceKind: 'file',
+    };
+    this.post(state);
   }
+}
+
+function randomId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
