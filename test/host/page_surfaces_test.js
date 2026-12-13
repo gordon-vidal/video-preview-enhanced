@@ -60,6 +60,7 @@ test('the page: a dispose ends the mount the surfaces belong to and leaves nothi
   withPage(({ app, send }) => {
     send({ type: 'open' });
     app.dispose();
+    assert.equal(spy.contexts[0].scope.signal.aborted, true, 'the mount scope the surfaces live in ended');
   }, {
     extraWidgets: spy.widgets, createPlayer: withCanvas,
     beforeBoot: (dom) => { watch = watchTeardown(dom); },
