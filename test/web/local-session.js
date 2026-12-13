@@ -1,0 +1,323 @@
+#!/usr/bin/env node
+'use strict';
+// The assembled static web app (tools/build-web.js) in headless Chromium, playing a file from this computer through
+// the real session and engine: the file goes in through the player's own file input, and only the player's visible
+// controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
+// reads the number off the picture on screen, not the clock: no picture shows while the file's reads are held back,
+// frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again; Play moves the picture
+// on and Pause holds it; End and Home show the last and first frame and stepping past them stays there. An H.264 clip
+// plays through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which). The
+// site is served from apps/web/dist by Playwright's router, which also records every request: none may leave the site
+// or carry the file's name. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
+//   npm ci && npm --prefix ui ci && npm run build && node test/web/local-session.js [--no-build]
+// Chromium for Playwright, once per machine: cd ui && npx playwright install chromium
+
+const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { buildWeb, OUT } = require('../../tools/build-web');
+const { removeTempDir } = require('../lib/remove-temp-dir');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+// localhost is a secure context (WebCodecs needs one); the router answers it, so nothing listens on the port.
+const ORIGIN = 'http://localhost:41730';
+const FPS = 30;
+const FRAMES = 120;
+const BITS = 8;
+const HOLD_MS = 1000;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+
+/** Frame N: rows 15-85 % hold N in binary, bit k in the k-th eighth from the left (white = 1); grey bands above and below. */
+const NUMBERED = `geq=lum='if(gt(Y\\,H*0.15)*lt(Y\\,H*0.85)\\,if(mod(floor(N/pow(2\\,floor(X*${BITS}/W)))\\,2)\\,235\\,16)\\,128)':cb=128:cr=128`;
+const CLIPS = [
+  { name: 'numbered_h264.mp4', codec: ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '0', '-crf', '10'] },
+  { name: 'numbered_mpeg4.mp4', codec: ['-c:v', 'mpeg4', '-q:v', '2', '-g', '30'], software: true },
+];
+
+function makeClip(dir, clip) {
+  const file = path.join(dir, clip.name);
+  const ff = process.env.VPE_FFMPEG || 'ffmpeg';
+  const r = spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', NUMBERED, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
+  if (r.error || r.status !== 0) throw new Error(`${ff} could not make ${clip.name}: ${r.error ? r.error.message : r.stderr}`);
+  return file;
+}
+
+function playwright() {
+  for (const p of [path.join(ROOT, 'ui', 'node_modules', 'playwright'), path.join(ROOT, 'ui', 'node_modules', 'playwright-core')]) {
+    try { return require(p); } catch { /* next */ }
+  }
+  throw new Error('Playwright is missing: run `npm --prefix ui ci` (this test reuses ui/node_modules/playwright)');
+}
+
+/** Before any page script: `__vpeReads.hold()` keeps every Blob read (the file's slices) waiting until `release()`. */
+function readGate() {
+  const read = Blob.prototype.arrayBuffer;
+  let held = null;
+  let waiting = 0;
+  Object.defineProperty(window, '__vpeReads', {
+    value: {
+      hold() { if (!held) { let go; held = new Promise((r) => { go = r; }); held.go = go; } },
+      release() { const h = held; held = null; if (h) h.go(); },
+      get waiting() { return waiting; },
+    },
+  });
+  Blob.prototype.arrayBuffer = function () {
+    if (!held) return read.call(this);
+    waiting++;
+    return held.then(() => { waiting--; return read.call(this); });
+  };
+}
+
+/** "1:02.50", "0:00.00 / 0:04.00" -> seconds. */
+function seconds(text) {
+  const m = /(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)/.exec(String(text || ''));
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) : NaN;
+}
+
+class Player {
+  constructor(page) { this.page = page; }
+
+  button(name) { return this.page.getByRole('button', { name, exact: true }); }
+
+  async clock() {
+    const text = await this.page.locator('#vpe-svelte [data-timecode]').innerText();
+    const [now, dur] = text.split('/');
+    return { now: seconds(now), dur: seconds(dur), text };
+  }
+
+  /**
+   * The number on the largest visible canvas as the screen shows it (a screenshot, so WebGL and 2D read the same), or
+   * null while it is not a clean numbered picture (none yet, mid-scale, a blend of two frames).
+   */
+  async shown() {
+    const box = await this.page.evaluate(() => {
+      let best = null;
+      for (const c of document.querySelectorAll('canvas')) {
+        const r = c.getBoundingClientRect();
+        const s = getComputedStyle(c);
+        if (r.width < 8 || r.height < 8 || s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+        if (!best || r.width * r.height > best.width * best.height) best = { x: r.x, y: r.y, width: r.width, height: r.height };
+      }
+      if (!best) return null;
+      const x = Math.max(0, best.x), y = Math.max(0, best.y);
+      return { x, y, width: Math.min(innerWidth - x, best.width), height: Math.min(innerHeight - y, best.height) };
+    });
+    if (!box || box.width < 32 || box.height < 32) return null;
+    const png = await this.page.screenshot({ clip: box, type: 'png' });
+    return this.page.evaluate(async ({ b64, bits }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = new OffscreenCanvas(img.width, img.height);
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const { data, width, height } = g.getImageData(0, 0, img.width, img.height);
+      const luma = (x, y) => { const i = 4 * (Math.round(y) * width + Math.round(x)); return 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]; };
+      // The picture's edges: where the grey band runs (the canvas may be letterboxed inside its box).
+      const grey = (x) => Math.abs(luma(x, height * 0.07) - 128) < 40;
+      let left = 0, right = width - 1;
+      while (left < width && !grey(left)) left++;
+      while (right > left && !grey(right)) right--;
+      const w = right - left + 1;
+      if (w < bits * 4) return null;
+      let n = 0;
+      for (let k = 0; k < bits; k++) {
+        const x = left + (k + 0.5) * (w / bits);
+        const ys = [0.3, 0.5, 0.7].map((f) => luma(x, height * f));
+        if (ys.every((y) => y > 170)) n |= 1 << k;
+        else if (!ys.every((y) => y < 70)) return null;
+      }
+      return n;
+    }, { b64: png.toString('base64'), bits: BITS });
+  }
+
+  /** The share of an element's on-screen pixels brighter than its dark background. */
+  async litShare(locator) {
+    const png = await locator.screenshot({ type: 'png' });
+    return this.page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = new OffscreenCanvas(img.width, img.height);
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      let lit = 0;
+      for (let i = 0; i < d.length; i += 4) if (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] > 60) lit++;
+      return lit / (d.length / 4);
+    }, png.toString('base64'));
+  }
+
+  /** Polls what is shown until `ok(n)`; throws with the last picture after `timeout`. */
+  async until(ok, what, timeout = 10000) {
+    const t0 = Date.now();
+    let n = null;
+    for (;;) {
+      n = await this.shown();
+      if (n !== null && ok(n)) return n;
+      if (Date.now() - t0 > timeout) assert.fail(`timed out after ${timeout} ms waiting for ${what} (picture shows ${n === null ? 'no clean number' : n}; clock ${(await this.clock()).text})`);
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  }
+
+  /** Waits for picture `n`, then checks it stays and the clock agrees: a paused, settled frame. */
+  async settledAt(n, what) {
+    await this.until((x) => x === n, `${what}: frame ${n}`);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.strictEqual(await this.shown(), n, `${what}: frame ${n} did not stay`);
+    const { now, text } = await this.clock();
+    assert.strictEqual(Math.round(now * FPS), n, `${what}: the clock says ${text}, the picture ${n}`);
+  }
+}
+
+/** One page, one file, every check in order; each throws on failure. */
+function checksOf(p, clip, file, requests) {
+  return [
+    ['opens through the player\'s file input: no picture while its reads wait, then frame 0', async () => {
+      await p.page.evaluate(() => window.__vpeReads.hold());
+      await p.page.locator('input[type=file]').setInputFiles(file);
+      const t0 = Date.now();
+      await p.page.waitForFunction(() => window.__vpeReads.waiting > 0, null, { timeout: 10000 })
+        .catch(() => assert.fail('no read of the file began within 10 s: the page never opened it'));
+      const held = [];
+      while (Date.now() - t0 < HOLD_MS) held.push(await p.shown());
+      await p.page.evaluate(() => window.__vpeReads.release());
+      assert.deepStrictEqual(held.filter((n) => n !== null), [], `pictures shown before any byte of the file was read: ${held.join(', ')}`);
+      await p.settledAt(0, 'after open');
+      const { dur } = await p.clock();
+      assert.ok(Math.abs(dur - FRAMES / FPS) < 0.05, `duration in the bar: ${dur}`);
+    }],
+    [`is played by ${clip.software ? 'the WebAssembly decoder' : 'WebCodecs'}`, async () => {
+      await p.page.keyboard.press('i');
+      await p.page.getByText('Played by', { exact: true }).waitFor({ timeout: 5000 });
+      const text = await p.page.locator('body').innerText();
+      await p.page.keyboard.press('Escape');
+      const by = /Played by\s*\n\s*([^\n]+)/.exec(text);
+      assert.ok(by, `no "Played by" in the info panel:\n${text.slice(0, 600)}`);
+      console.log(`       the info panel: played by ${by[1]}`);
+      if (clip.software) assert.match(by[1], /WebAssembly/);
+      else assert.doesNotMatch(by[1], /WebAssembly/);
+    }],
+    ['Next frame then Previous frame while paused show 0, 1, 0', async () => {
+      await p.button('Next frame').click();
+      await p.settledAt(1, 'Next frame');
+      await p.button('Previous frame').click();
+      await p.settledAt(0, 'Previous frame');
+    }],
+    ['Play moves the picture on and Pause holds it', async () => {
+      await p.button('Play').click();
+      const seen = new Set();
+      await p.until((n) => { seen.add(n); return n >= 20; }, 'playback past frame 20', 15000);
+      await p.button('Pause').click();
+      await p.button('Play').waitFor({ timeout: 5000 });
+      assert.ok(seen.size >= 3, `pictures seen while playing: ${[...seen].join(', ')}`);
+      // A frame already in flight may still land after Pause: settle, then the picture must hold.
+      let a = await p.until(() => true, 'a picture after Pause');
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        const b = await p.shown();
+        if (b === a) break;
+        a = b;
+      }
+      await p.settledAt(a, 'paused');
+      p.paused = a;
+    }],
+    ['Next frame then Previous frame mid-clip show N, N+1, N', async () => {
+      const n = p.paused;
+      await p.button('Next frame').click();
+      await p.settledAt(n + 1, 'Next frame');
+      await p.button('Previous frame').click();
+      await p.settledAt(n, 'Previous frame');
+    }],
+    ['End shows the last frame; Next frame stays there', async () => {
+      await p.page.keyboard.press('End');
+      await p.settledAt(FRAMES - 1, 'End');
+      await p.button('Next frame').click();
+      await new Promise((r) => setTimeout(r, 500));
+      await p.settledAt(FRAMES - 1, 'Next frame at the end');
+    }],
+    ['Home shows the first frame; Previous frame stays there', async () => {
+      await p.page.keyboard.press('Home');
+      await p.settledAt(0, 'Home');
+      await p.button('Previous frame').click();
+      await new Promise((r) => setTimeout(r, 500));
+      await p.settledAt(0, 'Previous frame at the start');
+    }],
+    ['Scopes (W) draw the waveform with the classic scopes widget the page reads by name', async () => {
+      await p.page.keyboard.press('w');
+      const view = p.page.locator('#vpe-svelte [data-scopes-view]');
+      await view.waitFor({ timeout: 5000 });
+      let lit = 0;
+      for (let t0 = Date.now(); Date.now() - t0 < 5000 && lit < 0.002; await new Promise((r) => setTimeout(r, 100))) lit = await p.litShare(view);
+      await p.page.keyboard.press('w');
+      assert.ok(lit >= 0.002, `the waveform stays empty (${(lit * 100).toFixed(2)} % lit): no VpeScopes reached the page (a classic script const, not on window)`);
+    }],
+    ['no request leaves the site or names the file', async () => {
+      assert.ok(requests.length > 0, 'the router saw no request');
+      const offsite = requests.filter((u) => !u.startsWith(`${ORIGIN}/`) && !/^(blob|data):/.test(u));
+      assert.deepStrictEqual(offsite, []);
+      const named = requests.filter((u) => u.includes(path.parse(clip.name).name));
+      assert.deepStrictEqual(named, []);
+    }],
+  ];
+}
+
+async function runCase(browser, clip, file) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const requests = [];
+  const errors = [];
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.href);
+    if (url.origin !== ORIGIN) return route.abort();
+    const f = path.resolve(OUT, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
+    const rel = path.relative(OUT, f);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(f)) return route.fulfill({ status: 404 });
+    return route.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream' });
+  });
+  await context.addInitScript(readGate);
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  const failed = [];
+  try {
+    await page.goto(`${ORIGIN}/`);
+    await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: 20000 });
+    const p = new Player(page);
+    for (const [name, fn] of checksOf(p, clip, file, requests)) {
+      try { await fn(); console.log(`  ok   ${name}`); } catch (e) {
+        failed.push(name);
+        console.log(`  FAIL ${name}\n${String(e.message).replace(/^/gm, '       ')}`);
+        break;
+      }
+    }
+    if (errors.length) { failed.push('page errors'); console.log(`  FAIL no page error\n       ${errors.join('\n       ')}`); }
+  } finally {
+    await context.close();
+  }
+  return failed;
+}
+
+async function main() {
+  if (!process.argv.includes('--no-build')) await buildWeb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-web-local-'));
+  const { chromium } = playwright();
+  const browser = await chromium.launch({ headless: true, args: ['--disable-audio-output'] });
+  const problems = [];
+  try {
+    for (const clip of CLIPS) {
+      console.log(clip.name);
+      problems.push(...(await runCase(browser, clip, makeClip(dir, clip))).map((n) => `${clip.name}: ${n}`));
+    }
+  } finally {
+    await browser.close();
+    removeTempDir(dir);
+  }
+  console.log(problems.length ? `web local session: ${problems.length} failed` : 'web local session: all passed');
+  return problems.length ? 1 : 0;
+}
+
+if (require.main === module) {
+  main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });
+}

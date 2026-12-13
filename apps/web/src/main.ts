@@ -1,4 +1,4 @@
-import type { BootEnv, EngineHostFactory, PageHostChannel } from '../../../media/page/types';
+import type { BootEnv, EngineHostFactory, PageHostChannel, PageWidgets } from '../../../media/page/types';
 import type { UnifiedApp } from '../../../media/page/UnifiedPage';
 import type { BlobEngineHost } from '../../../media/platform/blob-engine-host';
 import type { WebPagePlatform } from '../../../media/session/WebPagePlatform';
@@ -7,11 +7,13 @@ import type { WebPagePlatform } from '../../../media/session/WebPagePlatform';
 export interface PageGlobals {
   readonly VpeSession: { readonly WebPagePlatform: typeof WebPagePlatform };
   readonly VpePlatform: { readonly BlobEngineHost: typeof BlobEngineHost };
-  readonly VpeUnified: { boot(env: BootEnv): UnifiedApp };
+  readonly VpeUnified: { boot(env: BootEnv): UnifiedApp; browserWidgets(): PageWidgets };
 }
 
 /** The web page's host: it answers the page's messages itself, there is no extension behind it. */
 export interface WebHost {
+  /** How the host speaks first (the session state once the page is ready): the channel hands it its wire. */
+  connect(post: (message: unknown) => void): void;
   onPageMessage(message: unknown, reply: (message: unknown) => void): void;
 }
 
@@ -23,7 +25,9 @@ export class WebHostChannel implements PageHostChannel {
     this.events.dispatchEvent(new MessageEvent('message', { data: message }));
   };
 
-  constructor(private readonly host: WebHost) {}
+  constructor(private readonly host: WebHost) {
+    host.connect(this.reply);
+  }
 }
 
 /** The files the user dropped, by clip id: each clip's decoder reads its own Blob. */
@@ -59,6 +63,7 @@ export function webBootEnv(options: WebBootOptions): BootEnv {
   const engineHostFactory: EngineHostFactory = (clip) => new VpePlatform.BlobEngineHost(options.files.fileOf(clip.id));
   return {
     channel: new WebHostChannel(options.host),
+    widgets: options.globals.VpeUnified.browserWidgets(),
     platformFactory: (ctx) =>
       new VpeSession.WebPagePlatform({
         timers: ctx.timers,

@@ -23,8 +23,8 @@ interface PageGlobals {
   vpeUnified?: UnifiedApp;
 }
 
-// Classic <script> top-level `const` widgets live in the global lexical scope, not on `window`.
-function browserWidgets(): PageWidgets {
+/** Every shell's page reads them here: classic <script> top-level `const` widgets live in the global lexical scope, not on `window`. */
+export function browserWidgets(): PageWidgets {
   return {
     VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
     VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : undefined,
