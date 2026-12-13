@@ -2789,6 +2789,37 @@ test('remote rebuffer: the hold lasts until a watermark of picture is queued; th
   assert.ok(!t.waitPic, 'a hold never lasts forever');
 });
 
+test('remote rebuffer: a stream that keeps running dry waits longer each time, at most 8 s; a local clip without sound does not', () => {
+  const holds = (extra) => {
+    ctx.perfNow = 0;
+    const p = player({ amode: 'none', pump: noop, sampleRemoteLink: noop, ...extra });
+    p.play();
+    for (let i = 0; i <= 30; i++) { p.addFrame(frame(i / 30)); ctx.perfNow = i * 1000 / 30; p.tick(); }
+    const waits = [];
+    const targets = [];
+    let since = null;
+    for (ctx.perfNow = 1100; ctx.perfNow <= 40000 && waits.length < 5; ctx.perfNow += 10) {
+      p.tick();
+      if (p.waitPic && since === null) {
+        since = ctx.perfNow;
+        targets.push(p.pipeline().rebufferTarget);
+        p.addFrame(frame(p.now() + 1 / 30)); // one frame back: never the watermark
+      } else if (!p.waitPic && since !== null) {
+        waits.push(ctx.perfNow - since);
+        since = null;
+      }
+    }
+    return { waits, targets };
+  };
+  const remote = holds({ remoteStream: true });
+  assert.deepStrictEqual(remote.targets, [0.4, 0.8, 1.6, 3.2, 3.2], 'the watermark doubles within a streak, up to 3.2 s');
+  const caps = [2500, 5000, 8000, 8000, 8000];
+  remote.waits.forEach((ms, i) => assert.ok(Math.abs(ms - caps[i]) <= 20, `wait ${i + 1}: ${ms} ms, cap ${caps[i]} ms`));
+  const local = holds({ remoteStream: false, whenSlow: 'every' });
+  assert.strictEqual(local.waits.length, 5, 'a local clip without sound waits on its picture too');
+  assert.ok(local.waits.every((ms) => ms <= 20), `and goes on with its next frame, no watermark: ${local.waits}`);
+});
+
 /** Timers on the engine's global, held until run(): what is still pending after a dispose leaked. */
 function fakeTimers() {
   const saved = { setTimeout: ctx.setTimeout, clearTimeout: ctx.clearTimeout };
