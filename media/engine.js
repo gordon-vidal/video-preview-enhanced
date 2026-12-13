@@ -1096,7 +1096,6 @@ function createEngine(env) {
         this.notePlayStart();
       }
       const added = this.pcm.push(t, sampleRate, planes);
-      // A cut kept of a chunk is a view of all of it: the whole piece read is charged.
       if (added && this.loopCache && keepInOrder(this.loopCache.audio, added.chunk)) this.keepLoopBytes(planes.length * planes[0].length * 4);
     }
 

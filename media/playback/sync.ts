@@ -162,7 +162,7 @@ export class GroupCadence {
     const ref = this.ref;
     const wall = ref ? ((o.ms - ref.ms) / 1000) * Math.max(0.01, o.rate) : 0;
     const ran = ref ? o.sec - ref.sec : 0;
-    // A jump (a seek, a loop wrap) says nothing about the cadence, nor does the wait on its first picture after it.
+    // A jump (a seek, a loop wrap) says nothing about the cadence, nor do tiles seeking to it or awaiting its picture.
     if (ref && (ran < -frame || ran > wall + CADENCE_WINDOW_FRAMES * frame)) {
       this.ref = { sec: o.sec, ms: o.ms };
       this.leadIn = true;
@@ -209,10 +209,6 @@ export class GroupCadence {
     return this.open;
   }
 
-  /**
-   * Within a jump's lead-in: until the clock ran CADENCE_WINDOW_FRAMES past it, or stood twice that long. A follower
-   * started over at the jump (native ffmpeg: ~20 ms) is off cadence for a tick or two while it seeks.
-   */
   private afterJump(o: { ms: number; sec: number; rate: number }, frame: number): boolean {
     const j = this.jumped;
     if (!j) return false;

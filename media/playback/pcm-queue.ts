@@ -146,9 +146,7 @@ function partFrom(chunk: PcmChunk, t: number): PcmChunk | null {
   return { t: chunk.t + skip / sampleRate, dur: buf.duration, buf, src: null, cutFrom: chunk };
 }
 
-/** Keeps what of `chunk` (just pushed to its queue) `kept` does not hold yet; whether it kept any of it. */
 export function keepInOrder(kept: PcmChunk[], chunk: PcmChunk): boolean {
-  // The last one kept again: a join grew it in place.
   if (kept[kept.length - 1] === chunk) return true;
   if (kept[kept.length - 1]?.cutFrom === chunk) kept.pop();
   const prev = kept[kept.length - 1];
