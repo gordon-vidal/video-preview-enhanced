@@ -52,16 +52,18 @@ export interface FakeOptions {
   readonly folderRail?: boolean;
   readonly overlay?: 'shortcuts' | null;
   readonly railColumns?: number;
+  readonly fps?: number;
+  readonly frames?: number;
 }
 
 const NO_AB: TransportView['ab'] = { a: null, b: null, isRange: false, endTarget: null };
 
-const clip = (index: number): ClipInput => ({
+const clip = (index: number, fps: number, frames: number): ClipInput => ({
   id: `clip-${index}`,
   name: `clip-${index}.mp4`,
-  fps: 24,
-  frames: 240,
-  duration: 10,
+  fps,
+  frames,
+  duration: frames / fps,
   width: 1920,
   height: 1080,
 });
@@ -150,6 +152,8 @@ export function fakeSession({
   folderRail = false,
   overlay = null,
   railColumns = 1,
+  fps = 24,
+  frames = 240,
 }: FakeOptions = {}): FakeSession {
   const commands: SessionCommand[] = [];
   const hostCommands: HostCommand[] = [];
@@ -177,7 +181,7 @@ export function fakeSession({
     scheduler: timers.scheduler,
   });
 
-  const clipsFor = (n: number): ClipInput[] => Array.from({ length: n }, (_, i) => clip(i));
+  const clipsFor = (n: number): ClipInput[] => Array.from({ length: n }, (_, i) => clip(i, fps, frames));
   const initialLayout: LayoutMode = tiles !== 2 && layout === 'split' ? 'grid' : layout;
 
   controller.adoptTab({
@@ -196,7 +200,7 @@ export function fakeSession({
     syncMode: true,
     removeConfirmId: null,
     prefs: { rate: 1, volume: 0.8, muted, onEnd },
-    clock: tiles > 0 ? { fps: 24, frames: 240 } : null,
+    clock: tiles > 0 ? { fps, frames } : null,
     frame: 0,
     playing: false,
     viewport: null,
