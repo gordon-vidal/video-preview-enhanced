@@ -38,6 +38,6 @@ const BUNDLE = path.join(ROOT, 'media', 'dist', 'webview-ui.js');
   });
   assert.ok(UNIFIED_SCRIPTS.includes('dist/webview-ui.js'));
   assert.ok(html.includes(`<script nonce="${nonce}" src="vsc:/media/dist/webview-ui.js"></script>`));
-  assert.ok(UNIFIED_SCRIPTS.indexOf('dist/webview-ui.js') > UNIFIED_SCRIPTS.indexOf('frame-player.js'));
+  assert.ok(UNIFIED_SCRIPTS.indexOf('dist/webview-ui.js') > UNIFIED_SCRIPTS.indexOf('dist/session-core.js'));
 }
 finish('webview ui build: ok');

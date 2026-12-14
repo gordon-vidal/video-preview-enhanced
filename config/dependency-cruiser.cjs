@@ -5,7 +5,7 @@ module.exports = {
     {
       name: 'playback-core-pure-imports',
       comment: 'media/playback/ is below the session and the page: it imports only its own modules and the two pure '
-        + 'page scripts autoplay.js and abloop.js; the session and the page import its leaves, never the reverse.',
+        + 'modules autoplay.js and abloop.js; the session and the page import its leaves, never the reverse.',
       severity: 'error',
       from: { path: '^media/playback/' },
       to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
@@ -179,7 +179,7 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/(abloop|timefmt|membudget))\\.(js|ts)$',
+        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/(abloop|membudget))\\.(js|ts)$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/(?:ts/)?hwaccel\\.(?:js|ts))$' },

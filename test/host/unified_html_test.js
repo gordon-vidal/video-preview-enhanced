@@ -15,7 +15,7 @@ const BASE_ORDER = [
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
   'xray.js', 'modes.js',
-  'timefmt.js', 'abloop.js', 'autoplay.js', 'frame-player.js',
+  'abloop.js',
 ];
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
@@ -81,14 +81,14 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
   for (const dep of ['dist/platform-core.js', 'dist/engine-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
-  for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'frame-player.js', 'player-engine-adapter.js']) {
+  for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'player-engine-adapter.js']) {
     before('dist/playback-core.js', consumer);
   }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (media/page/ holdLagging)');
   // The session's signals runtime is the one the UI bundles reuse (tools/signals-shared.mjs).
   before('dist/session-core.js', 'dist/webview-ui.js');
   before('dist/session-core.js', 'dist/vpe-ui.js');
-  for (const core of ['engine.js', 'frame-player.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');
+  for (const core of ['engine.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-2), ['player-engine-adapter.js', 'dist/vpe-ui.js'], 'the engine adapter, then the Svelte player');
   assert.ok(!UNIFIED_SCRIPTS.includes('player-host-adapter.js'), 'the webview port is in dist/session-core.js');
 }
@@ -113,7 +113,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const dbg = srcsOf(unifiedHtml(input({ debug: true, entryScript: 'dist/page-entry.js' })));
   assert.deepStrictEqual(dbg.filter((f) => !probes.includes(f)), plain, 'debug only adds the probes');
   for (const [after, probe] of Object.entries(DEBUG_SCRIPTS)) assert.strictEqual(dbg.indexOf(probe), dbg.indexOf(after) + 1, `${probe} right after ${after}`);
-  assert.ok(dbg.indexOf('debug-probe.js') < dbg.indexOf('frame-player.js'), 'debug-probe.js before frame-player.js');
+  assert.ok(dbg.indexOf('debug-probe.js') < dbg.indexOf('player-probe.js'), 'debug-probe.js before player-probe.js, which installs it');
   assert.ok(dbg.indexOf('player-probe.js') < dbg.indexOf('dist/page-entry.js'));
 }
 

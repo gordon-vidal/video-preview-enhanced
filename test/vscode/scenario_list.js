@@ -10,7 +10,7 @@
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
 const UNIFIED_MEDIA = ['media/page', 'ui/src', 'media/player-ui-input.js'];
 const UNIFIED_SRC = ['src/ts/unified-viewer.ts', 'src/ts/viewer', 'src/ts/unified-session.ts', 'src/ts/unified-html.ts'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/modes.js', 'media/timefmt.js', 'media/abloop.js', 'media/autoplay.js', 'media/frame-player.js', 'media/player.css'];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/modes.js', 'media/abloop.js', 'media/autoplay.js', 'media/player.css'];
 const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/ts/folder-rail.ts', ...UNIFIED_SRC];
 const ENGINE_CORE = [
   'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',
@@ -23,7 +23,7 @@ const NATIVE = ['src/ts/native.ts', 'src/ts/decode', 'src/ts/nativepts.ts', 'src
 const COMPARE = [
   ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
-  'media/compare-debug.js', 'media/timefmt.js', 'media/compare.css', 'media/compare-grid.js',
+  'media/compare-debug.js', 'media/compare.css', 'media/compare-grid.js',
 ];
 
 module.exports = [
@@ -36,7 +36,7 @@ module.exports = [
   {
     name: 'open-formats',
     journey: 'A user without ffmpeg opens each kind of file: the right decoder (GPU for H.264 / VP8 in every container, WebAssembly for the rest), it plays, a paused seek lands',
-    sources: [...HOST, ...ENGINE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: [...HOST, ...ENGINE, ...UNIFIED_MEDIA, 'media/playback/frame-player.ts'],
     steps: [{ case: 'open-formats' }],
   },
   {
@@ -152,7 +152,7 @@ module.exports = [
   {
     name: 'native',
     journey: 'With ffmpeg: native decoding plays, frames sized to the picture and grown on resize / zoom, the message fallback, About this video',
-    sources: [...NATIVE, 'src/ts/decide.ts', ...ACTIVATION, ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: [...NATIVE, 'src/ts/decide.ts', ...ACTIVATION, ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/playback/frame-player.ts'],
     steps: [
       { case: 'open-native' }, { case: 'native-transfer' }, { case: 'native-transfer-resize' }, { case: 'native-transfer-fallback' }, { case: 'ui_info_native' },
     ],
@@ -208,7 +208,7 @@ module.exports = [
   {
     name: 'remote-stream',
     journey: 'Remote windows: formats the GPU decoder can\'t play are re-encoded to H.264 by ffmpeg; seeks, scrubbing, the quality ladder, pixel tools',
-    sources: ['src/ts/remotestream.ts', ...STREAM, 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/frame-player.js'],
+    sources: ['src/ts/remotestream.ts', ...STREAM, 'src/ts/stream-adapt.ts', 'src/ts/stream-buffer.ts', 'src/ts/remoteopus.ts', 'src/ts/remoteff.ts', 'src/ts/ffmpeg.ts', 'src/ts/ffmpeg', 'src/ts/decide.ts', ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/playback/frame-player.ts'],
     steps: [{ case: 'remote_stream' }, { case: 'remote_stream_long' }, { case: 'remote_stream_size' }, { case: 'remote_stream_fallback' }],
   },
   {

@@ -1,9 +1,9 @@
 'use strict';
-// node test/unit/frame_player_test.js: the MJPEG / image sequence player (media/frame-player.js) in Node, with a
+// node test/unit/frame_player_test.js: the MJPEG / image sequence player (media/playback/frame-player.ts) in Node, with a
 // stubbed canvas, createImageBitmap and Audio: the read-ahead window, eviction, frameAt, seeking, disposal.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
-const { createFramePlayer } = require('../../media/frame-player');
+const { createFramePlayer } = require('../../media/dist/playback-core');
 
 function setup({ rate = 1, loop = false, muted = true, volume = 1 } = {}) {
   const sent = [];

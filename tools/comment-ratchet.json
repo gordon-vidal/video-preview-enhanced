@@ -58,7 +58,6 @@
   "media/session/subtitles/parse.ts": 11,
   "media/thumbs-worker.js": 14,
   "media/thumbs.js": 91,
-  "media/timefmt.js": 11,
   "media/timestretch.js": 18,
   "media/ui/FrameCapture.ts": 18,
   "media/ui/InspectionTools.ts": 19,

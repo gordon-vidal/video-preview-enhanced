@@ -1,6 +1,6 @@
 'use strict';
 // node test/run.js unit --grep decoder_port: the DecoderPort contract (test/lib/decoder_port_contract.js) on the
-// simulator's FakeDecoderPort and on the frame player (media/frame-player.js) with a stub canvas and host, both on
+// simulator's FakeDecoderPort and on the frame player (media/playback/frame-player.ts) with a stub canvas and host, both on
 // a virtual clock; the playback core over each of them through failure, fallback and teardown (test/lib/core_route_checks.js).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
@@ -8,7 +8,7 @@ const { runDecoderPortContract } = require('../lib/decoder_port_contract');
 const { runCoreRouteChecks } = require('../lib/core_route_checks');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoder } = require('../sim/fake-decoder');
-const { createFramePlayer } = require('../../media/frame-player');
+const { createFramePlayer } = require('../../media/dist/playback-core');
 const { decoderPort } = require('../../media/dist/playback-core');
 
 const STEP_MS = 1000 / 60;

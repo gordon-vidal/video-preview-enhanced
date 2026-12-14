@@ -361,7 +361,7 @@ function probeActionContract() {
   };
   const html = await htmlOf({ VPE_LOG: path.join(require('node:os').tmpdir(), 'vpe-debug-probe-test.log') });
   const probeIdx = html.indexOf('debug-probe.js"');
-  assert.ok(probeIdx > 0 && probeIdx < html.indexOf('frame-player.js"'), 'debug-probe.js loads before frame-player.js with VPE_LOG');
+  assert.ok(probeIdx > 0 && probeIdx < html.indexOf('player-probe.js"'), 'debug-probe.js loads before player-probe.js with VPE_LOG');
   assert.ok(html.includes('player-probe.js"') && html.includes('compare-debug.js"'));
   const plain = await htmlOf({ VPE_LOG: undefined });
   for (const f of ['debug-probe.js', 'player-probe.js', 'compare-debug.js']) assert.ok(!plain.includes(f), `${f} is not in a normal user's page`);
