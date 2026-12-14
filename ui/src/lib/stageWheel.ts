@@ -1,7 +1,8 @@
 import { ownsPlayerWheel } from './inputRouter';
 import type { SessionCommand, TransportView } from './session';
-import type { NavSize, ShortcutJumps } from './shortcuts';
+import type { ShortcutJumps } from './shortcuts';
 import type { StageKind } from './stageKind';
+import { stepCommand } from './transport';
 
 /** What the stage's wheel reads and drives, at the moment of the event. */
 export interface StageWheelTarget {
@@ -14,11 +15,6 @@ export interface StageWheelTarget {
   barStep(dir: 1 | -1): SessionCommand | null;
   zoomAt(event: WheelEvent): void;
   execute(command: SessionCommand): void;
-}
-
-function seekBy(target: StageWheelTarget, size: NavSize, dir: 1 | -1): void {
-  if (size === 'frame') target.execute({ type: 'step', frames: dir });
-  else target.execute({ type: 'skip', seconds: dir * size });
 }
 
 /**
@@ -43,7 +39,7 @@ export function onStageWheel(event: WheelEvent, target: StageWheelTarget): void 
   event.preventDefault();
   const dir = delta > 0 ? 1 : -1;
   if (event.shiftKey) {
-    seekBy(target, target.jump?.wheelShift ?? 1, dir);
+    target.execute(stepCommand(target.jump?.wheelShift ?? 1, dir));
     return;
   }
   const { transport } = target;
@@ -58,5 +54,5 @@ export function onStageWheel(event: WheelEvent, target: StageWheelTarget): void 
     target.execute(step);
     return;
   }
-  seekBy(target, target.jump?.wheel ?? 'frame', dir);
+  target.execute(stepCommand(target.jump?.wheel ?? 'frame', dir));
 }
