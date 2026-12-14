@@ -12,7 +12,6 @@
     "media/decoder-worker.js",
     "media/engine.js",
     "media/exactframe.js",
-    "media/frame-player.js",
     "media/gl-renderer.js",
     "media/hdr.js",
     "media/inspect.js",
@@ -29,7 +28,6 @@
     "media/scopes.js",
     "media/thumbs-worker.js",
     "media/thumbs.js",
-    "media/timefmt.js",
     "media/timestretch.js",
     "media/xray-worker.js",
     "media/xray.js"

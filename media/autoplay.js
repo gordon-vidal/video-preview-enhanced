@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 
-(function (root) {
+(function () {
   // checkJs: start
   const MODES = /** @type {const} */ (['off', 'next', 'loop']);
   const LABEL = { off: 'Off', next: 'Play next in folder', loop: 'Loop' };
@@ -19,7 +19,5 @@
   const natural = (/** @type {{ playing: boolean, ran: number, hidden?: boolean }} */ s) => !!s.playing && !s.hidden && s.ran >= MIN_RUN;
 
   // checkJs: end
-  const api = { MODES, LABEL, MIN_RUN, parse, label, toggleLoop, engineLoops, natural };
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else /** @type {any} */ (root).VpeAutoplay = api;
-}(typeof self !== 'undefined' ? self : this));
+  module.exports = { MODES, LABEL, MIN_RUN, parse, label, toggleLoop, engineLoops, natural };
+}());

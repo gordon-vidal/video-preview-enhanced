@@ -1023,7 +1023,6 @@ test('production decoder wrapper stamps page on outbound nd messages & new/repla
 });
 
 const logsOf = (posted) => posted.filter((m) => m.type === 'log').map((m) => m.msg);
-const FramePlayerApi = require('../../media/frame-player');
 
 test('a sequence clip gets a FramePlayer: its picture requests go out tagged, its pictures come back to it', () => {
   const SEQ = { id: 'S', name: 'shot_%04d.png', kind: 'sequence', fps: 10, frames: 30, width: 64, height: 36 };
@@ -1043,7 +1042,7 @@ test('a sequence clip gets a FramePlayer: its picture requests go out tagged, it
       { index: 5, data: { length: 1e9 } }, { index: 5 }]) send({ type: 'frame', clipId: 'S', ...bad });
     assert.deepStrictEqual(got, [[3, jpeg], [4, jpeg]], 'a malformed picture reaches no frame player');
     assert.strictEqual(app.engine.getClip('S').frames, 30);
-  }, { cfg: { clips: [SEQ] }, defaultFactory: true, extraWidgets: { VpeFramePlayer: FramePlayerApi } });
+  }, { cfg: { clips: [SEQ] }, defaultFactory: true });
 });
 
 test('libav: the host\'s meta restarts the clip\'s built-in decoder with it', () => {
@@ -1144,6 +1143,7 @@ test('debug: VpeDebugProbe answers with one video, VpeCompareDebug with two; win
     assert.strictEqual(s.id, 11);
     assert.ok(!s.error, `state without an error: ${s.error}`);
     assert.strictEqual(s.frame, 0, 'the clock decoder\'s frame');
+    assert.ok(/^#1\/(\d+|\?)$/.test(s.frameText), `the bar's 1-based counter, as the editor tests read it: ${s.frameText}`);
     const frame0 = S.getTab(app.ui.getState()).frame;
     send({ type: 'debug', action: 'step', d: 1 });
     assert.strictEqual(S.getTab(app.ui.getState()).frame, frame0 + 1, 'one step from the single probe');

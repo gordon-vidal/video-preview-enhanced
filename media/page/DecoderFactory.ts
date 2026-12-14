@@ -15,7 +15,7 @@ import type {
 import type { WidgetLookup } from './WidgetLookup';
 import { isRec } from '../wire/schema';
 
-/** The production decoders: media/engine.js for a file or stream, media/frame-player.js for an image sequence. */
+/** The production decoders: media/engine.js for a file or stream, the playback core's frame player for an image sequence. */
 export class DecoderFactory {
   private readonly tiles: TileRenderers | null;
   /** One AudioContext for every tile of the page, made with the first sound (closing a tile never touches it). */
@@ -37,7 +37,7 @@ export class DecoderFactory {
 
   readonly createPlayer: CreatePlayer = (clip, _host, hooks) => this.make(clip, hooks);
 
-  /** null without engine.js and frame-player.js (Node). */
+  /** null without engine.js and the playback core (Node). */
   static create(
     widgets: WidgetLookup,
     doc: Document | null,
@@ -46,8 +46,9 @@ export class DecoderFactory {
     engineHostOf?: EngineHostFactory,
   ): DecoderFactory | null {
     const createEngine = widgets.global('createEngine');
-    const FP = widgets.get('VpeFramePlayer');
-    const frames = FP && typeof FP.createFramePlayer === 'function' ? FP : null;
+    const core = widgets.get('VpePlayback');
+    // The page's loose decoder view: the frame player's own class type differs until the decoder contracts are unified.
+    const frames = core && typeof core.createFramePlayer === 'function' ? (core as unknown as FramePlayerApi) : null;
     const d = doc || widgets.global('document');
     if ((typeof createEngine !== 'function' && !frames) || !d) return null;
     const P = widgets.global('VpePlatform');

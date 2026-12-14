@@ -39,7 +39,7 @@ export function formatClock(seconds: number): string {
   return h ? `${h}:${pad2(m)}:${tail}` : `${m}:${tail}`;
 }
 
-/** Non-drop-frame `hh:mm:ss:ff` at the rounded frame rate, like media/timefmt.js. */
+/** Non-drop-frame `hh:mm:ss:ff` at the rounded frame rate, like media/session/timeText.ts. */
 export function formatTimecode(frame: number, fps: number): string {
   const rate = Number.isFinite(fps) && fps > 0 ? Math.max(1, Math.round(fps)) : 30;
   const f = Number.isFinite(frame) && frame > 0 ? Math.floor(frame) : 0;

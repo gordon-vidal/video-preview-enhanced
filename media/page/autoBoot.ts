@@ -2,8 +2,6 @@ import type { BootEnv, PageWidgets } from './types';
 import type { UnifiedApp } from './UnifiedPage';
 
 declare const VpeAbLoop: unknown;
-declare const VpeAutoplay: unknown;
-declare const VpeTime: unknown;
 declare const VpePicture: unknown;
 declare const VpeModes: unknown;
 declare const VpeScopes: unknown;
@@ -11,7 +9,6 @@ declare const VpeInspect: unknown;
 declare const createXray: unknown;
 declare const VpeHdr: unknown;
 declare const VpeExact: unknown;
-declare const VpeFramePlayer: unknown;
 declare const VpeDebugProbe: unknown;
 declare const VpeCompareDebug: unknown;
 declare const CompareGrid: unknown;
@@ -27,8 +24,6 @@ interface PageGlobals {
 export function browserWidgets(): PageWidgets {
   return {
     VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
-    VpeAutoplay: typeof VpeAutoplay !== 'undefined' ? VpeAutoplay : undefined,
-    VpeTime: typeof VpeTime !== 'undefined' ? VpeTime : undefined,
     VpePicture: typeof VpePicture !== 'undefined' ? VpePicture : undefined,
     VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : undefined,
     VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
@@ -36,7 +31,6 @@ export function browserWidgets(): PageWidgets {
     createXray: typeof createXray !== 'undefined' ? createXray : undefined,
     VpeHdr: typeof VpeHdr !== 'undefined' ? VpeHdr : undefined,
     VpeExact: typeof VpeExact !== 'undefined' ? VpeExact : undefined,
-    VpeFramePlayer: typeof VpeFramePlayer !== 'undefined' ? VpeFramePlayer : undefined,
     VpeDebugProbe: typeof VpeDebugProbe !== 'undefined' ? VpeDebugProbe : undefined,
     VpeCompareDebug: typeof VpeCompareDebug !== 'undefined' ? VpeCompareDebug : undefined,
     CompareGrid: typeof CompareGrid !== 'undefined' ? CompareGrid : undefined,

@@ -170,7 +170,7 @@ export interface DecoderTracks {
   readonly subId?: number | string | null;
 }
 
-/** A decoder the page made: media/engine.js LibavPlayer, media/frame-player.js, or a test's stub. */
+/** A decoder the page made: media/engine.js LibavPlayer, the playback core's frame player, or a test's stub. */
 export interface PageDecoder extends Decoder {
   cv?: HTMLCanvasElement;
   canvas?: HTMLCanvasElement;
@@ -396,7 +396,6 @@ export interface KnownWidgets {
   VpePlayerSubs: PageModuleApi<AudioTracks>;
   VpePlayerToolHosts: PageModuleApi<ToolHosts>;
   VpePlayerProbe: PageModuleApi<PageProbes>;
-  VpeFramePlayer: FramePlayerApi;
   VpeExact: ExactModule;
   VpeInspect: InspectModule;
   VpePicture: unknown;

@@ -173,7 +173,6 @@
       if (!Probe || typeof Probe.install !== 'function' || !win) return null;
       const VS = W('VpeScopes') || {};
       const H = W('VpeHdr') || null;
-      const T = W('VpeTime') || {};
       /** @type {Map<any, any>} */
       const wrapped = new Map();
       const probeWin = new Proxy(win, {
@@ -235,7 +234,7 @@
             probe: H && typeof H.probe === 'function' ? H.probe : () => Promise.reject(new Error('no VpeHdr on this page')),
           },
           ab: { presentationRange: () => ((prefsNow() || {}).abRange || null) },
-          frameText: typeof T.frameText === 'function' ? T.frameText : (/** @type {number} */ f, /** @type {number} */ n) => `${f + 1} / ${n}`,
+          frameText: (/** @type {number} */ f, /** @type {number} */ n) => `#${f + 1}/${n || '?'}`,
           step: stepBy,
           setRate: setRateTo,
           // Through the controller: a decoder seeked alone is put back by the controller's next drive.

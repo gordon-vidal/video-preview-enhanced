@@ -114,7 +114,6 @@ const TIMEOUTS = {
   'test/tracks/engine_smoke.js': 115000,
   'test/tracks/run.js': 210000,
   'test/unit/abloop_test.js': 20000,
-  'test/unit/timefmt_test.js': 20000,
   'test/xray/index_test.js': 20000,
 };
 const STALLS = {
@@ -197,7 +196,6 @@ const STALLS = {
   'test/tracks/engine_smoke.js': 50000,
   'test/tracks/run.js': 50000,
   'test/unit/abloop_test.js': 20000,
-  'test/unit/timefmt_test.js': 20000,
   'test/xray/index_test.js': 20000,
 }; // longest allowed silence per file; default 30 s
 // :timeouts
@@ -227,11 +225,10 @@ const unit = [
   { file: 'test/unit/video_sink_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/codec_utils_test.js', sources: ['media/codec-utils.js', 'media/engine.js'] },
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/page'] },
-  { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'media/frame-player.js', 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js'] },
+  { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js'] },
   { file: 'test/unit/operation_queue_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
-  { file: 'test/unit/frame_player_test.js', sources: ['media/frame-player.js', 'media/page'] },
+  { file: 'test/unit/frame_player_test.js', sources: [...PLAYBACK_SRC, 'media/page'] },
   { file: 'test/unit/gl_renderer_test.js', sources: ['media/gl-renderer.js', 'media/engine.js', 'media/compare-compositor.js', 'media/page'] },
-  { file: 'test/unit/timefmt_test.js', sources: ['media/timefmt.js', 'media/page'] },
   { file: 'test/unit/player_test.js', sources: PAGE_SIM_SRC },
   { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js', 'media/timestretch.js'] },
   { file: 'test/unit/audio_transport_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },

@@ -56,8 +56,8 @@ async function until(ready, why, ms = 10000) {
       assert.ok(tags.scripts.includes('<script nonce="n" data-src="x.js">a<\\/script>b</script>'), 'inlined, escaped');
       assert.ok(tags.scripts.includes('<script nonce="n" src="https://w/y.js"></script>'));
       assert.deepStrictEqual(pageAssets.frameSourcesOf({ framePort: 9, transport: 'ws', debug: false }), ['ws://127.0.0.1:9']);
-      const inl = pageAssets.inlineAssetsFor(path.join(ROOT, 'media'), { cssFiles: ['player.css'], scriptFiles: ['timefmt.js'], inlineScripts: true });
-      assert.ok(inl.inlineCss.length === 1 && typeof inl.inlineScripts['timefmt.js'] === 'string', 'reads media/ files');
+      const inl = pageAssets.inlineAssetsFor(path.join(ROOT, 'media'), { cssFiles: ['player.css'], scriptFiles: ['abloop.js'], inlineScripts: true });
+      assert.ok(inl.inlineCss.length === 1 && typeof inl.inlineScripts['abloop.js'] === 'string', 'reads media/ files');
     }
     { // Which videos the lane takes: files on disk, local or remote; never a URL or a virtual file.
       assert.strictEqual(isViewable(a), true);

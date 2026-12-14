@@ -16,8 +16,6 @@ const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
   VpeAbLoop: require('../../media/abloop'),
-  VpeAutoplay: require('../../media/autoplay'),
-  VpeTime: require('../../media/timefmt'),
   VpePicture: require('../../media/picture'),
   VpeModes: require('../../media/modes'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
@@ -110,7 +108,7 @@ function createPage(o) {
   const restore = installGlobals(dom, clock, win, perf, globalTimers);
   const boot = () => U.boot((o.bootEnv || ((env) => env))({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
-    widgets: { VpeSvelteUi: fakeSvelteUi(), ...WIDGETS, ...(o.realFrames ? { VpeFramePlayer: require('../../media/frame-player') } : {}) },
+    widgets: { VpeSvelteUi: fakeSvelteUi(), ...WIDGETS },
     engineApi: EngineAdapter,
   }));
   /** Every toast the page raised, in order, across reboots. */

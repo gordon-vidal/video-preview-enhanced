@@ -46,7 +46,7 @@ async function msRounded(P, g) {
   await P.expectFrame(g - 2, `seek to ${g - 2}`);
   for (let k = g - 1; k <= g + 2; k++) { P.step(1); await P.expectFrame(k, `step +1 to ${k}`); }
   for (let k = g + 1; k >= g - 1; k--) { P.step(-1); await P.expectFrame(k, `step -1 to ${k}`); }
-  // The counter the bar shows is frame + 1 (media/timefmt.js frameText): "#g/".
+  // The counter the bar shows is frame + 1 (media/player-probe.js frameText): "#g/".
   assert(P.frame() + 1 === g, `counter would say #${P.frame() + 1}, expected #${g}`);
 }
 

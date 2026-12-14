@@ -20,10 +20,7 @@
     "exactframe.js",
     "xray.js",
     "modes.js",
-    "timefmt.js",
     "abloop.js",
-    "autoplay.js",
-    "frame-player.js",
     "dist/session-core.js",
     "dist/webview-ui.js",
     "compare-grid.js",
@@ -36,7 +33,7 @@
     "dist/vpe-ui.js"
   ],
   "debugScripts": {
-    "autoplay.js": "debug-probe.js",
+    "abloop.js": "debug-probe.js",
     "compare-metrics.js": "compare-debug.js",
     "player-tool-hosts.js": "player-probe.js"
   },
