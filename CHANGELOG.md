@@ -3,6 +3,11 @@
 ## Unreleased
 
 - **Local web player preview** — Scroll over a paused picture to step by the amount shown in the player bar. Scroll outside the picture or hold a modifier key to use the browser's usual scrolling and zoom controls. Wheel shortcuts in VS Code are unchanged.
+
+## 0.15.3 (2026-12-14)
+
+Audio and Remote-SSH reliability release: sound returns when replaying cached frames or looping, native ffmpeg loop audio keeps its pitch on non-48 kHz devices, Compare keeps every tile on simultaneous reload, holding I toggles Media info once, and Live transcode adapts better on slower remote links with 270p/180p steps, rebuffer backoff, Opus tail batching, and slow-link audio fallback.
+
 - **Sound plays again when playback goes back to pictures kept in memory:** going back to a picture still in memory and playing on (Home then Play after pausing, or each pass of a short looping video in Compare) played the pictures without sound until playback reached the sound still decoded: from about 0.5 s before where you paused, or, after the end of the file, only the last ~0.5–0.9 s. With the built-in decoder the sound is now decoded again from where playback starts, while the pictures still come from memory. With native ffmpeg, which cannot decode the sound alone again, playback starts over at that picture instead. In Compare, the short wait for that sound at the start of a pass no longer counts as slow playback, which muted the sound for about 0.3 s after the wrap. Remote Live transcode streams are unchanged.
 - **Looping sound keeps its pitch with native ffmpeg:** when the sound device runs at a rate other than 48 kHz (such as 44.1 kHz), the second and later passes of a looping video played its sound about 8 % slower and lower, so a 3 s clip's sound ran about 0.27 s past its picture. The ffmpeg prepared for the loop's restart now produces sound at the device's rate.
 - **Holding I no longer flickers the sidebar:** holding the I key opened and closed Media info in the sidebar with every key repeat. Each press now opens it, or closes it again, once.
