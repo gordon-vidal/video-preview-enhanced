@@ -60,4 +60,4 @@ parameter. Never:
 
 - every listed behaviour has its own passing `it()` with an exact assertion, and each was seen red once;
 - `npm run test:vitest` is green and `afterEach` finds no leaked timer;
-- the `audit-tests` skill finds nothing to fix in your diff.
+- the **Tests** rubric of the `evaluate` skill finds nothing to fix in your diff.

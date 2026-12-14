@@ -32,13 +32,14 @@ Owners now: <for each host: file:line traced from the input to the observable re
 From scratch: <the simplest design if nothing existed>
 Options:    keep as is | extract a function | add an interface  -> chosen, and the observed difference that needs it
 Migration:  <smallest safe steps; existing behaviour tests first>
-Deletes:    <paths, branches and wrappers this change removes>
+Deletes:    <paths, branches and wrappers that disappear, and the test or git grep proving the old decision cannot fire>
 Excludes:   <what it does not touch>
 Evidence:   <one observable result at the affected boundary>
 ```
 
 The reviewer accepts it only when every **Owners now** line was traced in code (not guessed), **Deletes** is not
-empty or explains why nothing can go, and the chosen option is the smallest that survives the observed difference.
+empty (each entry with its proof) or explains why nothing can go, and the chosen option is the smallest that
+survives the observed difference.
 
 ## 2. Acceptance (after code)
 
@@ -67,3 +68,11 @@ Report **Accept**, **Revise** or **Split**. Each blocking finding names the beha
 and the smallest change that clears it; preferences are listed as advisory. When no simpler design passes the same
 tests, stop refactoring. Repository checks, `evaluate` and the human gates in
 [docs/FACTORY.md](../../../docs/FACTORY.md) still decide whether the branch lands.
+
+## 4. Cumulative checkpoint
+
+At a designated cutover or release candidate, a fresh reviewer who built none of it traces the cumulative diff from
+the baseline to the candidate through every affected host and one interrupted operation (closed, cancelled or
+replaced mid-way), names each competing writer or surviving fallback and the test that would detect its return, and
+returns **Accept**, **Revise** or **Split**. The coordinator holds dependent work until it is accepted and escalates
+any unresolved contract change to the maintainer.

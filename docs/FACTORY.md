@@ -56,6 +56,11 @@ Trunk-based: short-lived branches reach `main` only through a pull request that 
 `land.js` refuses anything else (`--allow-branch-name` overrides) and [.githooks/pre-push](../.githooks/pre-push)
 refuses to push it, both through `checkBranchName` in `land.js`.
 
+Before landing, implementation includes a post-green simplification pass (the `work-ticket` skill) and an
+independent cold evaluation (`evaluate`); where the coordinator designated an architecture checkpoint
+(`architecture-acceptance`), it must accept the candidate before auto-merge is armed. CI and the maintainer gates
+below stay mandatory either way.
+
 ```powershell
 node tools/land.js <branch> --check-only
 ```
