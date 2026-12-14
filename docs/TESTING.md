@@ -27,7 +27,7 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
   extension code, so the extension host is fresh). `--changed` is only a hint: it selects by file name, and the core player files
   are in nearly every scenario, so it usually picks the whole layer.
 - **Before a merge (CI, authoritative):** the pull request's required checks run the full static checks, layers 1-2
-  on Linux and Windows, the twin and the `ui/` tests, the secret scan and the package dry run; `main` only accepts a
+  on Linux and Windows, the twin, the `ui/` tests and the standalone web app (`npm run test:web`), the secret scan and the package dry run; `main` only accepts a
   pull request whose checks pass ([FACTORY.md](FACTORY.md) has the landing flow and the `main` ruleset).
 - **Before a release:** everything, including layer 5 against the last release's numbers. Only a release must have
   everything working (maintainer, 2026-11-21): a side effect missed between releases is acceptable, the full run before
@@ -52,7 +52,7 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 | Folder rail, the bar's capsule, Autoplay, folder navigation (`src/ts/folder-rail.ts`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
-- **GitHub Actions:** static checks, layers 1-2, the twin and the `ui/` tests on every pull request
+- **GitHub Actions:** static checks, layers 1-2, the twin, the `ui/` tests and `npm run test:web` on every pull request
   ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Real-VS-Code layer 4 stays local (needs a GPU).
 
 ## Test design and red-green-refactor
@@ -289,7 +289,7 @@ exports against namespace and lazy consumers before removing them.
   colour literals in `src/**/*.svelte`) and `npm run build`. CI runs the `ui/` tests; `verify:fast` does not.
 - Run layers 4 and 5 through `test/run.js`. They share `vpe-vscode-lock` in the system temp directory
   across worktrees. A waiting runner prints the holder and starts after it releases the lock.
-- CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin and the `ui/` tests; its job names
+- CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin, the `ui/` tests and `npm run test:web` (in the Twin & UI job); its job names
   are the required checks of [config/github-main-ruleset.json](../config/github-main-ruleset.json). The Publish
   workflow runs `node test/run.js unit engine`.
 - Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/ts/link-sim.ts` with `test/lib/virtual-clock.js`.

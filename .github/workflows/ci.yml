@@ -1,7 +1,7 @@
 # The merge gate for pull requests to main, also run on every push to main and on demand (workflow_dispatch, any
 # branch). Independent jobs run in parallel: static checks, layers 1-2 of docs/TESTING.md on Linux and Windows, the
-# webview twin with the Svelte UI tests, a secret scan and a package build (`npm run package`, never published). A
-# newer push to the same non-main ref cancels the run in progress; on main every commit gets its own full run. The
+# webview twin with the Svelte UI tests and the standalone web app, a secret scan and a package build (`npm run
+# package`, never published). A newer push to the same non-main ref cancels the run in progress; on main every commit gets its own full run. The
 # real-VS-Code scenarios (test/vscode, layer 4) and performance runs (layer 5) need a GPU and a desktop session, which
 # hosted runners don't provide reliably, so they run locally before a merge or release. The job names are the required status checks of the main branch ruleset: rename them together.
 name: CI
@@ -228,6 +228,10 @@ jobs:
 
       - name: Layer 3 (webview twin)
         run: node test/run.js twin
+
+      # Builds apps/web/dist itself: the static site's start, staged files and _headers, then local files played and replaced.
+      - name: Standalone web app (headless Chromium)
+        run: npm run test:web
 
   # Secret scan of the full history with the gitleaks CLI at a pinned version and SHA-256 (from the
   # release's checksums file). Not gitleaks-action: it needs a licence key for organisation repos.
