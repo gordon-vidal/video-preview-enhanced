@@ -97,7 +97,11 @@ export class DecoderRoster {
     const { scope, deps } = this;
     const p = scope.players.get(id);
     scope.players.delete(id);
-    if (p && !scope.disposed) scope.view?.onAudioBlocked(id, false);
+    if (p && !scope.disposed) {
+      scope.view?.onAudioBlocked(id, false);
+      // A clip's message goes with its decoder: a session state that drops a broken clip leaves nothing over the next.
+      deps.overlay.show(id, '');
+    }
     deps.playback().removeTile(id);
     deps.forget(id);
     deps.budgets.forget(id);

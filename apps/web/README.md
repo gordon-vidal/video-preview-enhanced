@@ -18,11 +18,12 @@ the browser. Videos never leave the browser.
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
 - **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The "Open video…" button
   (keyboard-reachable, inside `#vpe-svelte` under its panels and scrims) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
-  session state the extension's host sends (one clip, its name and size). A later file replaces it as the extension's
-  "open another file in this tab" does (`openVideo` with `replace`: frame 0, paused). The file that played before is
+  session state the extension's host sends (one clip, its name and size). A later file, and the rollback after one that
+  cannot play, is the same session state for that clip alone: the one tile takes it at frame 0, paused, with Compare's
+  add mode off, so a Shift+D before the pick never makes it a second tile. The file that played before is
   kept until the new clip's decoder reports its first picture (`BlobEngineHost`'s `playing` report); if it reports
   `cannotPlay` instead, the previous clip comes back at its last `pos` (a `goto`, the only host message
-  `WebPagePlatform` takes) and a status beside the button says why. Each decoder reads its file through
+  `WebPagePlatform` takes) and a status beside the button says why (a live region that stays mounted, with a Dismiss button). Each decoder reads its file through
   `BlobEngineHost`; the file and its name never leave the tab. The page reads the classic scripts' modules through
   `VpeUnified.browserWidgets`, as the extension's page does. [`test/web/local-session.js`](../../test/web/local-session.js)
   (also run by `npm run test:web`, after the smoke test) opens through that button, by pointer and by Tab then Enter or

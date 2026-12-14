@@ -266,6 +266,11 @@ test('sessionState ids and applySessionState: the tab shows the session\'s clips
   assert.strictEqual(S.getTab(back).capture, false);
   // A tab never shows no video: a different single clip is added before the old one goes.
   assert.deepStrictEqual(S.getTab(U.applySessionState(ws, ['C'], {})).tiles, ['C']);
+  // One clip for another is this tab opening another file: frame 0, paused, and never a Compare join.
+  const live = S.togglePlay(S.createWorkspaceState({ tiles: ['A'], capture: true, frame: 10 }));
+  assert.deepStrictEqual([S.getTab(live).frame, S.getTab(live).playing], [10, true]);
+  const swapped = S.getTab(U.applySessionState(live, ['C'], { capture: false }));
+  assert.deepStrictEqual([swapped.tiles, swapped.frame, swapped.playing, swapped.capture], [['C'], 0, false, false]);
 });
 
 test('sessionState on ready: the session\'s clips and order, their decoders once, the overlay gone', () => {

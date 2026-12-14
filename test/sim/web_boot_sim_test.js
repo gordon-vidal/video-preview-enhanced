@@ -8,6 +8,21 @@ const { withPage } = require('./page');
 const { createRunner } = require('./runner');
 const Session = require('../../media/dist/session-core');
 const { BlobEngineHost } = require('../../media/dist/platform-core');
+const Module = require('module');
+const path = require('path');
+const esbuild = require('esbuild');
+
+/** apps/web/src/local-file-host.ts as the web app runs it. */
+function loadLocalFileHost() {
+  const dir = path.resolve(__dirname, '..', '..', 'apps', 'web', 'src');
+  const out = esbuild.buildSync({
+    stdin: { contents: "export { LocalFileHost } from './local-file-host'; export { WebClipFiles } from './main';", resolveDir: dir, loader: 'ts' },
+    bundle: true, format: 'cjs', platform: 'node', target: 'es2022', write: false,
+  });
+  const mod = new Module('local-file-host');
+  mod._compile(out.outputFiles[0].text, path.join(dir, 'local-file-host.bundle.js'));
+  return mod.exports;
+}
 
 const { test, done } = createRunner('web_boot_sim');
 
@@ -143,6 +158,60 @@ test('goto: the web host\'s time link on the channel puts the clip at that frame
     page.advance(200);
     assert.strictEqual(page.tab().frame, 10);
     assert.strictEqual(page.tab().playing, false);
+  });
+});
+
+test('file replacement with Compare capture on: the new file takes the one tile at frame 0, paused, capture off', () => {
+  withWebPage('replaceCapture', (page, w) => {
+    const { LocalFileHost, WebClipFiles } = loadLocalFileHost();
+    const host = new LocalFileHost(new WebClipFiles());
+    host.connect((m) => w.deliver(m));
+    host.pageReady();
+    host.open(new File([new Uint8Array(4)], 'a.mp4'));
+    const idA = page.tab().tiles[0];
+    page.runUntil(() => { const p = page.player(idA); return !!(p && p.firstShown); }, 2000, 'open A');
+    host.onEngineReport(idA, { type: 'playing' });
+    w.deliver({ type: 'goto', clipId: idA, t: 10 / 30 });
+    page.advance(200);
+    assert.strictEqual(page.tab().frame, 10);
+    page.app.ui.bridge.run([{ type: 'toggleCapture' }]);
+    assert.strictEqual(page.tab().capture, true, 'Shift+D: Compare capture on');
+    host.open(new File([new Uint8Array(4)], 'b.mp4'));
+    const t = page.tab();
+    assert.strictEqual(t.tiles.length, 1, `one tile, not Compare: ${t.tiles}`);
+    assert.notStrictEqual(t.tiles[0], idA, 'the new file replaced A');
+    assert.strictEqual(t.capture, false, 'capture is off');
+    assert.strictEqual(t.frame, 0);
+    assert.strictEqual(t.playing, false);
+    page.runUntil(() => { const p = page.player(t.tiles[0]); return !!(p && p.firstShown); }, 2000, 'open B');
+    assert.deepStrictEqual([...page.app.players.keys()], [t.tiles[0]], 'one live decoder');
+  });
+});
+
+test('a replacement that cannot play: A comes back at its frame and the failed clip\'s message goes with its decoder', () => {
+  withWebPage('replaceBroken', (page, w) => {
+    const { LocalFileHost, WebClipFiles } = loadLocalFileHost();
+    const host = new LocalFileHost(new WebClipFiles());
+    host.connect((m) => w.deliver(m));
+    host.pageReady();
+    host.open(new File([new Uint8Array(4)], 'a.mp4'));
+    const idA = page.tab().tiles[0];
+    page.runUntil(() => { const p = page.player(idA); return !!(p && p.firstShown); }, 2000, 'open A');
+    host.onEngineReport(idA, { type: 'playing' });
+    w.deliver({ type: 'goto', clipId: idA, t: 10 / 30 });
+    page.advance(200);
+    host.onPageMessage({ type: 'pos', clipId: idA, t: 10 / 30, d: 3 });
+    host.open(new File([new Uint8Array(4)], 'broken.mp4'));
+    const idB = page.tab().tiles[0];
+    w.engines[w.engines.length - 1].showMessage('This file could not be opened.', 'It may be damaged.');
+    assert.ok(page.app.ui.errorOverlay.error.value, 'the broken clip shows its message');
+    host.onEngineReport(idB, { type: 'cannotPlay', message: 'This file could not be opened.' });
+    assert.deepStrictEqual(page.tab().tiles, [idA], 'A is back in the one tile');
+    page.runUntil(() => { const p = page.player(idA); return !!(p && p.firstShown); }, 2000, 'A again');
+    host.onEngineReport(idA, { type: 'playing' });
+    page.advance(200);
+    assert.strictEqual(page.tab().frame, 10, 'at its frame');
+    assert.strictEqual(page.app.ui.errorOverlay.error.value, null, 'no message over A');
   });
 });
 

@@ -8,8 +8,11 @@ export type WebStartState = 'booting' | 'ready' | 'failed';
 class OpenFileAction {
   readonly button: HTMLButtonElement;
   private readonly bar: HTMLDivElement;
-  private readonly status: HTMLSpanElement;
+  private readonly status: HTMLDivElement;
+  private readonly text: HTMLSpanElement;
+  private readonly dismiss: HTMLButtonElement;
   private readonly input: HTMLInputElement;
+  private readonly listeners = new AbortController();
   private disposed = false;
 
   constructor(doc: Document, open: (file: File) => void) {
@@ -43,34 +46,59 @@ class OpenFileAction {
       cursor: 'pointer',
       pointerEvents: 'auto',
     });
-    this.status = doc.createElement('span');
+    this.status = doc.createElement('div');
     this.status.className = 'vpe-web-status';
-    this.status.setAttribute('role', 'status');
     Object.assign(this.status.style, {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      minWidth: '0',
+      borderRadius: 'var(--vpe-card-radius)',
+      backdropFilter: 'var(--vpe-card-blur)',
+      color: 'var(--vpe-panel-fg)',
+      font: '12px/1.3 var(--vpe-font, system-ui, sans-serif)',
+    });
+    this.text = doc.createElement('span');
+    this.text.setAttribute('role', 'status');
+    Object.assign(this.text.style, {
       minWidth: '0',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
-      padding: '3px 8px',
-      border: '1px solid var(--vpe-panel-border)',
-      borderRadius: 'var(--vpe-card-radius)',
-      background: 'var(--vpe-surface-float)',
-      backdropFilter: 'var(--vpe-card-blur)',
-      color: 'var(--vpe-panel-fg)',
-      pointerEvents: 'auto',
     });
-    this.status.hidden = true;
+    this.dismiss = doc.createElement('button');
+    this.dismiss.type = 'button';
+    this.dismiss.textContent = '×';
+    this.dismiss.setAttribute('aria-label', 'Dismiss message');
+    this.dismiss.title = 'Dismiss message';
+    Object.assign(this.dismiss.style, {
+      flex: 'none',
+      padding: '0 2px',
+      border: '0',
+      background: 'transparent',
+      color: 'inherit',
+      font: 'inherit',
+      cursor: 'pointer',
+    });
+    this.dismiss.addEventListener('click', () => this.say(''), { signal: this.listeners.signal });
+    this.status.append(this.text, this.dismiss);
+    this.paint(false);
     this.input = doc.createElement('input');
     this.input.type = 'file';
     this.input.hidden = true;
     this.input.tabIndex = -1;
     this.input.setAttribute('aria-hidden', 'true');
-    this.input.addEventListener('change', () => {
-      const file = this.input.files?.[0];
-      this.input.value = '';
-      if (file && !this.disposed) open(file);
-    });
-    this.button.addEventListener('click', () => this.input.click());
+    const signal = this.listeners.signal;
+    this.input.addEventListener(
+      'change',
+      () => {
+        const file = this.input.files?.[0];
+        this.input.value = '';
+        if (file && !this.disposed) open(file);
+      },
+      { signal },
+    );
+    this.button.addEventListener('click', () => this.input.click(), { signal });
     this.bar.append(this.button, this.status);
   }
 
@@ -80,22 +108,33 @@ class OpenFileAction {
 
   say(text: string): void {
     if (this.disposed) return;
-    this.status.textContent = text;
-    this.status.title = text;
-    this.status.hidden = !text;
+    this.text.textContent = text;
+    this.text.title = text;
+    this.paint(!!text);
+  }
+
+  // A live region added or unhidden with its text is often not announced: empty, it stays mounted with no box.
+  private paint(on: boolean): void {
+    Object.assign(this.status.style, {
+      padding: on ? '4px 8px' : '0',
+      border: on ? '1px solid var(--vpe-panel-border)' : '0',
+      background: on ? 'var(--vpe-surface-float)' : 'transparent',
+      boxShadow: on ? 'var(--vpe-shadow-low)' : 'none',
+      pointerEvents: on ? 'auto' : 'none',
+    });
+    this.dismiss.hidden = !on;
   }
 
   dispose(): void {
     this.disposed = true;
+    this.listeners.abort();
     this.bar.remove();
     this.input.remove();
   }
 }
 
-/**
- * The web page's start: boots the shared page with the classes its manifest scripts defined, and reports how it went.
- * WebPagePlatform's own pagehide listener disposes the page; the start removes its file action on the same event.
- */
+/** The web page's start: boots the shared page with its manifest scripts' classes and reports how it went.
+ * WebPagePlatform's own pagehide listener disposes the page; the start removes its file action on the same event. */
 export class WebStart {
   constructor(
     private readonly win: Window & Partial<PageGlobals>,

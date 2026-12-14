@@ -65,6 +65,8 @@ export function applySessionState(
     next = { ...next, tabs: next.tabs.map((t) => (t.id === t0.id ? { ...t, maxVideos: max } : t)) };
   }
   const capture0 = S.getTab(next).capture;
+  // One file for another is this tab opening another file: frame 0 and paused, never a Compare join.
+  if (ids.length === 1) next = S.replaceVideo(next, ids[0] as string);
   // Add before removing (a tab never shows no video), with capture on so openVideo joins this tab.
   for (const id of ids) {
     if (S.getTab(next).tiles.includes(id)) continue;
