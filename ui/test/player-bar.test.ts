@@ -10,6 +10,7 @@ import type { SubtitleBackground, SubtitleLook } from '../src/lib/session';
 import { SUB_SIZE_MAX, SUB_SIZE_MIN, SUB_SIZE_STEP, type SubtitleControls } from '../src/lib/subtitles';
 import type { TrackControls, TracksState } from '../src/lib/tracks';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
+import { pageSignal } from './fixtures/pageSignals';
 import PlayerBarHarness from './fixtures/PlayerBarHarness.svelte';
 
 type Bounds = { left: number; right: number; top: number; bottom: number };
@@ -417,6 +418,37 @@ describe('PlayerBar', () => {
     await tick();
     expect(badge().textContent?.trim()).toBe('1f');
     expect(session.commands).toEqual([{ type: 'skip', seconds: -5 }]);
+  });
+
+  it('follows the play state and step size the page owns in its own signals runtime', async () => {
+    const session = fakeSession({ tiles: 1 });
+    const clock = pageSignal(clockAt(2.5));
+    const state = pageSignal<StepSizeValue | null>(null);
+    const screen = await render(PlayerBarHarness, {
+      session,
+      clock,
+      width: 720,
+      stepSize: {
+        state,
+        mode: pageSignal<'frame' | 'jump'>('frame'),
+        ctrlJump: pageSignal<'frame' | number>('frame'),
+        set: (s: StepSizeValue) => {
+          state.value = s;
+        },
+      },
+    });
+    const badge = (): HTMLButtonElement => screen.container.querySelector<HTMLButtonElement>('[data-step-badge]')!;
+    await screen.getByRole('button', { name: 'Play', exact: true }).click();
+    clock.value = { ...clock.value, playing: true };
+    await screen.getByRole('button', { name: 'Pause', exact: true }).click();
+    clock.value = { ...clock.value, playing: false };
+    await expect.element(screen.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    badge().click();
+    await expect.poll(() => badge().textContent?.trim()).toBe('5f');
+    badge().click();
+    await expect.poll(() => badge().textContent?.trim()).toBe('1s');
+    await screen.getByRole('button', { name: 'Forward 1 second' }).click();
+    expect(session.commands).toEqual([{ type: 'togglePlay' }, { type: 'togglePlay' }, { type: 'skip', seconds: 1 }]);
   });
 
   it('keeps the inline volume slider visible and has no bar sidebar toggle', async () => {

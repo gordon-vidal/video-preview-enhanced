@@ -1,17 +1,25 @@
-import { computed, signal } from '@preact/signals-core';
+import { computed } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { SessionCommand } from '../src/lib/session';
 import { onStageWheel } from '../src/lib/stageWheel';
-import { bindTransport, ownStepSize, STEP_CHOICES, stepChoice, stepCommand } from '../src/lib/transport';
+import {
+  bindTransport,
+  currentStepSize,
+  ownStepSize,
+  STEP_CHOICES,
+  stepChoice,
+  stepCommand,
+} from '../src/lib/transport';
 import { clockAt, fakeSession } from './fixtures/fakeSession';
+import { pageSignal } from './fixtures/pageSignals';
 
 function pageStep(state: StepSizeValue | null, mode: 'frame' | 'jump' = 'frame', ctrl: 'frame' | number = 'frame') {
   const sets: StepSizeValue[] = [];
   const controls = {
-    state: signal(state),
-    mode: signal(mode),
-    ctrlJump: signal(ctrl),
+    state: pageSignal(state),
+    mode: pageSignal(mode),
+    ctrlJump: pageSignal(ctrl),
     set: (size: StepSizeValue) => {
       sets.push(size);
       controls.state.value = size;
@@ -24,7 +32,7 @@ function bind(stepSize: StepSizeControls, neighbour = false, playing = false) {
   const commands: SessionCommand[] = [];
   const feedback: [string, string | undefined][] = [];
   const neighbours: number[] = [];
-  const clock = signal(clockAt(2.5, { playing }));
+  const clock = pageSignal(clockAt(2.5, { playing }));
   const binding = bindTransport({
     session: { execute: (command) => void commands.push(command) },
     clock,
@@ -36,16 +44,12 @@ function bind(stepSize: StepSizeControls, neighbour = false, playing = false) {
 }
 
 describe('transport binding', () => {
-  it('reads playing from the page clock as it changes, with no clock of its own', () => {
-    const { binding, clock, commands } = bind(ownStepSize());
-    const seen: boolean[] = [];
-    const stop = binding.state.subscribe((s) => void seen.push(s.playing));
+  it('runs against signals the page owns, which a UI computed cannot track', () => {
+    const clock = pageSignal(clockAt(0));
+    const playing = computed(() => clock.value.playing);
+    expect(playing.value).toBe(false);
     clock.value = { ...clock.value, playing: true };
-    clock.value = { ...clock.value, time: 3, frame: 72 };
-    clock.value = { ...clock.value, playing: false };
-    stop();
-    expect(seen).toEqual([false, true, true, false]);
-    expect(commands).toEqual([]);
+    expect(playing.value).toBe(false);
   });
 
   it('names the action by the clock at the moment of the click', () => {
@@ -79,15 +83,23 @@ describe('transport binding', () => {
     ]);
   });
 
-  it('takes the page-held size first, then the Ctrl+arrow size when stepButtons is jump, else one frame', () => {
+  it('steps by the page-held size first, then the Ctrl+arrow size when stepButtons is jump, else one frame', () => {
     const { controls } = pageStep(null, 'jump', 5);
-    const { binding } = bind(controls);
-    expect(binding.state.value.step.value).toBe(5);
+    const { binding, commands } = bind(controls);
+    expect(currentStepSize(controls)).toBe(5);
+    binding.step(1);
     controls.state.value = 'frames5';
-    expect(binding.state.value.step.value).toBe('frames5');
+    expect(currentStepSize(controls)).toBe('frames5');
+    binding.step(1);
     controls.state.value = null;
     controls.mode.value = 'frame';
-    expect(binding.state.value.step.value).toBe('frame');
+    expect(currentStepSize(controls)).toBe('frame');
+    binding.step(1);
+    expect(commands).toEqual([
+      { type: 'skip', seconds: 5 },
+      { type: 'step', frames: 5 },
+      { type: 'step', frames: 1 },
+    ]);
   });
 
   it('cycles the five sizes in order and hands each to the page', () => {
@@ -107,7 +119,7 @@ describe('transport binding', () => {
   it('starts the cycle over from a Ctrl+arrow size that is not one of the five', () => {
     const { controls, sets } = pageStep(null, 'jump', 2);
     const { binding } = bind(controls);
-    expect(binding.state.value.step).toEqual({ value: 2, text: '2s', name: '2 seconds' });
+    expect(stepChoice(currentStepSize(controls))).toEqual({ value: 2, text: '2s', name: '2 seconds' });
     binding.cycleStepSize();
     expect(sets).toEqual(['frame']);
   });
