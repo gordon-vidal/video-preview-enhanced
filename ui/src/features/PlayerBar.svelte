@@ -8,12 +8,8 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Maximize from '@lucide/svelte/icons/maximize';
   import Minimize from '@lucide/svelte/icons/minimize';
-  import Pause from '@lucide/svelte/icons/pause';
-  import Play from '@lucide/svelte/icons/play';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Settings from '@lucide/svelte/icons/settings';
-  import StepBack from '@lucide/svelte/icons/step-back';
-  import StepForward from '@lucide/svelte/icons/step-forward';
   import Volume1 from '@lucide/svelte/icons/volume-1';
   import Volume2 from '@lucide/svelte/icons/volume-2';
   import VolumeX from '@lucide/svelte/icons/volume-x';
@@ -23,7 +19,6 @@
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import type { StepSizeControls, TimeDisplayControls } from '../lib/host';
-  import { bindTransport, ownStepSize, resolveStepSize, stepChoice } from '../lib/transport';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
@@ -34,6 +29,7 @@
   import ComparePopover from './ComparePopover.svelte';
   import XrayStrip from './inspect/XrayStrip.svelte';
   import SeekBar from './SeekBar.svelte';
+  import TransportGroup from './TransportGroup.svelte';
 
   interface Props {
     session: ISessionController;
@@ -106,12 +102,6 @@
   let ownTimeMode = $state<0 | 1 | 2>(0);
   const lentTimeMode = $derived(timeDisplay ? fromSignal(timeDisplay.state) : null);
   const timeMode = $derived(lentTimeMode ? lentTimeMode.current : ownTimeMode);
-  const ownStep = ownStepSize();
-  const steps = $derived(stepSize ?? ownStep);
-  const controls = $derived(bindTransport({ session, clock, stepSize: steps, onNeighbour, onFeedback }));
-  const stepState = $derived(fromSignal(steps.state));
-  const stepMode = $derived(fromSignal(steps.mode));
-  const stepCtrl = $derived(fromSignal(steps.ctrlJump));
 
   function measureRow(el: HTMLElement): void {
     rowWidth = el.clientWidth;
@@ -181,9 +171,6 @@
   const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
   const rateSliderVal = $derived(Math.round(t.rate * 20));
   const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
-  const playing = $derived(snap.playing);
-  const step = $derived(stepChoice(resolveStepSize(stepState.current, stepMode.current, stepCtrl.current)));
-  const stepIsFrame = $derived(step.value === 'frame');
   const picture = $derived(layout.current.picture);
   const pictureChip = $derived(
     picture.zoomed ? `${Math.round(picture.zoom * 100)}%` : picture.mode === 'fit' ? null : PICTURE_NAMES[picture.mode],
@@ -270,24 +257,6 @@
   {#if t.muted || unlocks || t.volume === 0}<VolumeX size={ICON_SIZE} />{:else if t.volume < 0.5}<Volume1 size={ICON_SIZE} />{:else}<Volume2 size={ICON_SIZE} />{/if}
 {/snippet}
 
-{#snippet stepBadge(reveal: string)}
-  <button
-    type="button"
-    data-step-badge
-    aria-label="Step size: {step.name} (click to change)"
-    title="Step size: {step.name} · click: 1f / 5f / 1s / 5s / 10s"
-    onclick={() => controls.cycleStepSize()}
-    class={[
-      'vpe-focus-ring absolute -top-[7px] left-1/2 z-divider inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center',
-      'rounded-full border border-sep bg-bg px-1 font-mono text-[9px] leading-none text-dim tabular-nums',
-      'transition-opacity duration-150 hover:border-bd-active hover:text-fg focus-visible:opacity-100',
-      stepIsFrame ? ['opacity-0', reveal] : 'opacity-100',
-    ]}
-  >
-    {step.text}
-  </button>
-{/snippet}
-
 <div
   data-player-bar
   class={[
@@ -302,25 +271,7 @@
   {/if}
   <SeekBar {session} {clock} {preview} {leavePreview} chapters={xrayOn ? (chapterList?.current ?? []) : []} />
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
-    <span class="group/prev relative inline-flex shrink-0">
-      <IconButton data-testid="prev" label={!stepIsFrame ? `Back ${step.name}` : 'Previous frame'}
-        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); controls.neighbour(-1); }}
-        onclick={() => controls.step(-1)}>
-        <StepBack size={ICON_SIZE} />
-      </IconButton>
-      {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
-    </span>
-    <IconButton data-testid="play" label={playing ? 'Pause' : 'Play'} onclick={() => controls.togglePlay()}>
-      {#if playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
-    </IconButton>
-    <span class="group/next relative inline-flex shrink-0">
-      <IconButton data-testid="next" label={!stepIsFrame ? `Forward ${step.name}` : 'Next frame'}
-        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); controls.neighbour(1); }}
-        onclick={() => controls.step(1)}>
-        <StepForward size={ICON_SIZE} />
-      </IconButton>
-      {@render stepBadge('group-hover/next:opacity-100 group-focus-within/next:opacity-100')}
-    </span>
+    <TransportGroup {session} {clock} {stepSize} {onNeighbour} {onFeedback} />
 
     {#if inlineVolume}
       <div class="group/vol flex shrink-0 items-center" onwheel={onVolumeWheel}>
