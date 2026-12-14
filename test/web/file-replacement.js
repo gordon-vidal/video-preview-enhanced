@@ -3,9 +3,9 @@
 // The assembled static web app (tools/build-web.js) in headless Chromium: replacing the file that plays with another
 // through the Open video… button. Each check reads the frame number off the picture on screen (test/web/local-session.js
 // numbers each frame). A replacement starts at frame 0, paused, whatever the previous clip showed, from WebCodecs to the
-// WebAssembly decoder and back. Cancelling the file chooser while the clip is paused or playing changes nothing. A file
-// that cannot play leaves the previous clip on screen at its frame, still steppable, with a status beside the button;
-// a valid file after it replaces as usual. No request leaves the site, names a file or carries a body, and no file
+// WebAssembly decoder and back, and with Compare's add mode on (Shift+D) it still replaces, never joins. Cancelling the file chooser while the clip is paused or playing changes nothing. A file
+// that cannot play leaves the previous clip on screen at its frame, still steppable, with a status beside the button
+// (a live region that stays mounted, with a Dismiss button); a valid file after it replaces as usual. No request leaves the site, names a file or carries a body, and no file
 // name reaches localStorage or sessionStorage.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/file-replacement.js [--no-build]
 
@@ -93,6 +93,36 @@ function replaceChecks(a, b) {
   ];
 }
 
+/** A at frame STEP_TO, Shift+D (Compare's add mode), then B: B is the only video, at frame 0, paused. */
+function captureChecks(a, b) {
+  return (p, requests) => [
+    [`${a.name} stepped to frame ${STEP_TO}, then Shift+D turns Compare's add mode on`, async () => {
+      await openAt(p, a);
+      await p.page.keyboard.press('Shift+D');
+      await p.page.locator('[title^="Add mode active"]').first().waitFor({ timeout: 5000 })
+        .catch(() => assert.fail('Shift+D: no add mode shown'));
+    }],
+    [`${b.name} replaces ${a.name}: one video at frame 0, paused, no Compare`, async () => {
+      await chooseFile(p, b.file);
+      await p.settledAt(0, `${b.name} after replacing ${a.name} in add mode`);
+      await paused(p, b.name);
+      const shown = await p.page.evaluate(() => ({
+        compare: document.body.classList.contains('compare'),
+        canvases: [...document.querySelectorAll('canvas')].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 100 && r.height > 100 && getComputedStyle(c).visibility !== 'hidden';
+        }).length,
+        adding: !!document.querySelector('[title^="Add mode active"]'),
+      }));
+      assert.deepStrictEqual(shown, { compare: false, canvases: 1, adding: false }, 'one video, not Compare');
+      assertDecoder(await playedBy(p), b);
+      await p.button('Next frame').click();
+      await p.settledAt(1, `${b.name} Next frame`);
+    }],
+    privacyCheck(p, requests, [a.name, b.name]),
+  ];
+}
+
 /** The chooser opened and closed with no file. */
 async function cancelChooser(p) {
   const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
@@ -127,10 +157,12 @@ function cancelChecks(a) {
   ];
 }
 
-function failedChecks(a, broken, b) {
+function failedChecks(a, broken, b, { dismiss = false } = {}) {
   return (p, requests) => [
-    [`${a.name} stepped to frame ${STEP_TO}`, async () => {
+    [`${a.name} stepped to frame ${STEP_TO}; the status live region is mounted before any message`, async () => {
       await openAt(p, a);
+      assert.strictEqual(await status(p).locator('[role="status"]').count(), 1, 'one live region, there while empty');
+      assert.strictEqual(await p.button('Dismiss message').count(), 0, 'no Dismiss button without a message');
     }],
     [`${broken.name}, which cannot play, leaves ${a.name} at frame ${STEP_TO} with a status beside the button`, async () => {
       await chooseFile(p, broken.file);
@@ -155,6 +187,13 @@ function failedChecks(a, broken, b) {
       });
       assert.deepStrictEqual(overlay, [], `the failed file's message still shows over ${a.name}`);
     }],
+    ...(dismiss ? [[`Dismiss message clears the status and keeps ${a.name} at its frame`, async () => {
+      await p.button('Dismiss message').click();
+      await p.button('Dismiss message').waitFor({ state: 'hidden', timeout: 2000 });
+      assert.strictEqual((await status(p).innerText()).trim(), '', 'the status is empty');
+      assert.strictEqual(await status(p).locator('[role="status"]').count(), 1, 'the live region stays mounted');
+      await p.settledAt(STEP_TO, 'after Dismiss');
+    }]] : []),
     [`a valid file after it (${b.name}) replaces as usual and clears the status`, async () => {
       await chooseFile(p, b.file);
       await p.settledAt(0, `${b.name} after the failed replacement`);
@@ -180,9 +219,10 @@ async function main() {
     const cases = [
       [`${h264.name} -> ${mpeg4.name}`, replaceChecks(h264, mpeg4)],
       [`${mpeg4.name} -> ${h264.name}`, replaceChecks(mpeg4, h264)],
+      [`${h264.name} -> Shift+D -> ${mpeg4.name}`, captureChecks(h264, mpeg4)],
       [`cancel on ${h264.name}`, cancelChecks(h264)],
       [`${h264.name} -> ${broken.name} -> ${mpeg4.name}`, failedChecks(h264, broken, mpeg4)],
-      [`${mpeg4.name} -> ${broken.name} -> ${h264.name}`, failedChecks(mpeg4, broken, h264)],
+      [`${mpeg4.name} -> ${broken.name} -> ${h264.name}`, failedChecks(mpeg4, broken, h264, { dismiss: true })],
     ];
     for (const [name, checks] of cases) {
       console.log(name);

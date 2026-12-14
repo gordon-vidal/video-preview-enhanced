@@ -19,7 +19,6 @@ export interface LocalFileHostEvents {
 export class LocalFileHost implements WebHost {
   private post: ((message: unknown) => void) | null = null;
   private ready = false;
-  private sent = false;
   private current: LocalClip | null = null;
   private played: LocalClip | null = null;
   private playedAt: number | null = null;
@@ -42,7 +41,15 @@ export class LocalFileHost implements WebHost {
     if (!isRec(message) || message['type'] !== 'pos') return;
     const t = message['t'];
     const played = this.played;
-    if (played && played === this.current && message['clipId'] === played.id && typeof t === 'number' && t >= 0) {
+    if (
+      played &&
+      played === this.current &&
+      message['clipId'] === played.id &&
+      typeof t === 'number' &&
+      Number.isFinite(t) &&
+      t >= 0 &&
+      this.restoreAt === null
+    ) {
       this.playedAt = t;
     }
   }
@@ -58,7 +65,7 @@ export class LocalFileHost implements WebHost {
   pageReady(): void {
     this.ready = true;
     const clip = this.current;
-    if (clip) this.show(clip, false);
+    if (clip) this.show(clip);
   }
 
   open(file: File): void {
@@ -69,7 +76,7 @@ export class LocalFileHost implements WebHost {
     this.current = clip;
     this.restoreAt = null;
     this.events.onStatus('');
-    if (this.ready) this.show(clip, this.sent);
+    this.show(clip);
     // The page has applied the message synchronously and dropped that clip's decoder; the clip that played stays.
     if (previous && previous !== this.played) this.files.remove(previous.id);
   }
@@ -94,12 +101,13 @@ export class LocalFileHost implements WebHost {
     if (!back || back === clip) return;
     this.current = back;
     this.restoreAt = this.playedAt !== null && this.playedAt > 0 ? this.playedAt : null;
-    this.show(back, true);
+    this.show(back);
     this.files.remove(clip.id);
     this.events.onStatus(`“${clip.file.name}”: ${message} Still showing “${back.file.name}”.`);
   }
 
-  private show(clip: LocalClip, replace: boolean): void {
+  /** First file, replacement and rollback alike: the session state is the whole truth, so Compare capture never joins. */
+  private show(clip: LocalClip): void {
     if (!this.ready || !this.post) return;
     const descriptor = {
       clipId: clip.id,
@@ -108,19 +116,6 @@ export class LocalFileHost implements WebHost {
       size: clip.file.size,
       kind: 'file',
     };
-    this.sent = true;
-    if (replace) {
-      // The extension's "this tab opens another file": WorkspaceModel.replaceVideo, frame 0 and paused.
-      const open: HostToPage<'openVideo'> = {
-        type: 'openVideo',
-        clipId: clip.id,
-        label: clip.file.name,
-        clip: descriptor,
-        replace: true,
-      };
-      this.post(open);
-      return;
-    }
     const state: HostToPage<'sessionState'> = {
       type: 'sessionState',
       clips: [descriptor],
