@@ -76,7 +76,7 @@ function createSiteServer(dir, { hook, loopbackOnly = false, headers = {} } = {}
       let real = '';
       try { real = fs.realpathSync(file || ''); } catch {}
       const rel = real ? path.relative(root, real) : '';
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel === '_headers' || !fs.statSync(real).isFile()) { refuse(404); return; }
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.toLowerCase() === '_headers' || !fs.statSync(real).isFile()) { refuse(404); return; }
       res.writeHead(200, {
         'Content-Type': typeOf(real),
         'Content-Length': fs.statSync(real).size,
