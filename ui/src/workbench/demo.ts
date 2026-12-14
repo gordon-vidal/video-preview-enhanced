@@ -247,10 +247,10 @@ export class DemoSession implements ISessionController {
         this.seekTo(command.seconds);
         return;
       case 'step':
-        this.seekTo(t.time + command.frames / FPS);
+        this.#seekFrame(t.frame + Math.trunc(command.frames), false);
         return;
       case 'skip':
-        this.seekTo(t.time + command.seconds);
+        this.#seekFrame(t.frame + command.seconds * FPS, t.playing);
         return;
       case 'setRate':
         this.#patchTransport({ rate: command.rate });
@@ -412,6 +412,11 @@ export class DemoSession implements ISessionController {
   seekTo(seconds: number): void {
     const time = clamp(seconds, 0, DURATION);
     this.#patchTransport({ time, frame: Math.min(DURATION * FPS - 1, Math.floor(time * FPS + 1e-6)) });
+  }
+
+  #seekFrame(frame: number, playing: boolean): void {
+    const f = clamp(Math.round(frame), 0, DURATION * FPS - 1);
+    this.#patchTransport({ playing, frame: f, time: f / FPS });
   }
 
   handleHostEvent(): void {}
