@@ -48,13 +48,26 @@ AGENTS.md asks for).
 - Several tickets in one assignment: one commit per ticket, in the assigned order, so each can be reviewed and
   reverted alone. Leave edits you did not make untouched.
 
-## 4. Verify
+## 4. Pass 2 - greenfield refactor
 
-Run the thin loop from AGENTS.md, then produce each **Evidence** line yourself at its boundary (a unit test for
-logic, the twin or a named layer-4 scenario for what only the page or editor shows). A spy that received a command
+Once the acceptance tests pass, reread the whole touched boundary and `git diff main...HEAD` as if writing it from
+scratch. Within the scope fence, shrink it to the smallest strict-TS design the same evidence still proves:
+
+- `git grep` for an existing implementation to reuse, every caller, and each path the change declares replaced;
+- delete decisions now made twice, scaffolding, forwarding wrappers and glue the new design no longer needs;
+- never weaken an assertion or widen the fence; an unrelated refactor or a pure JS to TS port is its own branch.
+
+The inspection is mandatory, a rewrite only where it finds something. Note what disappeared or why nothing more
+could; step 5 then proves the same evidence still holds.
+
+## 5. Verify
+
+Run the thin loop from AGENTS.md and `npm run build -- --check`, then produce each **Evidence** line yourself at
+its boundary (a unit test for logic; the twin, `test/web/` or a named layer-4 scenario for what only the page, the
+web player or the editor shows). A spy that received a command
 is not evidence that the user sees the result.
 
-## 5. Hand back
+## 6. Hand back
 
 ```text
 Ticket:          <ID> (tracker read: yes | no, from the brief only)
@@ -62,6 +75,7 @@ Branch / base:   <branch> from <base SHA>
 Commits:         <SHA> <subject>   -> <ID>       (one line each)
 Diff scope:      git diff --stat <base>...HEAD  (files and lines)
 Root cause:      <for a fix>
+Retirement:      <removed paths, remaining callers, the git grep that shows it>
 Not done:        <deferred, split or blocked items, each with the reason>
 Implied decisions: <or None>
 Proposed state:  <Review | Blocked | Split> for the owner to set
