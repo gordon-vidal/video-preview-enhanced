@@ -330,7 +330,17 @@ function gateVerdict(cls, labels) {
 
 function git(cwd, ...args) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
-  return { ok: r.status === 0, out: (r.stdout || '').replace(/\s+$/, ''), err: (r.stderr || '').trim() };
+  return { ok: r.status === 0, out: (r.stdout || '').replace(/\s+$/, ''), err: (r.stderr || r.error?.message || '').trim() };
+}
+
+/**
+ * A git read whose output is evidence: a failure throws instead of reading as empty output (an empty diff).
+ * @param {typeof git} run @param {string} cwd @param {...string} args @returns {string}
+ */
+function gitEvidence(run, cwd, ...args) {
+  const r = run(cwd, ...args);
+  if (!r.ok) throw new Error(`git ${args.join(' ')} failed: ${r.err}`);
+  return r.out;
 }
 
 /**
@@ -372,41 +382,40 @@ function parseNumstat(text) {
 /**
  * Commits in base..branch that declare themselves mechanical with a `<trailer>: <reason>` trailer, with their own numstat
  * (listed for the reviewer, never subtracted from the size count).
- * @param {string} root @param {string} base @param {string} branch @param {object} policy
+ * @param {string} root @param {string} base @param {string} branch @param {object} policy @param {typeof git} [run]
  */
-function mechanicalCommits(root, base, branch, policy) {
+function mechanicalCommits(root, base, branch, policy, run = git) {
   const key = sizeLimit(policy).mechanicalTrailer;
-  const log = git(root, 'log', '--no-merges', `--format=%H%x1f%s%x1f%(trailers:key=${key},valueonly,separator=%x1d)%x1e`, `${base}..${branch}`);
-  if (!log.ok) throw new Error(`git log for mechanical commits failed: ${log.err}`);
-  return log.out.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
+  const log = gitEvidence(run, root, 'log', '--no-merges', `--format=%H%x1f%s%x1f%(trailers:key=${key},valueonly,separator=%x1d)%x1e`, `${base}..${branch}`);
+  return log.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
     const [sha, subject, trailers] = r.split('\x1f');
     return { sha, subject, reason: String(trailers || '').split('\x1d')[0].trim() };
-  }).filter((m) => m.reason).map((m) => ({ ...m, diffStat: parseNumstat(git(root, 'show', '--numstat', '-z', '--format=', '-M', m.sha).out) }));
+  }).filter((m) => m.reason).map((m) => ({ ...m, diffStat: parseNumstat(gitEvidence(run, root, 'show', '--numstat', '-z', '--format=', '-M', m.sha)) }));
 }
 
 /**
  * Everything classifyDiff needs for base...branch. Before/after contents come from the merge base, so commits that landed
- * on base after the branch forked never read as the branch's own change.
- * @param {string} root @param {string} base @param {string} branch @param {object} policy
+ * on base after the branch forked never read as the branch's own change. Every read is required evidence and a failed one
+ * throws; only the side a status says is absent (before of an add or copy, after of a delete) is left undefined.
+ * @param {string} root @param {string} base @param {string} branch @param {object} policy @param {typeof git} [run]
  */
-function gatherDiff(root, base, branch, policy) {
+function gatherDiff(root, base, branch, policy, run = git) {
+  const read = (...args) => gitEvidence(run, root, ...args);
   const range = `${base}...${branch}`;
-  const mb = git(root, 'merge-base', base, branch);
-  if (!mb.ok) throw new Error(`git merge-base ${base} ${branch} failed: ${mb.err}`);
-  const files = parseNameStatus(git(root, 'diff', '--name-status', '-z', '-M', range).out);
-  const diffStat = parseNumstat(git(root, 'diff', '--numstat', '-z', '-M', range).out);
+  const mb = read('merge-base', base, branch);
+  const files = parseNameStatus(read('diff', '--name-status', '-z', '-M', range));
+  const diffStat = parseNumstat(read('diff', '--numstat', '-z', '-M', range));
   const hg = policy.humanGate || {};
   const needPatch = (p) => matchesAny(p, policy.protectedTests) || matchesAny(p, (policy.diffShape || {}).testPaths)
     || (hg.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
-    if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = git(root, 'diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean)).out;
+    if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = read('diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean));
     if (f.path === 'package.json' || matchesAny(f.path, hg.ceilingFiles) || matchesAny(f.path, hg.allowlistFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
-      const show = (ref, p) => { const r = git(root, 'show', `${ref}:${p}`); return r.ok ? r.out : undefined; };
-      f.before = show(mb.out, f.from || f.path);
-      f.after = show(branch, f.path);
+      if (f.status !== 'A' && f.status !== 'C') f.before = read('show', `${mb}:${f.from || f.path}`);
+      if (f.status !== 'D') f.after = read('show', `${branch}:${f.path}`);
     }
   }
-  return { files, diffStat, mechanical: mechanicalCommits(root, base, branch, policy) };
+  return { files, diffStat, mechanical: mechanicalCommits(root, base, branch, policy, run) };
 }
 
 module.exports = {
