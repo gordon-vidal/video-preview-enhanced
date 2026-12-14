@@ -19,6 +19,8 @@ const USAGE = `Review launcher: a fresh VS Code with a build of the extension an
 Usage: node tools/review.js [target] [flags]      (no arguments in a terminal: interactive menu)
   target                a git ref of the main repo (branch, tag, commit; default main) or a .vsix file
   --dirty               build from the worktree that has the branch checked out, uncommitted changes included
+  --web                 no VS Code: build the target's web player and serve it on http://127.0.0.1:<port>/ until
+                        Ctrl+C, then delete the build (with --dirty, --keep, --dry-run only)
   --dev                 no packaging: --extensionDevelopmentPath (faster)
   --code <version>      another portable VS Code version instead of the pinned one (Windows)
   --installed           use the installed 'code' instead of the portable build (always, off Windows)
@@ -51,17 +53,23 @@ const SWITCHES = {
   dirty: 'dirty', dev: 'dev', installed: 'installed', dryrun: 'dryRun', nowait: 'noWait', keep: 'keep',
   noffmpeg: 'noFfmpeg', noffmpegonpath: 'noFfmpegOnPath', firstrun: 'firstRun', ui: 'ui', help: 'help', h: 'help',
   stress: 'stress', stressquick: 'stressQuick', allmedia: 'allMedia', nolocal: 'noLocal', svelteui: 'svelteUi', check: 'check',
-  packageonly: 'packageOnly',
+  packageonly: 'packageOnly', web: 'web',
 };
 const VALUES = { code: 'code', media: 'media', checklist: 'checklist', link: 'link', transcode: 'transcode', ffmpeg: 'ffmpeg' };
 const MULTI_VALUES = { extramedia: 'extraMedia' };
+const WEB_CONFLICTS = {
+  dev: '--dev', installed: '--installed', code: '--code', media: '--media', extraMedia: '--extra-media', allMedia: '--all-media',
+  checklist: '--checklist', link: '--link', transcode: '--transcode', stress: '--stress', stressQuick: '--stress-quick',
+  ffmpeg: '--ffmpeg', noFfmpeg: '--no-ffmpeg', noFfmpegOnPath: '--no-ffmpeg-on-path', firstRun: '--first-run',
+  noWait: '--no-wait', packageOnly: '--package-only', check: '--check', ui: '--ui',
+};
 
 function parseArgs(argv) {
   const o = {
     target: 'main', dirty: false, dev: false, installed: false, code: '', media: '', checklist: '',
     link: 'off', transcode: '', dryRun: false, noWait: false, keep: false, noFfmpeg: false, noFfmpegOnPath: false, firstRun: false,
     ui: false, help: false, stress: false, stressQuick: false, ffmpeg: '', allMedia: false, noLocal: false, extraMedia: [],
-    svelteUi: false, check: false, packageOnly: false,
+    svelteUi: false, check: false, packageOnly: false, web: false,
   };
   let haveTarget = false;
   for (let i = 0; i < argv.length; i++) {
@@ -90,6 +98,11 @@ function parseArgs(argv) {
   if (o.transcode && !TRANSCODES.includes(o.transcode)) fail(`--transcode must be one of: ${TRANSCODES.join(', ')}`);
   if (o.packageOnly && (o.dev || o.check)) fail('--package-only cannot be combined with --dev or --check');
   if (o.ffmpeg && (o.noFfmpeg || o.noFfmpegOnPath)) fail('--ffmpeg cannot be combined with --no-ffmpeg / --no-ffmpeg-on-path');
+  if (o.web) {
+    const extensionOnly = Object.entries(WEB_CONFLICTS).filter(([k]) => (k === 'link' ? o.link !== 'off' : k === 'extraMedia'
+      ? o.extraMedia.length > 0 : Boolean(o[k]))).map(([, flag]) => flag);
+    if (extensionOnly.length) fail(`--web cannot be combined with ${extensionOnly.join(', ')} (they set up VS Code)`);
+  }
   return o;
 }
 

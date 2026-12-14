@@ -330,4 +330,4 @@ async function launch(o) {
   }
 }
 
-module.exports = { launch, packageOnly };
+module.exports = { launch, packageOnly, packagePlan, printPackagePlan, runPackagePlan, removeBuildTree };

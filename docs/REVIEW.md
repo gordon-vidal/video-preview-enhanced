@@ -11,6 +11,8 @@ everywhere too. It works from any directory, by full path (`<repo>` is your clon
 <repo>/review.sh 91a3ce0             (a commit)
 <repo>/review.sh /path/x.vsix        (a built package)
 <repo>/review.sh                     in a terminal with no arguments: the menu below
+<repo>/review.sh --web               (main's web player in your browser, no VS Code)
+<repo>/review.sh my-branch --web     (a branch's web player; add --dirty for its uncommitted changes)
 ```
 
 It prints a summary (target, commit, version, VS Code version, profile path), waits until you close
@@ -59,6 +61,7 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | Flag | Meaning |
 | --- | --- |
 | `--dirty` | build from the worktree that has the branch checked out, uncommitted changes included |
+| `--web` | no VS Code: serve the target's web player on this machine (below); combines only with `--dirty`, `--keep` and `--dry-run` |
 | `--dev` | no packaging; `--extensionDevelopmentPath` (faster; title says Extension Development Host) |
 | `--code <version>` | another portable VS Code version instead of the pinned one (Windows) |
 | `--installed` | use your normally installed `code` (still with the fresh profile); the only choice off Windows |
@@ -81,6 +84,26 @@ Both spellings work, in any case: `--dry-run` and `-DryRun`, `--no-ffmpeg-on-pat
 | `--no-ffmpeg-on-path` | hide ffmpeg on PATH only: an installed copy in the usual places (winget, Scoop, Program Files; on Linux and macOS `/usr/bin`, Homebrew and the like, so there an installed ffmpeg is still found) is used by itself (`[found: …]` in the log); one only in `C:\ffmpeg` or Chocolatey's folder brings the "No ffmpeg found" prompt, and "Set up ffmpeg" lists it and asks before using it |
 | `--no-ffmpeg` | no ffmpeg at all, as on a fresh PC: PATH hidden and the lookup in the usual places off, so "Set up ffmpeg" offers to download portable ffmpeg (it lands in the throwaway profile and is deleted afterwards) |
 | `-h`, `--help` | usage |
+
+### Web player (`--web`)
+
+`--web` reviews the static web app ([apps/web](../apps/web/README.md)) instead of the extension. It builds the
+target the same way (temporary detached worktree of the commit, or the branch's working copy with `--dirty`; linked
+dependencies; `npm run build`), runs that revision's own `tools/build-web.js` into the temporary folder, and serves
+the result on `127.0.0.1` only, at a free port. It prints the URL with the target and commit:
+
+```
+Web player for my-branch @ 1a2b3c4 (commit 1a2b3c4...):
+  http://127.0.0.1:52817/
+Open it in a browser. Ctrl+C stops the server and deletes the build.
+```
+
+Open the URL yourself; nothing is launched. Pick a video with "Open video…": it stays in the browser and is never
+uploaded. The server answers only `GET` and `HEAD` for files of the built site, with their media types
+(`application/wasm` for the decoder), `apps/web/public/_headers` (cross-origin isolation), `no-store` caching and the
+page's own Content Security Policy; it refuses paths outside the site and requests whose `Host` is not a loopback
+name. Ctrl+C (or a failed build) closes the server and removes the worktree and the folder (`--keep` keeps them).
+A target from before the web app (no `tools/build-web.js`) is refused.
 
 ### Simulated SSH link
 

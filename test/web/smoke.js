@@ -10,72 +10,35 @@
 
 const assert = require('node:assert');
 const fs = require('node:fs');
-const http = require('node:http');
 const path = require('node:path');
 const { buildWeb, OUT } = require('../../tools/build-web');
 const { walk } = require('../../tools/host-js');
 const { bindSafePort } = require('../twin/unsafe-ports');
+const { createSiteServer } = require('../../tools/static-site');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const START_MS = 20000;
 const EARLY_MS = 20000;
-const TYPES = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm',
-  '.md': 'text/markdown', '.txt': 'text/plain',
-};
 const EARLY = [/^media\/decoder-worker\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.wasm$/];
-
-/** Cloudflare Pages' _headers: a path pattern line, then indented `Name: value` lines. */
-function parseHeaders(text) {
-  const rules = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (!/^\s/.test(line)) { rules.push({ pattern: line.trim(), headers: {} }); continue; }
-    const m = /^\s+([^:]+):\s*(.*)$/.exec(line);
-    if (m && rules.length) rules[rules.length - 1].headers[m[1].trim()] = m[2].trim();
-  }
-  return rules;
-}
-
-function headersFor(rules, urlPath) {
-  const out = {};
-  for (const r of rules) {
-    const re = new RegExp(`^${r.pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
-    if (re.test(urlPath)) Object.assign(out, r.headers);
-  }
-  return out;
-}
-
-/** @returns {string | null} the file under `dir` a URL path names, or null when it would leave `dir` */
-function fileUnder(dir, urlPath) {
-  const file = path.resolve(dir, `.${urlPath === '/' ? '/index.html' : urlPath}`);
-  const rel = path.relative(dir, file);
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? file : null;
-}
 
 /**
  * The site's files as a static host serves them; `served` records every path asked for. `faults` (changed per case)
  * answers a path with 404 (`missing`) or holds its response back (`delayMs`).
  */
 function staticServer(dir) {
-  const rules = parseHeaders(fs.readFileSync(path.join(dir, '_headers'), 'utf8'));
   const served = [];
   const faults = { missing: new Set(), delayMs: new Map() };
   const timers = new Set();
-  const server = http.createServer((req, res) => {
-    let urlPath;
-    try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end(); return; }
-    served.push(urlPath);
-    const file = fileUnder(dir, urlPath);
-    if (!file || faults.missing.has(urlPath) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
-    const send = () => {
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', ...headersFor(rules, urlPath) });
-      fs.createReadStream(file).pipe(res);
-    };
-    const delay = faults.delayMs.get(urlPath);
-    if (!delay) { send(); return; }
-    const t = setTimeout(() => { timers.delete(t); send(); }, delay);
-    timers.add(t);
+  const server = createSiteServer(dir, {
+    hook: (urlPath, send, res) => {
+      served.push(urlPath);
+      if (faults.missing.has(urlPath)) { res.writeHead(404); res.end(); return true; }
+      const delay = faults.delayMs.get(urlPath);
+      if (!delay) return false;
+      const t = setTimeout(() => { timers.delete(t); send(); }, delay);
+      timers.add(t);
+      return true;
+    },
   });
   const reset = () => { served.length = 0; faults.missing.clear(); faults.delayMs.clear(); };
   const close = () => { for (const t of timers) clearTimeout(t); server.closeAllConnections(); server.close(); };
@@ -238,9 +201,10 @@ async function main() {
     console.log('the built site');
     const r = await load(browser, origin, site.served, EARLY_MS);
     problems.push(...run(checksOf(r, EARLY_MS)));
-    const results = await Promise.all(files.map(async (f) => [f, (await r.page.request.get(`${origin}/${f}`)).status()]));
-    problems.push(...run({ [`every staged file is served (${files.length})`]: () => assert.deepStrictEqual(results.filter(([, s]) => s !== 200), []) }));
-    const escapes = await Promise.all(['/..%2Fpackage.json', '/media/..%2F..%2Fpackage.json'].map(async (u) => [u, (await r.page.request.get(`${origin}${u}`)).status()]));
+    const pages = files.filter((f) => f !== '_headers');
+    const results = await Promise.all(pages.map(async (f) => [f, (await r.page.request.get(`${origin}/${f}`)).status()]));
+    problems.push(...run({ [`every staged file is served (${pages.length})`]: () => assert.deepStrictEqual(results.filter(([, s]) => s !== 200), []) }));
+    const escapes = await Promise.all(['/..%2Fpackage.json', '/media/..%2F..%2Fpackage.json', '/_headers'].map(async (u) => [u, (await r.page.request.get(`${origin}${u}`)).status()]));
     problems.push(...run({ 'the server never answers outside the site': () => assert.deepStrictEqual(escapes.filter(([, s]) => s !== 404), []) }));
     await r.page.close();
 
@@ -274,8 +238,6 @@ async function main() {
   console.log(problems.length ? `web smoke: ${problems.length} failed` : 'web smoke: all passed');
   return problems.length ? 1 : 0;
 }
-
-module.exports = { parseHeaders, headersFor };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web smoke: ${e && e.stack || e}`); process.exitCode = 1; });

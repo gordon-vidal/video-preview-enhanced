@@ -22,7 +22,7 @@ const path = require('node:path');
 const { buildWeb, OUT } = require('../../tools/build-web');
 const { LIBAV_LOG } = require('../lib/libav-log');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { parseHeaders, headersFor } = require('./smoke');
+const { headersFor, parseHeaders, typeOf } = require('../../tools/static-site');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 // localhost is a secure context (WebCodecs needs one); the router answers it, so nothing listens on the port.
@@ -31,7 +31,6 @@ const FPS = 30;
 const FRAMES = 120;
 const BITS = 8;
 const HOLD_MS = 1000;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
 
 /** Frame N: rows 15-85 % hold N in binary, bit k in the k-th eighth from the left (white = 1); grey bands above and below. */
 const NUMBERED = `geq=lum='if(gt(Y\\,H*0.15)*lt(Y\\,H*0.85)\\,if(mod(floor(N/pow(2\\,floor(X*${BITS}/W)))\\,2)\\,235\\,16)\\,128)':cb=128:cr=128`;
@@ -363,7 +362,7 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
     const f = path.resolve(OUT, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
     const rel = path.relative(OUT, f);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(f)) return route.fulfill({ status: 404 });
-    return route.fulfill({ path: f, contentType: TYPES[path.extname(f)] || 'application/octet-stream', headers: headersFor(rules, url.pathname) });
+    return route.fulfill({ path: f, contentType: typeOf(f), headers: headersFor(rules, url.pathname) });
   });
   await context.addInitScript(readGate);
   const page = await context.newPage();
