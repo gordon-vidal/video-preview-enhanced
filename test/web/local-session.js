@@ -2,7 +2,7 @@
 'use strict';
 // The assembled static web app (tools/build-web.js) in headless Chromium, playing a file from this computer through
 // the real session and engine: the file goes in through the browser's file chooser, opened by the visible Open video…
-// button (by pointer, and by Tab then Enter or Space), and only the player's visible controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
+// button (by pointer, and by Tab then Enter or Space on a renderer slowed sixfold), and only the player's visible controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
 // reads the number off the picture on screen, not the clock: no picture shows while the file's reads are held back,
 // frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again, and so does the plain
 // wheel over the paused picture, while it does nothing over the bars beside it; Play moves the picture
@@ -31,6 +31,7 @@ const FPS = 30;
 const FRAMES = 120;
 const BITS = 8;
 const HOLD_MS = 1000;
+const CPU_SLOWDOWN = 6;
 
 /** Frame N: rows 15-85 % hold N in binary, bit k in the k-th eighth from the left (white = 1); grey bands above and below. */
 const NUMBERED = `geq=lum='if(gt(Y\\,H*0.15)*lt(Y\\,H*0.85)\\,if(mod(floor(N/pow(2\\,floor(X*${BITS}/W)))\\,2)\\,235\\,16)\\,128)':cb=128:cr=128`;
@@ -184,22 +185,29 @@ function checksOf(p, clip, file, requests) {
       const open = p.openButton();
       assert.strictEqual(await open.count(), 1, 'one Open video… button by role and name');
       assert.strictEqual(await p.page.locator('input[type=file]').evaluate((i) => i.tabIndex), -1, 'the hidden file input is not in the tab order');
-      for (const key of ['Enter', ' ']) {
-        await p.page.evaluate(() => { document.activeElement?.blur(); });
-        let reached = false;
-        for (let i = 0; i < 200 && !reached; i++) {
-          await p.page.keyboard.press('Tab');
-          reached = await open.evaluate((b) => document.activeElement === b);
+      // A slow renderer, as on a busy CI runner: a keypress reaches the page before a lazily armed chooser interception.
+      const cdp = await p.page.context().newCDPSession(p.page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN });
+      try {
+        for (const key of ['Enter', ' ']) {
+          await p.page.evaluate(() => { document.activeElement?.blur(); });
+          let reached = false;
+          for (let i = 0; i < 200 && !reached; i++) {
+            await p.page.keyboard.press('Tab');
+            reached = await open.evaluate((b) => document.activeElement === b);
+          }
+          assert.ok(reached, 'Tab never reaches the Open video… button');
+          await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.page.keyboard.press(key)])
+            .catch(() => assert.fail(`${key === ' ' ? 'Space' : key} on the focused button opened no file chooser`));
         }
-        assert.ok(reached, 'Tab never reaches the Open video… button');
-        await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.page.keyboard.press(key)])
-          .catch(() => assert.fail(`${key === ' ' ? 'Space' : key} on the focused button opened no file chooser`));
+      } finally {
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await cdp.detach();
       }
     }],
     ['opens through the Open video… button: no picture while its reads wait, then frame 0', async () => {
       await p.page.evaluate(() => window.__vpeReads.hold());
-      const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
-      await chooser.setFiles(file);
+      await chooseFile(p, file);
       const t0 = Date.now();
       await p.page.waitForFunction(() => window.__vpeReads.waiting > 0, null, { timeout: 10000 })
         .catch(() => assert.fail('no read of the file began within 10 s: the page never opened it'));
@@ -312,10 +320,15 @@ function checksOf(p, clip, file, requests) {
   ];
 }
 
+/** The browser's chooser, opened by a pointer click on the Open video… button. */
+async function openChooser(p) {
+  const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
+  return chooser;
+}
+
 /** Opens `file` through the Open video… button and the browser's chooser. */
 async function chooseFile(p, file) {
-  const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
-  await chooser.setFiles(file);
+  await (await openChooser(p)).setFiles(file);
 }
 
 /** After a reload in the same browser (same localStorage), an unrelated file starts at frame 0, not at the last file's place. */
@@ -366,6 +379,9 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
   });
   await context.addInitScript(readGate);
   const page = await context.newPage();
+  // Trap: each waitForEvent('filechooser') alone arms Playwright's chooser interception without awaiting it, and a
+  // keypress can win that race (the chooser then opens unintercepted and no event comes). Armed here, it stays on.
+  page.on('filechooser', () => {});
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !LIBAV_LOG.test(m.text())) errors.push(`console: ${m.text()}`); });
   page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
@@ -413,7 +429,7 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
-module.exports = { CLIPS, ORIGIN, chooseFile, makeClip, playwright, runCase };
+module.exports = { CLIPS, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });

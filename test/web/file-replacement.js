@@ -15,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildWeb } = require('../../tools/build-web');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { CLIPS, ORIGIN, chooseFile, makeClip, playwright, runCase } = require('./local-session');
+const { CLIPS, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase } = require('./local-session');
 
 const STEP_TO = 10;
 
@@ -125,8 +125,7 @@ function captureChecks(a, b) {
 
 /** The chooser opened and closed with no file. */
 async function cancelChooser(p) {
-  const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
-  await chooser.setFiles([]);
+  await (await openChooser(p)).setFiles([]);
 }
 
 function cancelChecks(a) {
