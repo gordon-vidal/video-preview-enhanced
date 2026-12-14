@@ -2,7 +2,7 @@ import { computed } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { SessionCommand } from '../src/lib/session';
-import { onStageWheel } from '../src/lib/stageWheel';
+import { StageWheel } from '../src/lib/stageWheel';
 import {
   bindTransport,
   currentStepSize,
@@ -177,13 +177,13 @@ class ReceiverSession {
 function wheelAt(frame: number, playing: boolean, size: StepSizeValue | null, shift = false, deltaY = 40) {
   const real = realAt(frame, playing);
   const event = new WheelEvent('wheel', { deltaY, shiftKey: shift, cancelable: true });
-  onStageWheel(event, {
+  new StageWheel().handle(event, 'editor', {
     kind: 'single',
     dragging: false,
     transport: real.session.transport.value,
     jump: { wheel: 'frame', wheelShift: size === 'frames5' || size === null ? 'frame' : size },
     barStep: (dir) => (size === null ? null : stepCommand(size, dir)),
-    zoomAt: () => {},
+    geometry: { zoomAt: () => {}, overPicture: () => true },
     execute: (command) => real.session.execute(command),
   });
   return real;

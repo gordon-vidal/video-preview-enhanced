@@ -8,7 +8,7 @@
   interface Props {
     session: ISessionController;
     surfaces: ClipSurfacePort;
-    platform?: Pick<IPagePlatform, 'reportTileSize'>;
+    platform?: Pick<IPagePlatform, 'reportTileSize'> & Partial<Pick<IPagePlatform, 'wheelPolicy'>>;
     actions?: HostActions;
     onAddVideo?: () => void;
     jump?: Pick<ShortcutJumps, 'wheel' | 'wheelShift'>;

@@ -1,5 +1,5 @@
 import type { ClipId, DockSide, LayoutView, PictureMode, SessionCommand, TileSizeReport, TileView } from './session';
-import { pictureSize } from './stageLayout';
+import { pictureSize, shownPicture, type ScreenBox } from './stageLayout';
 import type { StageKind } from './stageKind';
 
 const ZOOM_MAX = 64;
@@ -68,6 +68,19 @@ export class StageGeometry {
         return tile.clipId;
     }
     return null;
+  }
+
+  overPicture(event: MouseEvent): boolean {
+    const { clientX, clientY } = event;
+    const clipId = this.tileAt(clientX, clientY, event.target);
+    if (!clipId) return false;
+    const canvas = this.#host.canvasOf(clipId);
+    const tile = this.tileEl(clipId);
+    if (!canvas?.isConnected || !tile) return false;
+    const inside = (b: ScreenBox): boolean =>
+      clientX >= b.left && clientX <= b.left + b.width && clientY >= b.top && clientY <= b.top + b.height;
+    const picture = shownPicture(canvas.getBoundingClientRect(), this.#host.pictureMode, canvas.width, canvas.height);
+    return inside(picture) && inside(tile.getBoundingClientRect());
   }
 
   /** Tells the session the tile's size, so lockstep zoom and pan use the picture under the pointer. */
