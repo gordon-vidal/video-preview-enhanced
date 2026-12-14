@@ -1,4 +1,4 @@
-import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
+import { signal, type ReadonlySignal } from '@preact/signals-core';
 import type { PlaybackClockSnapshot } from './clock';
 import type { StepSizeControls, StepSizeValue } from './host';
 import type { Direction, ISessionController, SessionCommand } from './session';
@@ -37,6 +37,11 @@ export function stepChoice(value: StepSizeValue): StepChoice {
   return { value, text: `${value}s`, name: value === 1 ? '1 second' : `${value} seconds` };
 }
 
+/** The step size now, read from the owner's signals at the moment of the action. */
+export function currentStepSize(stepSize: StepSizeControls): StepSizeValue {
+  return resolveStepSize(stepSize.state.peek(), stepSize.mode.peek(), stepSize.ctrlJump.peek());
+}
+
 /** A step size the bar keeps for itself when the page lends none: one frame until the badge changes it. */
 export function ownStepSize(): StepSizeControls {
   const state = signal<StepSizeValue | null>(null);
@@ -50,12 +55,6 @@ export function ownStepSize(): StepSizeControls {
   };
 }
 
-export interface TransportControlsState {
-  /** The page's playback clock says so: the binding keeps no clock of its own. */
-  readonly playing: boolean;
-  readonly step: StepChoice;
-}
-
 export interface TransportBindingDeps {
   readonly session: Pick<ISessionController, 'execute'>;
   readonly clock: ReadonlySignal<PlaybackClockSnapshot>;
@@ -65,9 +64,8 @@ export interface TransportBindingDeps {
   readonly onFeedback?: ((label: string, shortcut?: string) => void) | undefined;
 }
 
-/** Play, pause, step and the folder neighbours: what any transport control reads and runs. */
+/** Play, pause, step and the folder neighbours. Views render from the owner signals in the deps through fromSignal. */
 export interface TransportBinding {
-  readonly state: ReadonlySignal<TransportControlsState>;
   togglePlay(): void;
   step(direction: Direction): void;
   cycleStepSize(): void;
@@ -76,27 +74,21 @@ export interface TransportBinding {
 
 export function bindTransport(deps: TransportBindingDeps): TransportBinding {
   const { session, clock, stepSize, onNeighbour, onFeedback } = deps;
-  const size = computed(() => resolveStepSize(stepSize.state.value, stepSize.mode.value, stepSize.ctrlJump.value));
-  const state = computed<TransportControlsState>(() => ({
-    playing: clock.value.playing,
-    step: stepChoice(size.value),
-  }));
   return {
-    state,
     togglePlay: () => {
       const label = clock.peek().playing ? 'Paused' : 'Playing';
       session.execute({ type: 'togglePlay' });
       onFeedback?.(label, SHORTCUT_LABELS.playPause);
     },
     step: (direction) => {
-      const current = size.peek();
+      const current = currentStepSize(stepSize);
       session.execute(stepCommand(current, direction));
       const name = stepChoice(current).name;
       if (direction === 1) onFeedback?.(`Forward ${name}`, SHORTCUT_LABELS.stepForward);
       else onFeedback?.(`Back ${name}`, SHORTCUT_LABELS.stepBack);
     },
     cycleStepSize: () => {
-      const next = STEP_CHOICES[(STEP_CHOICES.indexOf(size.peek()) + 1) % STEP_CHOICES.length]!;
+      const next = STEP_CHOICES[(STEP_CHOICES.indexOf(currentStepSize(stepSize)) + 1) % STEP_CHOICES.length]!;
       stepSize.set(next);
       onFeedback?.(`Step ${stepChoice(next).name}`);
     },

@@ -23,7 +23,7 @@
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import type { StepSizeControls, TimeDisplayControls } from '../lib/host';
-  import { bindTransport, ownStepSize } from '../lib/transport';
+  import { bindTransport, ownStepSize, resolveStepSize, stepChoice } from '../lib/transport';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
@@ -107,8 +107,11 @@
   const lentTimeMode = $derived(timeDisplay ? fromSignal(timeDisplay.state) : null);
   const timeMode = $derived(lentTimeMode ? lentTimeMode.current : ownTimeMode);
   const ownStep = ownStepSize();
-  const controls = $derived(bindTransport({ session, clock, stepSize: stepSize ?? ownStep, onNeighbour, onFeedback }));
-  const controlState = $derived(fromSignal(controls.state));
+  const steps = $derived(stepSize ?? ownStep);
+  const controls = $derived(bindTransport({ session, clock, stepSize: steps, onNeighbour, onFeedback }));
+  const stepState = $derived(fromSignal(steps.state));
+  const stepMode = $derived(fromSignal(steps.mode));
+  const stepCtrl = $derived(fromSignal(steps.ctrlJump));
 
   function measureRow(el: HTMLElement): void {
     rowWidth = el.clientWidth;
@@ -178,7 +181,8 @@
   const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
   const rateSliderVal = $derived(Math.round(t.rate * 20));
   const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
-  const step = $derived(controlState.current.step);
+  const playing = $derived(snap.playing);
+  const step = $derived(stepChoice(resolveStepSize(stepState.current, stepMode.current, stepCtrl.current)));
   const stepIsFrame = $derived(step.value === 'frame');
   const picture = $derived(layout.current.picture);
   const pictureChip = $derived(
@@ -306,8 +310,8 @@
       </IconButton>
       {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
     </span>
-    <IconButton data-testid="play" label={controlState.current.playing ? 'Pause' : 'Play'} onclick={() => controls.togglePlay()}>
-      {#if controlState.current.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
+    <IconButton data-testid="play" label={playing ? 'Pause' : 'Play'} onclick={() => controls.togglePlay()}>
+      {#if playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
     <span class="group/next relative inline-flex shrink-0">
       <IconButton data-testid="next" label={!stepIsFrame ? `Forward ${step.name}` : 'Next frame'}
