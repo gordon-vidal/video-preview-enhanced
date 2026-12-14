@@ -9,7 +9,7 @@ const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 const baseControls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
 const haveOf = (pos, controls, shown = 0) => ({
   facts: {
-    gen: 1, ready: true, reportsPictures: true, presented: true, shown, shownCount: 1, frame: shown, frames: 120,
+    gen: 1, ready: true, presented: true, shown, shownCount: 1, frame: shown, frames: 120,
     playing: false, phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false,
     waitingPicture: false, previewReady: false, loop: false,
   },
@@ -94,7 +94,7 @@ function controllablePort(opts = {}) {
     },
     portFacts() {
       return {
-        gen: 1, ready: presented, reportsPictures: true, presented, shown, shownCount: presented ? 1 : 0,
+        gen: 1, ready: presented, presented, shown, shownCount: presented ? 1 : 0,
         frame: shown ?? 0, frames: 300, playing: false, phase: presented ? 'paused' : 'loading',
         pendingSeek: false, stale: false, owesFrame: !presented, busy: !presented, waitingPicture: false, previewReady: false, loop: false,
       };

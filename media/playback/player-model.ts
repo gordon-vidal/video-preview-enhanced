@@ -84,12 +84,6 @@ export const atEnd = (p: Decoder) => {
   const f = factsOf(p);
   return f.frames > 1 && f.frame >= f.frames - 1;
 };
-export const hasWantPort = (p: Decoder | null | undefined): boolean =>
-  !!p && typeof p.setWant === 'function' && typeof p.portHave === 'function';
-export const readyWithoutPictureCounter = (p: Decoder): boolean => {
-  const f = factsOf(p);
-  return f.ready && !f.reportsPictures;
-};
 export const tabClockId = (t: TabIntent): string => clockIdOf(t.tiles, t.clockId) ?? '';
 
 /** The core's tiles by id, with the reads every part of the core asks of them. */

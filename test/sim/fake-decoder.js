@@ -166,7 +166,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       const frame = p.currentFrame();
       const pendingSeek = p.seekTarget !== null;
       return {
-        gen: p.gen, ready: p.vmode !== undefined && !p.disposed, reportsPictures: true, presented, shown: presented ? frame : null,
+        gen: p.gen, ready: p.vmode !== undefined && !p.disposed, presented, shown: presented ? frame : null,
         shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),

@@ -1,4 +1,5 @@
 import type { Player, TabIntent } from '../playback/index';
+import { factsOf } from '../playback/decoder-port';
 import { offsetFrames } from '../playback/timeline';
 import type { PageSession } from '../session/PageSession';
 import { fpsOr } from '../playback/frameRate';
@@ -56,7 +57,7 @@ export class TabReadings {
     }
     if (Number.isFinite(t)) return t;
     const c = this.deps.engine.getClip(id);
-    const f = frame !== undefined ? frame : p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : 0;
+    const f = frame !== undefined ? frame : p ? factsOf(p).frame : 0;
     return c && c.fps > 0 ? (Number(f) || 0) / c.fps : 0;
   }
 
@@ -141,7 +142,8 @@ export class TabReadings {
     const pos = (v: unknown) => (Number(v) > 0 ? Number(v) : 0);
     const fps = pos(spec.fps) || pos(p && p.fps);
     const duration = pos(spec.duration);
-    const frames = pos(spec.frames) || pos(p && p.n) || (duration && fps ? Math.round(duration * fps) : 0);
+    const frames =
+      pos(spec.frames) || pos(p && factsOf(p).frames) || (duration && fps ? Math.round(duration * fps) : 0);
     return { fps, frames, duration };
   }
 

@@ -4,6 +4,7 @@ const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom');
+const { asPort } = require('../lib/stub-port');
 
 const widgets = () => ({
   VpeAbLoop: require('../../media/abloop'),
@@ -55,7 +56,7 @@ function settle(fn, after) {
 }
 /** A stub decoder: records what reaches it. `ready`: its file is open already (the overlay need not wait). */
 function stubPlayer(clip, host, hooks) {
-  const p = {
+  const p = asPort({
     clip, hooks, calls: [], disposed: false, playing: false, frame: 0, ready: true,
     // What the page routes to the decoder's host object (media/platform VsCodeEngineHost.receive).
     engineHost: {
@@ -72,7 +73,7 @@ function stubPlayer(clip, host, hooks) {
     isPlaying: () => p.playing,
     currentFrame: () => p.frame,
     dispose: () => { p.disposed = true; },
-  };
+  });
   return p;
 }
 

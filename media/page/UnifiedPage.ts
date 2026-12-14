@@ -713,13 +713,8 @@ export class UnifiedPage implements UnifiedApp {
     const cid = this.read.clockIdOf(t);
     const p = cid ? this.players.get(cid) : undefined;
     if (!p || !this.api.presented(p)) return;
-    let shown = NaN;
-    try {
-      shown = p && typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN;
-    } catch {
-      shown = NaN;
-    }
-    if (shown !== landing.frame) this.playback.reconcile(t, { force: true, frame: landing.frame });
+    if (this.api.decoderPort.factsOf(p).frame !== landing.frame)
+      this.playback.reconcile(t, { force: true, frame: landing.frame });
   }
 
   private onPlayerTracks(id: string, pl: PageDecoder): void {

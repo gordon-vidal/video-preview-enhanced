@@ -67,11 +67,6 @@
       "count": 1
     }
   },
-  "media/playback/decoder-port.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "media/playback/engine-port-adapter.ts": {
     "complexity": {
       "count": 1
@@ -118,7 +113,7 @@
   },
   "media/playback/player.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-statements": {
       "count": 1

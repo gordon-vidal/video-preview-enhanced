@@ -1244,7 +1244,7 @@ function createEngine(env) {
       const presented = this.firstShown === true || (this.shownCount || 0) > 0;
       const frame = Number(this.currentFrame());
       return {
-        gen: this.gen, ready: this.vmode !== undefined, reportsPictures: true, presented,
+        gen: this.gen, ready: this.vmode !== undefined, presented,
         shown: presented && Number.isFinite(frame) ? frame : null, shownCount: this.shownCount || 0, frame,
         frames: this.n || 0, playing: !!this.playing, phase: this.playbackPhase(), pendingSeek,
         stale: !!this.shownStale && this.vmode !== 'none', loop: this.loop,

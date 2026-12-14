@@ -17,6 +17,7 @@ import type {
   PlayerHooks,
   WorkspaceState,
 } from './types';
+import { factsOf } from '../playback/decoder-port';
 import { bestEffort } from '../playback/best-effort';
 import { isRec } from '../wire/schema';
 
@@ -50,13 +51,9 @@ export class DecoderRoster {
     private readonly deps: DecoderRosterDeps,
   ) {}
 
-  /** A decoder that counts its pictures is ready only once one is shown; `ready` is for stubs. */
+  /** Ready once its first picture is shown. */
   isReady(p: PageDecoder | undefined): boolean {
-    return (
-      !!p &&
-      (this.deps.api.presented(p) ||
-        (p.ready === true && !('firstShown' in p) && !('shownCount' in p) && typeof p.shown !== 'number'))
-    );
+    return !!p && this.deps.api.presented(p);
   }
 
   /** Not before 'open': the host serves blocks only from then on. */
@@ -216,10 +213,11 @@ export class DecoderRoster {
     if (!catalog.live()) catalog.rebuild();
     else if (p && spec) {
       const meta = p.meta || {};
+      const frames = factsOf(p).frames;
       const video = (p.info && p.info.video) || {};
       const learnt: Record<string, unknown> = {
         fps: Number(p.fps) > 0 ? Number(p.fps) : meta['fps'],
-        frames: Number(p.n) > 0 ? Number(p.n) : meta['frames'],
+        frames: frames > 0 ? frames : meta['frames'],
         duration: meta['duration'],
         width: video.sourceWidth || video.width,
         height: video.sourceHeight || video.height,
@@ -229,7 +227,7 @@ export class DecoderRoster {
       for (const [k, v] of Object.entries(learnt)) if (!(Number(next[k]) > 0) && Number(v) > 0) next[k] = Number(v);
       // Decoder-measured rate and length win over the probe: a container header can lie (AVI: 600 fps for 30).
       if (Number(p.fps) > 0) next.fps = Number(p.fps);
-      if (Number(p.n) > 0) next.frames = Number(p.n);
+      if (frames > 0) next.frames = frames;
       catalog.update(id, next);
     }
     const ui = scope.view;

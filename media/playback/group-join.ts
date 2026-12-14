@@ -1,15 +1,6 @@
 import { factsOf, type Decoder, type Want } from './decoder-port';
 import type { OpRequest } from './operation-queue';
-import {
-  hasWantPort,
-  playingOf,
-  presented,
-  readyWithoutPictureCounter,
-  type Options,
-  type Reconcile,
-  type TabIntent,
-  type TileSet,
-} from './player-model';
+import { playingOf, presented, type Options, type Reconcile, type TabIntent, type TileSet } from './player-model';
 import * as syncApi from './sync';
 import type { TabTime } from './tab-time';
 import { JoinTimings, type TilePlayback } from './tile-playback';
@@ -57,9 +48,7 @@ export class GroupJoin {
 
   canJoinGroup(t: TabIntent, tile: TilePlayback): boolean {
     const p = tile.port;
-    if (!p || !hasWantPort(p) || typeof p.syncState !== 'function' || typeof p.setFollowerMode !== 'function')
-      return false;
-    if (!t.playing || !t.tiles.includes(tile.id)) return false;
+    if (!p || !t.playing || !t.tiles.includes(tile.id)) return false;
     const leader = syncApi.leaderOf(t.tiles, t.clockId, tile.id);
     const lt = leader === null ? undefined : this.tiles.get(leader);
     return !!lt?.port && !lt.waiting && !lt.failed && !lt.end;
@@ -126,7 +115,7 @@ export class GroupJoin {
           this.preroll(t, tile, now, 0);
           return;
         }
-      } else if (presented(p) || readyWithoutPictureCounter(p)) {
+      } else if (presented(p)) {
         this.host.restoreTile(tile.id);
         return;
       }
@@ -134,7 +123,7 @@ export class GroupJoin {
         if (lc.retries < 1) {
           this.options.log(`decoder ${tile.id}: opening timed out, retrying once`);
           tile.lifecycle = { ...lc, since: now, retries: lc.retries + 1 };
-          if (factsOf(p).ready) p.seekFrame?.(0);
+          if (factsOf(p).ready) p.seekFrame(0);
         } else {
           this.options.log(`decoder ${tile.id}: opening timed out after retry, marking failed`);
           this.host.failTile(tile.id, p, new Error(`Decoder ${tile.id} timed out while opening`));
@@ -163,7 +152,7 @@ export class GroupJoin {
         this.host.restoreTile(tile.id);
         return;
       }
-      if (p.portHave!().applied.controls === lc.gen) {
+      if (p.portHave().applied.controls === lc.gen) {
         tile.lifecycle = { kind: 'running' };
         return;
       }
@@ -197,7 +186,7 @@ export class GroupJoin {
     let step: syncApi.JoinStep;
 
     if (lc.kind === 'prerolling') {
-      if (p.portHave!().applied.pos !== lc.gen) {
+      if (p.portHave().applied.pos !== lc.gen) {
         if (now - lc.sentAt >= this.limits.ackMs) {
           if (lc.ackRetries < 1) {
             this.options.log(`decoder ${tile.id}: preroll ack timed out, retrying once`);
@@ -264,8 +253,7 @@ export class GroupJoin {
   }
 
   private timingOf(id: string, p: Decoder): syncApi.JoinTiming {
-    const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
-    return this.timings.of(id, info?.kind);
+    return this.timings.of(id, p.portInfo()?.kind);
   }
 
   /** Paused outside the group: until its range comes ('waiting-range') or the group pauses ('behind'). */
@@ -281,7 +269,7 @@ export class GroupJoin {
     } catch (err) {
       this.options.log(`decoder ${tile.id} ${lifecycle.kind}: ${String(err)}`);
     }
-    if (playingOf(p) === true) p.pause?.();
+    if (playingOf(p) === true) p.pause();
   }
 
   private joinGroup(t: TabIntent, tile: TilePlayback, now: number, retries = 0): void {

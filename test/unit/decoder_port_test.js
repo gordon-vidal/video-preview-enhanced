@@ -1,10 +1,11 @@
 'use strict';
 // node test/run.js unit --grep decoder_port: the DecoderPort contract (test/lib/decoder_port_contract.js) on the
 // simulator's FakeDecoderPort and on the frame player (media/frame-player.js) with a stub canvas and host, both on
-// a virtual clock; the facts normalizer for decoders without portFacts().
+// a virtual clock; the playback core over each of them through failure, fallback and teardown (test/lib/core_route_checks.js).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { runDecoderPortContract } = require('../lib/decoder_port_contract');
+const { runCoreRouteChecks } = require('../lib/core_route_checks');
 const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoder } = require('../sim/fake-decoder');
 const { createFramePlayer } = require('../../media/frame-player');
@@ -65,6 +66,18 @@ function framePlayer(clock) {
   return port;
 }
 
+/** The fake's ports on one virtual clock, for the core checks. */
+function fakeRoute() {
+  const clock = createVirtualClock(0);
+  const hooks = { wake() {}, onReady() {}, onMeta() {}, onEnded() {} };
+  let seed = 7;
+  return {
+    clock, frames: 90, fps: 30,
+    makePort: () => createFakeDecoder({ clip: { id: 'A', fps: 30, frames: 90 } }, mulberry32(seed++), clock, hooks),
+    async step() { clock.advance(STEP_MS); await new Promise((r) => setImmediate(r)); },
+  };
+}
+
 async function framePlayerContract() {
   const RealBlob = globalThis.Blob;
   // The stub bitmap knows its frame: onFrame's Blob of the "JPEG" carries the index through.
@@ -76,29 +89,23 @@ async function framePlayerContract() {
       initialize(port);
       return driver(clock, port);
     });
+    const clock = createVirtualClock(0);
+    await runCoreRouteChecks('FramePlayer', {
+      clock, frames: 60, fps: 30,
+      makePort: () => framePlayer(clock),
+      async step() { clock.advance(STEP_MS); await new Promise((r) => setImmediate(r)); },
+    });
   } finally { globalThis.Blob = RealBlob; }
 }
 
-function testLegacyFacts() {
+function testFactsOf() {
   const { factsOf } = decoderPort;
-  // A page stub with the engine's old fields: a seek on its way, no settled().
-  const stub = { firstShown: true, seekTarget: 12, shownStale: true, n: 30, currentFrame: () => 4, isPlaying: () => false };
-  const f = factsOf(stub);
-  assert.equal(f.presented, true);
-  assert.equal(f.pendingSeek, true);
-  assert.equal(f.owesFrame, true);
-  assert.equal(f.busy, true);
-  assert.equal(f.shown, 4);
-  assert.equal(f.frames, 30);
-  // A decoder that throws knows nothing yet; none at all neither.
-  const bad = { currentFrame() { throw new Error('gone'); } };
-  assert.equal(factsOf(bad).presented, false);
-  assert.equal(factsOf(null).frame, NaN);
-  // A stub that is ready and counts no pictures.
-  assert.deepEqual([factsOf({ ready: true }).ready, factsOf({ ready: true }).reportsPictures], [true, false]);
-  // A full port's own facts win.
-  const own = { portFacts: () => ({ ...f, frame: 9 }), currentFrame: () => 1 };
-  assert.equal(factsOf(own).frame, 9);
+  const own = { gen: 3, frame: 9 };
+  assert.equal(factsOf({ portFacts: () => own }), own, 'a port\'s own facts');
+  // A port that throws knows nothing yet; no port neither.
+  const unknown = factsOf({ portFacts() { throw new Error('gone'); } });
+  assert.deepEqual([unknown.presented, unknown.ready, unknown.shown], [false, false, null]);
+  assert.ok(Number.isNaN(factsOf(null).frame));
 }
 
 function testPortEvents() {
@@ -270,7 +277,7 @@ async function testFramePlayerClosedBySeekedListener() {
 }
 
 (async () => {
-  testLegacyFacts();
+  testFactsOf();
   await testFramePlayerClosedBySeekedListener();
   await testFramePlayerSameFrameSeekPlaying();
   await testFramePlayerPreHideReply();
@@ -280,6 +287,7 @@ async function testFramePlayerClosedBySeekedListener() {
   await testFramePlayerHiddenReplies();
   await testFramePlayerHiddenAudio();
   await fakeContract();
+  await runCoreRouteChecks('FakeDecoderPort', fakeRoute());
   await framePlayerContract();
   finish('decoder_port_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

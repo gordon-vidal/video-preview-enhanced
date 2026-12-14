@@ -9,7 +9,7 @@
 const assert = require('assert');
 
 const FACT_TYPES = {
-  gen: 'number', ready: 'boolean', reportsPictures: 'boolean', presented: 'boolean', shown: 'number|null',
+  gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
   shownCount: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
   pendingSeek: 'boolean', stale: 'boolean', owesFrame: 'boolean', busy: 'boolean', waitingPicture: 'boolean',
   previewReady: 'boolean', loop: 'boolean|null',
@@ -96,7 +96,6 @@ async function runDecoderPortContract(label, makePort) {
     assert.ok(info.fps > 0 && info.frames > 1 && info.width > 0 && info.height > 0, at(`portInfo() numbers: ${JSON.stringify(info)}`));
     assert.ok(info.duration === null || info.duration > 0, at('portInfo().duration'));
     shape(facts(), FACT_TYPES, at('portFacts()'));
-    assert.strictEqual(facts().reportsPictures, true, at('counts its pictures'));
     assert.ok(facts().shownCount > 0, at('counts the first picture'));
     // ---- full DecoderPort surface (ADR 0007 Rule 3): no optional timing or sync methods ----
     for (const m of ['syncState', 'setFollowerMode', 'holdAt', 'now', 'rel', 'frameSeekTime']) {
@@ -189,14 +188,20 @@ async function runDecoderPortContract(label, makePort) {
     assert.deepStrictEqual(stamps, [], at('events carry the current generation'));
     assert.deepStrictEqual(events.error, [], at('no decode errors'));
 
-    // ---- close: idempotent, nothing after it ----
+    // ---- close mid-flight: with playback and a fresh seek on their way; idempotent, nothing after it ----
+    port.play();
+    port.seekFrame(Math.floor(frames / 3));
     port.close();
     port.close();
-    const after = Object.values(events).reduce((n, list) => n + list.length, 0);
+    const count = () => Object.values(events).reduce((n, list) => n + list.length, 0) + acks.length;
+    const after = count();
     port.tick(1e9);
     facts();
+    port.portHave();
+    const refused = { gen: 999, pos: { frame: 0, gen: 999 }, playing: true, rate: 1, loop: false, follow: null, hidden: false };
+    assert.throws(() => port.setWant(refused), /closed/, at('a want after close is refused'));
     await h.wait(100);
-    assert.strictEqual(Object.values(events).reduce((n, list) => n + list.length, 0), after, at('no events after close'));
+    assert.strictEqual(count(), after, at('no events after close'));
   } finally {
     if (h.close) h.close();
   }

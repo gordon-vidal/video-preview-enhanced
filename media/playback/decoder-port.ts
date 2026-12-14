@@ -45,8 +45,6 @@ export interface DecoderInfo {
 export interface DecoderFacts {
   gen: Gen;
   ready: boolean;
-  /** false: a decoder with no picture counter (the core takes `ready` as its first picture) */
-  reportsPictures: boolean;
   presented: boolean;
   /** null before the first picture */
   shown: number | null;
@@ -156,36 +154,11 @@ export interface DecoderPort {
   rel(pts: number): number;
 }
 
-export interface LegacyDecoder {
-  firstShown?: boolean;
-  ready?: boolean;
-  shown?: number;
-  shownCount?: number;
-  shownStale?: boolean;
-  seekTarget?: number | null;
-  n?: number;
-  eof?: boolean;
-  waitPic?: boolean;
-  catchUp?: boolean;
-  skipping?: boolean;
-  bitmaps?: unknown;
-  playing?: boolean;
-  vmode?: string;
-  loop?: boolean;
-  gen?: number;
-  currentFrame?(): number;
-  playbackPhase?(): DecoderPhase;
-  isPlaying?(): boolean;
-  settled?(): boolean;
-  setLoop?(loop: boolean): void;
-}
-
-export type Decoder = Partial<DecoderPort> & LegacyDecoder;
+export type Decoder = DecoderPort;
 
 const UNKNOWN: DecoderFacts = Object.freeze({
   gen: 0,
   ready: false,
-  reportsPictures: true,
   presented: false,
   shown: null,
   shownCount: 0,
@@ -202,57 +175,14 @@ const UNKNOWN: DecoderFacts = Object.freeze({
   loop: null,
 });
 
-function legacyFacts(p: LegacyDecoder): DecoderFacts {
-  const has = (k: keyof LegacyDecoder) => p[k] !== undefined;
-  const frame = typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN;
-  const playing =
-    typeof p.isPlaying === 'function' ? !!p.isPlaying() : typeof p.playing === 'boolean' ? p.playing : null;
-  const pendingSeek = p.seekTarget !== null && p.seekTarget !== undefined;
-  const presented = p.firstShown === true || (typeof p.shown === 'number' && p.shown >= 0) || Number(p.shownCount) > 0;
-  let busy: boolean;
-  if (typeof p.settled === 'function') busy = !p.settled();
-  else if (playing) busy = true;
-  // A frame player draws its target once the picture has arrived and decoded: until then each tick looks again.
-  else if (typeof p.shown === 'number' && p.bitmaps && Number.isFinite(frame) && p.shown !== frame) busy = true;
-  else busy = pendingSeek || !!p.shownStale;
-  const owesFrame = !('seekTarget' in p)
-    ? busy
-    : pendingSeek || !!p.shownStale || !!p.catchUp || !!p.skipping || (p.firstShown === false && !p.eof);
-  const shown = presented ? (p.bitmaps ? p.shown : frame) : null;
-  return {
-    gen: Number(p.gen) || 0,
-    ready: !!p.ready,
-    reportsPictures: has('firstShown') || has('shown'),
-    presented,
-    shown: typeof shown === 'number' && Number.isFinite(shown) ? shown : null,
-    shownCount: Number(p.shownCount) || 0,
-    frame,
-    frames: Number(p.n) || 0,
-    playing,
-    phase: typeof p.playbackPhase === 'function' ? p.playbackPhase() : null,
-    pendingSeek,
-    stale: p.shownStale === true && p.vmode !== 'none',
-    owesFrame,
-    busy,
-    waitingPicture: !!p.waitPic,
-    previewReady: false,
-    loop: typeof p.loop === 'boolean' ? p.loop : null,
-  };
-}
-
 /** A decoder that throws reads as one that knows nothing yet. */
 export function factsOf(p: Decoder | null | undefined): DecoderFacts {
   if (!p) return UNKNOWN;
   try {
-    return typeof p.portFacts === 'function' ? p.portFacts() : legacyFacts(p);
+    return p.portFacts();
   } catch {
     return UNKNOWN;
   }
-}
-
-export function applyLoop(p: Decoder, loop: boolean) {
-  if (typeof p.setLoop === 'function') p.setLoop(loop);
-  else p.loop = loop;
 }
 
 type ListenerError = (error: unknown, event: keyof DecoderEvents) => void;
