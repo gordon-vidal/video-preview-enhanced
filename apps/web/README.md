@@ -35,7 +35,7 @@ the browser. Videos never leave the browser.
   context: `localhost` or HTTPS.
 - **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
   [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
-  by the same step the bar's buttons and the keys send, once per notch or once a trackpad's scroll adds up to one.
+  by the same amount as the bar's buttons, once per notch or once a trackpad's scroll adds up to one.
   The browser keeps Ctrl, Cmd, Shift and Alt wheels (page zoom, sideways scroll), the bars beside the picture, empty
   space, panels and the wheel while playing. The extension keeps its own bindings ([docs/keys.md](../../docs/keys.md)).
   `test/web/local-session.js` steps by the wheel over the picture and checks that the bars do not.
