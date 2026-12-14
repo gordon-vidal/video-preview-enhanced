@@ -10,6 +10,7 @@
       "tools/ci-gate.js",
       ".github/workflows/**",
       "config/github-main-ruleset.json",
+      "tools/check-ruleset.js",
       "tools/hooks/**",
       ".claude/settings.json",
       "test/host/loc_ratchet_test.js",
