@@ -21,13 +21,6 @@ function buildSite(buildDir, site, env) {
   if (r.status !== 0 || !isFile(path.join(site, 'index.html'))) fail(`${BUILD_WEB} failed in ${buildDir}`);
 }
 
-function waitForSignal() {
-  return new Promise((resolve) => {
-    const stop = () => { process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); resolve(); };
-    process.on('SIGINT', stop); process.on('SIGTERM', stop);
-  });
-}
-
 /**
  * `io` is for tests: `stop` replaces waiting for Ctrl+C, `onReady` gets the URL once it answers, `build` replaces
  * the npm build and `buildSite` the web build.
@@ -78,16 +71,20 @@ async function webReview(o, io = {}) {
     if (fs.existsSync(work)) note(`could not fully remove ${work}`); else say(`Cleaned up ${work}`);
   };
   // A signal during the build cannot wait for the synchronous build to return: clean up and leave at once.
-  const onBuildSignal = () => { cleanup(); process.exit(130); };
-  process.on('SIGINT', onBuildSignal); process.on('SIGTERM', onBuildSignal);
+  let stopServing;
+  const onSignal = () => {
+    if (stopServing) return stopServing();
+    cleanup();
+    process.exit(130);
+  };
+  process.on('SIGINT', onSignal); process.on('SIGTERM', onSignal);
   let server = null;
   try {
     const env = cleanEnv();
     (io.build || runPackagePlan)(pkg, env, state);
     cmd(buildCmd);
     (io.buildSite || buildSite)(pkg.buildDir, site, env);
-    process.removeListener('SIGINT', onBuildSignal); process.removeListener('SIGTERM', onBuildSignal);
-    const stop = io.stop || waitForSignal();
+    const stop = new Promise((resolve) => { stopServing = resolve; });
     server = createSiteServer(site, { loopbackOnly: true, headers: { 'Cache-Control': 'no-store' } });
     const port = await bindSafePort(server);
     const failed = new Promise((_, reject) => server.once('error', reject));
@@ -97,10 +94,10 @@ async function webReview(o, io = {}) {
     say(`  ${url}`);
     say('Open it in a browser. Ctrl+C stops the server and deletes the build.');
     if (io.onReady) io.onReady({ url, work, site, sha: target.sha, buildDir: pkg.buildDir });
-    await Promise.race([stop, failed]);
+    await Promise.race(io.stop ? [stop, failed, io.stop] : [stop, failed]);
     say('Stopping the web player ...');
   } finally {
-    process.removeListener('SIGINT', onBuildSignal); process.removeListener('SIGTERM', onBuildSignal);
+    process.removeListener('SIGINT', onSignal); process.removeListener('SIGTERM', onSignal);
     if (server) {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(() => resolve()));

@@ -106,6 +106,7 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
       assert.strictEqual((await request(port, { method: 'PUT', urlPath: '/main.js' })).status, 405);
       assert.strictEqual((await request(port, { host: `attacker.example:${port}` })).status, 403, 'another Host name');
       assert.strictEqual((await request(port, { host: `localhost:${port}` })).status, 200);
+      assert.strictEqual((await request(port, { urlPath: '/_HEADERS' })).status, 404, 'case-insensitive filesystems');
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
@@ -115,7 +116,9 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
     // The npm build is skipped (the worktree add is real): the web build is a stand-in that records the build tree's commit.
     const buildNoDeps = (pkg, env, state) => runPackagePlan({ ...pkg, needCompile: false }, env, state);
     const stampSite = (buildDir, out) => writeSite(out, `<!doctype html><p>${git(buildDir, 'rev-parse', 'HEAD')}</p>`);
-    let info = null;
+    let onReady;
+    const ready = new Promise((resolve) => { onReady = resolve; });
+    let info;
     const lines = [];
     const log = console.log;
     console.log = (...a) => lines.push(a.join(' '));
@@ -125,9 +128,9 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
       run = webReview(parseArgs(['HEAD', '--web']), {
         build: buildNoDeps,
         buildSite: stampSite,
-        onReady: (i) => { info = i; },
+        onReady,
       });
-      for (let t = Date.now(); !info && Date.now() - t < 60000;) await new Promise((r) => setTimeout(r, 25));
+      info = await Promise.race([ready, run]);
     } finally { console.log = log; }
     assert(info, `ready: ${lines.join('\n')}`);
     assert.strictEqual(info.sha, sha);
@@ -157,6 +160,13 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
       }), /web build broke/);
     } finally { console.log = log; }
     assert(made && !listed(made.src) && !fs.existsSync(path.dirname(made.src)), 'removed after a failed build');
+    const terms = process.listenerCount('SIGTERM');
+    await assert.rejects(webReview(parseArgs(['HEAD', '--web']), {
+      build: () => {},
+      buildSite: (_, out) => fs.mkdirSync(out),
+    }), /_headers/);
+    assert.strictEqual(process.listenerCount('SIGINT'), handlers, 'SIGINT released on startup error');
+    assert.strictEqual(process.listenerCount('SIGTERM'), terms, 'SIGTERM released on startup error');
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
