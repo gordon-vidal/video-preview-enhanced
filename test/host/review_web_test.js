@@ -45,8 +45,12 @@ function writeSite(dir, index = '<!doctype html><title>t</title>') {
 }
 
 const main = findMain(TOOL_ROOT);
-const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\n/)
-  .some((l) => l.startsWith('worktree ') && path.resolve(l.slice(9)).toLowerCase() === path.resolve(dir).toLowerCase());
+// A Windows temp path can use an 8.3 alias while Git lists the long path. Track the worktree's own registration.
+function registration(dir) {
+  const admin = git(dir, 'rev-parse', '--absolute-git-dir');
+  assert(path.isAbsolute(admin) && fs.existsSync(path.join(admin, 'gitdir')), 'linked worktree registration exists');
+  return admin;
+}
 
 (async () => {
   // ---- flags ----
@@ -135,7 +139,7 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
     assert(info, `ready: ${lines.join('\n')}`);
     assert.strictEqual(info.sha, sha);
     assert.notStrictEqual(path.resolve(info.buildDir), path.resolve(root), 'built in its own worktree');
-    assert(listed(info.buildDir), 'the build worktree exists while serving');
+    const active = registration(info.buildDir);
     assert(lines.includes(`  ${info.url}`) && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(info.url), `URL printed: ${lines.join('\n')}`);
     assert(lines.some((l) => l.includes(`commit ${sha}`)), 'revision printed');
     const port2 = Number(new URL(info.url).port);
@@ -145,7 +149,7 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
     process.emit('SIGINT');
     await run;
     assert(!fs.existsSync(info.work), 'work folder removed after Ctrl+C');
-    assert(!listed(info.buildDir), 'build worktree removed after Ctrl+C');
+    assert(!fs.existsSync(active), 'build worktree removed after Ctrl+C');
     assert.strictEqual(process.listenerCount('SIGINT'), handlers, 'no signal handler left');
     assert.strictEqual((await request(port2)).error, 'ECONNREFUSED', 'the server is closed');
 
@@ -154,12 +158,15 @@ const listed = (dir) => git(main, 'worktree', 'list', '--porcelain').split(/\r?\
     console.log = () => {};
     try {
       await assert.rejects(webReview(parseArgs(['HEAD', '--web']), {
-        build: (pkg, env, state) => { made = pkg; buildNoDeps(pkg, env, state); },
+        build: (pkg, env, state) => {
+          buildNoDeps(pkg, env, state);
+          made = { work: path.dirname(pkg.src), admin: registration(pkg.src) };
+        },
         buildSite: () => { throw new Error('web build broke'); },
         onReady: () => assert.fail('served after a failed build'),
       }), /web build broke/);
     } finally { console.log = log; }
-    assert(made && !listed(made.src) && !fs.existsSync(path.dirname(made.src)), 'removed after a failed build');
+    assert(made && !fs.existsSync(made.admin) && !fs.existsSync(made.work), 'removed after a failed build');
     const terms = process.listenerCount('SIGTERM');
     await assert.rejects(webReview(parseArgs(['HEAD', '--web']), {
       build: () => {},
