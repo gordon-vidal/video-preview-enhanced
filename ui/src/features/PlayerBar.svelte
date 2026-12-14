@@ -22,8 +22,8 @@
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
-  import type { StepSizeControls, StepSizeValue, TimeDisplayControls } from '../lib/host';
-  import { resolveStepSize } from '../lib/stepSize';
+  import type { StepSizeControls, TimeDisplayControls } from '../lib/host';
+  import { bindTransport, ownStepSize } from '../lib/transport';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
@@ -77,11 +77,6 @@
   const RATE_FINE = 0.05;
   const INLINE_VOL_SLIDER_PX = 80;
   const TIME_PAD_PX = 12;
-  const STEP_CHOICES: readonly StepSizeValue[] = ['frame', 'frames5', 1, 5, 10];
-  const stepOf = (v: StepSizeValue): { text: string; frames: number; seconds: number; name: string } =>
-    v === 'frame' ? { text: '1f', frames: 1, seconds: 0, name: '1 frame' }
-      : v === 'frames5' ? { text: '5f', frames: 5, seconds: 0, name: '5 frames' }
-        : { text: `${v}s`, frames: 0, seconds: v, name: v === 1 ? '1 second' : `${v} seconds` };
 
   const now = $derived(fromSignal(clock));
   const inspectView = $derived(inspection ? fromSignal(inspection.state) : null);
@@ -111,13 +106,9 @@
   let ownTimeMode = $state<0 | 1 | 2>(0);
   const lentTimeMode = $derived(timeDisplay ? fromSignal(timeDisplay.state) : null);
   const timeMode = $derived(lentTimeMode ? lentTimeMode.current : ownTimeMode);
-  let ownStep = $state<StepSizeValue>('frame');
-  const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
-  const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
-  const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
-  const stepValue = $derived<StepSizeValue>(
-    !stepSize ? ownStep : resolveStepSize(lentStep?.current ?? null, lentStepMode?.current ?? 'frame', lentCtrl?.current ?? 'frame'),
-  );
+  const ownStep = ownStepSize();
+  const controls = $derived(bindTransport({ session, clock, stepSize: stepSize ?? ownStep, onNeighbour, onFeedback }));
+  const controlState = $derived(fromSignal(controls.state));
 
   function measureRow(el: HTMLElement): void {
     rowWidth = el.clientWidth;
@@ -187,8 +178,8 @@
   const muteLabel = $derived(unlocks ? 'Enable sound' : t.muted ? 'Unmute' : 'Mute');
   const rateSliderVal = $derived(Math.round(t.rate * 20));
   const clockLetter = $derived(comparing ? (layout.current.tiles.find((tile) => tile.isClock)?.letter ?? null) : null);
-  const step = $derived(stepOf(stepValue));
-  const stepIsFrame = $derived(stepValue === 'frame');
+  const step = $derived(controlState.current.step);
+  const stepIsFrame = $derived(step.value === 'frame');
   const picture = $derived(layout.current.picture);
   const pictureChip = $derived(
     picture.zoomed ? `${Math.round(picture.zoom * 100)}%` : picture.mode === 'fit' ? null : PICTURE_NAMES[picture.mode],
@@ -240,35 +231,10 @@
     setRate(t.rate + (event.deltaY < 0 ? 1 : -1) * (event.shiftKey ? RATE_FINE : 0.25));
   }
 
-  function stepBy(dir: 1 | -1): void {
-    if (step.frames) session.execute({ type: 'step', frames: dir * step.frames });
-    else session.execute({ type: 'skip', seconds: dir * step.seconds });
-  }
-
-  function neighbour(direction: 1 | -1): void {
-    const word = direction === 1 ? 'Next' : 'Previous';
-    const key = direction === 1 ? 'Shift+N' : 'Shift+P';
-    if (!onNeighbour) { onFeedback?.(`No ${word.toLowerCase()} video in this folder`); return; }
-    onNeighbour(direction);
-    onFeedback?.(`${word} video in folder`, key);
-  }
-
-  function cycleStep(): void {
-    const next = STEP_CHOICES[(STEP_CHOICES.indexOf(stepValue) + 1) % STEP_CHOICES.length]!;
-    if (stepSize) stepSize.set(next); else ownStep = next;
-    onFeedback?.(`Step ${stepOf(next).name}`);
-  }
-
   function toggleMute(): void {
     const label = unlocks ? 'Sound on' : t.muted ? 'Unmuted' : 'Muted';
     session.execute({ type: 'toggleMute' });
     onFeedback?.(label, 'M');
-  }
-
-  function togglePlay(): void {
-    const label = snap.playing ? 'Paused' : 'Playing';
-    session.execute({ type: 'togglePlay' });
-    onFeedback?.(label, 'Space');
   }
 
   function toggleFullscreen(): void {
@@ -306,7 +272,7 @@
     data-step-badge
     aria-label="Step size: {step.name} (click to change)"
     title="Step size: {step.name} · click: 1f / 5f / 1s / 5s / 10s"
-    onclick={cycleStep}
+    onclick={() => controls.cycleStepSize()}
     class={[
       'vpe-focus-ring absolute -top-[7px] left-1/2 z-divider inline-flex h-[13px] -translate-x-1/2 cursor-pointer items-center',
       'rounded-full border border-sep bg-bg px-1 font-mono text-[9px] leading-none text-dim tabular-nums',
@@ -334,19 +300,19 @@
   <div data-bar-row {@attach observeRow} class="flex h-[30px] min-w-0 items-center gap-1">
     <span class="group/prev relative inline-flex shrink-0">
       <IconButton data-testid="prev" label={!stepIsFrame ? `Back ${step.name}` : 'Previous frame'}
-        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(-1); }}
-        onclick={() => { stepBy(-1); onFeedback?.(`Back ${step.name}`, ','); }}>
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); controls.neighbour(-1); }}
+        onclick={() => controls.step(-1)}>
         <StepBack size={ICON_SIZE} />
       </IconButton>
       {@render stepBadge('group-hover/prev:opacity-100 group-focus-within/prev:opacity-100')}
     </span>
-    <IconButton data-testid="play" label={snap.playing ? 'Pause' : 'Play'} onclick={togglePlay}>
-      {#if snap.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
+    <IconButton data-testid="play" label={controlState.current.playing ? 'Pause' : 'Play'} onclick={() => controls.togglePlay()}>
+      {#if controlState.current.playing}<Pause size={ICON_SIZE} />{:else}<Play size={ICON_SIZE} />{/if}
     </IconButton>
     <span class="group/next relative inline-flex shrink-0">
       <IconButton data-testid="next" label={!stepIsFrame ? `Forward ${step.name}` : 'Next frame'}
-        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); neighbour(1); }}
-        onclick={() => { stepBy(1); onFeedback?.(`Forward ${step.name}`, '.'); }}>
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); controls.neighbour(1); }}
+        onclick={() => controls.step(1)}>
         <StepForward size={ICON_SIZE} />
       </IconButton>
       {@render stepBadge('group-hover/next:opacity-100 group-focus-within/next:opacity-100')}
