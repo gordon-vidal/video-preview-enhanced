@@ -4,7 +4,8 @@
 // the real session and engine: the file goes in through the browser's file chooser, opened by the visible Open video…
 // button (by pointer, and by Tab then Enter or Space), and only the player's visible controls drive it. Each clip is numbered (frame N shows N in binary as eight black or white bands), so every check
 // reads the number off the picture on screen, not the clock: no picture shows while the file's reads are held back,
-// frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again; Play moves the picture
+// frame 0 once they go on; Next frame then Previous frame while paused show N, N+1 and N again, and so does the plain
+// wheel over the paused picture, while it does nothing over the bars beside it; Play moves the picture
 // on and Pause holds it; End and Home show the last and first frame and stepping past them stays there. An H.264 clip
 // plays on the GPU through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which).
 // After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
@@ -253,6 +254,31 @@ function checksOf(p, clip, file, requests) {
       await p.settledAt(n + 1, 'Next frame');
       await p.button('Previous frame').click();
       await p.settledAt(n, 'Previous frame');
+    }],
+    ['the plain wheel over the paused picture steps a frame each way; over the bars it does not', async () => {
+      const n = p.paused;
+      const spots = await p.page.evaluate(() => {
+        const stage = document.querySelector('#vpe-svelte [data-stage]').getBoundingClientRect();
+        const c = document.querySelector('#vpe-svelte [data-canvas-slot] canvas');
+        const r = c.getBoundingClientRect();
+        const s = Math.min(r.width / c.width, r.height / c.height);
+        const w = c.width * s, h = c.height * s;
+        const pic = { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, w, h };
+        const midY = stage.top + stage.height / 2, midX = stage.left + stage.width / 2;
+        const bar = pic.left - stage.left > 8 ? { x: stage.left + (pic.left - stage.left) / 2, y: midY }
+          : pic.top - stage.top > 8 ? { x: midX, y: pic.top + pic.h + (stage.bottom - pic.top - pic.h) / 2 } : null;
+        return { picture: { x: pic.left + w / 2, y: pic.top + h / 2 }, bar };
+      });
+      assert.ok(spots.bar, 'the 16:9 clip shows no bars in this window: nothing to check beside the picture');
+      await p.page.mouse.move(spots.picture.x, spots.picture.y);
+      await p.page.mouse.wheel(0, 100);
+      await p.settledAt(n + 1, 'wheel down');
+      await p.page.mouse.wheel(0, -100);
+      await p.settledAt(n, 'wheel up');
+      await p.page.mouse.move(spots.bar.x, spots.bar.y);
+      await p.page.mouse.wheel(0, 100);
+      await new Promise((r) => setTimeout(r, 500));
+      await p.settledAt(n, 'wheel over the bars');
     }],
     ['End shows the last frame; Next frame stays there', async () => {
       await p.page.keyboard.press('End');

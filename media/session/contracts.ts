@@ -66,6 +66,7 @@ export type RailLayout = 'list' | 'grid';
 export type PanelId = 'speed' | 'picture' | 'tracks' | 'settings' | 'compare' | 'sync' | 'inspect';
 export type OverlayId = 'shortcuts';
 export type NoticePriority = 'info' | 'warning' | 'error';
+export type WheelPolicy = 'editor' | 'browser';
 
 export interface TileOffset {
   readonly unit: OffsetUnit;
@@ -741,6 +742,7 @@ export interface IPagePlatform {
   readonly files: IPageFiles;
   /** null without capabilities.clipboard: copies are saved instead. */
   readonly clipboard: IImageClipboard | null;
+  readonly wheelPolicy: WheelPolicy;
   ready(): void;
   /** False when nothing changed: nothing is sent, which also stops the echo of applied sharedPrefs. */
   publishPrefs(prefs: SharedPlaybackPrefs): boolean;

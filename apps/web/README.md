@@ -33,6 +33,12 @@ the browser. Videos never leave the browser.
   decoders, cancels the chooser while paused and playing, and opens a file that cannot play between two that can; it
   also checks that no request names a file or carries a body and that no file name is stored. WebCodecs needs a secure
   context: `localhost` or HTTPS.
+- **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
+  [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
+  by the same step the bar's buttons and the keys send, once per notch or once a trackpad's scroll adds up to one.
+  The browser keeps Ctrl, Cmd, Shift and Alt wheels (page zoom, sideways scroll), the bars beside the picture, empty
+  space, panels and the wheel while playing. The extension keeps its own bindings ([docs/keys.md](../../docs/keys.md)).
+  `test/web/local-session.js` steps by the wheel over the picture and checks that the bars do not.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.

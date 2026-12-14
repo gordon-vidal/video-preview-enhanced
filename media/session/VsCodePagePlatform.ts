@@ -155,6 +155,7 @@ export class VsCodePagePlatform implements IPagePlatform {
   readonly folder: VsCodeFolderPort | null;
   readonly files: IPageFiles;
   readonly clipboard: IImageClipboard | null;
+  readonly wheelPolicy = 'editor';
   private readonly port: WirePort;
   private readonly timers: TimerPort;
   private readonly win: EventTargetLike | null;

@@ -21,6 +21,7 @@ export type {
   TileView,
   TranscodeMode,
   TransportView,
+  WheelPolicy,
 } from '../../../media/session/contracts';
 export type { FolderHoverCard, FolderRailRow, FolderRailState } from '../../../media/session/FolderRail';
 export type { ShownButton, ShownNotice } from '../../../media/session/NoticeCenter';

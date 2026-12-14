@@ -30,7 +30,7 @@
   interface Props {
     session: ISessionController;
     surfaces: ClipSurfacePort;
-    platform?: Pick<IPagePlatform, 'reportTileSize'>;
+    platform?: Pick<IPagePlatform, 'reportTileSize'> & Partial<Pick<IPagePlatform, 'wheelPolicy'>>;
     folder?: FolderRailSource;
     notices?: PageNoticeSource;
     subtitles?: SubtitleControls;

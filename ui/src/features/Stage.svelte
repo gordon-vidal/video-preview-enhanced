@@ -17,7 +17,7 @@
     DOCK, GRID, GRID_SLOTS, HERO_MAX, HERO_MIN, PICTURE, offsetSeconds, pictureStyle, type StageMenuAnchor,
   } from '../lib/stageLayout';
   import { CanvasSlots, observeTileSize } from '../lib/stageSurfaces.svelte';
-  import { onStageWheel } from '../lib/stageWheel';
+  import { StageWheel } from '../lib/stageWheel';
   import LoadingRing from '../primitives/LoadingRing.svelte';
   import TileOverlay from './TileOverlay.svelte';
   import StageContextMenu from './StageContextMenu.svelte';
@@ -28,8 +28,8 @@
   interface Props {
     session: ISessionController;
     surfaces: ClipSurfacePort;
-    /** Hears the tile sizes, so the host can size live transcodes; leave it out outside a page. */
-    platform?: Pick<IPagePlatform, 'reportTileSize'>;
+    /** Hears the tile sizes, so the host can size live transcodes, and picks the wheel bindings (the editor's without it). */
+    platform?: Pick<IPagePlatform, 'reportTileSize'> & Partial<Pick<IPagePlatform, 'wheelPolicy'>>;
     /** True when the pointer has been idle over the player; fades tile chrome away. */
     idle?: boolean;
     /** The page's frame copy and save; without them the menus leave those rows out. */
@@ -170,8 +170,10 @@
     else if (kind !== 'empty' && event.detail <= 1) gestures.armClick(() => session.execute({ type: 'togglePlay' }));
   }
 
+  const wheel = new StageWheel();
+
   function onWheel(event: WheelEvent): void {
-    onStageWheel(event, {
+    wheel.handle(event, platform?.wheelPolicy ?? 'editor', {
       kind,
       dragging: Boolean(gestures.tileDrag?.lifted),
       transport: transport.current,
@@ -179,7 +181,7 @@
       barStep: (dir) => (lentStep && lentStepMode && lentCtrl
         ? stepCommand(resolveStepSize(lentStep.current, lentStepMode.current, lentCtrl.current), dir)
         : null),
-      zoomAt: (e) => geometry.zoomAt(e),
+      geometry,
       execute: (command) => session.execute(command),
     });
   }

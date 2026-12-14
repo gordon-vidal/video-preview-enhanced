@@ -87,6 +87,7 @@
       state,
       files,
       clipboard: capabilities.clipboard ? o.clipboard ?? null : null,
+      wheelPolicy: /** @type {const} */ ('editor'),
       folder,
       ready: () => record({ type: 'ready' }),
       /** @param {SharedPlaybackPrefs} prefs */

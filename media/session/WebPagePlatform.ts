@@ -163,6 +163,7 @@ export class WebPagePlatform implements IPagePlatform {
   readonly folder = null;
   readonly files: IPageFiles;
   readonly clipboard: IImageClipboard | null;
+  readonly wheelPolicy = 'browser';
   private readonly win: WebWindow | null;
   private readonly doc: WebDocument | null;
   private readonly onReady: (() => void) | undefined;
