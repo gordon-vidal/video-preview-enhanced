@@ -1,6 +1,7 @@
 export type {
   ChromeView,
   ClipId,
+  Direction,
   DockSide,
   IPagePlatform,
   ISessionController,

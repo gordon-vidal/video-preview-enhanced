@@ -272,7 +272,6 @@
   "ui/src/lib/stageLayout.ts": 5,
   "ui/src/lib/stageSurfaces.svelte.ts": 13,
   "ui/src/lib/stageWheel.ts": 8,
-  "ui/src/lib/stepSize.ts": 2,
   "ui/src/lib/subtitles.ts": 1,
   "ui/src/mount.ts": 14,
   "ui/src/primitives/Button.svelte": 2,

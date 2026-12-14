@@ -6,7 +6,7 @@
   import type { ClipSurfacePort } from '../lib/clock';
   import { DropHint } from '../lib/dropHint.svelte';
   import type { HostActions, StepSizeControls } from '../lib/host';
-  import { resolveStepSize, stepCommand } from '../lib/stepSize';
+  import { resolveStepSize, stepCommand } from '../lib/transport';
   import type { ShortcutJumps } from '../lib/shortcuts';
   import type { ClipId, IPagePlatform, ISessionController, TileView } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
