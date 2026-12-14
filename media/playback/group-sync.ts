@@ -84,8 +84,7 @@ export class GroupSync {
   syncFollowers(t: TabIntent): void {
     for (const id of t.tiles) {
       const p = this.host.tiles.portOf(id);
-      if (!p || typeof p !== 'object' || typeof p.setFollowerMode !== 'function' || typeof p.syncState !== 'function')
-        continue;
+      if (!p) continue;
       const want = syncApi.leaderOf(t.tiles, t.clockId, id);
       if (!this.core.follow(p, want)) continue;
       try {
@@ -100,15 +99,7 @@ export class GroupSync {
     const { options, tiles } = this.host;
     const cid = tabClockId(t);
     const c = tiles.portOf(cid);
-    if (
-      !playing ||
-      t.tiles.length < 2 ||
-      !c ||
-      typeof c.syncState !== 'function' ||
-      typeof c.holdAt !== 'function' ||
-      typeof c.rel !== 'function' ||
-      playingOf(c) !== true
-    ) {
+    if (!playing || t.tiles.length < 2 || !c || playingOf(c) !== true) {
       this.laggingId = this.core.lockstep(null).lagging;
       return;
     }
@@ -136,8 +127,7 @@ export class GroupSync {
     );
     if (r.holdAt === null) return;
     c.holdAt(r.holdAt);
-    if (sp && sp !== c && playingOf(sp) === true && typeof sp.holdAt === 'function' && typeof sp.now === 'function')
-      sp.holdAt(sp.now());
+    if (sp && sp !== c && playingOf(sp) === true) sp.holdAt(sp.now());
   }
 
   private sampleClock(): syncApi.Sample | null {
@@ -147,11 +137,11 @@ export class GroupSync {
     const c = this.host.tiles.portOf(cid);
     const paced = this.core.pacedSec(t.frame, Number(t.fps));
     if (paced !== null) return { clockRel: paced, clockOffset: 0, virtual: true };
-    if (!c || typeof c.syncState !== 'function') return null;
+    if (!c) return null;
     const cs = c.syncState();
     if (cs.startT === null) return null;
     return {
-      clockRel: syncApi.clockPosition(cs, () => c.now?.() ?? cs.pauseT),
+      clockRel: syncApi.clockPosition(cs, () => c.now()),
       clockOffset: this.host.time.offsetSecOf(t, cid, cs.fps),
       virtual: false,
     };
@@ -164,10 +154,7 @@ export class GroupSync {
       const p = tiles.portOf(id);
       if (!p || id === skip) return [];
       const st =
-        typeof p.syncState === 'function' &&
-        (!playing || playingOf(p) === true) &&
-        options.targetOf(t, id) !== null &&
-        !tiles.waiting(id)
+        (!playing || playingOf(p) === true) && options.targetOf(t, id) !== null && !tiles.waiting(id)
           ? p.syncState()
           : null;
       return [{ key: p, id, st, tileOffset: st ? this.host.time.offsetSecOf(t, id, st.fps) : 0 }];

@@ -6,6 +6,7 @@ const { createPlayer, createFramePlayer } = require('../../media/dist/playback-c
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 const { withPage } = require('../sim/page');
+const { asPort } = require('../lib/stub-port');
 
 const clock = createVirtualClock();
 const clip = (id) => ({ id, name: `${id}.mp4`, fps: 30, frames: 120, width: 640, height: 360 });
@@ -101,11 +102,11 @@ assert.deepStrictEqual(Object.keys(player.state().shown), ['A']);
 let errors = 0;
 let failedTicks = 0;
 const unsubscribe = player.on('error', () => errors++);
-player.restartTile('A', {
+player.restartTile('A', asPort({
   firstShown: false,
   settled: () => false,
   tick() { failedTicks++; throw Error('decoder tick failed'); },
-});
+}));
 assert.strictEqual(player.tick(clock.now()).busy, false, 'a paused tab rests after the replacement fails');
 assert.deepStrictEqual({ ...player.state().shown }, { A: null }, 'the failed tile stays present');
 assert.strictEqual(player.state().phase, 'error');
@@ -158,11 +159,10 @@ for (const pauseThrows of [false, true]) {
     rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick: () => {}, log: () => {},
   });
   let phase = 'seeking';
-  const port = {
+  const port = asPort({
     ready: true, firstShown: true, shown: 10, shownCount: 1, seekTarget: null, eof: false, gen: 1,
     currentFrame: () => 10, isPlaying: () => false, settled: () => true, playbackPhase: () => phase,
-    seek() {}, pause() {}, play() {}, setRate() {}, tick() {},
-  };
+  });
   ring.setIntent(Object.freeze({ frame: 10, playing: false, tiles: ['A'], clockId: 'A', fps: 30, maxFrame: 119 }), 1);
   ring.addTile({ id: 'A' }, port);
   for (let i = 0; i < 50; i++) { vc.advance(10); ring.tick(vc.now()); }
@@ -183,15 +183,11 @@ for (const pauseThrows of [false, true]) {
     rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick: () => {}, log: () => {},
   });
   const facts = (over) => ({
-    gen: 1, ready: true, reportsPictures: true, presented: true, shown: 10, shownCount: 1, frame: 10, frames: 120,
+    gen: 1, ready: true, presented: true, shown: 10, shownCount: 1, frame: 10, frames: 120,
     playing: false, phase: 'seeking', pendingSeek: true, stale: true, owesFrame: true, busy: true, waitingPicture: false,
     previewReady: false, loop: false, ...over,
   });
-  const port = (f) => ({
-    f, ready: true, firstShown: true, shown: 10, shownCount: 1, seekTarget: null, eof: false, gen: 1,
-    portFacts() { return this.f; }, currentFrame: () => 10, isPlaying: () => false, settled: () => false,
-    seek() {}, pause() {}, play() {}, setRate() {}, tick() {},
-  });
+  const port = (f) => asPort({ f, portFacts() { return this.f; } });
   const A = port(facts({ previewReady: true }));
   const B = port(facts({}));
   pv.setIntent(Object.freeze({ frame: 10, playing: false, tiles: ['A', 'B'], clockId: 'A', fps: 30, maxFrame: 119 }), 1);

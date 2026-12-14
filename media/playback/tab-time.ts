@@ -36,15 +36,15 @@ export class TabTime {
   }
 
   tileFpsOf(t: TabIntent, p: Decoder): number {
-    const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
+    const info = p.portInfo();
     if (info && info.fps > 0) return info.fps;
-    const st = typeof p.syncState === 'function' ? p.syncState() : null;
-    if (st && st.fps > 0) return st.fps;
+    const st = p.syncState();
+    if (st.fps > 0) return st.fps;
     return this.clockFpsOf(t);
   }
 
   predictForTile(t: TabIntent, id: string, p: Decoder, deltaSec: timeline.TimelineSec) {
-    const info = typeof p.portInfo === 'function' ? p.portInfo() : null;
+    const info = p.portInfo();
     const tileRange =
       info && info.fps > 0
         ? {

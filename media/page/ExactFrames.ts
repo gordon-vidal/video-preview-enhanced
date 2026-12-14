@@ -1,4 +1,5 @@
 import { bestEffort } from '../playback/best-effort';
+import { factsOf } from '../playback/decoder-port';
 import type { ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
@@ -33,7 +34,8 @@ export class ExactFrames {
   }
 
   keyOf(p: PageDecoder): string {
-    return `${this.instanceOf(p)}|${p.gen}|${p.currentFrame?.()}|${p.shownCount || 0}`;
+    const f = factsOf(p);
+    return `${this.instanceOf(p)}|${f.gen}|${f.frame}|${f.shownCount}`;
   }
 
   grab(id: string, p: PageDecoder | null | undefined, opts?: { notify?: boolean }): unknown {

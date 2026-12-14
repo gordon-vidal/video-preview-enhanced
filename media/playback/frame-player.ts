@@ -403,7 +403,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       return {
         gen: this.gen,
         ready: !this.disposed,
-        reportsPictures: true,
         presented,
         shown: presented ? this.shown : null,
         shownCount: this.shownCount,

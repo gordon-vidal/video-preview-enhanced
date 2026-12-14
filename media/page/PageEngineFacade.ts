@@ -1,3 +1,4 @@
+import { factsOf } from '../playback/decoder-port';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PreviewPainter } from './ClipSurfaces';
 import type { ExactFrames } from './ExactFrames';
@@ -68,7 +69,7 @@ export class PageEngineFacade {
         } catch {
           seconds = NaN;
         }
-        return { seconds, gen: p && typeof p.gen === 'number' ? p.gen : undefined };
+        return { seconds, gen: p ? factsOf(p).gen : undefined };
       },
       subtitlePicture: () => this.deps.tools().pictureClientRect(),
       packetIndex: (id: string) => this.deps.tools().xrayHost.packetIndex(id),

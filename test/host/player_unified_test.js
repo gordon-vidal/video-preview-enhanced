@@ -249,6 +249,8 @@ test('without a decoder factory the page still boots (no engine.js in Node)', ()
 // ---- the host's 'sessionState' (src/unified-session.js) and the controller's decoder / transport hooks ----
 
 const seeksOf = (p) => p.calls.filter((c) => c[0] === 'seek').map((c) => c[1]);
+/** The values a setting call took, each change once (the opening settings and the first want both send them). */
+const changesOf = (p, type) => p.calls.filter((c) => c[0] === type).map((c) => c[1]).filter((v, i, all) => i === 0 || v !== all[i - 1]);
 
 test('sessionState ids and applySessionState: the tab shows the session\'s clips in its order, no-op when it does already', () => {
   const idsOf = (m) => require('../../media/dist/session-core').pageRootMessageOf({ type: 'sessionState', ...m }).ids;
@@ -381,7 +383,7 @@ test('clock frames and ends reach the controller, and user commands reach the de
     assert.deepStrictEqual(seeksOf(b).slice(-1), [30]);
     assert.strictEqual(seeksOf(b).filter((f) => f === 30).length, 1);
     pageAct(app, 'seek', 40);
-    assert.strictEqual(seeksOf(a).filter((f) => f === 40).length, 1);
+    assert.strictEqual(seeksOf(a).filter((f) => f === 40).length, 1, JSON.stringify(a.calls.filter((c) => c[0] !== 'block')));
     // A presentation after a user seek does not echo back.
     const n = seeksOf(a).length;
     a.hooks.onFrame(41);
@@ -394,7 +396,7 @@ test('clock frames and ends reach the controller, and user commands reach the de
     pageAct(app, 'loop');
     // In Compare (2+ tiles), rate applies to all decoders while per-decoder loop stays false so unequal-length
     // tiles never wrap independently (the clock's onEnded triggers one shared wrap).
-    assert.deepStrictEqual(b.calls.filter((c) => c[0] === 'rate'), [['rate', 1], ['rate', 2]]);
+    assert.deepStrictEqual(changesOf(b, 'rate'), [1, 2]);
     assert.ok(b.calls.filter((c) => c[0] === 'loop').every((c) => c[1] === false), 'Compare keeps per-decoder loop off');
     // The clock decoder's end goes to onDecoderEnded; another tile's does not.
     b.hooks.onEnded({ natural: true });
@@ -519,7 +521,7 @@ test('Capture: the host\'s changes reach the page (no echo back), Esc in the pag
 /**
  * A decoder shaped like media/engine.js LibavPlayer for the frame loop: nothing shows until tick(now) runs; a seek
  * settles after `settleTicks` ticks (seekTarget / shownStale until then); playing advances one frame per tick and
- * stops at the end with onEnded({ natural: true }). The first frame shown calls onReady.
+ * stops at the end with onEnded({ natural: true }). It counts each picture it shows; the first one calls onReady.
  */
 function enginePlayer(clip, host, hooks) {
   const p = stubPlayer(clip, host, hooks);
@@ -536,6 +538,7 @@ function enginePlayer(clip, host, hooks) {
       if (p.frame >= end) { p.playing = false; hooks.onEnded({ natural: true }); return; }
       p.frame++;
     }
+    if (p.shownStale || p.playing || !p.firstShown) p.shownCount = (p.shownCount || 0) + 1;
     p.shownStale = false;
     if (!p.firstShown) { p.firstShown = true; hooks.onReady(); }
   };
@@ -1106,6 +1109,8 @@ test('first frame shown: logged once to the host; not again when the decoder sai
     assert.strictEqual(log.page, 7, 'with the page envelope (src/ts/viewer reads it)');
     // 2 videos: "first pictures shown" once both have a picture.
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    made[0].shownCount = 0;
+    made[1].shownCount = 0;
     made[1].hooks.onFrame(0);
     assert.deepStrictEqual(logsOf(posted).filter((l) => l === 'first pictures shown'), [], 'A has no counted picture yet');
     made[0].shownCount = 1;
@@ -1703,22 +1708,21 @@ test('pause then play on a fully-decoded clip (p.eof true mid-clip) resumes in p
     const p = made[0];
     p.n = 90;
     p.eof = true; // demuxer finished decoding all frames into RAM, playhead is still mid-clip
-    p.seekTime = (s) => { p.calls.push(['seekTime', s]); p.frame = Math.round(s * 30); };
     pageAct(app, 'seek', 30);
     frames(2);
     assert.strictEqual(p.currentFrame(), 30);
-    const seeksBefore = p.calls.filter((c) => c[0] === 'seekTime').length;
+    const seeksBefore = seeksOf(p).length;
     pageAct(app, 'playPause'); // play from frame 30 with p.eof === true
-    assert.strictEqual(p.calls.filter((c) => c[0] === 'seekTime').length, seeksBefore, 'must not seek back to 0 mid-clip');
+    assert.strictEqual(seeksOf(p).length, seeksBefore, 'must not seek back to 0 mid-clip');
     assert.strictEqual(p.currentFrame(), 30);
     pageAct(app, 'playPause'); // pause
     // At the actual last frame with p.eof === true, play DOES restart from 0.
     pageAct(app, 'seek', 89);
     frames(2);
-    const seeksAtEnd = p.calls.filter((c) => c[0] === 'seekTime').length;
+    const seeksAtEnd = seeksOf(p).length;
     pageAct(app, 'playPause');
-    assert.strictEqual(p.calls.filter((c) => c[0] === 'seekTime').length, seeksAtEnd + 1, 'restarts from 0 when on the last frame');
-    assert.strictEqual(p.calls.filter((c) => c[0] === 'seekTime').pop()[1], 0);
+    assert.strictEqual(seeksOf(p).length, seeksAtEnd + 1, 'restarts from 0 when on the last frame');
+    assert.strictEqual(seeksOf(p).pop(), 0);
   }, { cfg: { clips: [{ id: 'A', name: 'a.mp4', fps: 30, frames: 90 }] }, createPlayer: enginePlayer, raf: true });
 });
 
@@ -1727,7 +1731,8 @@ test('compare: when a shorter clock ends, longer followers pause too and stay pa
     send({ type: 'open' });
     const [pA, pB] = made;
     pageAct(app, 'playPause'); // start both playing
-    frames(1); // each plays once its first picture positioned it
+    // The clock plays once its first picture positioned it; the follower prerolls ahead and joins the group's clock.
+    for (let i = 0; i < 40 && !pB.isPlaying(); i++) frames(1);
     assert.deepStrictEqual([pA.isPlaying(), pB.isPlaying()], [true, true], 'both playing');
     // Clock A (shorter) reaches its end naturally while B (longer) is still mid-clip.
     pA.playing = false;
@@ -2080,10 +2085,11 @@ test('compare: a follower with a positive offset is sought to its first frame wh
   }, { cfg: SHORT_LONG, createPlayer: selfStoppingPlayer, raf: true });
 });
 
-test('compare: playing seeks never pass stepping = true to seekTime (that flag keeps a step goal, not playback)', () => {
-  const timeOnly = (clip, host, hooks) => {
+test('compare: playing seeks never pass stepping = true (that flag keeps a step goal, not playback)', () => {
+  const stepFlags = (clip, host, hooks) => {
     const p = selfStoppingPlayer(clip, host, hooks);
-    delete p.seekFrame;
+    const seekFrame = p.seekFrame;
+    p.seekFrame = (f, stepping) => { p.calls.push(['stepping', !!stepping]); seekFrame(f); };
     return p;
   };
   withPage(({ app, send, made, frames }) => {
@@ -2093,11 +2099,11 @@ test('compare: playing seeks never pass stepping = true to seekTime (that flag k
     pageAct(app, 'seek', 30);
     app.ui.setState(S.nudgeOffset(app.ui.getState(), 'B', 3));
     frames(2);
-    const calls = made.flatMap((p) => p.calls.filter((c) => c[0] === 'seekTime'));
-    assert.ok(calls.length >= 2, 'the seeks went through seekTime');
-    assert.ok(calls.every((c) => c[2] === false), `no seekTime(t, true): ${JSON.stringify(calls)}`);
+    const flags = made.flatMap((p) => p.calls.filter((c) => c[0] === 'stepping').map((c) => c[1]));
+    assert.ok(flags.length >= 2, 'the seeks reached the decoders');
+    assert.ok(flags.every((f) => f === false), `no seekFrame(f, true): ${JSON.stringify(flags)}`);
     assert.deepStrictEqual(made.map((p) => p.isPlaying()), [true, true], 'and both play on');
-  }, { cfg: SHORT_LONG, createPlayer: timeOnly, raf: true });
+  }, { cfg: SHORT_LONG, createPlayer: stepFlags, raf: true });
 });
 
 test('play on the clock\'s last frame starts the whole timeline over; a paused tile on its own last frame is not played', () => {
@@ -2109,7 +2115,7 @@ test('play on the clock\'s last frame starts the whole timeline over; a paused t
     frames(2);
     pageAct(app, 'playPause');
     assert.strictEqual(pB.restartsByPlay, 0, 'not by play() at the end');
-    assert.strictEqual(pB.calls.filter((c) => c[0] === 'seekTime').pop()[1], 0, 'the clock went back to its start');
+    assert.deepStrictEqual(seeksOf(pB).slice(-1), [0], 'the clock went back to its start');
     assert.deepStrictEqual(seeksOf(pA).slice(-1), [0], 'and A to the timeline\'s start');
     frames(3);
     assert.deepStrictEqual([pA.isPlaying(), pB.isPlaying()], [true, true]);
@@ -2190,10 +2196,18 @@ test('compare metrics wait for a replacement at frame zero to present and land',
 });
 
 test('compare: Loop keeps every decoder\'s own loop off (one shared wrap through the clock\'s end)', () => {
-  withTwoTiles(({ app, pA, pB }) => {
-    pA.loop = true; pB.loop = true;
+  withTwoTiles(({ app, pA, pB, frames }) => {
+    const sets = [];
+    for (const p of [pA, pB]) {
+      const setLoop = p.setLoop;
+      p.setLoop = (v) => { sets.push(v); setLoop(v); };
+    }
     pageAct(app, 'loop');
+    pageAct(app, 'seek', 30);
+    frames(2);
+    assert.deepStrictEqual([pA.currentFrame(), pB.currentFrame()], [30, 30], 'a want after Loop reached both');
     assert.deepStrictEqual([!!pA.loop, !!pB.loop], [false, false]);
+    assert.ok(sets.every((v) => v === false), `no decoder loop on: ${JSON.stringify(sets)}`);
   });
 });
 

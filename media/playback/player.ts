@@ -1,4 +1,4 @@
-import { applyLoop, factsOf, type Decoder, type Gen, type Want } from './decoder-port';
+import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
 import { ACK_TIMEOUT_MS, type OpRequest } from './operation-queue';
@@ -6,10 +6,8 @@ import {
   atEnd,
   decoderBusy,
   frameOf,
-  hasWantPort,
   playingOf,
   presented,
-  readyWithoutPictureCounter,
   seekPending,
   tabClockId,
   TileSet,
@@ -106,14 +104,14 @@ export class PlaybackCore {
     for (const tile of this.tiles.values()) {
       const p = tile.port;
       if (!p) continue;
-      if (hasWantPort(p) && t && tile.lifecycle.kind === 'running') {
+      if (t && tile.lifecycle.kind === 'running') {
         const want = tile.queue.enqueue(
           this.controlsOf(t, tile.id, t.playing && !this.tiles.failed(tabClockId(t))),
           now,
         );
         if (want) this.sendWant(tile, want);
       } else {
-        p.setHidden?.(next);
+        p.setHidden(next);
       }
     }
     this.options.scheduleTick();
@@ -126,20 +124,17 @@ export class PlaybackCore {
     this.group.gateIntent(t);
     const now = this.options.clock.now();
     if (kind !== 'presentation') {
-      for (const [id, p] of this.tiles.visible(t)) {
+      for (const [id] of this.tiles.visible(t)) {
         const tile = this.tiles.get(id);
         if (!tile) continue;
         if (tile.opening) {
-          this.applySettings(p, t);
-          if (readyWithoutPictureCounter(p)) this.restoreTile(id);
+          this.join.positionTile(t, tile, now);
         } else if (kind === 'change' && tile.behind) {
           if (!t.playing) this.restoreTile(id);
           else this.join.preroll(t, tile, now, 0);
         } else if (kind === 'change' && (tile.lifecycle.kind === 'prerolling' || tile.lifecycle.kind === 'holding')) {
           if (!this.join.canJoinGroup(t, tile)) this.restoreTile(id);
           else this.join.maybeSupersedeJoin(t, tile, now);
-        } else if (!hasWantPort(p)) {
-          this.applySettings(p, t);
         }
       }
     }
@@ -152,7 +147,7 @@ export class PlaybackCore {
 
   addTile = (spec: { id: string }, port: Decoder): void => {
     this.newTile(spec.id, port);
-    if (readyWithoutPictureCounter(port)) this.restoreTile(spec.id);
+    this.positionOpening(spec.id);
     this.options.scheduleTick();
   };
 
@@ -165,9 +160,8 @@ export class PlaybackCore {
   restartTile = (id: string, port: Decoder): void => {
     this.removeTile(id);
     this.newTile(id, port, true);
-    if (this.tab?.tiles.includes(id)) this.applySettings(port, this.tab);
     this.syncCore.invalidate();
-    if (readyWithoutPictureCounter(port)) this.restoreTile(id);
+    this.positionOpening(id);
     this.options.scheduleTick();
   };
 
@@ -208,11 +202,11 @@ export class PlaybackCore {
       if (other === id) continue;
       const ot = this.tiles.get(other);
       try {
-        if (ot && hasWantPort(port)) {
+        if (ot) {
           const w = ot.queue.enqueue(this.controlsOf(tab, other, false), now);
           if (w) this.sendWant(ot, w);
         }
-        port.pause?.();
+        port.pause();
       } catch (error) {
         this.emit('error', { id: other, error });
       }
@@ -344,7 +338,7 @@ export class PlaybackCore {
     const tickTile = ([id, p]: readonly [string, Decoder]) => {
       if (this.tiles.portOf(id) !== p) return;
       try {
-        p.tick?.(now);
+        p.tick(now);
       } catch (error) {
         if (this.tiles.portOf(id) === p) {
           this.failTile(id, p, error);
@@ -402,48 +396,28 @@ export class PlaybackCore {
 
   private sendWant(tile: TilePlayback, want: Want): void {
     const p = tile.port!;
-    if (hasWantPort(p)) {
-      p.setWant!(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
-      this.syncCore.follow(p, want.follow);
-      return;
-    }
-    if (want.pos) {
-      if (typeof p.seekFrame === 'function') p.seekFrame(want.pos.frame, false, want.pos.land ?? 0);
-      else if (typeof p.seekTime === 'function' && typeof p.frameSeekTime === 'function') {
-        p.seekTime(p.frameSeekTime(want.pos.frame), false, false, want.pos.land ?? 0);
-      }
-    }
-    const is = playingOf(p);
-    if (want.playing) {
-      if (is !== true) p.play?.();
-    } else if (is === true) p.pause?.();
-    // Synchronous legacy test stubs (no setWant/portHave, often driven with noRaf) land immediately.
-    if (!factsOf(p).pendingSeek && !factsOf(p).stale)
-      tile.queue.poll(this.legacyHave(tile, p), this.options.clock.now());
+    p.setWant(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
+    this.syncCore.follow(p, want.follow);
+    // A decoder may apply a want before setWant returns: its acknowledgement is read now, not a frame later.
+    this.pollTile(tile, this.options.clock.now());
   }
 
   private pollQueues(now: number): void {
-    for (const tile of [...this.tiles.values()]) {
-      const p = tile.port;
-      if (!p || tile.waiting || tile.failed) continue;
-      const have = hasWantPort(p) ? p.portHave!() : this.legacyHave(tile, p);
-      const res = tile.queue.poll(have, now);
-      if (res.ackedPos) this.emit('landed', { id: tile.id, gen: res.ackedPos.gen });
-      if (res.dispatch) {
-        if (res.retried) this.options.log(`decoder ${tile.id}: operation ack timeout, retrying once`);
-        this.dispatchWant(tile, res.dispatch);
-      } else if (res.timedOut && hasWantPort(p)) {
-        this.options.log(`decoder ${tile.id}: operation timed out after retry, marking failed`);
-        this.failTile(tile.id, p, new Error(`Decoder ${tile.id} did not acknowledge operation`));
-      }
-    }
+    for (const tile of [...this.tiles.values()]) this.pollTile(tile, now);
   }
 
-  private legacyHave(tile: TilePlayback, p: Decoder) {
-    const f = factsOf(p);
-    const cur = tile.queue.inFlightGen;
-    const settled = !f.pendingSeek && !f.stale;
-    return { facts: f, applied: { controls: cur.controls, pos: settled ? cur.pos : null } };
+  private pollTile(tile: TilePlayback, now: number): void {
+    const p = tile.port;
+    if (!p || tile.waiting || tile.failed || this.tiles.get(tile.id) !== tile) return;
+    const res = tile.queue.poll(p.portHave(), now);
+    if (res.ackedPos) this.emit('landed', { id: tile.id, gen: res.ackedPos.gen });
+    if (res.dispatch) {
+      if (res.retried) this.options.log(`decoder ${tile.id}: operation ack timeout, retrying once`);
+      this.dispatchWant(tile, res.dispatch);
+    } else if (res.timedOut) {
+      this.options.log(`decoder ${tile.id}: operation timed out after retry, marking failed`);
+      this.failTile(tile.id, p, new Error(`Decoder ${tile.id} did not acknowledge operation`));
+    }
   }
 
   private failTile(id: string, p: Decoder, error: unknown): void {
@@ -451,7 +425,7 @@ export class PlaybackCore {
     const failed = this.newTile(id, null);
     failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
     try {
-      p.pause?.();
+      p.pause();
     } catch {
       /* Keep the original error. */
     }
@@ -488,15 +462,8 @@ export class PlaybackCore {
     if (restart === null) return false;
     tile.clearEnd();
     const now = this.options.clock.now();
-    if (hasWantPort(p)) {
-      const want = tile.queue.enqueue({ ...this.controlsOf(t, cid, true), pos: { frame: restart, now: true } }, now);
-      if (want) this.dispatchWant(tile, want);
-    } else {
-      this.emit('discontinuity', { id: cid, target: restart });
-      if (restart === 0 && typeof p.seekTime === 'function') p.seekTime(0);
-      else if (typeof p.seekFrame === 'function') p.seekFrame(restart);
-      p.play?.();
-    }
+    const want = tile.queue.enqueue({ ...this.controlsOf(t, cid, true), pos: { frame: restart, now: true } }, now);
+    if (want) this.dispatchWant(tile, want);
     const start = Math.max(0, this.options.sharedFrameOf(t, cid, restart));
     this.reconcile(t, { force: true, frame: start, playing: true, ids: t.tiles.filter((id) => id !== cid) });
     return true;
@@ -508,13 +475,13 @@ export class PlaybackCore {
       this.applied.set(p, settings);
       const rate = this.options.rateNow();
       if (settings.rate !== rate) {
-        p.setRate?.(rate);
+        p.setRate(rate);
         settings.rate = rate;
       }
       const loop = this.options.effectiveLoop(t);
       const now = factsOf(p).loop;
       if (settings.loop !== loop || (now !== null && now !== loop)) {
-        applyLoop(p, loop);
+        p.setLoop(loop);
         settings.loop = loop;
       }
     } catch (error) {
@@ -537,6 +504,13 @@ export class PlaybackCore {
     return tile;
   }
 
+  /** The tick's opening step at once: a decoder that already shows a picture need not wait for the next frame. */
+  private positionOpening(id: string): void {
+    const t = this.tab;
+    const tile = this.tiles.get(id);
+    if (t && tile?.opening && t.tiles.includes(id)) this.join.positionTile(t, tile, this.options.clock.now());
+  }
+
   private restoreTile(id: string): void {
     const tab = this.tab;
     const tile = this.tiles.get(id);
@@ -551,7 +525,7 @@ export class PlaybackCore {
     // A new decoder whose first picture is its target already needs no second seek there.
     const onTarget = fresh && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
     if (onTarget) tile.queue.notePosition(target);
-    if (joining && hasWantPort(p) && onTarget) {
+    if (joining && onTarget) {
       try {
         const w = tile.queue.enqueue(this.controlsOf(tab, id, tab.playing), this.options.clock.now());
         if (w) this.sendWant(tile, w);
