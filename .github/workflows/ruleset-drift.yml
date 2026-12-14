@@ -1,0 +1,50 @@
+# Read-only drift sensor: the live main ruleset must mean the same as config/github-main-ruleset.json
+# (tools/check-ruleset.js). Runs daily, when the file or the checker changes on main, and on demand. Drift, or a ruleset
+# it cannot read in full, fails the run; nothing here writes to GitHub or repairs the ruleset.
+#
+# Trap: GITHUB_TOKEN and anonymous reads get the ruleset without bypass_actors, so the job reads with RULESET_TOKEN, a
+# fine-grained token for this repository with Administration: read-only (plus the implied Metadata: read-only). It lives
+# in the ruleset-sensor environment, whose deployment branches are limited to main, so no pull request run can use it.
+name: Ruleset drift
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ruleset-drift.yml
+      - tools/check-ruleset.js
+      - config/github-main-ruleset.json
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ruleset-drift
+  cancel-in-progress: true
+
+jobs:
+  ruleset:
+    name: Live main ruleset matches the file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ruleset-sensor
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Compare the live ruleset with config/github-main-ruleset.json
+        env:
+          GH_TOKEN: ${{ secrets.RULESET_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The ruleset-sensor environment has no RULESET_TOKEN secret, so the ruleset cannot be checked."; exit 1; fi
+          node tools/check-ruleset.js --repo "$GITHUB_REPOSITORY"
