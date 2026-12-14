@@ -10,11 +10,13 @@ const { MEDIA_PLAN, loadLocalConfig, collectAllTestMedia, buildWorkspaceJson } =
 const { createUiState, applyKey, renderUi, stateToArgs, parseKeys, runUi } = require('./review/menu');
 const { ReviewError, fail, say, git, cleanEnv, makeWorkDir, stopVsCode } = require('./review/shell');
 const { readVsixVersion, inspectVsix, findMain, checkBuild } = require('./review/target');
+const { webReview } = require('./review/web');
 
 async function cli(argv) {
   let o = parseArgs(argv);
   if (o.help) { say(USAGE); return; }
   if (o.check) { for (const l of checkBuild(o).lines) say(l); return; }
+  if (o.web) { await webReview(o); return; }
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if (o.ui || (argv.length === 0 && interactive)) {
     if (!interactive) fail('--ui needs an interactive terminal');
