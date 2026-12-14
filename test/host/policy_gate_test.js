@@ -1,7 +1,8 @@
 'use strict';
 // The server-side Policy gate (tools/policy-gate.js over tools/policy-classify.js): the PR size rule, humanGate passing
 // only with the human-approved label, auto/autoVisual passing alone, NUL-delimited diff parsing, a real base...head diff
-// with a mechanical commit and a pure rename, and the self-approval deny hook (tools/hooks/block-self-approval.js).
+// with a mechanical commit and a pure rename, failing closed on any unreadable Git evidence, and the self-approval deny
+// hook (tools/hooks/block-self-approval.js).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -253,6 +254,48 @@ try {
   const gone = run('no-such-ref', []);
   assert.equal(gone.status, 1, 'an unreadable head fails closed');
   assert.match(gone.stdout, /fail closed/);
+
+  // a Git read that fails is missing evidence, never an empty diff: every required read fails closed
+  const failing = (pattern) => (cwd, ...args) => (pattern.test(args.join(' ')) ? { ok: false, out: '', err: 'injected failure' } : pc.git(cwd, ...args));
+  const mbCeiling = git('merge-base', 'main', 'feat/ceiling');
+  for (const [branch, pattern] of [
+    ['feat/weaken', /^diff --name-status/],
+    ['feat/weaken', /^diff --numstat/],
+    ['feat/weaken', /^diff -M -U0/],
+    ['feat/ceiling', new RegExp(`^show ${mbCeiling}:tools/loc-ratchet\\.json$`)],
+    ['feat/ceiling', /^show feat\/ceiling:tools\/loc-ratchet\.json$/],
+    ['feat/mech', /^log /],
+    ['feat/mech', /^show --numstat/],
+  ]) {
+    assert.throws(() => pc.gatherDiff(dir, 'main', branch, policy, failing(pattern)), /injected failure/, `${branch}: a failed \`git ${pattern.source}\` fails closed`);
+  }
+
+  assert.deepEqual(pc.gatherDiff(dir, 'main', 'main', policy).files, [], 'an empty diff is still read as empty');
+  git('checkout', '-q', '-b', 'feat/allowlist', 'main');
+  write('tools/legacy-js-allowlist.json', JSON.stringify({ host: ['src/a.js'] }));
+  git('rm', '-q', 'tools/loc-ratchet.json');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'add an allowlist, drop the ratchet');
+  const addDel = pc.gatherDiff(dir, 'main', 'feat/allowlist', policy);
+  const byPath = Object.fromEntries(addDel.files.map((x) => [x.path, x]));
+  assert.equal(byPath['tools/legacy-js-allowlist.json'].before, undefined, 'an added file has no before');
+  assert.match(byPath['tools/legacy-js-allowlist.json'].after, /src\/a\.js/);
+  assert.equal(byPath['tools/loc-ratchet.json'].after, undefined, 'a deleted file has no after');
+  assert.match(byPath['tools/loc-ratchet.json'].before, /src\/a\.js/);
+  const addDelCls = pc.classifyDiff(addDel.files, addDel.diffStat, policy, { mechanical: addDel.mechanical });
+  assert.deepEqual(addDelCls.gates.map((g) => g.rule).sort(), ['frozen-allowlist', 'loc-ceiling']);
+
+  // a missing blob in a real repository: the gate must not read the unreadable test patch as "no assertions removed"
+  git('checkout', '-q', '-b', 'feat/corrupt', 'main');
+  write('test/engine/seek_test.js', "test('seeks', () => {\n  // checks removed\n});\n");
+  git('commit', '-q', '-am', 'drop the seek checks');
+  const blob = git('rev-parse', 'feat/corrupt:test/engine/seek_test.js');
+  const objectFile = path.join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+  fs.chmodSync(objectFile, 0o644);
+  fs.rmSync(objectFile);
+  const corrupt = run('feat/corrupt', []);
+  assert.equal(corrupt.status, 1, `an unreadable blob fails closed: ${corrupt.stdout}`);
+  assert.match(corrupt.stdout, /fail closed/);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -317,4 +360,4 @@ for (const command of [
 const ag = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ toolCall: { args: { CommandLine: 'gh pr review 1 --approve' } } }), encoding: 'utf8' });
 assert.equal(JSON.parse(ag.stdout).decision, 'deny', 'Antigravity payloads get a deny decision');
 
-finish('policy gate: size rule, label verdict, NUL-delimited paths, base...head CLI with mechanical commits and renames, self-approval hook');
+finish('policy gate: size rule, label verdict, NUL-delimited paths, base...head CLI with mechanical commits and renames, fail closed on unreadable git, self-approval hook');
