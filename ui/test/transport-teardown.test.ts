@@ -17,7 +17,7 @@ function watched<T>(initial: T, counts: Map<string, number>, name: string) {
 
 const settle = async (): Promise<void> => {
   await tick();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await tick();
 };
 
 describe('transport group teardown', () => {
