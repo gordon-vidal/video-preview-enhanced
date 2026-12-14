@@ -1,9 +1,10 @@
-import { signal } from '@preact/signals-core';
+import { computed, signal } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { SessionCommand } from '../src/lib/session';
+import { onStageWheel } from '../src/lib/stageWheel';
 import { bindTransport, ownStepSize, STEP_CHOICES, stepChoice, stepCommand } from '../src/lib/transport';
-import { clockAt } from './fixtures/fakeSession';
+import { clockAt, fakeSession } from './fixtures/fakeSession';
 
 function pageStep(state: StepSizeValue | null, mode: 'frame' | 'jump' = 'frame', ctrl: 'frame' | number = 'frame') {
   const sets: StepSizeValue[] = [];
@@ -134,5 +135,118 @@ describe('transport binding', () => {
     without.binding.neighbour(1);
     expect(without.commands).toEqual([]);
     expect(without.feedback).toEqual([['No next video in this folder', undefined]]);
+  });
+});
+
+const NTSC = 30000 / 1001;
+
+/** The real session at 29.97 fps, 300 frames, at `frame`, playing or paused. */
+function realAt(frame: number, playing: boolean) {
+  const session = fakeSession({ fps: NTSC, frames: 300 });
+  if (playing) session.apply({ type: 'play' });
+  session.apply({ type: 'seekFrame', frame });
+  const clock = computed(() => {
+    const t = session.transport.value;
+    return clockAt(t.time, { frame: t.frame, fps: t.fps, playing: t.playing, frames: t.maxFrame + 1 });
+  });
+  const now = () => [session.transport.value.frame, session.transport.value.playing];
+  expect(now()).toEqual([frame, playing]);
+  return { session, clock, now };
+}
+
+/** A session whose `execute` needs its receiver, as a class-based controller does. */
+class ReceiverSession {
+  constructor(private readonly inner: { apply(command: SessionCommand): void }) {}
+  execute(command: SessionCommand): void {
+    this.inner.apply(command);
+  }
+}
+
+function wheelAt(frame: number, playing: boolean, size: StepSizeValue | null, shift = false, deltaY = 40) {
+  const real = realAt(frame, playing);
+  const event = new WheelEvent('wheel', { deltaY, shiftKey: shift, cancelable: true });
+  onStageWheel(event, {
+    kind: 'single',
+    dragging: false,
+    transport: real.session.transport.value,
+    jump: { wheel: 'frame', wheelShift: size === 'frames5' || size === null ? 'frame' : size },
+    barStep: (dir) => (size === null ? null : stepCommand(size, dir)),
+    zoomAt: () => {},
+    execute: (command) => real.session.execute(command),
+  });
+  return real;
+}
+
+describe('transport on the real session at 29.97 fps', () => {
+  it.each([
+    ['frame', false, [101, false], [99, false]],
+    ['frame', true, [101, false], [99, false]],
+    ['frames5', true, [105, false], [95, false]],
+    [1, false, [130, false], [70, false]],
+    [1, true, [130, true], [70, true]],
+    [5, true, [250, true], [0, true]],
+    [10, false, [299, false], [0, false]],
+  ] as const)('a %s step from frame 100 (playing %s) lands on %o forward and %o back', (size, playing, fwd, back) => {
+    for (const [dir, expected] of [
+      [1, fwd],
+      [-1, back],
+    ] as const) {
+      const real = realAt(100, playing);
+      const { step } = bindTransport({
+        session: new ReceiverSession(real.session),
+        clock: real.clock,
+        stepSize: pageStep(size).controls,
+      });
+      step(dir);
+      expect(real.now()).toEqual(expected);
+    }
+  });
+
+  it.each([
+    ['frame', 101, 99],
+    ['frames5', 105, 95],
+    [1, 130, 70],
+    [5, 250, 0],
+    [10, 299, 0],
+  ] as const)('the paused wheel at a %s bar step lands where the bar does: %i down, %i up', (size, down, up) => {
+    expect(wheelAt(100, false, size).now()).toEqual([down, false]);
+    expect(wheelAt(100, false, size, false, -40).now()).toEqual([up, false]);
+  });
+
+  it('stops at the first and last frame; a frame step there still pauses', () => {
+    for (const [frame, dir] of [
+      [299, 1],
+      [0, -1],
+    ] as const) {
+      const skip = realAt(frame, true);
+      bindTransport({ session: skip.session, clock: skip.clock, stepSize: pageStep(10).controls }).step(dir);
+      expect(skip.now()).toEqual([frame, true]);
+      const step = realAt(frame, true);
+      bindTransport({ session: step.session, clock: step.clock, stepSize: pageStep('frame').controls }).step(dir);
+      expect(step.now()).toEqual([frame, false]);
+    }
+  });
+
+  it('plays and pauses through its receiver and names the action by the session clock', () => {
+    const real = realAt(100, false);
+    const feedback: string[] = [];
+    const { togglePlay } = bindTransport({
+      session: new ReceiverSession(real.session),
+      clock: real.clock,
+      stepSize: ownStepSize(),
+      onFeedback: (label) => void feedback.push(label),
+    });
+    togglePlay();
+    expect(real.now()).toEqual([100, true]);
+    togglePlay();
+    expect(real.now()).toEqual([100, false]);
+    expect(feedback).toEqual(['Playing', 'Paused']);
+  });
+
+  it('Shift+wheel skips by jump.wheelShift and keeps playing, or steps a frame and pauses', () => {
+    expect(wheelAt(100, true, 1, true).now()).toEqual([130, true]);
+    expect(wheelAt(100, true, 1, true, -40).now()).toEqual([70, true]);
+    expect(wheelAt(100, true, 'frame', true).now()).toEqual([101, false]);
+    expect(wheelAt(100, false, null).now()).toEqual([101, false]);
   });
 });

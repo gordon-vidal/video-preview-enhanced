@@ -63,6 +63,66 @@ test('seek and step clamp to the clip, step pauses, paused seeks show the exact 
   assert.ok(Math.abs(s.transport.value.time - 2.2) < 1e-9);
 });
 
+const NTSC = 30000 / 1001;
+const ntsc = (o = {}) => setup({ clips: [clip('a', { fps: NTSC, frames: 300, duration: 300 / NTSC })], ...o });
+const now = (s) => [s.transport.value.frame, s.transport.value.playing];
+const at = (frame, playing = false) => {
+  const h = ntsc();
+  if (playing) h.run({ type: 'play' });
+  h.run({ type: 'seekFrame', frame });
+  assert.deepStrictEqual(now(h.s), [frame, playing]);
+  return h;
+};
+
+test('transport baseline: a frame step pauses and truncates signed half and fractional deltas at 29.97 fps', () => {
+  for (const playing of [false, true]) {
+    for (const [frames, frame] of [[0.5, 100], [-0.5, 100], [1.5, 101], [-1.5, 99], [5, 105], [-5, 95]]) {
+      const { s, run } = at(100, playing);
+      run({ type: 'step', frames });
+      assert.deepStrictEqual(now(s), [frame, false], `step ${frames} from 100, ${playing ? 'playing' : 'paused'}`);
+    }
+  }
+});
+
+test('transport baseline: a timed skip keeps playing or paused and rounds the resulting frame at 29.97 fps', () => {
+  const half = 0.5 / NTSC;
+  for (const playing of [false, true]) {
+    for (const [seconds, frame] of [[half, 101], [-half, 100], [0.02, 101], [-0.02, 99], [1, 130], [-1, 70], [5, 250], [-5, 0]]) {
+      const { s, run } = at(100, playing);
+      run({ type: 'skip', seconds });
+      assert.deepStrictEqual(now(s), [frame, playing], `skip ${seconds} from 100, ${playing ? 'playing' : 'paused'}`);
+    }
+  }
+});
+
+test('transport baseline: steps and skips stop at the first and last frame; a step there still pauses', () => {
+  for (const playing of [false, true]) {
+    const end = at(299, playing);
+    end.run({ type: 'skip', seconds: 10 });
+    assert.deepStrictEqual(now(end.s), [299, playing], 'skip past the end');
+    end.run({ type: 'step', frames: 1 });
+    assert.deepStrictEqual(now(end.s), [299, false], 'step past the end');
+    const start = at(0, playing);
+    start.run({ type: 'skip', seconds: -10 });
+    assert.deepStrictEqual(now(start.s), [0, playing], 'skip before the start');
+    start.run({ type: 'step', frames: -1 });
+    assert.deepStrictEqual(now(start.s), [0, false], 'step before the start');
+  }
+});
+
+test('transport baseline: explicit seeks round to a frame, keep playing and label time from the clock rate', () => {
+  for (const playing of [false, true]) {
+    const { s, run } = at(0, playing);
+    run({ type: 'seekFrame', frame: 12.5 });
+    assert.deepStrictEqual(now(s), [13, playing]);
+    run({ type: 'seekTime', seconds: 1 });
+    assert.deepStrictEqual(now(s), [30, playing]);
+    assert.strictEqual(s.transport.value.time, 30 / NTSC);
+    run({ type: 'seekTime', seconds: 999 });
+    assert.deepStrictEqual(now(s), [299, playing]);
+  }
+});
+
 test('a seek while playing sends a new plan with the new frame', () => {
   const { engine, run } = setup();
   run({ type: 'play' });
