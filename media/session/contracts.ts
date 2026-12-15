@@ -81,6 +81,7 @@ export interface PlatformCapabilities {
   readonly clipboard: boolean;
   readonly maxVideos: number;
   readonly hostCommands: boolean;
+  readonly detailRuler: boolean;
 }
 
 export interface SessionPrefs {

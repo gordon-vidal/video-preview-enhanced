@@ -42,6 +42,7 @@ export const VSCODE_DESKTOP: Readonly<PlatformCapabilities> = Object.freeze({
   clipboard: true,
   maxVideos: 8,
   hostCommands: true,
+  detailRuler: false,
 });
 
 type TileEvent<T extends HostEvent['type']> = Extract<HostEvent, { readonly type: T }>;

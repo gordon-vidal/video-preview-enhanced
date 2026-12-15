@@ -12,6 +12,7 @@
   import type { SubtitleControls } from '../lib/subtitles';
   import type { TrackControls } from '../lib/tracks';
   import type { TranscodeControls } from '../lib/transcode';
+  import DetailRuler from '../precision/DetailRuler.svelte';
   import EdgeRibbon from '../primitives/EdgeRibbon.svelte';
   import OverlayRoot from '../primitives/OverlayRoot.svelte';
   import ComparePanel from './ComparePanel.svelte';
@@ -281,6 +282,9 @@
         <QuickActions open={quickOpen} {session} extraActions={quickActions} onClose={() => { quickOpen = false; }} />
       </main>
     </div>
+    {#if session.capabilities.detailRuler && !barFloating}
+      <DetailRuler {session} clock={surfaces.clock} />
+    {/if}
     <!-- Pointer and focus here only decide whether the floating bar may hide; the bar's own buttons take the input. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div

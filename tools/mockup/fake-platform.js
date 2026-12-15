@@ -12,7 +12,7 @@
   /** @typedef {import('../../media/session/FolderRailWire').FolderRailEvent} FolderRailEvent */
 
   /** @type {PlatformCapabilities} */
-  const DESKTOP = { folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8, hostCommands: true };
+  const DESKTOP = { folderRail: true, nativeFfmpeg: true, liveTranscode: true, fullscreen: true, clipboard: true, maxVideos: 8, hostCommands: true, detailRuler: false };
   /** @returns {{ platformWireOf: typeof import('../../media/session/PlatformWire').platformWireOf,
    *   FolderRailWire: typeof import('../../media/session/FolderRailWire').FolderRailWire }} */
   const session = () => (typeof module !== 'undefined' && module.exports

@@ -52,6 +52,14 @@ the browser. Videos never leave the browser.
   `data-painted` with that picture's `data-frame`. [`test/web/hover-preview.js`](../../test/web/hover-preview.js)
   reads the number off the preview canvas: pending while the preview decoder cannot start, about 25 % and 75 % with the
   stage on frame 0, a fast sweep that settles on its last place, and a replacement under a still pointer.
+- **Detail ruler:** `WEB_BROWSER` sets `detailRuler: true`, so the shared shell mounts
+  [`ui/src/precision/DetailRuler.svelte`](../../ui/src/precision/DetailRuler.svelte) under the stage while the bar is
+  docked. The extension sets `false` and keeps its layout. The ruler only seeks the session (`seekFrame`): while
+  paused it shows the requested frame, while playing the clock's time. A drag's fractional position stays local to
+  the gesture. Its geometry (scale bounds, ticks, label thinning, drag anchoring, keys, height) is the pure
+  [`ui/src/lib/detailRuler.ts`](../../ui/src/lib/detailRuler.ts). [`test/web/detail-ruler.js`](../../test/web/detail-ruler.js)
+  reads numbered pictures off the screen while it zooms, drags, clicks, steps by keys, resizes at 420×720 and
+  1280×800 and replaces the clip.
 - **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
   [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
   by the same amount as the bar's buttons, once per notch or once a trackpad's scroll adds up to one.

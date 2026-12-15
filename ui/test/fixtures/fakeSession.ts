@@ -48,6 +48,7 @@ export interface FakeOptions {
   readonly onEnd?: OnEndMode;
   readonly picture?: PictureMode;
   readonly loading?: boolean;
+  readonly detailRuler?: boolean;
   readonly layout?: LayoutMode;
   readonly folderRail?: boolean;
   readonly overlay?: 'shortcuts' | null;
@@ -154,6 +155,7 @@ export function fakeSession({
   railColumns = 1,
   fps = 24,
   frames = 240,
+  detailRuler = false,
 }: FakeOptions = {}): FakeSession {
   const commands: SessionCommand[] = [];
   const hostCommands: HostCommand[] = [];
@@ -167,6 +169,7 @@ export function fakeSession({
       clipboard: true,
       maxVideos,
       hostCommands: true,
+      detailRuler,
     },
     storage: memoryStorage(),
     send: (cmd) => {
