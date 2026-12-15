@@ -181,6 +181,25 @@ function withShownA(t = 1 / 3) {
 }
 
 {
+  // A -> B -> C, C plays, then every late report of A and B: nothing is sent, named, said or held again.
+  const { host, sent, added, has, statuses, shows, idA } = withShownA(0.5);
+  host.open(file('b.mp4'));
+  host.open(file('c.mp4'));
+  const [, idB, idC] = added;
+  host.onEngineReport(idC, playing);
+  const before = { sent: sent.length, statuses: [...statuses], shows: [...shows] };
+  for (const id of [idA, idB]) {
+    host.onEngineReport(id, cannotPlay);
+    host.onEngineReport(id, playing);
+    host.onPageMessage({ type: 'pos', clipId: id, t: 3, d: 4 });
+  }
+  assert.deepEqual({ sent: sent.length, statuses, shows }, before, 'late reports of A and B change nothing');
+  assert.deepEqual([has(idA), has(idB), has(idC)], [false, false, true], 'only C is held');
+  host.onEngineReport(idC, cannotPlay);
+  assert.equal(sent.length, before.sent, 'C failing after its picture is the page\'s to show: no rollback to A');
+}
+
+{
   // A pick while A is coming back: A stays held for the new file, and its stale place is not applied over it.
   const { host, sent, added, has, idA } = withShownA(1);
   host.open(file('b.mp4'));
