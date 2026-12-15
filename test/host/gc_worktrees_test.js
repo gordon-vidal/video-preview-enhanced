@@ -93,6 +93,7 @@ function pure() {
 
 function squashLookup() {
   const tip = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
   const calls = [];
   const answering = (reply) => (cwd, args) => {
     calls.push({ cwd, args });
@@ -100,23 +101,27 @@ function squashLookup() {
   };
   const ok = (prs) => () => ({ status: 0, stdout: JSON.stringify(prs) });
 
-  const hit = gc.squashMergeCheck('/r', 'main', answering(ok([{ headRefOid: 'b'.repeat(40) }, { headRefOid: tip }])));
-  assert.strictEqual(hit('feat/x', tip), true, 'a merged PR whose head is the branch tip');
+  const hit = gc.squashMergeCheck('/r', 'main', answering(ok([
+    { headRefName: 'feat/other', headRefOid: other },
+    { headRefName: 'feat/x', headRefOid: tip },
+  ])));
+  assert.strictEqual(hit('feat/x', tip), true, 'a merged PR whose branch and head match');
+  assert.strictEqual(hit('feat/other', other), true, 'a second branch reuses the same fetch');
+  assert.strictEqual(hit('feat/x', other), false, 'branch moved after the merged PR');
+  assert.strictEqual(hit('feat/y', tip), false, 'different branch name does not match');
   assert.deepStrictEqual(calls, [{
     cwd: '/r',
-    args: ['pr', 'list', '--state', 'merged', '--head', 'feat/x', '--base', 'main', '--json', 'headRefOid'],
-  }]);
+    args: ['pr', 'list', '--state', 'merged', '--base', 'main', '--limit', '500', '--json', 'headRefName,headRefOid'],
+  }], 'one gh call per run regardless of how many branches are checked');
 
-  const moved = gc.squashMergeCheck('/r', 'main', answering(ok([{ headRefOid: 'b'.repeat(40) }])));
-  assert.strictEqual(moved('feat/x', tip), false, 'the branch has commits the merged PR never saw');
   assert.strictEqual(gc.squashMergeCheck('/r', 'main', answering(ok([])))('feat/x', tip), false, 'no merged PR');
 
   const failures = {
     'gh missing': () => { throw Object.assign(new Error('spawnSync gh ENOENT'), { code: 'ENOENT' }); },
-    'non-zero exit': () => ({ status: 1, stdout: JSON.stringify([{ headRefOid: tip }]) }),
+    'non-zero exit': () => ({ status: 1, stdout: JSON.stringify([{ headRefName: 'feat/x', headRefOid: tip }]) }),
     'timeout': () => ({ status: null, stdout: '' }),
     'invalid JSON': () => ({ status: 0, stdout: 'not json' }),
-    'not a list': () => ({ status: 0, stdout: JSON.stringify({ headRefOid: tip }) }),
+    'not a list': () => ({ status: 0, stdout: JSON.stringify({ headRefName: 'feat/x', headRefOid: tip }) }),
   };
   for (const [label, reply] of Object.entries(failures)) {
     calls.length = 0;
@@ -127,7 +132,7 @@ function squashLookup() {
   }
 
   calls.length = 0;
-  assert.strictEqual(gc.squashMergeCheck('/r', null, answering(ok([{ headRefOid: tip }])))('feat/x', tip), false,
+  assert.strictEqual(gc.squashMergeCheck('/r', null, answering(ok([{ headRefName: 'feat/x', headRefOid: tip }])))('feat/x', tip), false,
     'a base that is no branch has no PR target');
   assert.strictEqual(calls.length, 0);
 }
@@ -151,9 +156,12 @@ function squashMerged() {
     }
     commit(wtPath('w-grew'), 'late.txt', 'late');
 
+    let ghCalls = 0;
     const gh = (_cwd, args) => {
-      const head = prHeads[args[args.indexOf('--head') + 1]];
-      return { status: 0, stdout: JSON.stringify(head ? [{ headRefOid: head }] : []) };
+      ghCalls++;
+      assert.strictEqual(args[args.indexOf('--base') + 1], 'main');
+      const list = Object.entries(prHeads).map(([headRefName, headRefOid]) => ({ headRefName, headRefOid }));
+      return { status: 0, stdout: JSON.stringify(list) };
     };
     const actions = (p) => [
       ...p.worktrees.filter((w) => w.branch !== 'main').map((w) => `wt ${w.branch}:${w.action}`),
@@ -169,7 +177,9 @@ function squashMerged() {
       assert.deepStrictEqual(actions(offline), kept, `gh ${label}: ancestry only, nothing squash-merged is removed`);
     }
 
+    ghCalls = 0;
     const p = gc.plan({ ...opts, gh });
+    assert.strictEqual(ghCalls, 1, 'planning multiple unmerged branches calls gh once');
     assert.deepStrictEqual(p.errors, []);
     assert.deepStrictEqual(actions(p), [
       'grew:skip', 'main:skip', 'solo-squashed:remove', 'squashed:remove', 'wt grew:skip', 'wt squashed:remove',
