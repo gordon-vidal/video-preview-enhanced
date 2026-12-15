@@ -2532,7 +2532,7 @@ test('remote Live transcode: pausing on a lossy playing frame asks for its sharp
   });
 });
 
-test('remote Live transcode: a late sharp still of the frame stepped back from from memory does not answer the step', () => {
+test('remote Live transcode: a late sharp still cannot complete a cached backward step', () => {
   const timers = fakeTimers();
   try {
     withStubDecoder((decoders) => {
@@ -2552,7 +2552,8 @@ test('remote Live transcode: a late sharp still of the frame stepped back from f
       assert.ok(asked, 'the lossy 61 asks for its sharp still');
       P.onSharpFrame.call(p, { id: asked.id, t: asked.t, data: new Uint8Array(4), done: true });
       p.setWant(want(2, { gen: 2, frame: 60, land: -1 }));
-      assert.ok(p.frames.has(60 / 30) || p.queue.some((x) => x.t === 60 / 30), '60 comes from memory, no seek');
+      assert.strictEqual(p.seekTarget, null, 'no decoder seek');
+      assert.ok(p.queue.some((x) => x.t === 60 / 30), '60 is queued from memory');
       decoders.at(-1).output({ timestamp: Math.round(asked.t * 1e6), displayWidth: 2, displayHeight: 2, close() {} });
       assert.strictEqual(position(2), undefined, 'the still of 61 settles nothing for the step to 60');
       P.tick.call(p, 0);
