@@ -128,7 +128,7 @@ for (const [p, line] of [['package.json', '+    "build": "echo",'], ['package.js
 assert.equal(scriptEdit('ui/package.json', '+    "lint:extra": "node x.js",').tier, 'auto', 'a script CI does not run stays auto');
 
 // the four rationale groups of humanGate.paths; product design and per-test files are not among them
-for (const p of ['tools/check-links.js', 'tools/link-skills.js', 'test/run.js', 'test/twin/check-ledger.js', '.githooks/pre-push', 'AGENTS.md', 'CLAUDE.md',
+for (const p of ['tools/check-links.js', 'tools/link-skills.js', 'test/run.js', 'test/web/run.js', 'test/twin/check-ledger.js', '.githooks/pre-push', 'AGENTS.md', 'CLAUDE.md',
   '.agents/skills/evaluate/SKILL.md', 'docs/FACTORY.md', 'docs/REVIEW.md', 'config/knip.json', 'config/tsconfig.host.json', 'config/dependency-cruiser.cjs', 'biome.json',
   'docs/adr/0005-typescript-oop-and-headless-session.md', 'docs/PRODUCT.md', 'docs/ARCHITECTURE.md',
   'build/libav/Makefile', 'media/libav-vpe/libav.js', '.vscodeignore', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'docs/licences.md']) {
