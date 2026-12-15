@@ -159,7 +159,7 @@ export class SessionController implements ISessionController {
         heroRatio: s.heroRatio,
         syncMode: s.syncMode,
         maxVideos: s.maxVideos,
-        canAdd: n >= 1 && n < s.maxVideos,
+        canAdd: n >= 1 && n < s.maxVideos && this.capabilities.maxVideos > 1,
         picture: this.picture.view.value,
       });
     });

@@ -3,7 +3,7 @@
 // The assembled static web app (tools/build-web.js) in headless Chromium: replacing the file that plays with another
 // through the Open video… button. Each check reads the frame number off the picture on screen (test/web/local-session.js
 // numbers each frame). A replacement starts at frame 0, paused, whatever the previous clip showed, from WebCodecs to the
-// WebAssembly decoder and back, and with Compare's add mode on (Shift+D) it still replaces, never joins. Cancelling the file chooser while the clip is paused or playing changes nothing. A file
+// WebAssembly decoder and back, and after Shift+D (no Compare add mode here) it still replaces, never joins. Cancelling the file chooser while the clip is paused or playing changes nothing. A file
 // that cannot play leaves the previous clip on screen at its frame, still steppable, with a status beside the button
 // (a live region that stays mounted, with a Dismiss button); a valid file after it replaces as usual. No request leaves the site, names a file or carries a body, and no file
 // name reaches localStorage or sessionStorage.
@@ -93,14 +93,14 @@ function replaceChecks(a, b) {
   ];
 }
 
-/** A at frame STEP_TO, Shift+D (Compare's add mode), then B: B is the only video, at frame 0, paused. */
+/** A at frame STEP_TO, Shift+D (no Compare add mode here: nothing can add a second video), then B: B is the only video, at frame 0, paused. */
 function captureChecks(a, b) {
   return (p, requests) => [
-    [`${a.name} stepped to frame ${STEP_TO}, then Shift+D turns Compare's add mode on`, async () => {
+    [`${a.name} stepped to frame ${STEP_TO}, then Shift+D starts no Compare add mode`, async () => {
       await openAt(p, a);
       await p.page.keyboard.press('Shift+D');
-      await p.page.locator('[title^="Add mode active"]').first().waitFor({ timeout: 5000 })
-        .catch(() => assert.fail('Shift+D: no add mode shown'));
+      await new Promise((r) => setTimeout(r, 500));
+      assert.strictEqual(await p.page.locator('[title^="Add mode active"]').count(), 0, 'Shift+D: an add mode nothing can fill');
     }],
     [`${b.name} replaces ${a.name}: one video at frame 0, paused, no Compare`, async () => {
       await chooseFile(p, b.file);

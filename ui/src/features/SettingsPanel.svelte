@@ -81,7 +81,9 @@
   const onEndOptions = $derived<readonly { value: OnEndMode; label: string; disabled?: boolean }[]>([
     { value: 'off', label: 'Off' },
     { value: 'loop', label: 'Loop' },
-    { value: 'next', label: 'Next', disabled: !chrome.current.available.nextInFolder },
+    ...(session.capabilities.folderRail
+      ? [{ value: 'next' as const, label: 'Next', disabled: !chrome.current.available.nextInFolder }]
+      : []),
   ]);
   const pictureOptions: readonly { value: PictureMode; label: string }[] = [
     { value: 'fit', label: 'Fit' },

@@ -24,6 +24,7 @@ export interface ShortcutGroup {
 
 export interface ShortcutOptions {
   readonly compare: boolean;
+  readonly canCompare?: boolean;
   readonly mac: boolean;
   readonly jump?: ShortcutJumps;
 }
@@ -57,7 +58,12 @@ export const isMacPlatform = (): boolean =>
 
 const row = (action: string, ...keys: (readonly string[])[]): ShortcutRow => ({ action, keys });
 
-export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutOptions): ShortcutGroup[] {
+export function shortcutGroups({
+  compare,
+  canCompare = true,
+  mac,
+  jump = DEFAULT_JUMPS,
+}: ShortcutOptions): ShortcutGroup[] {
   const mod = mac ? '⌘' : 'Ctrl';
   const all = compare ? ' (all)' : '';
   return [
@@ -98,14 +104,16 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
     },
     {
       title: 'Compare',
-      rows: compare
-        ? [
-            row('Nudge the video under the pointer', ['−'], ['+']),
-            row('Swap sides (2 videos)', chord('swapSides')),
-            row('Add videos by clicking them in the Explorer', chord('compare')),
-            row('Copy the view', [mod, 'C']),
-          ]
-        : [row('Compare with the next video clicked in the Explorer', chord('compare'))],
+      rows: !canCompare
+        ? []
+        : compare
+          ? [
+              row('Nudge the video under the pointer', ['−'], ['+']),
+              row('Swap sides (2 videos)', chord('swapSides')),
+              row('Add videos by clicking them in the Explorer', chord('compare')),
+              row('Copy the view', [mod, 'C']),
+            ]
+          : [row('Compare with the next video clicked in the Explorer', chord('compare'))],
     },
     {
       title: 'View & Tools',
@@ -125,5 +133,5 @@ export function shortcutGroups({ compare, mac, jump = DEFAULT_JUMPS }: ShortcutO
         row('Close', ['Esc']),
       ],
     },
-  ];
+  ].filter((group) => group.rows.length > 0);
 }

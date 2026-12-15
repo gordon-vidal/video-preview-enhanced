@@ -527,6 +527,7 @@ export class SveltePageView implements PageViewApi {
           frameExport: () => this.frames,
           canSnapshot: () => typeof d.engine.snapshot === 'function',
           saveShownFrame: (id) => files.saveShownFrame(id),
+          hostCommands: d.platform.capabilities.hostCommands,
         },
         lend.audio ?? d.audio,
       );
@@ -1101,7 +1102,8 @@ export class SveltePageView implements PageViewApi {
       this.bridge.run([{ type: 'swapSides' }]);
       return true;
     },
-    capture: (): void => this.bridge.run([{ type: 'toggleCapture' }]),
+    capture: (): void =>
+      this.d.platform.capabilities.maxVideos > 1 ? this.bridge.run([{ type: 'toggleCapture' }]) : undefined,
     keys: (): void => this.bridge.run([{ type: 'toggleShortcuts' }]),
     nextVideo: (): void => this.neighbour(1),
     prevVideo: (): void => this.neighbour(-1),

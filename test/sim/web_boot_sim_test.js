@@ -100,7 +100,7 @@ function withWebPage(name, fn) {
 test('boot: no webview API; ready reaches the web host; the session posts on the channel only', () => {
   withWebPage('boot', (page, w) => {
     assert.ok(page.app.platform instanceof Session.WebPagePlatform, 'the injected platform');
-    assert.strictEqual(page.app.platform.capabilities.maxVideos, 4);
+    assert.strictEqual(page.app.platform.capabilities.maxVideos, 1);
     assert.strictEqual(w.readies, 1);
     assert.deepStrictEqual(page.posted, [], 'nothing through the simulator\'s webview API');
     const types = w.sent.map((m) => m.type);

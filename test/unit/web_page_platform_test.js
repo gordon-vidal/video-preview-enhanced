@@ -88,9 +88,10 @@ function browser(o = {}) {
 const settle = () => new Promise((r) => setImmediate(r));
 
 (async () => {
-  { // Capabilities: no folder rail, no native ffmpeg, no Live transcode, four tiles; overrides apply.
+  { // Capabilities: no folder rail, no native ffmpeg, no Live transcode, one video, no settings page; overrides apply.
     assert.deepStrictEqual({ ...WEB_BROWSER }, {
-      folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: true, clipboard: true, maxVideos: 4,
+      folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: true, clipboard: true, maxVideos: 1,
+      hostCommands: false,
     });
     assert.deepStrictEqual(Object.keys(WEB_BROWSER).sort(), Object.keys(VSCODE_DESKTOP).sort(), 'the same fields as the desktop');
     const b = browser();
