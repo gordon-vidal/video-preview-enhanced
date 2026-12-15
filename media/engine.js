@@ -787,6 +787,7 @@ function createEngine(env) {
         if (outcome !== 'eof') return;
         if (!this.fps && this.tsSeen.length >= 3 && this.tsSeen.length < 24) this.measureRate();
         if (this.seekTarget !== null) {
+          if (this.seekAfter) { this.pauseT = this.hold?.t ?? this.shownT ?? this.pauseT; if (!this.hold) this.shownStale = false; }
           this.insertHold();
           this.seekTarget = null;
           this.seekBefore = this.seekAfter = null;
@@ -963,6 +964,8 @@ function createEngine(env) {
         }
         if (d.picture === 'back') {
           const run = this.holdRun;
+          const again = seekPlanner.backAgain({ origin: this.seekBefore, first: run?.[0]?.t ?? fr.t, have: run?.length ?? 0, want: this.seekBackCount || 1, startT: this.startT || 0, fps: this.fps, tried: this.backRetry });
+          if (again) { const { seekBefore, seekBackCount } = this; this.release(fr); this.seekAbs(again.t); Object.assign(this, { seekBefore, seekBackCount, backRetry: again }); return; }
           this.pauseT = run && run.length ? run[0].t : fr.t;
           this.insertHold();
           if (this.stepTo && this.stepTo.gen === this.gen && !this.stepTo.timer) this.stepTo.t = this.pauseT;
@@ -2360,7 +2363,7 @@ function createEngine(env) {
         this.jumpTo(t);
         return;
       }
-      // The viewer steps with frame seeks, not stepFrame: without this each paused step back re-decoded its GOP.
+      // A paused seek back to a kept picture: without this each one re-decoded its GOP.
       if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT - 1e-4
         && this.stepBack({ to: t }, this.shownT) !== null) return;
       this.seekAbs(t);
@@ -2386,16 +2389,13 @@ function createEngine(env) {
       const base = from ?? (pending ? st.t : this.shownT);
       const start = this.startT || 0;
       const last = this.meta.duration ? start + this.meta.duration - f : Infinity;
-      let to;
-      let seek;
-      let origin;
-      let count;
-      let after;
+      let to, seek, origin, count, after;
       if (d > 0) {
-        const next = waiting ? null : this.queue.filter((x) => x.t > base + 1e-4)[d - 1];
+        const ahead = waiting ? [] : this.queue.filter((x) => x.t > base + 1e-4);
+        const next = ahead[d - 1] ?? (this.eof ? ahead[ahead.length - 1] : undefined);
         if (next) { to = next.t; this.passTo(to); this.showQueued(to); }
         // Decoded again from the keyframe before it, by presentation time: never base + d / fps (VFR skips or sticks).
-        else if (!this.eof || this.queue.length) { to = Math.min(last, base + d * f); seek = this.rel(base); after = d; }
+        else if (!this.eof || waiting) { to = Math.min(last, base + d * f); seek = this.rel(base); after = d; }
         else return false;
       } else {
         const hit = waiting ? null : this.stepBack({ steps: -d }, base);
@@ -2408,7 +2408,7 @@ function createEngine(env) {
           origin = more ? st.origin : base;
           count = (more ? st.count : 0) - d;
           // A seek target half a frame before the picture lands before it; the decoder picks the exact one.
-          seek = this.rel(origin) - (count - 0.5) * f;
+          seek = this.rel(seekPlanner.backSeekT(origin, count, f, this.backRetry));
         }
       }
       const now = clock.now();
@@ -2417,7 +2417,7 @@ function createEngine(env) {
       if (waiting) {
         st.t = to; st.seek = seek; st.origin = origin; st.count = count; st.after = after; st.from = base;
         if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
-        return;
+        return true;
       }
       const remote = !!this.remoteStream;
       const wait = pending && this.seekTarget !== null ? (remote ? REMOTE_STEP_QUIET_MS : STEP_SEEK_MS - (now - st.at)) : 0;

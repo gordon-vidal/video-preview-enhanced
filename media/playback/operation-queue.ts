@@ -221,6 +221,7 @@ export class OperationQueue {
         return { ackedPos, ackedControls, dispatch: want, retried: true, timedOut: false };
       }
       this.inFlight = null;
+      this.queued = null;
       return { ackedPos, ackedControls, dispatch: null, retried: false, timedOut: true };
     }
 

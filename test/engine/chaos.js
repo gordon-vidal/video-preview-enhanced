@@ -165,6 +165,41 @@ async function vfrStepsBySeek(file) {
   }
 }
 
+/** Steps decoded again from a keyframe: +5 from the second-to-last picture (end of file known or not), -5 across a keyframe. */
+async function coldVfrSteps(vfr, vfrShortGop) {
+  for (const cold of [false, true]) {
+    const P = await open(vfr, { virtualClock: true });
+    try {
+      const p = P.player;
+      const refs = await P.refs();
+      const n = refs.length - 2;
+      P.seek(refs[n].t + 0.002);
+      await expectPicture(P, refs, n, 'seek to the second-to-last picture');
+      if (cold) {
+        for (const x of p.queue.filter((q) => q.t > p.shownT + 1e-4)) p.release(x);
+        p.queue = p.queue.filter((q) => q.t <= p.shownT + 1e-4);
+        p.eof = false;
+      }
+      P.step(5);
+      await expectPicture(P, refs, n + 1, `+5 onto the last picture, ${cold ? 'cold' : 'end known'}`);
+      assert.equal(p.shownStale, false, 'the last picture is drawn');
+    } finally {
+      P.close();
+    }
+  }
+  const P = await open(vfrShortGop, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    P.seek(refs[13].t + 0.002);
+    await expectPicture(P, refs, 13, 'seek to 15 fps picture 13');
+    P.player.frames = null;
+    P.step(-5);
+    await expectPicture(P, refs, 8, 'cold -5 across the keyframe at picture 10');
+  } finally {
+    P.close();
+  }
+}
+
 async function largeSeek() {
   const file = makeLarge();
   let maxOffset = 0;
@@ -192,12 +227,13 @@ async function largeSeek() {
 }
 
 (async () => {
-  const { vfr, longGop } = makeStepping();
+  const { vfr, vfrShortGop, longGop } = makeStepping();
   await c.run('VFR stepping fuzz', () => fuzz(vfr, true, { loop: false }), denseVfr);
   await c.run('VFR seeks, speed and A-B loop', () => fuzz(vfr, true, { step: false }));
   await c.run('exact forward step in dense VFR', () => exactVfrSteps(vfr, 1), denseVfr);
   await c.run('exact backward step in dense VFR', () => exactVfrSteps(vfr, -1), denseVfr);
   await c.run('VFR steps by pictures after a seek', () => vfrStepsBySeek(vfr));
+  await c.run('VFR steps decoded again past the end and across a keyframe', () => coldVfrSteps(vfr, vfrShortGop));
   await c.run('10-second GOP stepping, seeks, speed and A-B loop', () => fuzz(longGop, false));
   if (process.env.VPE_HEAVY_MEDIA === '1') await c.run('multi-GiB random access', largeSeek);
   await c.done();

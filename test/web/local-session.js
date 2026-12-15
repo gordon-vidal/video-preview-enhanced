@@ -274,6 +274,8 @@ function vfrChecksOf(p, file) {
     ['a cold seek into 60 fps, then +1, -1, -1, +1', async () => {
       await p.page.keyboard.press('End');
       await p.stays(104, 'End');
+      await p.walk('Previous frame', [103], 'from the end');
+      await p.walk('Next frame', [104], 'two pictures in the last nominal slot');
       const n = await p.seekKey('8', 'the 80 % seek');
       assert.ok(n > 46 && n < 103, `the 80 % seek lands in the 60 fps stretch, not on ${n}`);
       await p.walk('Next frame', [n + 1], 'cold');

@@ -50,7 +50,7 @@ test('a step carries its pictures to the decoders, net; a seek in the same take 
   assert.deepStrictEqual([seek.steps, seek.plan.frame], [null, 31], 'a seek, then a step: one seek to its frame');
   assert.strictEqual(take({ type: 'step', frames: -5 }).steps, -5);
   take({ type: 'seekFrame', frame: 0 });
-  assert.strictEqual(take({ type: 'step', frames: -1 }), null, 'nothing before the first frame: no step');
+  assert.strictEqual(take({ type: 'step', frames: -1 }).steps, -1, 'at nominal frame 0 the decoder decides: VFR');
 });
 
 test('nothing the decoders do not play from becomes a commit', () => {

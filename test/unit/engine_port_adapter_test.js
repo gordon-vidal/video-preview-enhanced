@@ -265,6 +265,13 @@ check('8. no pictures (audio only)', () => {
   a.setWant(want(1, 8));
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 8 }], 'no pictures: the settled position answers');
 });
+check('8. a step with no pictures (audio only)', () => {
+  const { d, a, acks } = rig();
+  d.info = { stepAdjacency: 'unavailable' };
+  d.facts.frame = 9;
+  a.setWant(step(1, 1));
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 9 }], 'its settled position answers');
+});
 
 // Step adjacency by decoder kind.
 check('step adjacency by decoder kind', () => {

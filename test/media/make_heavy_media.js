@@ -37,17 +37,20 @@ function cached(out, name, make) {
 }
 
 function makeStepping(out = DEFAULT_OUT) {
-  const vfr = cached(out, 'vfr.mp4', (file) => ff([
+  // 15, 30 and 60 fps in turn; keyframes every 60 pictures, or every 10 (some inside the 15 fps stretch).
+  const vfrOf = (name, gop) => cached(out, name, (file) => ff([
     '-f', 'lavfi', '-i', 'testsrc2=s=192x108:r=60:d=9',
     // Preserve the 60 Hz source timestamps while dropping pictures in the first two seconds of each cycle.
     '-vf', String.raw`select=if(lt(mod(t\,3)\,1)\,not(mod(n\,4))\,if(lt(mod(t\,3)\,2)\,not(mod(n\,2))\,1))`,
-    '-fps_mode', 'passthrough', ...X264, '-g', '60', file,
+    '-fps_mode', 'passthrough', ...X264, '-g', gop, file,
   ]));
+  const vfr = vfrOf('vfr.mp4', '60');
+  const vfrShortGop = vfrOf('vfr-gop10.mp4', '10');
   const longGop = cached(out, 'long-gop.mp4', (file) => ff([
     '-f', 'lavfi', '-i', 'testsrc2=s=192x108:r=24:d=21',
     ...X264, '-g', '240', '-sc_threshold', '0', file,
   ]));
-  return { vfr, longGop };
+  return { vfr, vfrShortGop, longGop };
 }
 
 function makeFaults(out, valid) {

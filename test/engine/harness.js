@@ -260,15 +260,15 @@ async function open(file, o = {}) {
     timelineTarget = k;
     ask({ kind: 'seek', frame: k, now: true });
   };
-  P.step = (d) => {
+  P.step = (steps) => {
+    const d = Math.trunc(steps);
     stepState = S.syncClockMeta(stepState, { frames: P.n, frame: timelineTarget ?? p.currentFrame() });
     const frame = S.getTab(stepState).frame;
-    stepState = S.seekFrame(stepState, frame + Math.trunc(d));
-    const target = S.getTab(stepState).frame;
+    stepState = S.seekFrame(stepState, frame + d);
     if (p.isPlaying()) p.pause();
-    if (target === frame) return;
-    timelineTarget = target;
-    ask({ kind: 'step', delta: target - frame, frame: target }, false);
+    if (!d) return;
+    timelineTarget = S.getTab(stepState).frame;
+    ask({ kind: 'step', delta: d, frame: timelineTarget }, false);
   };
   P.home = () => P.seekFrame(0);
   P.end = () => { p.pause(); P.seekFrame(p.n - 1); };

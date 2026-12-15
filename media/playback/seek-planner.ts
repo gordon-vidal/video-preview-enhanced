@@ -170,6 +170,30 @@ export function onPicture(ctx: LandingContext, p: PictureInfo): 'show' | 'wait' 
   return landingDecision(ctx, p).kind;
 }
 
+export interface BackTry {
+  readonly origin: number;
+  readonly first: number;
+  readonly t: number;
+}
+
+/** A step back that decoded too few pictures before its origin (a keyframe between them): where to seek again. */
+export function backAgain(
+  o: Omit<BackTry, 't'> & { have: number; want: number; startT: number; fps: number; tried?: BackTry | null },
+) {
+  const tried = o.tried?.origin === o.origin ? o.tried.first : Infinity;
+  if (o.have >= o.want || o.first <= o.startT + 1e-4 || o.first >= tried - 1e-4) return null;
+  return {
+    origin: o.origin,
+    first: o.first,
+    t: Math.max(o.startT, o.first - (o.want + 0.5) / (o.fps || FALLBACK_FPS)),
+  };
+}
+
+/** Where a cold step back seeks: never later than a step back from the same picture had to seek again. */
+export function backSeekT(origin: number, count: number, f: number, tried?: BackTry | null): number {
+  return Math.min(origin - (count - 0.5) * f, tried?.origin === origin ? tried.t : Infinity);
+}
+
 export interface PreviewState {
   readonly gen: number;
   readonly playing: boolean;

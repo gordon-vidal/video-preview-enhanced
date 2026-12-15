@@ -88,6 +88,18 @@ const haveOf = (pos, controls, shown = 0) => ({
   q.dispose();
 }
 
+// A seek that never lands drops the steps held behind it; so does a new clip (dispose).
+for (const end of ['timeout', 'dispose']) {
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, ackTimeoutMs: 100 });
+  const s = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 40 } }, 0);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 41 } }, 10);
+  if (end === 'dispose') q.dispose();
+  else assert.ok(q.poll(haveOf(null, s.gen), 100).retried && q.poll(haveOf(null, s.gen), 200).timedOut);
+  assert.equal(q.hasPendingPos, false, `${end}: no step held`);
+  assert.equal(q.poll(haveOf(null, null, 40), 300).dispatch, null, `${end}: none sent later`);
+}
+
 // ---- ADR 0007 Rule 4: every waiting state has a bounded time limit and an explicit exit ----
 function makeCore(vc, timeouts) {
   const errors = [];

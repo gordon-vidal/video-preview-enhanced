@@ -97,10 +97,12 @@ export class TransportCoordinator {
   /** Steps `frames` source pictures (`lastStep`); the frame meanwhile on the nominal slot: the decoder reports its own. */
   step(frames: number): number | null {
     this.pause();
-    const from = this.frameState.peek();
-    const to = this.seekFrame(from + Math.trunc(frames));
-    if (to !== null) this.lastStep = to - from;
-    return to;
+    const d = Math.trunc(frames);
+    const to = this.seekFrame(this.frameState.peek() + d);
+    if (!d || !this.clock.peek()) return to;
+    // The nominal slot stops at the ends, a VFR picture may not: the decoder decides where its pictures end.
+    this.lastStep = d;
+    return to ?? this.frameState.peek();
   }
 
   skip(seconds: number): number | null {
