@@ -16,6 +16,7 @@ export interface PresentationReceipt {
   readonly sourceHeight: number;
   readonly rotation: number;
   readonly quality: PictureQuality;
+  readonly gen: number;
   /** Rises by one with every presentation of this sink. */
   readonly revision: number;
 }

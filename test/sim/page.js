@@ -150,10 +150,10 @@ function createPage(o) {
     /** The live decoder of a clip (the newest one after a restart). */
     player: (id) => app.players.get(id || tab().tiles[0]) || null,
     clockId: () => { const t = tab(); return t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]; },
-    /** What the bar shows: the session's frame and the tiles it marks as loading. */
+    /** What the bar shows: the session's frame and the loading rings (ui/src/lib/stageKind.ts: a previewed tile has none). */
     bar() {
       const t = app.playerSession.transport.peek();
-      return { frame: t.frame, seeking: t.loading.length > 0, loading: t.loading.length };
+      return { frame: t.frame, seeking: t.loading.length > 0, loading: t.loading.filter((id) => !t.previewed.includes(id)).length };
     },
     /** A UI action by name (the keys', buttons' and menus' table), traced as intent. */
     act(name, ...args) {

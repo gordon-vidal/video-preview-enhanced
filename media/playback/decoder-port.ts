@@ -16,6 +16,8 @@ export type DecoderPhase =
   | 'error';
 export type DecoderKind = 'webcodecs' | 'wasm' | 'native' | 'remote' | 'frames' | 'fake';
 export type PictureQuality = 'quick' | 'sharp' | 'full';
+/** exact: a frame step reaches the source's next picture; resampled: a constant-rate grid of it; unavailable: none. */
+export type StepAdjacency = 'exact' | 'resampled' | 'unavailable';
 
 export interface PictureInfo {
   pts: number;
@@ -40,6 +42,7 @@ export interface DecoderInfo {
   hasAudio: boolean;
   /** Shown pixels differ from the file's (Live transcode, scaled native): exact grabs go through the host. */
   lossy: boolean;
+  stepAdjacency: StepAdjacency;
 }
 
 export interface DecoderFacts {
@@ -155,6 +158,12 @@ export interface DecoderPort {
 }
 
 export type Decoder = DecoderPort;
+
+/** Native ffmpeg resamples onto avg_frame_rate, the remote routes seek on their output grid (Live and Direct Stream). */
+export function stepAdjacencyOf(kind: DecoderKind, o: { seekable: boolean; video: boolean }): StepAdjacency {
+  if (!o.seekable || !o.video) return 'unavailable';
+  return kind === 'native' || kind === 'remote' ? 'resampled' : 'exact';
+}
 
 const UNKNOWN: DecoderFacts = Object.freeze({
   gen: 0,

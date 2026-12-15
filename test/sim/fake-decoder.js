@@ -8,6 +8,7 @@
 
 const { createFakeTimeSource } = require('../lib/virtual-clock');
 const { decoderPort, EnginePortAdapter, sync: syncPolicy } = require('../../media/dist/playback-core');
+const { NullVideoSink } = require('../../media/dist/engine-core');
 
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
 const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
@@ -108,6 +109,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let anchorAc = 0;
   let waking = false;
   const events = decoderPort.createPortEvents();
+  const sink = new NullVideoSink((e) => { throw e; });
   let audioSuspended = model.audioSuspended === true;
   const p = {
     clip, edge, timing: tm,
@@ -170,17 +172,18 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
-        busy: !p.settled(), waitingPicture: p.waitPic, previewReady: false, loop: p.loop,
+        busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing, loop: p.loop,
       };
     },
     portInfo() {
       if (p.vmode === undefined) return null;
       return { kind: 'fake', startT: tm.startT, duration: tm.duration, fps: tm.fps, frames: tm.frames, width: 1280,
-        height: 720, hasAudio: !model.noAudio, lossy: !!model.quality };
+        height: 720, hasAudio: !model.noAudio, lossy: !!model.quality, stepAdjacency: 'exact' };
     },
     setWant(want, followerClock) { wantPort.setWant(want, followerClock); hooks.wake(); },
     portHave() { return wantPort.have(); },
     onPort: events.on,
+    onPresented: (listener) => sink.onPresented(listener),
     canServe(target) {
       const t = 'pts' in target ? target.pts : tm.startT + p.frameSeekTime(target.frame);
       const k = landingOf(tm, t);
@@ -285,6 +288,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (p.disposed) return;
       wantPort.dispose();
       events.clear();
+      sink.dispose();
       note({ op: 'dispose' });
       p.disposed = true;
       for (const id of timers) clock.clearTimeout(id);
@@ -434,6 +438,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         if (gen !== p.gen || p.disposed) return;
         p.shownCount++;
         p.quality = 'sharp';
+        commit(shownPts, 'sharp', gen);
         note({ ev: 'picture', gen, pts: shownPts, frame: frameAtOf(tm, shownPts), quality: 'sharp', replaces: shownPts });
         events.emit('picture', { pts: shownPts, frame: frameAtOf(tm, shownPts), gen, quality: 'sharp', replaces: shownPts,
           width: 1280, height: 720 });
@@ -451,12 +456,18 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     p.shownStale = false;
     p.shownCount++;
     p.quality = quality;
+    commit(pics[k].t, quality, gen);
     note({ ev: 'picture', gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), quality });
     events.emit('picture', { pts: pics[k].t, frame: frameAtOf(tm, pics[k].t), gen, quality, width: 1280, height: 720 });
     if (!p.firstShown) {
       p.firstShown = true;
       if (hooks.onReady) hooks.onReady();
     }
+  }
+  /** The picture as the sink receives it: the port acknowledges positions by these receipts. */
+  function commit(pts, quality, gen) {
+    sink.presentYuv(null, { pts, srcPts: null, frame: frameAtOf(tm, pts), width: 1280, height: 720, sourceWidth: 1280,
+      sourceHeight: 720, rotation: 0, quality, gen });
   }
   function playTick() {
     if (clock.now() < stallUntil) { hiAt = clock.now(); return; }

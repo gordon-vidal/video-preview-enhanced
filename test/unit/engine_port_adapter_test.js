@@ -1,0 +1,269 @@
+'use strict';
+// EnginePortAdapter (media/playback/engine-port-adapter.ts): a position Want is acknowledged only by the picture on
+// stage, as the port's committed presentation receipts name it: never a quick preview, never a receipt of an older
+// decoder generation or a superseded request, and a picture already on stage only when it is the exact target. Also
+// the step adjacency each decoder kind reports (decoder-port.ts stepAdjacencyOf).
+const { finish } = require('../lib/finish');
+const assert = require('node:assert/strict');
+const { EnginePortAdapter, OperationQueue, decoderPort } = require('../../media/dist/playback-core');
+const { createVirtualClock } = require('../lib/virtual-clock');
+const { createFakeDecoder } = require('../sim/fake-decoder');
+const { createDom } = require('../host/fake-dom');
+const { runTeardownContract } = require('../lib/teardown');
+
+const controls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
+const want = (gen, frame) => ({ ...controls, gen, pos: { frame, gen } });
+
+/** A decoder the test moves by hand: its facts, its seeks, and every picture it presents as a numbered receipt. */
+function handDecoder() {
+  const listeners = new Set();
+  let revision = 0;
+  const d = {
+    facts: { gen: 1, ready: true, presented: false, shown: null, shownCount: 0, frame: 0, frames: 120, playing: false,
+      phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, waitingPicture: false,
+      previewReady: false, loop: false },
+    info: { stepAdjacency: 'exact' },
+    seeks: [],
+    onSeek: (_frame) => {},
+    portFacts: () => ({ ...d.facts }),
+    portInfo: () => d.info,
+    seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
+    play() { d.facts.playing = true; },
+    pause() { d.facts.playing = false; },
+    setRate() {}, setLoop() {}, setHidden() {}, setFollowerMode() {},
+    onPresented(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    get listeners() { return listeners.size; },
+    /** Counts every picture, as the simulator's decoder does: a count alone cannot tell quick from sharp. */
+    present(frame, quality = 'full', gen = d.facts.gen) {
+      Object.assign(d.facts, { shown: frame, frame, presented: true, shownCount: d.facts.shownCount + 1 });
+      const receipt = Object.freeze({ frame, quality, gen, revision: ++revision });
+      for (const fn of [...listeners]) fn(receipt);
+    },
+    /** A cold seek: a new decoder generation, owed until a picture lands. */
+    cold() { d.onSeek = () => { d.facts.gen++; d.facts.pendingSeek = true; }; },
+    land(frame, quality = 'full', gen = d.facts.gen) { d.facts.pendingSeek = false; d.present(frame, quality, gen); },
+  };
+  return d;
+}
+
+const failed = [];
+/** Runs one case; every case runs, so a red run lists each failing outcome. */
+function check(name, fn) {
+  try {
+    fn();
+  } catch (e) {
+    failed.push(name);
+    console.error(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+  }
+}
+
+function rig() {
+  const d = handDecoder();
+  const acks = [];
+  const a = new EnginePortAdapter(d, (e) => { if (e.operation === 'position') acks.push(e); });
+  a.reconcile(true);
+  return { d, a, acks, tick: () => a.reconcile(true) };
+}
+
+// 1. Cache hit: same decoder generation, the picture drawn on a later tick.
+check('1. cache hit', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  d.onSeek = () => { d.facts.stale = true; };
+  a.setWant(want(1, 11));
+  tick();
+  assert.deepEqual(acks, [], 'a cache hit owes its picture until it is drawn');
+  d.facts.stale = false;
+  d.present(11);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }], 'the drawn picture acknowledges it');
+  assert.equal(a.have().applied.pos, 1);
+});
+
+// 2. Cold decode: a new decoder generation; acknowledged by its landing picture, at the frame it shows.
+check('2. cold decode', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(want(1, 40));
+  tick();
+  assert.deepEqual(acks, [], 'nothing while the seek is owed');
+  d.land(39);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 39 }], 'the frame the receipt shows, not the one asked');
+});
+
+// 3. No redraw: the exact target already on stage, non-quick, decoder settled; not a wrong or a quick picture.
+check('3. no redraw: the sharp target on stage', () => {
+  const { d, a, acks } = rig();
+  d.present(20, 'sharp');
+  a.setWant(want(1, 20));
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 20 }], 'the sharp target on stage answers at once');
+});
+check('3. no redraw: a wrong picture on stage', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(19);
+  a.setWant(want(1, 20));
+  tick();
+  assert.deepEqual(acks, [], 'a settled decoder showing another picture does not answer');
+});
+check('3. no redraw: a quick target on stage', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(20, 'quick');
+  a.setWant(want(1, 20));
+  tick();
+  assert.deepEqual(acks, [], 'a quick preview of the target on stage does not answer');
+  d.present(20, 'sharp');
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 20 }], 'its sharp replacement does');
+});
+
+// 4. Preview then sharp (or full): the quick picture never answers, the one replacing it does.
+check('4. preview then sharp or full', () => {
+  for (const final of ['sharp', 'full']) {
+    const { d, a, acks, tick } = rig();
+    d.present(0);
+    d.cold();
+    a.setWant(want(1, 30));
+    d.land(30, 'quick');
+    tick();
+    tick();
+    assert.deepEqual(acks, [], `a quick preview with the seek settled is no acknowledgement (${final})`);
+    d.present(30, final);
+    tick();
+    assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 30 }], `the ${final} picture acknowledges it`);
+  }
+});
+
+// 5. Late receipts: an older decoder generation, or a superseded request, never answer the active one.
+check('5. late receipt of a superseded request', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(want(1, 10));
+  const genA = d.facts.gen;
+  a.setWant(want(2, 30));
+  assert.ok(d.facts.gen > genA, 'the newer request seeks again');
+  d.land(10, 'full', genA);
+  tick();
+  assert.deepEqual(acks, [], 'the superseded request\'s late picture answers nothing');
+  d.land(30);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: 30 }], 'only the active request is acknowledged');
+});
+check('5. late receipt of an older decoder generation', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(want(1, 50));
+  d.land(50, 'full', d.facts.gen - 1);
+  tick();
+  assert.deepEqual(acks, [], 'a receipt of the decoder generation before the seek answers nothing');
+});
+
+// 6. Decode failure: the seek ends without a picture; the facts alone (even at the target) acknowledge nothing.
+check('6. decode failure', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(want(1, 60));
+  Object.assign(d.facts, { pendingSeek: false, shown: 60, frame: 60 });
+  tick();
+  tick();
+  assert.deepEqual(acks, [], 'no committed picture, no acknowledgement');
+  assert.equal(a.have().applied.pos, null);
+});
+
+// 7. Timeout: OperationQueue over the adapter retries once with a new seek, then gives up; a late picture lands nothing.
+check('7. timeout', () => {
+  const { d, a, tick } = rig();
+  d.present(0);
+  d.cold();
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, ackTimeoutMs: 100 });
+  a.setWant(q.enqueue({ ...controls, pos: { frame: 70 } }, 0));
+  tick();
+  assert.equal(q.poll(a.have(), 50).ackedPos, null);
+  const retry = q.poll(a.have(), 100);
+  assert.ok(retry.retried && retry.dispatch, 'retried once');
+  a.setWant(retry.dispatch);
+  assert.equal(d.seeks.length, 2, 'the retry seeks again');
+  assert.equal(q.poll(a.have(), 200).timedOut, true, 'then times out');
+  d.land(70);
+  tick();
+  assert.equal(q.poll(a.have(), 300).ackedPos, null, 'a picture after the timeout lands nothing in the queue');
+  assert.equal(q.landedGen, null);
+});
+
+// 8. Unsupported: an unseekable source refuses a position; a hidden want seeks nothing; invalid frames are refused;
+//    a source without pictures (audio only) settles on the decoder's facts.
+check('8. unseekable and invalid positions', () => {
+  const d = handDecoder();
+  const a = new EnginePortAdapter(d, () => {});
+  a.setWant(want(1, 5));
+  assert.throws(() => a.reconcile(true, false), /unavailable/, 'an unseekable source refuses a position');
+  assert.throws(() => a.setWant(want(2, -1)), RangeError);
+  assert.throws(() => a.setWant(want(2, 1.5)), RangeError);
+});
+check('8. hidden want', () => {
+  const { d, a, acks, tick } = rig();
+  a.setWant({ ...want(1, 5), hidden: true });
+  tick();
+  assert.deepEqual([d.seeks, acks], [[], []], 'a hidden tile neither seeks nor acknowledges');
+});
+check('8. no pictures (audio only)', () => {
+  const { d, a, acks } = rig();
+  d.info = { stepAdjacency: 'unavailable' };
+  d.onSeek = (frame) => { d.facts.frame = frame; };
+  a.setWant(want(1, 8));
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 8 }], 'no pictures: the settled position answers');
+});
+
+// Step adjacency by decoder kind.
+check('step adjacency by decoder kind', () => {
+  const of = decoderPort.stepAdjacencyOf;
+  assert.equal(of('webcodecs', { seekable: true, video: true }), 'exact');
+  assert.equal(of('wasm', { seekable: true, video: true }), 'exact');
+  assert.equal(of('frames', { seekable: true, video: true }), 'exact');
+  assert.equal(of('native', { seekable: true, video: true }), 'resampled');
+  assert.equal(of('remote', { seekable: true, video: true }), 'resampled');
+  assert.equal(of('remote', { seekable: false, video: true }), 'unavailable');
+  assert.equal(of('wasm', { seekable: true, video: false }), 'unavailable');
+});
+
+check('9. the simulator\'s quick preview then sharp', () => {
+  const vc = createVirtualClock();
+  const p = createFakeDecoder({ clip: { id: 'A', fps: 30, frames: 300 }, openMs: 10, seekBaseMs: 30,
+    quality: { quickMs: 5, sharpMs: 80 } }, () => 0, vc, { wake() {}, onFrame() {}, onEnded() {}, getMuted: () => true });
+  const seen = [];
+  p.onPort('ack', (e) => { if (e.operation === 'position') seen.push({ ...e, quality: p.quality }); });
+  for (let i = 0; i < 20 && p.vmode === undefined; i++) { vc.advance(10); p.tick(vc.now()); }
+  p.setWant(want(1, 150));
+  for (let i = 0; i < 40 && !seen.length; i++) { vc.advance(10); p.tick(vc.now()); }
+  p.dispose();
+  assert.equal(seen.length, 1, 'acknowledged');
+  assert.equal(seen[0].frame, 150);
+  assert.notEqual(seen[0].quality, 'quick', 'never on the quick preview');
+});
+
+(async () => {
+  // 10. Disposal mid-request: the receipt subscription ends with the adapter and a late picture acknowledges nothing.
+  const dom = createDom('<!doctype html><body></body>');
+  const live = new Set();
+  await runTeardownContract(() => ({
+    dom,
+    mount: () => {
+      const r = rig();
+      live.add(r.d);
+      return r;
+    },
+    open: (r) => { r.d.present(0); r.d.cold(); r.a.setWant(want(1, 90)); },
+    interact: (r) => () => { r.d.land(90); r.tick(); },
+    dispose: (r) => r.a.dispose(),
+    effects: (r) => r.acks,
+    works: (r) => { r.d.land(90); r.tick(); assert.equal(r.acks.length, 1, 'a fresh adapter still acknowledges'); },
+    extra: () => [...live].filter((d) => d.listeners > 0).map((d) => `${d.listeners} receipt listener(s) left`),
+  })).catch((e) => { failed.push('10. disposal mid-request'); console.error(`FAIL 10. disposal mid-request: ${e.message}`); });
+  assert.deepEqual(failed, [], 'every outcome holds');
+  finish('engine port adapter: receipt-driven acknowledgement');
+})().catch((e) => { console.error(e.message); process.exit(1); });
