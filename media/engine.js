@@ -1281,7 +1281,7 @@ function createEngine(env) {
       wake();
     }
     portHave() {
-      return this.wantPort?.have() ?? { facts: this.portFacts(), applied: { controls: null, pos: null, posFrame: null } };
+      return this.wantPort?.have() ?? { facts: this.portFacts(), applied: { controls: null, pos: null } };
     }
 
     onPort(event, cb) { return this.ports().on(event, cb); }

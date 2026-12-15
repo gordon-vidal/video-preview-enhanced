@@ -83,9 +83,11 @@ async function runDecoderPortContract(label, makePort) {
   };
 
   try {
-    await h.until(() => port.portHave().applied.pos === 202, at('latest opening position acknowledged'), 20000);
+    await h.until(() => port.portHave().applied.pos?.gen === 202, at('latest opening position acknowledged'), 20000);
     assert.strictEqual(facts().shown, 8, at('latest opening position shown'));
-    assert.deepStrictEqual(port.portHave().applied, { controls: 102, pos: 202, posFrame: 8 }, at('opening generations'));
+    const { controls, pos } = port.portHave().applied;
+    assert.deepStrictEqual([controls, pos.gen, pos.frame], [102, 202, 8], at('opening generations'));
+    assert.ok(Number.isFinite(pos.pts), at(`the answering picture's time: ${pos.pts}`));
     assert.deepStrictEqual(acks, [{ operation: 'position', gen: 202, frame: 8 }, { operation: 'controls', gen: 102 }],
       at('only the latest opening want acknowledged'));
 

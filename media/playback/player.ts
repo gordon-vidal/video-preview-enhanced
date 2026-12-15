@@ -7,9 +7,11 @@ import {
   decoderBusy,
   frameOf,
   playingOf,
+  openingAt,
   positionAt,
   presented,
   seekPending,
+  shownPts,
   tabClockId,
   TileSet,
   type CommitKind,
@@ -165,9 +167,7 @@ export class PlaybackCore {
 
   restartTile = (id: string, port: Decoder, carried = this.carryOver(id)): void => {
     this.removeTile(id);
-    this.newTile(id, port, true).reopenAt(
-      carried ?? (this.tab && positionAt(this.tab, this.time.decoderTarget(this.tab, id, this.tab.frame))),
-    );
+    this.newTile(id, port, true, carried);
     this.syncCore.invalidate();
     this.positionOpening(id);
     this.options.scheduleTick();
@@ -263,7 +263,7 @@ export class PlaybackCore {
         let seekTarget: PositionRequest | null = null;
 
         if (o.record) {
-          tile.queue.notePosition(target);
+          tile.queue.notePosition(target, target === null ? undefined : shownPts(p, target));
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
@@ -506,7 +506,12 @@ export class PlaybackCore {
     }
   }
 
-  private newTile(id: string, port: Decoder | null, restart = false): TilePlayback {
+  private newTile(
+    id: string,
+    port: Decoder | null,
+    restart = false,
+    carried: PositionRequest | null = null,
+  ): TilePlayback {
     const tile = new TilePlayback(
       id,
       port,
@@ -514,6 +519,7 @@ export class PlaybackCore {
         nextGen: () => ++this.wantGen,
         now: this.options.clock.now(),
         ackTimeoutMs: this.ackTimeoutMs,
+        opensAt: carried ?? openingAt(this.tab, (t) => this.time.decoderTarget(t, id, t.frame)),
       },
       restart,
     );
@@ -533,14 +539,14 @@ export class PlaybackCore {
     const tile = this.tiles.get(id);
     const p = tile?.port;
     if (!tab || !tile || !p || !tile.waiting || !tab.tiles.includes(id)) return;
-    const fresh = tile.opening && !tile.restarting && tile.queue.lastRequestedFrame === null;
+    const fresh = tile.fresh;
     const joining = tile.joining || tile.behind;
     const position = tile.resume();
     const target = this.time.decoderTarget(tab, id, tab.frame);
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.
-    const onTarget = fresh && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
-    if (onTarget) tile.queue.notePosition(target);
+    const onTarget = fresh && !position && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
+    if (onTarget) tile.queue.notePosition(target, shownPts(p, target));
     if (joining && onTarget) {
       try {
         const w = tile.queue.enqueue(this.controlsOf(tab, id, tab.playing), this.options.clock.now());

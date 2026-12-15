@@ -189,7 +189,7 @@ export class GroupJoin {
     let step: syncApi.JoinStep;
 
     if (lc.kind === 'prerolling') {
-      if (p.portHave().applied.pos !== lc.gen) {
+      if (p.portHave().applied.pos?.gen !== lc.gen) {
         if (now - lc.sentAt >= this.limits.ackMs) {
           if (lc.ackRetries < 1) {
             this.options.log(`decoder ${tile.id}: preroll ack timed out, retrying once`);

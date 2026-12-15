@@ -858,6 +858,56 @@ test('a decoder restarted around a step after Play or on a fresh open: it reopen
   }, { createPlayer: steppingPlayer, raf: true });
 });
 
+test('steps before an opening decoder shows its first picture: it opens where the tile is, then steps by pictures', () => {
+  const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step').map((c) => c.join(' '));
+  const cases = [
+    { name: '+1, +1', seeks: [], restart: false, want: ['seek 0', 'step 2'] },
+    { name: '+1, +1, Restart', seeks: [], restart: true, want: ['seek 0', 'step 2'] },
+    { name: 'Seek 60, +1, +1', seeks: [60], restart: false, want: ['seek 60', 'step 2'] },
+    { name: 'Seek 60, +1, +1, Restart', seeks: [60], restart: true, want: ['seek 60', 'step 2'] },
+  ];
+  for (const { name, seeks, restart, want } of cases) {
+    withPage(({ app, send, made, frames }) => {
+      send({ type: 'open' });
+      assert.strictEqual(made[0].firstShown, false, `${name}: still opening`);
+      for (const f of seeks) pageAct(app, 'seek', f);
+      pageAct(app, 'nextFrame');
+      pageAct(app, 'nextFrame');
+      if (restart) send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+      frames(30);
+      assert.deepStrictEqual(moves(made.at(-1)), want, `${name}: no nominal seek to ${(seeks[0] ?? 0) + 2}`);
+    }, { createPlayer: steppingPlayer, raf: true });
+  }
+});
+
+test('a step its decoder refuses as it is sent goes nowhere: never sent again, the tile never fails, Play works', () => {
+  for (const persistent of [false, true]) {
+    withPage(({ app, send, made, frames }) => {
+      send({ type: 'open' });
+      frames(5);
+      pageAct(app, 'seek', 223);
+      frames(5);
+      const p = made[0];
+      let refusals = 0;
+      p.stepFrame = (d) => {
+        p.calls.push(['step', d]);
+        if (persistent || refusals++ === 0) throw new Error('injected: the decoder refused the step');
+        return true;
+      };
+      p.calls.length = 0;
+      pageAct(app, 'nextFrame');
+      frames(20);
+      const what = persistent ? 'refused every time' : 'refused once';
+      assert.deepStrictEqual(p.calls.filter((c) => c[0] === 'step' || c[0] === 'seek'), [['step', 1]], `${what}: sent once`);
+      assert.strictEqual(p.frame, 223, `${what}: still on 223`);
+      assert.strictEqual(overlayError(app), null, `${what}: the tile never fails`);
+      pageAct(app, 'playPause');
+      frames(5);
+      assert.strictEqual(p.playing, true, `${what}: Play still works`);
+    }, { createPlayer: steppingPlayer, raf: true });
+  }
+});
+
 test('a held step its decoder refuses as it is released: the tick goes on, logged, and Play still works', () => {
   withPage(({ app, send, made, frames, posted, rafQueue }) => {
     send({ type: 'open' });

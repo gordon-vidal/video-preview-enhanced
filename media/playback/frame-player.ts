@@ -183,7 +183,8 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.last = clock.now();
     }
     seekTime(t: number) {
-      this.seekFrame(Math.floor(t * this.fps));
+      // A picture's own time (frame / fps) can come back a hair under its frame.
+      this.seekFrame(Math.floor(t * this.fps + 1e-6));
     }
     seekFrame(i: number) {
       i = Math.max(0, Math.min(this.n - 1, i));

@@ -25,7 +25,10 @@ function handDecoder() {
       previewReady: false, loop: false },
     info: { seekable: true, stepAdjacency: 'exact' },
     seeks: [],
+    /** Seeks by presentation time, as seekTime takes them: from the clip's start. */
+    times: [],
     steps: [],
+    startT: 0,
     onSeek: (_frame) => {},
     /** Whether a step finds a picture that way. */
     stepsTo: true,
@@ -33,6 +36,8 @@ function handDecoder() {
     portFacts: () => ({ positionGen: d.facts.gen, ...d.facts }),
     portInfo: () => d.info,
     seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
+    seekTime(t) { d.times.push(t); d.onSeek(); },
+    rel: (pts) => pts - d.startT,
     stepFrame(delta, from) { d.steps.push([delta, from]); d.onSeek(); return d.stepsTo; },
     play() { d.facts.playing = true; },
     pause() { d.facts.playing = false; },
@@ -83,7 +88,7 @@ check('1. cache hit', () => {
   d.present(11);
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }], 'the drawn picture acknowledges it');
-  assert.equal(a.have().applied.pos, 1);
+  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 11, pts: 11 / 30 });
 });
 
 // 2. Cold decode: a new decoder generation; acknowledged by its landing picture, at the frame it shows.
@@ -226,7 +231,7 @@ check('7b. stalled step retry', () => {
   tick();
   assert.equal(acks.length, 1, 'the retried step is answered by its picture');
   const done = q.poll(a.have(), 140);
-  assert.deepEqual(done.ackedPos, { gen: retry.dispatch.pos.gen, frame: 1 });
+  assert.deepEqual(done.ackedPos, { gen: retry.dispatch.pos.gen, frame: 1, pts: 1 / 30 });
   assert.equal(q.poll(a.have(), 400).timedOut, false, 'and never times out');
 });
 
@@ -248,7 +253,7 @@ check('8. unseekable and invalid positions', () => {
   unopened.setWant(step(1, 1));
   later.info = { seekable: false, stepAdjacency: 'unavailable' };
   unopened.reconcile(true);
-  assert.deepEqual([later.seeks, later.steps, unopened.have().applied], [[], [], { controls: 1, pos: null, posFrame: null }],
+  assert.deepEqual([later.seeks, later.steps, unopened.have().applied], [[], [], { controls: 1, pos: null }],
     'found live after it was sent: no position applied, the controls are');
   const d = handDecoder();
   const a = new EnginePortAdapter(d, () => {});
@@ -447,10 +452,10 @@ check('12. the receipt that answers a position is kept: playback drawing on cann
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 60 }], 'answered by picture 60');
   d.present(61);
   d.present(62);
-  assert.deepEqual(a.have().applied, { controls: 1, pos: 1, posFrame: 60 }, 'the answering picture, not the later one');
+  assert.deepEqual(a.have().applied, { controls: 1, pos: { gen: 1, frame: 60, pts: 2 } }, 'the answering picture, not the later one');
   const q = new OperationQueue({ nextGen: () => 1 });
   q.enqueue({ ...controls, playing: true, pos: { kind: 'seek', frame: 60 } }, 0);
-  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: 1, frame: 60 }, 'the queue lands on the receipt');
+  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: 1, frame: 60, pts: 2 }, 'the queue lands on the receipt');
 });
 check('13. a position without its kind is refused, never taken for a seek', () => {
   const { d, a } = rig();
@@ -473,6 +478,74 @@ check('9. the simulator\'s quick preview then sharp', () => {
   assert.equal(seen.length, 1, 'acknowledged');
   assert.equal(seen[0].frame, 150);
   assert.notEqual(seen[0].quality, 'quick', 'never on the quick preview');
+});
+
+check('14. a seek that names its picture goes there by time, from the clip start, and that picture answers it', () => {
+  for (const startT of [0, 3600]) {
+    const { d, a, acks } = rig();
+    d.startT = startT;
+    d.present(60, 'full', 1, startT + 2.0);
+    d.cold();
+    const pts = startT + 2.033333;
+    a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts, gen: 1 } });
+    assert.deepEqual([d.seeks, d.times.map((t) => startT + t === pts)], [[], [true]], `start ${startT}: by time, exactly`);
+    a.reconcile(true);
+    assert.deepEqual(acks, [], `start ${startT}: owed until its picture lands`);
+    d.facts.pendingSeek = false;
+    d.present(61, 'full', d.facts.gen, pts);
+    a.reconcile(true);
+    assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 61, pts }, `start ${startT}: applied with its picture`);
+  }
+  const { d, a } = rig();
+  d.present(61, 'full', 1, 2.033333);
+  a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts: 2.05, gen: 1 } });
+  assert.equal(a.have().applied.pos, null, 'its slot on stage, another picture: not answered');
+  d.present(61, 'full', 1, 2.05);
+  a.reconcile(true);
+  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 61, pts: 2.05 }, 'its own picture answers it');
+  const on = rig();
+  on.d.present(61, 'full', 1, 2.05);
+  on.a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts: 2.05, gen: 1 } });
+  assert.deepEqual(on.a.have().applied.pos, { gen: 1, frame: 61, pts: 2.05 }, 'already on stage: answered at once');
+  assert.throws(() => a.setWant({ ...controls, gen: 2, pos: { kind: 'seek', frame: 1, pts: NaN, gen: 2 } }), RangeError);
+});
+
+check('15. a move the decoder refuses as it is sent is not sent again: the request before it stands', () => {
+  for (const persistent of [false, true]) {
+    const what = persistent ? 'refused every time' : 'refused once';
+    const { d, a, acks, tick } = rig();
+    d.present(223);
+    a.setWant(want(1, 223));
+    let refusals = 0;
+    d.stepFrame = (delta, from) => {
+      d.steps.push([delta, from]);
+      if (persistent || refusals === 0) {
+        refusals++;
+        throw new Error('injected: step refused');
+      }
+      return true;
+    };
+    assert.throws(() => a.setWant(step(2, 1)), /injected/);
+    tick();
+    tick();
+    assert.equal(d.steps.length, 1, `${what}: stepFrame called once`);
+    assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 223, pts: 223 / 30 }, `${what}: still on 223`);
+    a.setWant({ ...controls, gen: 3, pos: null, playing: true });
+    assert.equal(d.facts.playing, true, `${what}: Play still works`);
+    assert.equal(d.steps.length, 1, `${what}: and steps nothing`);
+    assert.deepEqual(acks.map((e) => e.gen), [1], `${what}: nothing acknowledged for the refused step`);
+  }
+  // A listener that sends a newer want while the refused one goes out: the newer one is kept.
+  const { d, a, tick } = rig();
+  d.present(10);
+  d.stepFrame = () => {
+    d.stepFrame = () => true;
+    a.setWant({ ...controls, gen: 3, pos: null, playing: true });
+    throw new Error('injected: step refused');
+  };
+  assert.throws(() => a.setWant(step(2, 1)), /injected/);
+  tick();
+  assert.deepEqual([d.facts.playing, a.have().applied.controls], [true, 3], 'the want sent meanwhile stands');
 });
 
 (async () => {

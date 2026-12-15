@@ -9,7 +9,7 @@ const { NullVideoSink } = require('../../media/dist/engine-core');
 
 const noop = () => {};
 const FILL = {
-  play: noop, pause: noop, seekFrame: noop, seekTime: noop, setRate: noop, setLoop: noop, setHidden: noop,
+  play: noop, pause: noop, seekFrame: noop, setRate: noop, setLoop: noop, setHidden: noop,
   setFollowerMode: noop, holdAt: noop, tick: noop, close: noop,
   /** A stub is a constant-rate decoder: each frame is a picture of its own. */
   stepFrame(delta) {
@@ -20,6 +20,8 @@ const FILL = {
     this.seekFrame(to);
     return true;
   },
+  /** A stub's pictures are presented at frame / 30 (asPort): a picture's time seeks its frame. */
+  seekTime(t) { this.seekFrame(Math.round(t * 30)); },
   portInfo: () => null,
   canServe: () => ({ cost: 'decode' }),
   setOutputSize: () => false,
@@ -121,7 +123,7 @@ function asPort(stub) {
     }
     return f;
   };
-  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'stepFrame', 'setFollowerMode']
+  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'seekTime', 'rel', 'stepFrame', 'setFollowerMode']
     .map((k) => [k, (...args) => p[k](...args)]));
   const adapter = new EnginePortAdapter({ ...moves, portFacts: facts, onPresented: (fn) => sink.onPresented(fn) },
     (ack) => events.emit('ack', ack));

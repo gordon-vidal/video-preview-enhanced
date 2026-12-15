@@ -7,13 +7,14 @@ const { createVirtualClock } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 
 const baseControls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
-const haveOf = (pos, controls, shown = 0) => ({
+/** `pos`: the generation the decoder applied, answered by the picture `answer` (else the one shown). */
+const haveOf = (pos, controls, shown = 0, answer = { frame: shown }) => ({
   facts: {
     gen: 1, ready: true, presented: true, shown, shownCount: 1, frame: shown, frames: 120,
     playing: false, phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false,
     waitingPicture: false, previewReady: false, loop: false,
   },
-  applied: { controls, pos },
+  applied: { controls, pos: pos === null ? null : { gen: pos, ...answer } },
 });
 
 // ---- OperationQueue: requested vs acknowledged gen, coalescing, masking, ack timeout ----
@@ -245,8 +246,7 @@ for (const end of ['timeout', 'dispose']) {
   let g = 0;
   const q = new OperationQueue({ nextGen: () => ++g });
   const w = q.enqueue({ ...baseControls, playing: true, pos: { kind: 'seek', frame: 60 } }, 0);
-  const have = haveOf(w.pos.gen, w.gen, 65);
-  const res = q.poll({ ...have, applied: { ...have.applied, posFrame: 62 } }, 10);
+  const res = q.poll(haveOf(w.pos.gen, w.gen, 65, { frame: 62 }), 10);
   assert.deepEqual(res.ackedPos, { gen: w.pos.gen, frame: 62 }, 'the receipt, not the picture shown at poll time');
   assert.equal(q.landedFrame, 62);
 }
@@ -281,11 +281,11 @@ function controllablePort(opts = {}) {
   let wants = [];
   return {
     wants,
-    setApplied(pos, controls) { appliedPos = pos; appliedControls = controls; },
+    setApplied(pos, controls) { appliedPos = pos === null ? null : { gen: pos, frame: shown ?? 0 }; appliedControls = controls; },
     setPresented(frame) { presented = true; shown = frame; },
     setWant(w) {
       wants.push(w);
-      if (opts.ackPos && w.pos) { appliedPos = w.pos.gen; shown = w.pos.frame; }
+      if (opts.ackPos && w.pos) { shown = w.pos.frame; appliedPos = { gen: w.pos.gen, frame: shown }; }
       if (opts.ackControls) appliedControls = w.gen;
     },
     portHave() {
@@ -517,11 +517,44 @@ function controllablePort(opts = {}) {
   q.poll(haveOf(s206.pos.gen, s206.gen, 206), 10);
   const first = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 207 } }, 20);
   assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 208 } }, 30), null, 'held');
-  const have = haveOf(first.pos.gen, first.gen, 208);
-  const res = q.poll({ ...have, applied: { ...have.applied, posFrame: 208 } }, 40);
+  const res = q.poll(haveOf(first.pos.gen, first.gen, 208), 40);
   assert.equal(res.ackedPos.frame, 208, 'the first step landed on 208 (a VFR picture past its slot)');
   assert.deepEqual(res.dispatch.pos, { kind: 'step', delta: 1, gen: res.dispatch.gen }, 'the held step goes at once');
   assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 208, then: { delta: 1, frame: 208 } }, 'from 208, not 207');
+  q.dispose();
+}
+
+// The picture a position landed on, frame and time together, is where a carried step goes from: never its slot alone.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s60 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 60 } }, 0);
+  const res = q.poll(haveOf(s60.pos.gen, s60.gen, 61, { frame: 60, pts: 2.0 }), 10);
+  assert.deepEqual(res.ackedPos, { gen: s60.pos.gen, frame: 60, pts: 2.0 }, 'acknowledged as the decoder applied it');
+  const first = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 61 } }, 20);
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 60, pts: 2.0, then: { delta: 1, frame: 61 } }, 'from picture 46');
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 62 } }, 30);
+  // The first lands on picture 47 (2.0333 s, slot 61, shared with 48 at 2.05 s); the second goes in the same poll.
+  const landed = q.poll(haveOf(first.pos.gen, first.gen, 61, { frame: 61, pts: 2.033333 }), 40);
+  assert.equal(landed.dispatch.pos.kind, 'step', 'the held step goes at once');
+  const carried = q.unresolved();
+  assert.deepEqual(carried, { kind: 'seek', frame: 61, pts: 2.033333, then: { delta: 1, frame: 62 } }, 'from 47 itself');
+  q.dispose();
+  // Sent to a new decoder, the carried seek names that picture: its time goes with its frame.
+  const r = new OperationQueue({ nextGen: () => ++g });
+  const sent = r.enqueue({ ...baseControls, pos: carried }, 0);
+  assert.deepEqual(sent.pos, { kind: 'seek', frame: 61, pts: 2.033333, gen: sent.pos.gen });
+  const retried = r.poll(haveOf(null, sent.gen), 20_000);
+  assert.ok(retried.retried && retried.dispatch.pos.pts === 2.033333, 'a seek sent again keeps its picture');
+  r.dispose();
+}
+// A step held behind nothing (the queue idle) goes from the picture noted on stage, its time included.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  q.notePosition(61, 2.033333);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 60 } }, 0);
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 61, pts: 2.033333, then: { delta: -1, frame: 60 } });
   q.dispose();
 }
 

@@ -1,4 +1,4 @@
-import type { Gen, Have, Position, Want } from './decoder-port';
+import type { AppliedPosition, Gen, Have, Position, Want } from './decoder-port';
 
 export const ACK_TIMEOUT_MS = 10_000;
 const HOLD_MAX_MS = 8000;
@@ -8,17 +8,34 @@ interface Step {
   readonly frame: number;
 }
 
-/** `then`: the step a seek makes once it lands; a step's `frame`: the slot it is expected near. */
+interface Picture {
+  readonly frame: number;
+  readonly pts?: number;
+}
+
+/** `pts`: the exact picture a seek goes to; `then`: the step it makes once it lands; a step's `frame`: its slot. */
 export type PositionRequest =
-  | { readonly kind: 'seek'; readonly frame: number; readonly now?: boolean; readonly then?: Step }
+  | {
+      readonly kind: 'seek';
+      readonly frame: number;
+      readonly pts?: number;
+      readonly now?: boolean;
+      readonly then?: Step;
+    }
   | ({ readonly kind: 'step' } & Step);
+
+const pictureOf = ({ frame, pts }: Picture): Picture => (pts === undefined ? { frame } : { frame, pts });
+
+type SeekRequest = Extract<PositionRequest, { readonly kind: 'seek' }>;
+
+const seekTo = (at: Picture): SeekRequest => ({ kind: 'seek', ...pictureOf(at) });
 
 /** `next` after `held`, both unsent: a seek supersedes, steps add up (behind a held seek too) or cancel out. */
 export function composePosition(held: PositionRequest | null, next: PositionRequest): PositionRequest | null {
   if (!held || next.kind === 'seek') return next;
   const delta = (held.kind === 'step' ? held.delta : (held.then?.delta ?? 0)) + next.delta;
   if (held.kind === 'step') return delta ? { ...next, delta } : null;
-  return delta ? { ...held, then: { delta, frame: next.frame } } : { kind: 'seek', frame: held.frame };
+  return delta ? { ...held, then: { delta, frame: next.frame } } : seekTo(held);
 }
 
 const stepAfter = (pos: PositionRequest): Step | null => (pos.kind === 'step' ? pos : (pos.then ?? null));
@@ -35,7 +52,7 @@ export interface OpRequest {
 }
 
 export interface OpPollResult {
-  readonly ackedPos: { readonly gen: Gen; readonly frame: number } | null;
+  readonly ackedPos: AppliedPosition | null;
   readonly ackedControls: Gen | null;
   readonly dispatch: Want | null;
   readonly retried: boolean;
@@ -54,7 +71,7 @@ interface InFlight {
   readonly want: Want;
   readonly sentAt: number;
   readonly retries: number;
-  readonly stepFrom: number | null;
+  readonly stepFrom: Picture | null;
 }
 
 interface QueuedOp {
@@ -69,8 +86,8 @@ export class OperationQueue {
   private requestedControlsGen: Gen | null = null;
   private acknowledgedControlsGen: Gen | null = null;
   private requestedPos: { readonly frame: number; readonly gen: Gen } | null = null;
-  private acknowledgedPos: { readonly frame: number; readonly gen: Gen } | null = null;
-  private stageFrame: number | null = null;
+  private acknowledgedPos: AppliedPosition | null = null;
+  private stage: Picture | null = null;
   private inFlight: InFlight | null = null;
   private queued: QueuedOp | null = null;
   private lastControls: Omit<OpRequest, 'pos'> | null = null;
@@ -110,17 +127,22 @@ export class OperationQueue {
     const sent = this.ownPending ? (this.inFlight?.want.pos ?? null) : null;
     const held = this.queued?.req.pos ?? null;
     if (!sent && !held) return null;
-    const landed = this.landedFrame;
-    let pos: PositionRequest | null = landed === null ? null : { kind: 'seek', frame: landed };
-    if (sent?.kind === 'seek') pos = { kind: 'seek', frame: sent.frame };
-    else if (sent) {
-      const from = this.inFlight?.stepFrom ?? null;
-      if (from === null) return null;
-      const step = { kind: 'step', delta: sent.delta, frame: this.requestedPos?.frame ?? from } as const;
-      pos = composePosition({ kind: 'seek', frame: from }, step);
-    }
-    if (held) pos = composePosition(pos, held);
+    const base = this.owedFrom(sent);
+    if (base === undefined) return null;
+    const pos = held ? composePosition(base, held) : base;
     return pos?.kind === 'seek' ? pos : null;
+  }
+
+  private owedFrom(sent: Position | null): PositionRequest | null | undefined {
+    if (sent?.kind === 'seek') return seekTo(sent);
+    const from = sent ? (this.inFlight?.stepFrom ?? null) : this.stage;
+    if (!from) return sent ? undefined : null;
+    if (!sent) return seekTo(from);
+    return composePosition(seekTo(from), {
+      kind: 'step',
+      delta: sent.delta,
+      frame: this.requestedPos?.frame ?? from.frame,
+    });
   }
 
   get controlsAcked(): boolean {
@@ -152,16 +174,16 @@ export class OperationQueue {
 
   clearPosition(): void {
     this.requestedPos = null;
-    this.stageFrame = null;
+    this.stage = null;
     this.queued = null;
     if (this.inFlight?.want.pos) {
       this.inFlight = { ...this.inFlight, want: { ...this.inFlight.want, pos: null } };
     }
   }
 
-  notePosition(frame: number | null): void {
+  notePosition(frame: number | null, pts?: number): void {
     if (this.hasPendingPos) return;
-    this.stageFrame = frame;
+    this.stage = frame === null ? null : pictureOf({ frame, pts });
     if (frame === null) {
       this.requestedPos = null;
     } else if (this.requestedPos) {
@@ -214,14 +236,11 @@ export class OperationQueue {
 
     if (cur) {
       const pos = cur.want.pos;
-      if (pos && have.applied.pos === pos.gen && this.acknowledgedPos?.gen !== pos.gen) {
-        const frame =
-          have.applied.posFrame ??
-          have.facts.shown ??
-          (pos.kind === 'seek' ? pos.frame : (this.requestedPos?.frame ?? 0));
-        this.acknowledgedPos = { gen: pos.gen, frame };
-        this.stageFrame = frame;
-        ackedPos = this.acknowledgedPos;
+      const applied = have.applied.pos;
+      if (pos && applied?.gen === pos.gen && this.acknowledgedPos?.gen !== pos.gen) {
+        this.acknowledgedPos = applied;
+        this.stage = pictureOf(applied);
+        ackedPos = applied;
       }
       if (have.applied.controls === cur.want.gen && this.acknowledgedControlsGen !== cur.want.gen) {
         this.acknowledgedControlsGen = cur.want.gen;
@@ -251,7 +270,7 @@ export class OperationQueue {
         const owed = this.ownPending ? prev.want.pos : null;
         const controls = controlsOf(prev.want);
         // A step goes again as itself (its generation): the decoder steps from the same picture, never twice.
-        const seek = owed?.kind === 'seek' ? ({ kind: 'seek', frame: owed.frame, now: true } as const) : null;
+        const seek = owed?.kind === 'seek' ? { ...seekTo(owed), now: true } : null;
         const retry = prev.retries + 1;
         const want =
           owed?.kind === 'step'
@@ -271,14 +290,14 @@ export class OperationQueue {
     this.inFlight = null;
     this.queued = null;
     this.lastControls = null;
-    this.stageFrame = null;
+    this.stage = null;
   }
 
   refuse(want: Want): void {
     if (this.inFlight?.want !== want) return;
-    const unmoved = this.stageFrame;
+    const unmoved = this.stage;
     this.cancel();
-    this.stageFrame = unmoved;
+    this.stage = unmoved;
     this.requestedControlsGen = this.acknowledgedControlsGen;
     this.requestedPos = this.acknowledgedPos;
   }
@@ -310,10 +329,10 @@ export class OperationQueue {
     const next = req.pos ?? null;
     const then = next?.kind === 'seek' ? (next.then ?? null) : null;
     let pos: Position | null = null;
-    if (next?.kind === 'seek') pos = { kind: 'seek', frame: next.frame, gen };
+    if (next?.kind === 'seek') pos = { kind: 'seek', ...pictureOf(next), gen };
     else if (next) pos = { kind: 'step', delta: next.delta, gen };
     if (then) this.queued = { req: { ...req, pos: { kind: 'step', ...then } }, since: now };
-    const from = next?.kind === 'step' ? this.stageFrame : null;
+    const from = next?.kind === 'step' ? this.stage : null;
     const want = this.send({ ...controlsOf(req), playing: req.playing && !then, gen, pos }, now, retries, next?.frame);
     if (this.inFlight) this.inFlight = { ...this.inFlight, stepFrom: from };
     this.lastControls = controlsOf(req);

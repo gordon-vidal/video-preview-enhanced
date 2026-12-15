@@ -85,12 +85,20 @@ export const presented = (p: Decoder | undefined) => factsOf(p).presented;
 export const seekPending = (p: Decoder) => factsOf(p).pendingSeek;
 export const decoderBusy = (p: Decoder) => factsOf(p).busy;
 export const playingOf = (p: Decoder) => factsOf(p).playing;
+/** The presentation time of the picture `p` shows, when that picture is `frame`. */
+export function shownPts(p: Decoder, frame: number): number | undefined {
+  if (factsOf(p).shown !== frame) return undefined;
+  const t = p.syncState().shownT;
+  return t === null ? undefined : t;
+}
 /** A paused single video steps by pictures from the one it shows; anything else (`now`: a failed tile) seeks. */
 export function positionAt(t: TabIntent, frame: number | null, steps?: number | null, now = false) {
   if (frame === null) return null;
   const step = steps && t.tiles.length < 2 && !t.playing && !now;
   return step ? ({ kind: 'step', delta: steps, frame } as const) : ({ kind: 'seek', frame, now } as const);
 }
+export const openingAt = (t: TabIntent | null | undefined, target: (t: TabIntent) => number | null) =>
+  t ? positionAt(t, target(t)) : null;
 export const frameOf = (p: Decoder) => factsOf(p).frame;
 export const atEnd = (p: Decoder) => {
   const f = factsOf(p);

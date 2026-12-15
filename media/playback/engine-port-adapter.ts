@@ -1,6 +1,7 @@
 import {
   seekableOf,
   type AckEvent,
+  type AppliedPosition,
   type DecoderPort,
   type FollowerClock,
   type Gen,
@@ -21,7 +22,17 @@ export interface PresentedPicture {
   readonly revision: number;
 }
 
-type Moves = 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden' | 'seekFrame' | 'stepFrame' | 'setFollowerMode';
+type Moves =
+  | 'play'
+  | 'pause'
+  | 'setRate'
+  | 'setLoop'
+  | 'setHidden'
+  | 'seekFrame'
+  | 'seekTime'
+  | 'rel'
+  | 'stepFrame'
+  | 'setFollowerMode';
 type DecoderControls = Pick<DecoderPort, 'portFacts' | 'portInfo' | Moves> & {
   onPresented(listener: (picture: PresentedPicture) => void): () => void;
 };
@@ -44,6 +55,8 @@ interface PendingPosition {
 function checkPosition(pos: Position): void {
   if (pos.kind === 'seek' && !(Number.isSafeInteger(pos.frame) && pos.frame >= 0)) {
     throw new RangeError('Invalid playback frame');
+  } else if (pos.kind === 'seek' && pos.pts !== undefined && !Number.isFinite(pos.pts)) {
+    throw new RangeError('Invalid playback time');
   } else if (pos.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
     throw new RangeError('Invalid frame step');
   } else if (pos.kind !== 'seek' && pos.kind !== 'step') {
@@ -56,8 +69,7 @@ export class EnginePortAdapter {
   private configured: Request | null = null;
   private controls: Gen | null = null;
   private position: PendingPosition | null = null;
-  private appliedPos: Gen | null = null;
-  private appliedFrame: number | null = null;
+  private appliedPos: AppliedPosition | null = null;
   private stage: PresentedPicture | null = null;
   private opened = false;
   private resyncGen: Gen | null = null;
@@ -82,14 +94,28 @@ export class EnginePortAdapter {
     const pos = want.pos;
     if (pos) checkPosition(pos);
     if (pos && !seekableOf(this.decoder)) throw new Error('Decoder position is unavailable for this source');
-    this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
-    if (this.opened) this.reconcile(true);
+    const before = this.request;
+    const next = { want, clock: want.follow === null ? null : (clock ?? null) };
+    this.request = next;
+    try {
+      if (this.opened) this.reconcile(true);
+    } catch (error) {
+      if (this.request === next) this.refused(before);
+      throw error;
+    }
+  }
+
+  private refused(before: Request | null): void {
+    const pos = before?.want.pos ?? null;
+    const kept = pos && pos.gen !== this.appliedPos?.gen ? null : pos;
+    this.request = before && { ...before, want: { ...before.want, pos: kept } };
+    this.position = null;
   }
 
   have(): Have {
     return {
       facts: this.decoder.portFacts(),
-      applied: { controls: this.controls, pos: this.appliedPos, posFrame: this.appliedFrame },
+      applied: { controls: this.controls, pos: this.appliedPos },
     };
   }
 
@@ -114,7 +140,7 @@ export class EnginePortAdapter {
 
     let landed = false;
     const pos = seekableOf(d) ? want.pos : null;
-    if (pos && pos.gen !== this.appliedPos && !want.hidden) {
+    if (pos && pos.gen !== this.appliedPos?.gen && !want.hidden) {
       const again = this.position?.pos.gen === pos.gen ? this.position : null;
       if (resyncing && !again) return;
       const resyncIsTheSeek = resyncing && again?.pos.kind === 'seek';
@@ -123,13 +149,12 @@ export class EnginePortAdapter {
       const kept = same && !sentAgain ? { ...again, decoderGen: facts.gen, positionGen: facts.positionGen } : null;
       const pending = (this.position = kept ?? this.issue(want.playing, pos, again));
       if (!want.playing && d.portFacts().playing) d.pause();
-      const frame = this.answer(pending);
-      if (frame === null) return;
+      const picture = this.answer(pending);
+      if (picture === null) return;
       landed = true;
-      this.appliedPos = pos.gen;
-      this.appliedFrame = frame;
+      this.appliedPos = { gen: pos.gen, ...picture };
       this.position = null;
-      this.ack({ operation: 'position', gen: pos.gen, frame });
+      this.ack({ operation: 'position', gen: pos.gen, frame: picture.frame });
       if (this.request !== request || this.closed) return;
     }
 
@@ -164,7 +189,8 @@ export class EnginePortAdapter {
     if (before.playing && (!playing || pos.kind === 'step')) d.pause();
     const from = pos.kind === 'step' ? (again ? again.from : this.stage?.pts) : undefined;
     const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from);
-    if (pos.kind !== 'step') d.seekFrame(pos.frame);
+    if (pos.kind === 'seek' && pos.pts !== undefined) d.seekTime(d.rel(pos.pts));
+    else if (pos.kind === 'seek') d.seekFrame(pos.frame);
     if (playing && !before.playing && pos.kind !== 'step') d.play();
     const { gen, positionGen } = d.portFacts();
     return { pos, decoderGen: gen, positionGen, revision, ...(from === undefined ? {} : { from }), stays };
@@ -172,20 +198,21 @@ export class EnginePortAdapter {
 
   /**
    * The frame that answers a pending position: a settled, non-quick picture of its decoder generation presented after
-   * it, or (no redraw) a seek's exact target or a step with nowhere to go. A nominal frame never answers a step.
+   * it, or (no redraw) a seek's exact target (its picture if named) or a step with nowhere to go, never a nominal frame.
    */
-  private answer(pending: PendingPosition): number | null {
+  private answer(pending: PendingPosition): { readonly frame: number; readonly pts?: number } | null {
     const have = this.decoder.portFacts();
     if (have.pendingSeek) return null;
     // A source without pictures (audio only) has no receipt to wait for: its settled position answers.
     if (this.decoder.portInfo()?.stepAdjacency === 'unavailable')
-      return Number.isFinite(have.frame) ? have.frame : null;
+      return Number.isFinite(have.frame) ? { frame: have.frame } : null;
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
     const { pos } = pending;
-    const same = pos.kind === 'seek' ? stage.frame === pos.frame : pending.stays === true;
+    let same = pending.stays === true;
+    if (pos.kind === 'seek') same = pos.pts === undefined ? stage.frame === pos.frame : stage.pts === pos.pts;
     const answers = stage.revision > pending.revision ? stage.gen === pending.decoderGen : same;
-    return answers ? stage.frame : null;
+    return answers ? { frame: stage.frame, pts: stage.pts } : null;
   }
 
   dispose(): void {
@@ -195,6 +222,7 @@ export class EnginePortAdapter {
     this.configured = null;
     this.controls = null;
     this.position = null;
+    this.appliedPos = null;
     this.stage = null;
     this.resyncGen = null;
   }

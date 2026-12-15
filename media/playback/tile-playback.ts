@@ -52,12 +52,13 @@ export interface TileOptions {
   readonly nextGen: () => Gen;
   readonly now: number;
   readonly ackTimeoutMs?: number;
+  readonly opensAt?: PositionRequest | null;
 }
 
 export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
-  /** A restarted decoder's position while it opens: where the tile was, then the positions asked meanwhile. */
+  /** An opening decoder's position until its first picture: where it opens, then the positions asked meanwhile. */
   private reopen: PositionRequest | null = null;
 
   constructor(
@@ -67,6 +68,7 @@ export class TilePlayback {
     restart = false,
   ) {
     this.lifecycle = { kind: 'opening', restart, since: options.now, retries: 0 };
+    this.reopen = options.opensAt ?? null;
     this.queue = new OperationQueue({
       nextGen: options.nextGen,
       ackTimeoutMs: options.ackTimeoutMs ?? ACK_TIMEOUT_MS,
@@ -79,6 +81,11 @@ export class TilePlayback {
 
   get restarting(): boolean {
     return this.lifecycle.kind === 'opening' && this.lifecycle.restart;
+  }
+
+  /** A first decoder still opening that has been sent no position yet. */
+  get fresh(): boolean {
+    return this.opening && !this.restarting && this.queue.lastRequestedFrame === null;
   }
 
   get failed(): boolean {
@@ -131,17 +138,17 @@ export class TilePlayback {
     }
   }
 
-  /** A position asked while a restarted decoder opens, taken onto the one it reopens at. */
+  /** A position asked while the decoder opens, taken onto the one it opens at. */
   reopenAt(pos?: PositionRequest | null): void {
-    if (this.restarting && pos) this.reopen = composePosition(this.reopen, pos);
+    if (this.opening && pos) this.reopen = composePosition(this.reopen, pos);
   }
 
-  /** Where a decoder replacing this one reopens: its own reopen position, else the position its queue still owes. */
+  /** Where a decoder replacing this one reopens: its own opening position, else the position its queue still owes. */
   carryOver(): PositionRequest | null {
-    return (this.restarting ? this.reopen : null) ?? this.queue.unresolved();
+    return (this.opening ? this.reopen : null) ?? this.queue.unresolved();
   }
 
-  /** The tile runs from here on a fresh queue; returns its reopen position if steps were taken while it opened. */
+  /** The tile runs from here on a fresh queue; returns its opening position if steps were taken while it opened. */
   resume(): PositionRequest | null {
     const pos = this.opening ? this.reopen : null;
     this.reopen = null;
