@@ -95,7 +95,7 @@ export interface StatsEvent {
 export type FollowerClock = () => number;
 
 export type Position =
-  | { readonly kind: 'seek'; readonly frame: number; readonly pts?: number; readonly gen: Gen }
+  | { readonly kind: 'seek'; readonly frame: number; readonly rel?: number; readonly gen: Gen }
   | { readonly kind: 'step'; readonly delta: number; readonly gen: Gen; readonly attempt?: number };
 
 export interface Want {
@@ -113,12 +113,12 @@ export interface Want {
 export interface AppliedPosition {
   readonly gen: Gen;
   readonly frame: number;
-  readonly pts?: number;
+  readonly rel?: number;
 }
 
 export interface StagePicture {
   readonly frame: number;
-  readonly pts: number;
+  readonly rel: number;
 }
 
 export interface Have {

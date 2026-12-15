@@ -460,11 +460,15 @@ async function vfrStepsAroundRestart(vfrShortGop) {
     { from: 47, seeks: [], acts: ['roster'], to: 47 },
     // From 46, restarted the moment the first lands on 47, the second in flight.
     { from: 46, seeks: [], acts: [1, 1, 'landed', 'restart'], to: 48, on: 47 },
+    // Restarted as the roster does, before the new decoder's rate settles (35 fps at first, then 30): the same pictures.
+    { from: 47, seeks: [], acts: [1, 'restart'], to: 48, early: true },
+    { from: 223, seeks: [], acts: [1, 'restart'], to: 224, early: true },
+    { from: 47, seeks: [], acts: ['restart'], to: 47, early: true },
   ];
   const settle = { 223: [206], 46: [60], 47: [60, 1], 48: [60, 1, 1] };
   const name = (a) => (typeof a === 'string' ? a : a > 0 ? `+${a}` : String(a));
-  for (const { from = 223, seeks, acts, to, on = to - 2 } of cases) {
-    const what = [`on ${from}`, ...seeks.map((f) => `seek ${f}`), ...acts.map(name)].join(', ');
+  for (const { from = 223, seeks, acts, to, on = to - 2, early = false } of cases) {
+    const what = [`on ${from}`, ...seeks.map((f) => `seek ${f}`), ...acts.map(name), ...(early ? ['early'] : [])].join(', ');
     const P = await open(vfrShortGop, { virtualClock: true });
     let page = null;
     const Qs = [];
@@ -483,6 +487,7 @@ async function vfrStepsAroundRestart(vfrShortGop) {
         const Q = await open(vfrShortGop, { clock: P.clock });
         Qs.push(Q);
         const q = Q.player;
+        if (early) continue;
         // Its rate read from the first timestamps (decoded, not drawn: nothing ticks it yet) maps 206 as the first did.
         await P.until(() => q.eof || (q.fps > 0 && q.tsSeen?.length >= 40), "the new decoder's rate", 5000);
       }

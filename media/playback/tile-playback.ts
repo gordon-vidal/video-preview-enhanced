@@ -157,7 +157,7 @@ export class TilePlayback {
     const owed = this.queue.unresolved(have);
     if (owed) return owed;
     const stage = have?.stage;
-    return stage && stage.frame === resting ? { kind: 'seek', frame: stage.frame, pts: stage.pts } : null;
+    return stage && stage.frame === resting ? { kind: 'seek', frame: stage.frame, rel: stage.rel } : null;
   }
 
   /** The tile runs from here on a fresh queue; returns its opening position if it steps on or names its picture. */
@@ -166,7 +166,7 @@ export class TilePlayback {
     this.reopen = null;
     this.lifecycle = { kind: 'running' };
     this.queue.cancel();
-    return pos?.kind === 'seek' && (pos.then || pos.pts !== undefined) ? pos : null;
+    return pos?.kind === 'seek' && (pos.then || pos.rel !== undefined) ? pos : null;
   }
 
   ended(frame: number, reason: EndReason): void {

@@ -56,7 +56,7 @@ interface PendingPosition {
 function checkPosition(pos: Position): void {
   if (pos.kind === 'seek' && !(Number.isSafeInteger(pos.frame) && pos.frame >= 0)) {
     throw new RangeError('Invalid playback frame');
-  } else if (pos.kind === 'seek' && pos.pts !== undefined && !Number.isFinite(pos.pts)) {
+  } else if (pos.kind === 'seek' && pos.rel !== undefined && !(Number.isFinite(pos.rel) && pos.rel >= 0)) {
     throw new RangeError('Invalid playback time');
   } else if (pos.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
     throw new RangeError('Invalid frame step');
@@ -118,7 +118,9 @@ export class EnginePortAdapter {
     const step = this.position?.pos.kind === 'step' ? this.position : null;
     const from = step?.from;
     const stepFrom =
-      step && from && from.frame !== null ? { gen: step.pos.gen, frame: from.frame, pts: from.pts } : null;
+      step && from && from.frame !== null
+        ? { gen: step.pos.gen, frame: from.frame, rel: this.decoder.rel(from.pts) }
+        : null;
     return {
       facts,
       applied: { controls: this.controls, pos: this.appliedPos },
@@ -130,7 +132,7 @@ export class EnginePortAdapter {
   private settledStage(facts: Have['facts']): StagePicture | null {
     const s = this.stage;
     if (!s || s.quality === 'quick' || s.frame === null || facts.pendingSeek || facts.stale) return null;
-    return { frame: s.frame, pts: s.pts };
+    return { frame: s.frame, rel: this.decoder.rel(s.pts) };
   }
 
   reconcile(open: boolean): void {
@@ -204,7 +206,7 @@ export class EnginePortAdapter {
     const stage = this.stage && { frame: this.stage.frame, pts: this.stage.pts };
     const from = pos.kind === 'step' ? (again ? again.from : (stage ?? undefined)) : undefined;
     const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from?.pts);
-    if (pos.kind === 'seek' && pos.pts !== undefined) d.seekTime(d.rel(pos.pts));
+    if (pos.kind === 'seek' && pos.rel !== undefined) d.seekTime(pos.rel);
     else if (pos.kind === 'seek') d.seekFrame(pos.frame);
     if (playing && !before.playing && pos.kind !== 'step') d.play();
     const { gen, positionGen } = d.portFacts();
@@ -213,9 +215,9 @@ export class EnginePortAdapter {
 
   /**
    * The frame that answers a pending position: a settled, non-quick picture of its decoder generation presented after
-   * it, or (no redraw) a seek's exact target (its picture if named) or a step with nowhere to go, never a nominal frame.
+   * it, or (no redraw) a seek's target (its picture within 1 µs: `pts - startT` rounds) or a step that stays.
    */
-  private answer(pending: PendingPosition): { readonly frame: number; readonly pts?: number } | null {
+  private answer(pending: PendingPosition): { readonly frame: number; readonly rel?: number } | null {
     const have = this.decoder.portFacts();
     if (have.pendingSeek) return null;
     // A source without pictures (audio only) has no receipt to wait for: its settled position answers.
@@ -224,10 +226,11 @@ export class EnginePortAdapter {
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
     const { pos } = pending;
+    const rel = this.decoder.rel(stage.pts);
     let same = pending.stays === true;
-    if (pos.kind === 'seek') same = pos.pts === undefined ? stage.frame === pos.frame : stage.pts === pos.pts;
+    if (pos.kind === 'seek') same = pos.rel === undefined ? stage.frame === pos.frame : Math.abs(rel - pos.rel) < 1e-6;
     const answers = stage.revision > pending.revision ? stage.gen === pending.decoderGen : same;
-    return answers ? { frame: stage.frame, pts: stage.pts } : null;
+    return answers ? { frame: stage.frame, rel } : null;
   }
 
   dispose(): void {

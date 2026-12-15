@@ -88,7 +88,7 @@ check('1. cache hit', () => {
   d.present(11);
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }], 'the drawn picture acknowledges it');
-  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 11, pts: 11 / 30 });
+  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 11, rel: 11 / 30 });
 });
 
 // 2. Cold decode: a new decoder generation; acknowledged by its landing picture, at the frame it shows.
@@ -231,7 +231,7 @@ check('7b. stalled step retry', () => {
   tick();
   assert.equal(acks.length, 1, 'the retried step is answered by its picture');
   const done = q.poll(a.have(), 140);
-  assert.deepEqual(done.ackedPos, { gen: retry.dispatch.pos.gen, frame: 1, pts: 1 / 30 });
+  assert.deepEqual(done.ackedPos, { gen: retry.dispatch.pos.gen, frame: 1, rel: 1 / 30 });
   assert.equal(q.poll(a.have(), 400).timedOut, false, 'and never times out');
 });
 
@@ -452,10 +452,10 @@ check('12. the receipt that answers a position is kept: playback drawing on cann
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 60 }], 'answered by picture 60');
   d.present(61);
   d.present(62);
-  assert.deepEqual(a.have().applied, { controls: 1, pos: { gen: 1, frame: 60, pts: 2 } }, 'the answering picture, not the later one');
+  assert.deepEqual(a.have().applied, { controls: 1, pos: { gen: 1, frame: 60, rel: 2 } }, 'the answering picture, not the later one');
   const q = new OperationQueue({ nextGen: () => 1 });
   q.enqueue({ ...controls, playing: true, pos: { kind: 'seek', frame: 60 } }, 0);
-  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: 1, frame: 60, pts: 2 }, 'the queue lands on the receipt');
+  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: 1, frame: 60, rel: 2 }, 'the queue lands on the receipt');
 });
 check('13. a position without its kind is refused, never taken for a seek', () => {
   const { d, a } = rig();
@@ -480,34 +480,55 @@ check('9. the simulator\'s quick preview then sharp', () => {
   assert.notEqual(seen[0].quality, 'quick', 'never on the quick preview');
 });
 
-check('14. a seek that names its picture goes there by time, from the clip start, and that picture answers it', () => {
+check('14. a seek that names its picture goes there by its seconds from the clip start, and that picture answers it', () => {
   for (const startT of [0, 3600]) {
     const { d, a, acks } = rig();
     d.startT = startT;
     d.present(60, 'full', 1, startT + 2.0);
     d.cold();
-    const pts = startT + 2.033333;
-    a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts, gen: 1 } });
-    assert.deepEqual([d.seeks, d.times.map((t) => startT + t === pts)], [[], [true]], `start ${startT}: by time, exactly`);
+    a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, rel: 2.033333, gen: 1 } });
+    assert.deepEqual([d.seeks, d.times], [[], [2.033333]], `start ${startT}: by time from the clip start, exactly`);
     a.reconcile(true);
     assert.deepEqual(acks, [], `start ${startT}: owed until its picture lands`);
     d.facts.pendingSeek = false;
-    d.present(61, 'full', d.facts.gen, pts);
+    d.present(61, 'full', d.facts.gen, startT + 2.033333);
     a.reconcile(true);
-    assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 61, pts }, `start ${startT}: applied with its picture`);
+    const pos = a.have().applied.pos;
+    assert.deepEqual([pos.gen, pos.frame], [1, 61], `start ${startT}: applied`);
+    assert.ok(Math.abs(pos.rel - 2.033333) < 1e-9, `start ${startT}: with its picture's seconds from the start: ${pos.rel}`);
+    assert.ok(Math.abs(a.have().stage.rel - 2.033333) < 1e-9, `start ${startT}: the stage in the same seconds`);
+  }
+  // One decoder's picture carried to the next, whatever either's start: 0 to 3600 and 3600 to 0.
+  for (const [from, to] of [[0, 3600], [3600, 0]]) {
+    const old = rig();
+    old.d.startT = from;
+    old.d.present(61, 'full', 1, from + 2.033333);
+    const rel = old.a.have().stage.rel;
+    const next = rig();
+    next.d.startT = to;
+    next.d.present(0, 'full', 1, to);
+    next.d.cold();
+    next.a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, rel, gen: 1 } });
+    assert.deepEqual(next.d.times, [rel], `${from} to ${to}: sought by the same seconds`);
+    next.d.facts.pendingSeek = false;
+    next.d.present(61, 'full', next.d.facts.gen, to + 2.033333);
+    next.a.reconcile(true);
+    assert.equal(next.a.have().applied.pos?.frame, 61, `${from} to ${to}: that picture answers it`);
   }
   const { d, a } = rig();
   d.present(61, 'full', 1, 2.033333);
-  a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts: 2.05, gen: 1 } });
+  a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, rel: 2.05, gen: 1 } });
   assert.equal(a.have().applied.pos, null, 'its slot on stage, another picture: not answered');
   d.present(61, 'full', 1, 2.05);
   a.reconcile(true);
-  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 61, pts: 2.05 }, 'its own picture answers it');
+  assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 61, rel: 2.05 }, 'its own picture answers it');
   const on = rig();
   on.d.present(61, 'full', 1, 2.05);
-  on.a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, pts: 2.05, gen: 1 } });
-  assert.deepEqual(on.a.have().applied.pos, { gen: 1, frame: 61, pts: 2.05 }, 'already on stage: answered at once');
-  assert.throws(() => a.setWant({ ...controls, gen: 2, pos: { kind: 'seek', frame: 1, pts: NaN, gen: 2 } }), RangeError);
+  on.a.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 61, rel: 2.05, gen: 1 } });
+  assert.deepEqual(on.a.have().applied.pos, { gen: 1, frame: 61, rel: 2.05 }, 'already on stage: answered at once');
+  for (const rel of [NaN, -1]) {
+    assert.throws(() => a.setWant({ ...controls, gen: 2, pos: { kind: 'seek', frame: 1, rel, gen: 2 } }), RangeError);
+  }
 });
 
 check('15. a move the decoder refuses as it is sent is not sent again: the request before it stands', () => {
@@ -529,7 +550,7 @@ check('15. a move the decoder refuses as it is sent is not sent again: the reque
     tick();
     tick();
     assert.equal(d.steps.length, 1, `${what}: stepFrame called once`);
-    assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 223, pts: 223 / 30 }, `${what}: still on 223`);
+    assert.deepEqual(a.have().applied.pos, { gen: 1, frame: 223, rel: 223 / 30 }, `${what}: still on 223`);
     a.setWant({ ...controls, gen: 3, pos: null, playing: true });
     assert.equal(d.facts.playing, true, `${what}: Play still works`);
     assert.equal(d.steps.length, 1, `${what}: and steps nothing`);
@@ -561,17 +582,17 @@ check('16. a step carried across a restart goes from the picture it was sent fro
   d.facts.pendingSeek = false;
   d.present(61, 'full', d.facts.gen, 2.033333);
   tick();
-  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: seek.pos.gen, frame: 61, pts: 2.033333 }, 'acked on 47');
+  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: seek.pos.gen, frame: 61, rel: 2.033333 }, 'acked on 47');
   d.present(61, 'full', d.facts.gen, 2.05);
-  assert.deepEqual(a.have().stage, { frame: 61, pts: 2.05 }, 'the port names 48 on stage');
+  assert.deepEqual(a.have().stage, { frame: 61, rel: 2.05 }, 'the port names 48 on stage');
   assert.equal(q.unresolved(a.have()), null, 'at rest: nothing owed');
   d.onSeek = () => { d.facts.stale = true; };
   const plus = q.enqueue({ ...controls, pos: { kind: 'step', delta: 1, frame: 62 } }, 20);
   a.setWant(plus);
   assert.deepEqual(d.steps, [[1, 2.05]], 'stepped from 48 on stage');
-  assert.deepEqual(a.have().stepFrom, { gen: plus.pos.gen, frame: 61, pts: 2.05 }, 'and says so');
+  assert.deepEqual(a.have().stepFrom, { gen: plus.pos.gen, frame: 61, rel: 2.05 }, 'and says so');
   assert.equal(a.have().stage, null, 'nothing settled on stage while the step decodes');
-  const carried = { kind: 'seek', frame: 61, pts: 2.05, then: { delta: 1, frame: 62 } };
+  const carried = { kind: 'seek', frame: 61, rel: 2.05, then: { delta: 1, frame: 62 } };
   assert.deepEqual(q.unresolved(a.have()), carried, 'carried from 48, never from 47 (2.033333 s)');
   d.facts.stale = false;
   d.present(62, 'full', d.facts.gen, 2.066667);

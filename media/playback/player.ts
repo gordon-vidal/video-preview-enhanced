@@ -5,7 +5,6 @@ import { ACK_TIMEOUT_MS, type OpRequest, type PositionRequest } from './operatio
 import {
   atEnd,
   decoderBusy,
-  fitPosition,
   frameOf,
   playingOf,
   openingAt,
@@ -13,7 +12,7 @@ import {
   presented,
   restingAt,
   seekPending,
-  shownPts,
+  shownRel,
   tabClockId,
   TileSet,
   type CommitKind,
@@ -266,7 +265,7 @@ export class PlaybackCore {
         let seekTarget: PositionRequest | null = null;
 
         if (o.record) {
-          tile.queue.notePosition(target, target === null ? undefined : shownPts(p, target));
+          tile.queue.notePosition(target, target === null ? undefined : shownRel(p, target));
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
@@ -544,12 +543,12 @@ export class PlaybackCore {
     if (!tab || !tile || !p || !tile.waiting || !tab.tiles.includes(id)) return;
     const fresh = tile.fresh;
     const joining = tile.joining || tile.behind;
-    const position = fitPosition(tile.resume(), p);
+    const position = tile.resume();
     const target = this.time.decoderTarget(tab, id, tab.frame);
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.
     const onTarget = fresh && !position && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
-    if (onTarget) tile.queue.notePosition(target, shownPts(p, target));
+    if (onTarget) tile.queue.notePosition(target, shownRel(p, target));
     if (joining && onTarget) {
       try {
         const w = tile.queue.enqueue(this.controlsOf(tab, id, tab.playing), this.options.clock.now());

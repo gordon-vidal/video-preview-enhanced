@@ -10,21 +10,21 @@ interface Step {
 
 interface Picture {
   readonly frame: number;
-  readonly pts?: number;
+  readonly rel?: number;
 }
 
-/** `pts`: the exact picture a seek goes to; `then`: the step it makes once it lands; a step's `frame`: its slot. */
+/** `rel`: a seek's picture, seconds from the clip start; `then`: its step on landing; a step's `frame`: its slot. */
 export type PositionRequest =
   | {
       readonly kind: 'seek';
       readonly frame: number;
-      readonly pts?: number;
+      readonly rel?: number;
       readonly now?: boolean;
       readonly then?: Step;
     }
   | ({ readonly kind: 'step' } & Step);
 
-const pictureOf = ({ frame, pts }: Picture): Picture => (pts === undefined ? { frame } : { frame, pts });
+const pictureOf = ({ frame, rel }: Picture): Picture => (rel === undefined ? { frame } : { frame, rel });
 
 type SeekRequest = Extract<PositionRequest, { readonly kind: 'seek' }>;
 
@@ -189,9 +189,9 @@ export class OperationQueue {
     }
   }
 
-  notePosition(frame: number | null, pts?: number): void {
+  notePosition(frame: number | null, rel?: number): void {
     if (this.hasPendingPos) return;
-    this.stage = frame === null ? null : pictureOf({ frame, pts });
+    this.stage = frame === null ? null : pictureOf({ frame, rel });
     if (frame === null) {
       this.requestedPos = null;
     } else if (this.requestedPos) {

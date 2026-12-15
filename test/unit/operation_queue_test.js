@@ -529,23 +529,23 @@ function controllablePort(opts = {}) {
   let g = 0;
   const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
   const s60 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 60 } }, 0);
-  const res = q.poll(haveOf(s60.pos.gen, s60.gen, 61, { frame: 60, pts: 2.0 }), 10);
-  assert.deepEqual(res.ackedPos, { gen: s60.pos.gen, frame: 60, pts: 2.0 }, 'acknowledged as the decoder applied it');
+  const res = q.poll(haveOf(s60.pos.gen, s60.gen, 61, { frame: 60, rel: 2.0 }), 10);
+  assert.deepEqual(res.ackedPos, { gen: s60.pos.gen, frame: 60, rel: 2.0 }, 'acknowledged as the decoder applied it');
   const first = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 61 } }, 20);
-  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 60, pts: 2.0, then: { delta: 1, frame: 61 } }, 'from picture 46');
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 60, rel: 2.0, then: { delta: 1, frame: 61 } }, 'from picture 46');
   q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 62 } }, 30);
   // The first lands on picture 47 (2.0333 s, slot 61, shared with 48 at 2.05 s); the second goes in the same poll.
-  const landed = q.poll(haveOf(first.pos.gen, first.gen, 61, { frame: 61, pts: 2.033333 }), 40);
+  const landed = q.poll(haveOf(first.pos.gen, first.gen, 61, { frame: 61, rel: 2.033333 }), 40);
   assert.equal(landed.dispatch.pos.kind, 'step', 'the held step goes at once');
   const carried = q.unresolved();
-  assert.deepEqual(carried, { kind: 'seek', frame: 61, pts: 2.033333, then: { delta: 1, frame: 62 } }, 'from 47 itself');
+  assert.deepEqual(carried, { kind: 'seek', frame: 61, rel: 2.033333, then: { delta: 1, frame: 62 } }, 'from 47 itself');
   q.dispose();
   // Sent to a new decoder, the carried seek names that picture: its time goes with its frame.
   const r = new OperationQueue({ nextGen: () => ++g });
   const sent = r.enqueue({ ...baseControls, pos: carried }, 0);
-  assert.deepEqual(sent.pos, { kind: 'seek', frame: 61, pts: 2.033333, gen: sent.pos.gen });
+  assert.deepEqual(sent.pos, { kind: 'seek', frame: 61, rel: 2.033333, gen: sent.pos.gen });
   const retried = r.poll(haveOf(null, sent.gen), 20_000);
-  assert.ok(retried.retried && retried.dispatch.pos.pts === 2.033333, 'a seek sent again keeps its picture');
+  assert.ok(retried.retried && retried.dispatch.pos.rel === 2.033333, 'a seek sent again keeps its picture');
   r.dispose();
 }
 // A step held behind nothing (the queue idle) goes from the picture noted on stage, its time included.
@@ -554,7 +554,7 @@ function controllablePort(opts = {}) {
   const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
   q.notePosition(61, 2.033333);
   q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 60 } }, 0);
-  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 61, pts: 2.033333, then: { delta: -1, frame: 60 } });
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 61, rel: 2.033333, then: { delta: -1, frame: 60 } });
   q.dispose();
 }
 
@@ -569,11 +569,11 @@ function controllablePort(opts = {}) {
     return port;
   };
   const settle = (port) => { port.setPresented(61); for (let i = 0; i < 3; i++) { vc.advance(16); player.tick(vc.now()); } };
-  const a = onStage(controllablePort({ ackPos: true, ackControls: true }), { frame: 61, pts: 2.033333 });
+  const a = onStage(controllablePort({ ackPos: true, ackControls: true }), { frame: 61, rel: 2.033333 });
   player.setIntent(tab(61, false, ['A']), 1);
   player.addTile({ id: 'A' }, a);
   settle(a);
-  const exact = { kind: 'seek', frame: 61, pts: 2.033333 };
+  const exact = { kind: 'seek', frame: 61, rel: 2.033333 };
   assert.deepEqual(player.carryOver('A'), exact, 'at rest: the picture on stage, its time with its frame');
   player.setIntent(tab(61, true, ['A']), 2);
   assert.equal(player.carryOver('A'), null, 'playing: no resting picture');
@@ -587,18 +587,23 @@ function controllablePort(opts = {}) {
   settle(b);
   assert.deepEqual(b.wants.filter((w) => w.pos).map((w) => w.pos), [{ ...exact, gen: b.wants.find((w) => w.pos).pos.gen }],
     'the replacement opens on 47 by its time, never slot 61 alone');
-  // A replacement on another time base (its clip start 3600 s on): that time is not the picture there; by frame.
-  onStage(b, { frame: 61, pts: 2.033333 });
+  // A replacement on another time base (its clip start 3600 s on) and back: the same seconds from the clip's start.
+  onStage(b, { frame: 61, rel: 2.033333 });
   const shifted = Object.assign(controllablePort({ ackPos: true, ackControls: true }), { rel: (t) => t - 3600 });
   player.restartTile('A', shifted);
   settle(shifted);
-  assert.deepEqual(shifted.wants.filter((w) => w.pos).map((w) => w.pos.pts), [undefined], 'seeks slot 61, by frame');
+  assert.deepEqual(shifted.wants.filter((w) => w.pos).map((w) => w.pos.rel), [2.033333], '0 to 3600: picture 47 itself');
+  onStage(shifted, { frame: 61, rel: 2.033333 });
+  const back = controllablePort({ ackPos: true, ackControls: true });
+  player.restartTile('A', back);
+  settle(back);
+  assert.deepEqual(back.wants.filter((w) => w.pos).map((w) => w.pos.rel), [2.033333], '3600 to 0: picture 47 itself');
   const c = controllablePort({ ackPos: true, ackControls: true });
-  onStage(shifted, { frame: 61, pts: 2.033333 });
+  onStage(shifted, { frame: 61, rel: 2.033333 });
   player.removeTile('A');
   player.addTile({ id: 'A' }, c);
   settle(c);
-  assert.deepEqual(c.wants.filter((w) => w.pos?.pts !== undefined), [], 'a tile removed and added: carries nothing');
+  assert.deepEqual(c.wants.filter((w) => w.pos?.rel !== undefined), [], 'a tile removed and added: carries nothing');
   player.dispose();
 }
 
