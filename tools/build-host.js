@@ -123,7 +123,7 @@ async function buildHost(root, { check = false } = {}) {
   }
   for (const [file, text] of outputs) {
     if (file.endsWith('.js') && inside(srcDir, file) && fs.existsSync(file) && !isGenerated(file)) {
-      problems.push(`${rel(file)} is hand-written: delete it (and its line in tools/host-js-allowlist.txt) to port it to TypeScript`);
+      problems.push(`${rel(file)} is hand-written: delete it (and its line in tools/legacy-js-allowlist.json) to port it to TypeScript`);
     } else if (check && (!fs.existsSync(file) || read(file) !== text)) {
       problems.push(`${rel(file)} is ${fs.existsSync(file) ? 'out of date' : 'missing'}: run npm run build:host`);
     } else if (!check) {

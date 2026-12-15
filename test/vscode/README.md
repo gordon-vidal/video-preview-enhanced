@@ -68,8 +68,8 @@ so a rerun can pick them up. Generated media is prepared by the cases on demand.
 The JSON records the first line of `ffmpeg -version`. Before starting a scenario, the runner waits up to five
 minutes for CPU load to fall to 25% or less. It names the busiest processes when refusing to start. `--force`
 bypasses the wait. A failed check is labelled from its last ten appearances: a regression when it failed in all of them
-or the last three in a row, flaky when failures mix with passes (`failLabel` in `tools/l3-flakes.js`).
-`node tools/l3-flakes.js` reports fail rates over this worktree's saved history, excluding skips.
+or the last three in a row, flaky when failures mix with passes (`failLabel` in `tools/flake-report.js`).
+`node tools/flake-report.js --scenarios` reports fail rates over this worktree's saved history, excluding skips.
 `npm run test:flakes` (`tools/flake-report.js`) reads the saved layer 1-2 and layer 4 reports, finds tests that both passed and failed on the same clean commit, and lists quarantine candidates.
 
 To schedule a nightly run, configure Windows Task Scheduler to run Node with arguments
