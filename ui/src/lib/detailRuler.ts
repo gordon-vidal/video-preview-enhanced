@@ -51,7 +51,7 @@ export interface DragAnchor {
 }
 
 export type RulerKeyAction =
-  | { readonly kind: 'seek'; readonly frame: number }
+  | { readonly kind: 'seek'; readonly frame: number; readonly deliberate: boolean }
   | { readonly kind: 'zoom'; readonly factor: number };
 
 export const START_PX_PER_FRAME = 10;
@@ -163,10 +163,18 @@ export function frameAt(view: RulerView, offsetX: number, maxFrame: number): num
   return nearestFrame(view.position + (offsetX - view.width / 2) / view.pxPerFrame, maxFrame);
 }
 
-export function rulerKey(key: string, shift: boolean, frame: number, maxFrame: number): RulerKeyAction | null {
+export interface KeyPosition {
+  readonly frame: number;
+  readonly maxFrame: number;
+  readonly jump?: number;
+}
+
+/** Home, End and Shift+arrows are deliberate seeks; a single-frame step is not. */
+export function rulerKey(key: string, shift: boolean, at: KeyPosition): RulerKeyAction | null {
+  const { frame, maxFrame, jump = SHIFT_FRAMES } = at;
   if (key === '+' || key === '=') return { kind: 'zoom', factor: ZOOM_STEP };
   if (key === '-' || key === '_') return { kind: 'zoom', factor: 1 / ZOOM_STEP };
-  const by = shift ? SHIFT_FRAMES : 1;
+  const by = shift ? jump : 1;
   const keys: Partial<Record<string, number>> = {
     ArrowLeft: frame - by,
     ArrowRight: frame + by,
@@ -174,7 +182,8 @@ export function rulerKey(key: string, shift: boolean, frame: number, maxFrame: n
     End: maxFrame,
   };
   const to = keys[key];
-  return to === undefined ? null : { kind: 'seek', frame: nearestFrame(to, maxFrame) };
+  if (to === undefined) return null;
+  return { kind: 'seek', frame: nearestFrame(to, maxFrame), deliberate: shift || key === 'Home' || key === 'End' };
 }
 
 export const clampHeight = (h: number): number => clamp(Math.round(h), HEIGHT.min, HEIGHT.max);

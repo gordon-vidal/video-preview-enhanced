@@ -60,6 +60,15 @@ the browser. Videos never leave the browser.
   [`ui/src/lib/detailRuler.ts`](../../ui/src/lib/detailRuler.ts). [`test/web/detail-ruler.js`](../../test/web/detail-ruler.js)
   reads numbered pictures off the screen while it zooms, drags, clicks, steps by keys, resizes at 420×720 and
   1280×800 and replaces the clip.
+- **Precision navigation:** the ruler's row below,
+  [`ui/src/precision/PrecisionNav.svelte`](../../ui/src/precision/PrecisionNav.svelte), edits the position as a time
+  or frame, jumps 10 frames, 1 s or 5 s (Shift+arrow on the ruler uses the same size) and undoes the last deliberate
+  seek. The ruler owns the seek history and keys it by the clock clip, so a replacement starts empty; single-frame
+  steps are not recorded. Parsing, jumps and history are the pure
+  [`ui/src/lib/precisionNav.ts`](../../ui/src/lib/precisionNav.ts); time to frame is `frameAt` from
+  [`media/playback/timeline.ts`](../../media/playback/timeline.ts). Without a known rate the row says
+  **Timing unknown** and offers nothing. [`test/web/precision-navigation.js`](../../test/web/precision-navigation.js)
+  reads numbered pictures off the screen after typed positions, jumps, drags and undo, and replaces the clip.
 - **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
   [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
   by the same amount as the bar's buttons, once per notch or once a trackpad's scroll adds up to one.
