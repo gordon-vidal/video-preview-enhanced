@@ -201,6 +201,7 @@ class Node extends Target {
     return c;
   }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  before(...cs) { for (const c of cs) this.parentNode.insertBefore(c, this); }
   append(...cs) { for (const c of cs) this.appendChild(c); }
   prepend(...cs) { const ref = this.firstChild; for (const c of cs) this.insertBefore(c, ref); }
   replaceChildren(...cs) { for (const c of this.childNodes.slice()) this.removeChild(c); this.append(...cs); }

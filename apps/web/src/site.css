@@ -1,0 +1,185 @@
+/* The web page's own chrome: the site header (destinations only), the player's file bar, and the player below them. */
+body.vpe-web {
+  /* 48 + the bar's 40: at 1280×720 with the info sidebar open the stage stays off 16:9 (test/web/local-session.js wheel check). */
+  --vpe-web-head: 48px;
+  position: relative;
+}
+
+body.vpe-web #vpe-svelte {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.vpe-site {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--vpe-web-head);
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--vpe-divider);
+}
+
+.vpe-site-brand {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.vpe-site nav {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.vpe-site a {
+  padding: 6px 10px;
+  border-radius: var(--vpe-btn-radius);
+  color: var(--vpe-dim);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.vpe-site a:hover {
+  background: var(--vpe-hover);
+  color: var(--vpe-fg);
+}
+
+.vpe-site a[aria-current="page"] {
+  background: var(--vpe-fill-subtle);
+  color: var(--vpe-fg);
+}
+
+.vpe-web-file {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.vpe-web-file[data-state="loaded"] {
+  border-bottom: 1px solid var(--vpe-divider);
+}
+
+.vpe-web-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 4px 16px;
+  box-sizing: border-box;
+}
+
+.vpe-web-file-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vpe-web-file-note {
+  display: none;
+  margin: 0;
+  color: var(--vpe-dim);
+}
+
+.vpe-web-open {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid var(--vpe-button-border);
+  border-radius: var(--vpe-btn-radius);
+  background: var(--vpe-button-bg);
+  color: var(--vpe-button-fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vpe-web-open:hover {
+  background: var(--vpe-button-hover-bg);
+}
+
+.vpe-web-file[data-state="loaded"] .vpe-web-open {
+  border-color: var(--vpe-bd-subtle);
+  background: var(--vpe-fill-subtle);
+  color: var(--vpe-fg);
+}
+
+.vpe-web-file[data-state="loaded"] .vpe-web-open:hover {
+  background: var(--vpe-hover);
+}
+
+.vpe-site a:focus-visible,
+.vpe-web-open:focus-visible,
+.vpe-web-dismiss:focus-visible {
+  outline: 1px solid var(--vpe-focus);
+  outline-offset: 2px;
+}
+
+/* Empty, the bar is the stage's one action: centred over the player, which still takes no click it does not need. */
+.vpe-web-file[data-state="empty"] {
+  position: absolute;
+  inset: var(--vpe-web-head) 0 0;
+  z-index: 101;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 16px 64px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.vpe-web-file[data-state="empty"] .vpe-web-file-row {
+  padding: 0;
+}
+
+.vpe-web-file[data-state="empty"] .vpe-web-file-name {
+  display: none;
+}
+
+.vpe-web-file[data-state="empty"] .vpe-web-file-note {
+  display: block;
+}
+
+.vpe-web-file[data-state="empty"] .vpe-web-open {
+  padding: 8px 18px;
+  pointer-events: auto;
+}
+
+.vpe-web-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 16px;
+  pointer-events: auto;
+}
+
+.vpe-web-status.is-on {
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--vpe-warning);
+  background: var(--vpe-fill-subtle);
+}
+
+.vpe-web-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.vpe-web-dismiss {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

@@ -33,7 +33,7 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     const reported = await buildWeb(ROOT, out);
     const staged = filesUnder(out);
     assert.deepEqual(staged, [...reported].sort(), 'buildWeb reports exactly what it staged');
-    for (const f of [...REQUIRED, 'index.html', 'main.js', '_headers']) assert.ok(staged.includes(f), `the site has ${f}`);
+    for (const f of [...REQUIRED, 'index.html', 'main.js', 'site.css', '_headers']) assert.ok(staged.includes(f), `the site has ${f}`);
     assert.deepEqual(staged.filter((f) => VIDEO.test(f) || f.startsWith('test/')), [], 'no test media in the site');
     for (const f of inv.files) assert.ok(fs.readFileSync(path.join(out, f)).equals(fs.readFileSync(path.join(ROOT, f))), `${f} copied as is`);
     const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
@@ -43,6 +43,8 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     assert.equal(cfg.engine.workerUrl, 'media/decoder-worker.js');
     assert.equal(cfg.engine.remote, false);
     assert.ok(html.indexOf('<script src="main.js"></script>') > html.indexOf('dist/page-entry.js'), 'the start script after the page entry');
+    assert.ok(html.indexOf('<header class="vpe-site">') < html.indexOf('<div id="vpe-svelte">'), 'the site header above the player');
+    assert.ok(html.indexOf('href="site.css"') > html.indexOf('dist/vpe-ui.css'), 'the site stylesheet after the page\'s');
 
     // The VSIX never carries the site: every staged path under apps/web/dist is ignored, and the never-ship check
     // walks a built apps/web/dist (it skips dist/ folders elsewhere).
