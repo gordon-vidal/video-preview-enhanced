@@ -1,23 +1,17 @@
 ---
 name: work-ticket
-description: Take one assigned ticket from the team's issue tracker to a reviewable branch - read it, restate its acceptance evidence, fence the scope, build, verify and hand back a report that can be judged without the thread. Use when given a ticket ID or asked to implement, fix or investigate a tracked ticket.
+description: Take one issue or ticket to a reviewable branch - read it, restate its acceptance evidence, fence the scope, build, verify and hand back a report that can be judged without the thread. Use when given an issue or ticket ID or asked to implement, fix or investigate a tracked issue.
 metadata:
   internal: true
 ---
 
 # Work a ticket
 
-The tracker is the only live record of a ticket. Whoever assigned the work (a coordinator or the maintainer) owns
-its state; the implementer produces a branch and evidence, never a second record.
-
-**Rules**
-
-- **One record.** Never change a ticket's state, and never keep a task log, status table or board for it in the
-  repo or a side file. Comment on the ticket only when the assignment asks; otherwise the report carries everything.
-- **The ticket stays out of tracked text.** Ticket IDs and tracker links go in the thread title and the report.
-  Files, commit messages and code describe the change for a reader who has no tracker access.
-- **Gates are unchanged.** Landing, review and release follow [AGENTS.md](../../../AGENTS.md) and
-  [docs/FACTORY.md](../../../docs/FACTORY.md). Land only when the assignment says so, and only through `tools/land.js`.
+- **One record.** The assigner owns status in the issue tracker. Update it only when asked. Keep no separate task log.
+- **Private IDs stay out of tracked text.** IDs and links from a tracker that is not public go only in the report;
+  files, commits and PRs describe the change for a reader without tracker access.
+- **Gates are unchanged.** Review and landing follow [AGENTS.md](../../../AGENTS.md) and
+  [docs/FACTORY.md](../../../docs/FACTORY.md).
 
 ## 1. Read
 
@@ -38,8 +32,7 @@ Excludes:  <neighbouring work this ticket does not do>
 ```
 
 A behaviour that gains a second consumer or host, or an owner, timing or API shape that changes, goes through
-`architecture-acceptance` first. A change over 2 files or 200 lines gets a `scope-contract` (and the diagram
-AGENTS.md asks for).
+`architecture-acceptance` first. A change over 2 files or 200 lines gets a `scope-contract` with its diagram.
 
 ## 3. Build
 
@@ -78,7 +71,7 @@ Root cause:      <for a fix>
 Retirement:      <removed paths, remaining callers, the git grep that shows it>
 Not done:        <deferred, split or blocked items, each with the reason>
 Implied decisions: <or None>
-Proposed state:  <Review | Blocked | Split> for the owner to set
+Proposed state:  <Review | Blocked | Split>
 Look at it:      review.cmd <branch> / review.sh <branch>   (docs/REVIEW.md)
 
 Evidence (one block per acceptance item):
@@ -88,11 +81,6 @@ Evidence (one block per acceptance item):
   Result:   PASS | FAIL | not run - <why>
 ```
 
-Then stop. The owner decides what happens next:
-
-- **Review:** the owner picks an independent reviewer and decides on landing.
-- **Blocked:** the owner answers the question, settles the dependency or records a decision, then reassigns.
-- **Split:** the owner creates or reorders the follow-up tickets; the implementer does not.
-- **Done:** the owner marks a ticket Done only after checking that the merged revision is on `main` (the PR's
-  merged commits, which rebase landing gives new SHAs, are reachable from `origin/main`), or after recording the
-  decision that closes it without code.
+Hand back the report. When landing is assigned, follow the independent review and landing rules in [AGENTS.md](../../../AGENTS.md).
+A ticket is Done only once its merged revision is reachable from `origin/main` (rebase landing gives new SHAs), or a
+recorded decision closes it without code.

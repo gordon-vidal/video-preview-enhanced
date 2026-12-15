@@ -13,7 +13,7 @@ Replace long prose explanations with a scannable visual artifact plus 3–5 shor
 
 | Context | Output |
 |---|---|
-| **Chat** (architecture, data flow, state machine, design gate) | One self-contained HTML file (no external assets, fluid width, readable in light and dark themes); open the generated HTML. Mermaid in markdown when HTML is overkill. |
+| **Chat** (architecture, data flow, state machine, design gate) | Mermaid in markdown. When it needs more, one self-contained HTML file outside the repo (no external assets, fluid width, light and dark themes); give its path, never open it. |
 | **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render-svelte.js`) so the preview is the real Svelte 5 workbench (`ui/src/workbench/`) with the real CSS — never hand-craft fake player UI HTML. |
 | **Repo docs** (`docs/adr/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
 | **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config config/dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
@@ -34,7 +34,7 @@ Decoders (WebCodecs / WASM / Native FFmpeg)  OR  fakes (tools/mockup/fake-*.js, 
 
 ## 3. Pre-implementation Design Gate (for changes >2 files or new UI)
 
-Before writing code on a non-trivial feature or refactor, show:
+Before writing code, in the same message as the `scope-contract`, show:
 
 1. **Diagram:** How the change plugs into existing layers/seams (highlight **new** vs. **modified** vs. **untouched** nodes).
 2. **Reuses vs. Introduces table:** Explicitly list what existing primitives/contracts are reused and what new state, messages, helpers, or overlays are introduced.

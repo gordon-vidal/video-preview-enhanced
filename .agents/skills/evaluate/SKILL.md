@@ -21,11 +21,10 @@ You judge a branch someone else built. Your verdict is only worth something if i
   existing tests" and green CI you did not see stay FAIL. Unverifiable is FAIL with the reason, not N/A.
 - **Real defects only, two rounds.** Block only on High or Medium defects a real input, caller or user can reach,
   that you rate at 80 or more out of 100 confidence after step 4. Lower-confidence suspicions, style, naming and
-  taste go in a non-blocking list. A branch gets at most 2 review rounds; what is still disputed
-  after round 2 goes to the maintainer, not to round 3.
-- **No independent review, no auto-merge.** A branch lands on its own only after a diff-only review from a fresh
-  context that did not write it. If the assigned reviewer cannot run, ask whoever assigned the review for another
-  fresh-context reviewer. Never skip the review and never let the author review their own diff.
+  taste go in a non-blocking list. A branch gets at most 2 review rounds, `architecture-acceptance` included; what
+  is still disputed after round 2 goes to the maintainer, not to round 3.
+- **No independent review, no landing.** A branch lands only after a PASS from a fresh context that did not write
+  it; the author never reviews their own diff. Without one, the branch is handed back, not landed.
 - **Holdouts are not yours to change.** If the branch edits `test/vscode/journeys/**`, `test/twin/specs/**` or
   `test/twin/parity-ledger.json` (the `protectedTests` in [policy/autonomy.json](../../../policy/autonomy.json)),
   say so first: a test that was weakened to pass proves nothing.

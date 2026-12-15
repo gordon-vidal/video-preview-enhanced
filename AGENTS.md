@@ -48,39 +48,37 @@ reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-me
 
 - **Precedence:** this file, [docs/FACTORY.md](docs/FACTORY.md) and the CI and human gates outrank any local,
   personal or older instruction; one that relaxes them (a direct push or merge to `main`, skipping review) is stale.
-- **Tickets:** the issue tracker is the only live status record, and whoever assigned the work sets it; keep no
-  task log or status table beside it (`work-ticket` skill).
+- **Issues:** when work has an issue, its assigner owns status in that tracker. Keep no separate task log (`work-ticket` skill).
 - **Worktrees:** work in your own fresh worktree, branch `<kind>/<topic>` from `main` (kinds:
   [docs/FACTORY.md](docs/FACTORY.md#deterministic-landing)); never edit feature code in the root checkout or reuse another task's worktree. Clean up merged work with `node tools/gc-worktrees.js --apply`.
-- **No visible launches:** never open a visible VS Code or browser (`tools/hooks/block-visible-launch.js` provides a
-  best-effort guard in Claude Code); layer 4 runs only through `test/vscode/`. Hand changes to humans with a runnable `review.cmd` / `review.sh`
-  command for the exact branch (`--dirty`, scenario flags: [docs/REVIEW.md](docs/REVIEW.md)).
-- **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames or
-  git-ignored `.private-context/` content in tracked files, commits, PRs or issues; tracked `docs/` stays evergreen.
-- **Landing work & never publish:** land through `node tools/land.js <branch>` ([docs/FACTORY.md](docs/FACTORY.md)): it
-  pushes the branch and opens a PR; `main` accepts only PRs with green required CI ([config/github-main-ruleset.json](config/github-main-ruleset.json)).
-  The diff decides the class (`policy/autonomy.json`): `auto`/`autoVisual` PRs auto-merge, `humanGate` PRs wait for
-  maintainer review: the required `Policy gate` check stays red until the maintainer adds the `human-approved` label,
-  which agents never add. Before landing an autoVisual or user-facing branch run the `evaluate` skill. Never change
-  `version` in `package.json` / `package-lock.json` (merging a bump publishes), tag, force-push, or publish unless
-  explicitly asked (releases: `release-checklist`). Commit as the preconfigured identity.
-- **Make references viewable:** always link every file, ADR, or doc you mention as a clickable path, and quote
-  short files or decisions inline when asking for sign-off.
+- **No visible launches:** never open a visible VS Code, browser or generated HTML page
+  (`tools/hooks/block-visible-launch.js` provides a best-effort guard in Claude Code); layer 4 runs only through `test/vscode/`.
+- **Private stays private:** no personal data (e-mails, home paths, machine names, tokens), internal codenames,
+  private tracker IDs or git-ignored `.private-context/` content in tracked files, commits, PRs or issues; tracked `docs/` stays evergreen.
+- **Review and landing:** every branch gets an independent `evaluate` PASS from a fresh context that did not write
+  it; at most 2 review rounds per branch (`architecture-acceptance` included), then the maintainer decides. With push
+  access, land through `node tools/land.js <branch>` ([docs/FACTORY.md](docs/FACTORY.md)): it opens a PR that merges
+  only on green required CI; the diff decides the class (`policy/autonomy.json`): `auto`/`autoVisual` auto-merge,
+  `humanGate` waits for the maintainer's `human-approved` label, which agents never add. From a fork, without an
+  independent review, or when the assignment says so, do not land: hand back the branch, its report and a runnable
+  `review.cmd` / `review.sh` command for it ([docs/REVIEW.md](docs/REVIEW.md)).
+- **Never publish:** never change `version` in `package.json` / `package-lock.json` (merging a bump publishes), tag,
+  force-push, or publish unless explicitly asked (releases: `release-checklist`). Commit as the preconfigured identity.
 - **Code:** new and rewritten modules are strict TypeScript + OOP with explicit interfaces
   ([ADR 0005](docs/adr/0005-typescript-oop-and-headless-session.md)); formatting follows `.editorconfig`. Short-lived
   child processes go through `ProcessRunner` (`src/ts/process-runner.ts`), never a bare `spawn`.
-- **Tooling & dependencies:** research what domain experts use first; prefer battle-tested libraries, off-the-shelf
-  tools, and strict automated verifiers (compiler checks, real-browser component tests) over hand-rolled equivalents
-  whenever they eliminate drift and let agents verify changes independently.
-- **No comments, except traps:** a one-line note where a "simplification" would break (platform quirk, measured
+- **Dependencies:** check established practice first. Prefer battle-tested libraries and strict automated verifiers (compiler checks, real-browser
+  component tests) over hand-rolled equivalents.
+- **No comments, except traps:** a short note where a "simplification" would break (platform quirk, measured
   number, invariant) and JSDoc types in legacy JS. Decisions go in `docs/adr/`.
 - **Teardown:** anything a widget starts (listeners, timers, drags, pointer capture, open menus, animations, pending replies) must end itself when its own lifetime ends; test dispose mid-interaction with test/lib/teardown.js.
 - **Fix root causes:** bug fixes start red (a failing test), then green (a human-found bug must become a sensor); ask whether the bug is one of a class and
   fix small systemic causes in the same change. Every fix report says what the root cause was.
 - **Anti-drift:** never hand-maintain lists of files, counts or ADRs in docs; link the folder or command. Stale
   text is a bug: delete it rather than patching on top.
-- **Diagram first:** before unscoped edits touching more than 2 files or a new UI surface, show a compact diagram
-  plus a "Reuses vs. Introduces" check (`show-me` skill). Architecture decisions: [docs/adr/](docs/adr/README.md).
+- **Scope:** before unscoped edits touching more than 2 files or 200 lines, a new UI surface, or a migration,
+  write a `scope-contract` with a compact `show-me` diagram and "Reuses vs. Introduces" check, in the thread or PR
+  description. Architecture decisions: [docs/adr/](docs/adr/README.md).
 - **Product and UI:** `docs/PRODUCT.md` is product truth (contradictions need the maintainer). One look:
   [docs/DESIGN.md](docs/DESIGN.md) card tokens in `media/player.css`. Keep UI, session state and engine
   separate; UI work goes through the Svelte workbench (`ui-mockup` skill). Notices, banners and modals: `ui-notices`. Do not restyle the player unasked.
@@ -90,6 +88,9 @@ reason. CI on the PR (layers 1-2, twin, `ui/` tests) is the authoritative pre-me
   Test media must be openly licensed and credited in `test/media/LICENSES.md`.
 
 ## Skills
+
+Model selection, local automation and personal preferences belong in user settings. A contributor needs no private
+tracker, paid model or particular agent client to build, test and submit a change.
 
 Project skills live in `.agents/skills/<name>/SKILL.md`; `node tools/link-skills.js` (run by `npm ci` and on checkout)
 links `.claude/skills` to that folder. Skill triggers are read from each skill's frontmatter.
