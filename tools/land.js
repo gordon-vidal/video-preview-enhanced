@@ -166,14 +166,14 @@ function prTitle(branch, subjects) {
   return m && BRANCH_PREFIXES.includes(m[1]) ? `${m[1]}: ${m[2].replace(/-/g, ' ')}` : branch;
 }
 
-/** @param {{changed: number, limit: number, excludedPathLines: number}} s @returns {string} */
+/** @param {{changed: number, excludedPathLines: number}} s @returns {string} */
 function sizeLine(s) {
-  return `${s.changed} changed lines (limit ${s.limit}${s.excludedPathLines ? `; not counted: ${s.excludedPathLines} in excluded paths` : ''})`;
+  return `${s.changed} changed lines${s.excludedPathLines ? ` (not counted: ${s.excludedPathLines} in lockfiles)` : ''}`;
 }
 
 /**
  * The PR body: the landing receipt a reviewer (or the auto-merge audit) reads.
- * @param {{branch: string, tip: string, sha: string, base: string, cls: {tier: string, gates: {path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[]},
+ * @param {{branch: string, tip: string, sha: string, base: string, cls: {tier: string, gates: {path: string, detail: string}[], flags?: {path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[]},
  *   decision: {action: string, summary: string}, refused?: string[], holdoutReason?: string, premerge: {mode: string, steps: {label: string, ms: number}[], plan: string[]},
  *   push: {detail: string}, evidence?: string[], notes?: string[]}} r
  * @returns {string}
@@ -202,6 +202,7 @@ function renderPrBody(r) {
   ];
   if (r.refused && r.refused.length) lines.push('### Needs the maintainer', '', ...list(r.refused, (x) => x), '');
   if (r.cls.gates.length) lines.push('### Human-gated changes', '', ...list(r.cls.gates, (g) => `\`${g.path}\`: ${g.detail}`), '');
+  if (r.cls.flags && r.cls.flags.length) lines.push('### Review flags (for evaluate)', '', ...list(r.cls.flags, (g) => `\`${g.path}\`: ${g.detail}`), '');
   if (r.cls.holdout.length) lines.push('### Holdout files', '', ...list(r.cls.holdout, (h) => `\`${h.path}\`: ${h.detail}`), '');
   if (r.cls.tamper.length) lines.push('### Tamper guard', '', ...list(r.cls.tamper, (t) => `\`${t.path}\`: ${t.detail}`), '');
   if (r.notes && r.notes.length) lines.push('### Post-rebase notes', '', ...list(r.notes, (x) => x), '');
@@ -489,6 +490,7 @@ function main(argv) {
   for (const g of cls.gates) say(`  gate   ${g.path}: ${g.detail}`);
   for (const h of cls.holdout) say(`  holdout ${h.path}: ${h.detail}`);
   for (const t of cls.tamper) say(`  tamper ${t.path}: ${t.detail}`);
+  for (const g of cls.flags) say(`  flag   ${g.path}: ${g.detail} (for evaluate)`);
   say(`  size   ${sizeLine(cls.size)}`);
   for (const line of describeGates(cls.tier, o)) say(line);
   const refused = refusals(cls, o, policy);

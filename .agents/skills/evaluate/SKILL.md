@@ -42,7 +42,7 @@ Every branch:
 ```
 git diff --stat main...<branch>                   # one kind of change? which files, how much
 git diff main...<branch>                          # read every hunk before you read any summary
-node tools/land.js <branch> --check-only          # tier, gates, holdout edits and the required visual gate
+node tools/land.js <branch> --check-only          # tier, gates, review flags, holdout edits and the required visual gate
 npm run verify:fast
 node test/run.js unit engine --changed
 ```
@@ -55,7 +55,8 @@ git diff main...<branch> -- test ui/test | grep -nE '^[-+].*(expect\(|assert[.(]
 ```
 
 For each changed file under `test/` or `ui/test/`, read the `main` version beside it (`git show main:<path>`) and
-score it with the **Tests** rubric. Then size the blast radius of each changed exported function, class, message or
+score it with the **Tests** rubric. Each `flag` line (lost assertions) needs its own verdict there: the behaviour it
+checked is gone from production in the same diff, or is asserted elsewhere; otherwise **Assertions kept** fails. Then size the blast radius of each changed exported function, class, message or
 setting, and look for what the change should have retired:
 
 ```

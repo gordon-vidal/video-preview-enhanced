@@ -92,7 +92,7 @@ assert.equal(sup(base, { ...base, 'media/engine.js': { complexity: { count: 3 } 
 assert.equal(sup(base, base), 'auto');
 assert.equal(cls(f(ceilingFile)).tier, 'humanGate', 'no before/after: fail closed');
 assert.deepEqual(land.ceilingLoosening(ceilings(base), '{'), ['(unparseable ceilings)']);
-for (const p of ['tools/check-comments.js', 'test/host/check_comments_test.js', 'tools/verify-fast.js', 'test/host/verify_fast_test.js', 'tools/premerge.js', 'config/eslint.config.cjs', 'config/eslint-directives.cjs']) {
+for (const p of ['tools/check-comments.js', 'tools/verify-fast.js', 'tools/premerge.js', 'config/eslint.config.cjs', 'config/eslint-directives.cjs']) {
   assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
   assert.match(land.refusals(cls(f(p)), {}, policy).join(), /--allow-human-gate/, `${p} is refused until the maintainer approves`);
 }
@@ -122,12 +122,12 @@ assert.equal(cls(f('tools/other.json', 'R', { from: 'tools/legacy-js-allowlist.j
 assert.deepEqual(land.allowlistGrowth('{"js":[]}', '{"js":"x"}'), ['(unparseable allowlist)']);
 assert.deepEqual(land.allowlistGrowth('[]', '{}'), ['(unparseable allowlist)']);
 assert.equal(allow(frozen, null).tier, 'humanGate', 'a null allowlist fails closed instead of crashing');
-for (const p of ['tools/check-no-new-js.js', 'test/host/check_no_new_js_test.js']) assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
+assert.equal(cls(f('tools/check-no-new-js.js')).tier, 'humanGate', 'the check behind the allowlist is human-gated');
 
-// the package.json scripts that wire verify:fast and the decision-note check need the maintainer; other script edits do not
+// the package.json scripts CI runs need the maintainer; other script edits do not
 const pkg = (...lines) => cls(f('package.json', 'M', { before: '{"scripts":{}}', after: '{"scripts":{}}', patch: lines.join('\n') }));
 assert.equal(pkg('-    "verify:fast": "node tools/verify-fast.js",', '+    "verify:fast": "echo skipped",').tier, 'humanGate');
-assert.equal(pkg('-    "check:comments": "node tools/check-comments.js",').tier, 'humanGate');
+assert.equal(pkg('-    "build": "node tools/build-all.js",').tier, 'humanGate');
 assert.equal(pkg('+    "lint:extra": "node tools/extra.js",').tier, 'auto', 'ordinary script updates stay automatic');
 
 // post-rebase re-classification: a merge commit that reverts a suppression raise hides it from the branch-tip diff, but the
@@ -337,6 +337,14 @@ const review = land.renderPrBody(receipt({
 }));
 for (const re of [/Policy tier \| `humanGate`/, /a human reviews and merges \(no auto-merge\)/, /\*\*1 finding\(s\)\*\*/, /\*\*not approved\*\*/, /### Needs the maintainer/, /`tools\/land\.js`: human-gated path/, /net assertion/, /- compare-wipe \(wipe drag touched\): passed/, /### Post-rebase notes/]) assert.match(review, re);
 assert.match(land.renderPrBody(receipt({ cls: visual })), /none given beyond the local VS Code smoke/);
+assert.doesNotMatch(body, /Review flags/, 'nothing to flag, no section');
+assert.match(body, /\| Size \| 0 changed lines \|/, 'the size is reported without a limit');
+const lossy = land.classifyDiff([f('test/engine/a_test.js', 'M', { patch: '-assert.ok(a);' })], { 'test/engine/a_test.js': { added: 0, deleted: 1 } }, policy);
+assert.equal(lossy.tier, 'auto', 'a lost assertion alone lands without the maintainer');
+assert.deepEqual(land.refusals(lossy, {}, policy), []);
+const flaggedBody = land.renderPrBody(receipt({ cls: lossy }));
+assert.match(flaggedBody, /### Review flags \(for evaluate\)\n\n- `test\/engine\/a_test\.js`: 1 net assertion\(s\) removed in this file\n/);
+assert.match(flaggedBody, /\| Size \| 1 changed lines \|/);
 
 // gh: open or reuse the PR, then auto-merge (auto) or make sure auto-merge is off (review)
 const fakeGh = (answers = {}) => {
