@@ -16,22 +16,34 @@ function webTests(dir = __dirname) {
   return [{ file: FIRST, args: [] }, ...rest.map((file) => ({ file, args: ['--no-build'] }))];
 }
 
-function main() {
-  const tests = webTests();
+/** @param {string} script @param {string[]} args */
+const defaultRun = (script, args) => spawnSync(process.execPath, [script, ...args], { stdio: 'inherit', windowsHide: true });
+
+/**
+ * @param {{ dir?: string, run?: typeof defaultRun, out?: (s: string) => void, err?: (s: string) => void }} [opts]
+ * @returns {number}
+ */
+function main(opts = {}) {
+  const dir = opts.dir || __dirname;
+  const run = opts.run || defaultRun;
+  const out = opts.out || ((s) => process.stdout.write(s));
+  const err = opts.err || ((s) => process.stderr.write(s));
+  const tests = webTests(dir);
   for (const [i, { file, args }] of tests.entries()) {
     const start = Date.now();
-    const { status, error } = spawnSync(process.execPath, [path.join(__dirname, file), ...args], { stdio: 'inherit', windowsHide: true });
+    const { status, signal, error } = run(path.join(dir, file), args);
     const seconds = ((Date.now() - start) / 1000).toFixed(1);
     if (status !== 0) {
-      process.stderr.write(`test:web: ${file} failed (${error ? error.message : `exit ${status}`}, ${seconds} s); ${tests.length - i - 1} not run\n`);
+      const why = error ? error.message : signal ? `signal ${signal}` : `exit ${status}`;
+      err(`test:web: ${file} failed (${why}, ${seconds} s); ${tests.length - i - 1} not run\n`);
       return 1;
     }
-    process.stdout.write(`test:web: ${file} passed (${seconds} s)\n`);
+    out(`test:web: ${file} passed (${seconds} s)\n`);
   }
-  process.stdout.write(`test:web: all ${tests.length} files passed\n`);
+  out(`test:web: all ${tests.length} files passed\n`);
   return 0;
 }
 
-module.exports = { webTests };
+module.exports = { webTests, main };
 
 if (require.main === module) process.exitCode = main();

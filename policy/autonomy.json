@@ -13,6 +13,7 @@
       "tools/hooks/**",
       "tools/link-skills.js",
       "test/run.js",
+      "test/web/run.js",
       "test/twin/check-ledger.js",
       ".github/**",
       ".githooks/**",

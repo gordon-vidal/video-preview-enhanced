@@ -4,8 +4,9 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { webTests } = require('../web/run');
+const { webTests, main } = require('../web/run');
 
 const WEB = path.resolve(__dirname, '..', 'web');
 
@@ -18,4 +19,43 @@ assert.deepEqual(rest.map((test) => test.file), rest.map((test) => test.file).so
 for (const test of rest) assert.deepEqual(test.args, ['--no-build'], `${test.file} reuses the build`);
 assert.ok(plan.length >= 13, `test/web/ holds ${plan.length} test files`);
 
-finish(`test:web runs ${plan.length} files, smoke.js first`);
+// Exercise main() against real child scripts in a temp fixture directory: argument passing, pass exit 0, and fail-fast exit 1.
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-web-runner-'));
+try {
+  const log = path.join(tmp, 'runs.log');
+  const recorder = (exitCode = 0) =>
+    `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([require('node:path').basename(__filename), process.argv.slice(2)]) + '\\n'); process.exit(${exitCode});\n`;
+  fs.writeFileSync(path.join(tmp, 'smoke.js'), recorder(0));
+  fs.writeFileSync(path.join(tmp, 'a.js'), recorder(0));
+  fs.writeFileSync(path.join(tmp, 'b.js'), recorder(0));
+  const out1 = [];
+  const err1 = [];
+  assert.equal(main({ dir: tmp, out: (s) => out1.push(s), err: (s) => err1.push(s) }), 0, 'all-pass returns 0');
+  assert.deepEqual(
+    fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+    [['smoke.js', []], ['a.js', ['--no-build']], ['b.js', ['--no-build']]],
+    'real child scripts receive expected order and --no-build args',
+  );
+  assert.equal(err1.join(''), '');
+  assert.match(out1.join(''), /all 3 files passed/);
+
+  fs.unlinkSync(log);
+  fs.writeFileSync(path.join(tmp, 'a.js'), recorder(3));
+  const out2 = [];
+  const err2 = [];
+  assert.equal(main({ dir: tmp, out: (s) => out2.push(s), err: (s) => err2.push(s) }), 1, 'failing child returns 1');
+  assert.deepEqual(
+    fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+    [['smoke.js', []], ['a.js', ['--no-build']]],
+    'stops after a.js and never runs b.js',
+  );
+  assert.match(err2.join(''), /a\.js failed \(exit 3,.*1 not run/);
+
+  const err3 = [];
+  assert.equal(main({ dir: tmp, run: () => ({ status: null, signal: 'SIGKILL' }), out() {}, err: (s) => err3.push(s) }), 1, 'signal-killed child returns 1');
+  assert.match(err3.join(''), /smoke\.js failed \(signal SIGKILL,.*2 not run/);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+}
+
+finish(`test:web runs ${plan.length} files, smoke.js first, fail-fast verified`);
