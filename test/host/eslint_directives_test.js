@@ -10,6 +10,7 @@ const tseslint = require('typescript-eslint');
 const {
   SUPPRESSIONS_FILE, TEST_SHAPE_RULES, TRIPWIRE_ID, TRIPWIRE_RULES, complexityProcessor,
 } = require('../../config/eslint-directives.cjs');
+const { verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CONFIG = path.join(ROOT, 'config', 'eslint.config.cjs');
@@ -80,8 +81,8 @@ async function main() {
       assert.ok(Number.isInteger(count) && count > 0, `${SUPPRESSIONS_FILE}: ${file} ${rule} needs a positive integer count`);
     }
   }
-  const lintTs = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['lint:ts'];
-  assert.ok(lintTs.includes(`--suppressions-location ${SUPPRESSIONS_FILE}`), 'npm run lint:ts lints with the suppressions file');
+  const eslintTask = verifyTasks(ROOT, { includeUiTest: false }).find((t) => t.name === 'eslint');
+  assert.ok(eslintTask.args.join(' ').includes(`--suppressions-location ${SUPPRESSIONS_FILE}`), 'verify:fast (and npm run lint:ts) lints with the suppressions file');
 
   const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'policy', 'autonomy.json'), 'utf8'));
   assert.ok(policy.humanGate.ceilingFiles.includes(SUPPRESSIONS_FILE));

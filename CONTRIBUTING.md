@@ -45,7 +45,7 @@ diffs merge on their own and which wait for the maintainer ([docs/FACTORY.md](do
 ### Type checking
 
 The root installs two TypeScript packages until typescript-eslint supports TypeScript 7.1. `@typescript/native` is
-TypeScript 7, the native compiler: every `tsc` run (the `typecheck:*` scripts, `verify:fast`, Vitest's typecheck) uses
+TypeScript 7, the native compiler: every `tsc` run (the `typecheck:*` tasks of `verify:fast`, also `npm run typecheck:all`, and Vitest's typecheck) uses
 it. `typescript` is an alias for TypeScript 6, kept only as the compiler API for everything that loads
 `require('typescript')`, such as typescript-eslint, dependency-cruiser and our `tools/` (including `npm run typecheck`, whose JSDoc checks
 rely on `strict: false` in `config/tsconfig.check.json`); TypeScript 7.0 has no such API. `ui/` stays on plain TypeScript 6 because svelte-check does not support 7 yet.

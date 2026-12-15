@@ -108,12 +108,10 @@ async function scopedToVitestFiles() {
   for (const other of ['test/vitest/ustar.ts', 'src/ts/process-runner.ts', 'media/session/PageSession.ts']) {
     assert.deepEqual(shape(await eslint.calculateConfigForFile(path.join(ROOT, other))), [], `${other}: not a Vitest test file`);
   }
-  const lintTs = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['lint:ts'].split(' ');
   const task = verifyTasks(ROOT, { includeUiTest: false }).find((t) => t.name === 'eslint');
-  for (const root of ['test/vitest', 'ui/test']) {
-    assert.ok(lintTs.includes(root), `npm run lint:ts lints ${root}`);
-    assert.ok(task.args.includes(root), `verify:fast lints ${root}`);
-  }
+  for (const root of ['test/vitest', 'ui/test']) assert.ok(task.args.includes(root), `verify:fast (and npm run lint:ts) lints ${root}`);
+  const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
+  assert.equal(scripts['lint:ts'], 'node tools/verify-fast.js --only eslint', 'npm run lint:ts runs the verify:fast eslint task, not its own list');
 }
 
 async function grandfatheredSitesHold() {

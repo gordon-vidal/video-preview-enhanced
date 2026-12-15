@@ -23,6 +23,7 @@
     "media/page/**/*.ts",
     "media/playback/**/*.ts"
   ],
+  "eslint": { "config": ["config/eslint.config.cjs"] },
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": ["svelte", "@types/vscode"]
 }
