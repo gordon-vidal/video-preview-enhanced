@@ -31,7 +31,9 @@ export class TabTime {
     const r = this.options.abRangeOf?.(t);
     if (!r) return null;
     const off = this.offsetSecOf(t, id, this.tileFpsOf(t, p));
-    return { start: Math.max(0, r.start + off), end: r.end + off };
+    const start = Math.max(0, r.start + off);
+    const end = r.end + off;
+    return end > start ? { start, end } : null;
   }
 
   offsetSecOf(t: TabIntent, id: string, fps: number): number {
