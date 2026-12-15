@@ -475,6 +475,30 @@ describe('PlayerBar', () => {
     expect(session.commands.at(-1)).toEqual({ type: 'setVolume', volume: 0.8 });
   });
 
+  it('leaves Ctrl / Cmd + wheel over volume and speed to the page zoom', async () => {
+    const { session, row } = await mount({ tiles: 1 }, 1100);
+    const vol = row.querySelector<HTMLElement>('[data-vol-slider]')!.parentElement!;
+    const speed = row.querySelector<HTMLElement>('[data-opt="speed"]')!;
+    session.commands.length = 0;
+    for (const target of [vol, speed]) {
+      for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+        const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true, ...mod });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+    }
+    expect(session.commands).toEqual([]);
+  });
+
+  it("says the volume and speed sliders' values as a percentage and a rate", async () => {
+    const { screen } = await mount({ tiles: 1 }, 1100);
+    await expect.element(page.getByRole('slider', { name: 'Volume level' })).toHaveAttribute('aria-valuetext', '80%');
+    await screen.getByRole('button', { name: 'Playback speed' }).click();
+    await expect
+      .element(page.getByRole('slider', { name: 'Playback speed slider' }))
+      .toHaveAttribute('aria-valuetext', '1×');
+  });
+
   it('sets the volume and mutes from the volume popover when narrow', async () => {
     const { session, screen } = await mount({ tiles: 1 }, 320);
     await screen.getByRole('button', { name: 'Volume' }).click();

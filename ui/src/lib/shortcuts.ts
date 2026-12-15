@@ -123,6 +123,7 @@ export function shortcutGroups({
         ...(compare
           ? []
           : [
+              row('Zoom in / out', ['+'], ['−']),
               row('Save the frame as PNG', ['S']),
               row('Copy the frame', [mod, 'C']),
               row('Subtitles on / off', ['C']),

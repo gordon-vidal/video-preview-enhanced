@@ -7,7 +7,17 @@ export const ready = true;
 export { createSubtitleOverlay } from './SubtitleOverlay';
 export { DesktopInputAdapter } from './DesktopInputAdapter';
 export { MountLifetime } from './ViewShell';
-export { SPEED_STEP, basicFacts, clampRate, facts, qualityLabel, qualityRows, speedText } from './playerText';
+export {
+  SPEED_STEP,
+  basicFacts,
+  clampRate,
+  facts,
+  muteFeedback,
+  qualityLabel,
+  qualityRows,
+  speedText,
+  zoomFeedback,
+} from './playerText';
 export { LOUPE_PX, readBlock, yuvOf } from './PixelProbe';
 export { InspectionTools, STATS_MS } from './InspectionTools';
 export { EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, fmtStamp } from './FrameCapture';

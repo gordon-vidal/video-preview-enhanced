@@ -5,6 +5,7 @@
   interface Props {
     value?: number;
     label: string;
+    valueText?: string;
     min?: number;
     max?: number;
     step?: number;
@@ -12,7 +13,7 @@
     onChange?: (value: number) => void;
   }
 
-  let { label, min = 0, max = 100, value = $bindable(min), step = 1, disabled = false, onChange }: Props = $props();
+  let { label, valueText, min = 0, max = 100, value = $bindable(min), step = 1, disabled = false, onChange }: Props = $props();
 
   const keepSliderKeys = keepKeysLocal([...ARROW_KEYS, ...EDGE_KEYS, ...PAGE_KEYS, ' ', 'Enter']);
 
@@ -49,6 +50,7 @@
   <Slider.Thumb
     index={0}
     aria-label={label}
+    aria-valuetext={valueText}
     onkeydown={onThumbKey}
     class={[
       'block size-[12px] cursor-pointer rounded-full bg-fg shadow-low',

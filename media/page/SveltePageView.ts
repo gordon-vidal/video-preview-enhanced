@@ -22,7 +22,7 @@ import { formatClock, formatTimecode } from '../session/timeText';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
 import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
 import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
-import type { basicFacts, clampRate, NavSize, speedText } from '../ui/playerText';
+import type { basicFacts, clampRate, muteFeedback, NavSize, speedText, zoomFeedback } from '../ui/playerText';
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
@@ -58,6 +58,8 @@ export interface WebviewUiApi {
   readonly basicFacts: typeof basicFacts;
   readonly clampRate: typeof clampRate;
   readonly speedText: typeof speedText;
+  readonly muteFeedback: typeof muteFeedback;
+  readonly zoomFeedback: typeof zoomFeedback;
   readonly SPEED_STEP: number;
 }
 type Jumps = { arrow: NavSize; shift: NavSize; ctrl: NavSize; wheel: NavSize; wheelShift: NavSize };
@@ -1050,7 +1052,11 @@ export class SveltePageView implements PageViewApi {
       ]);
       this.toast(`Volume ${Math.round(v * 100)}%`);
     },
-    mute: (): void => this.bridge.run([{ type: 'toggleMute' }]),
+    mute: (): void =>
+      this.bridge.run([
+        { type: 'showToast', text: `${this.d.ui.muteFeedback(this.d.session.transport.peek())} [M]` },
+        { type: 'toggleMute' },
+      ]),
     loop: (): void => this.bridge.run([{ type: 'toggleLoop' }], { kind: 'prefs' }),
     fullscreen: (): void => this.bridge.run([{ type: 'toggleFullscreen' }]),
     setA: (): void => this.bridge.markAb('a'),
@@ -1143,12 +1149,12 @@ export class SveltePageView implements PageViewApi {
   private zoomOrNudge(dir: 1 | -1): void {
     const t = this.tab();
     if (t.tiles.length >= 2) {
-      const hovered = this.hoveredTile;
-      const id = hovered && t.tiles.includes(hovered) ? hovered : t.clockId || t.tiles[0];
+      const id = this.hoveredTile && t.tiles.includes(this.hoveredTile) ? this.hoveredTile : t.clockId || t.tiles[0];
       if (id) this.bridge.run([{ type: 'nudgeOffset', clipId: id, direction: dir }]);
       return;
     }
     this.bridge.run([{ type: 'zoomBy', factor: dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP }]);
+    this.toast(`${this.d.ui.zoomFeedback(this.d.session.layout.peek().picture)} [+ −]`);
   }
 
   private neighbour(d: 1 | -1): void {

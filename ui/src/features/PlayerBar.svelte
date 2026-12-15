@@ -18,6 +18,7 @@
   import { ICON_SIZE } from '../lib/icons';
   import type { ISessionController, SubtitleBackground } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
+  import { muteFeedback } from '../../../media/ui/playerText';
   import type { StepSizeControls, TimeDisplayControls } from '../lib/host';
   import type { InspectionPort } from '../lib/inspect';
   import { SUB_SIZE_MAX, SUB_SIZE_MIN, type SubtitleControls } from '../lib/subtitles';
@@ -199,8 +200,10 @@
   });
   const inlineVolume = $derived(fit.inlineVol);
 
+  const pageZoomWheel = (event: WheelEvent): boolean => event.ctrlKey || event.metaKey;
+
   function onVolumeWheel(event: WheelEvent): void {
-    if (event.deltaY === 0) return;
+    if (event.deltaY === 0 || pageZoomWheel(event)) return;
     event.preventDefault();
     event.stopPropagation();
     const next = Math.round(Math.min(1, Math.max(0, t.volume + (event.deltaY < 0 ? 0.05 : -0.05))) * 100) / 100;
@@ -217,13 +220,13 @@
   }
 
   function onSpeedWheel(event: WheelEvent): void {
-    if (!event.deltaY) return;
+    if (!event.deltaY || pageZoomWheel(event)) return;
     event.preventDefault();
     setRate(t.rate + (event.deltaY < 0 ? 1 : -1) * (event.shiftKey ? RATE_FINE : 0.25));
   }
 
   function toggleMute(): void {
-    const label = unlocks ? 'Sound on' : t.muted ? 'Unmuted' : 'Muted';
+    const label = muteFeedback(t);
     session.execute({ type: 'toggleMute' });
     onFeedback?.(label, 'M');
   }
@@ -279,7 +282,7 @@
           {@render volumeIcon()}
         </IconButton>
         <div data-vol-slider class="mr-1 flex w-[72px] items-center overflow-hidden opacity-100">
-          <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
+          <Slider label="Volume level" valueText={`${volumePct}%`} min={0} max={100} step={1} value={volumePct}
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
         </div>
       </div>
@@ -293,7 +296,7 @@
           <IconButton label={muteLabel} pressed={t.muted} onclick={toggleMute}>
             {@render volumeIcon()}
           </IconButton>
-          <Slider label="Volume level" min={0} max={100} step={1} value={volumePct}
+          <Slider label="Volume level" valueText={`${volumePct}%`} min={0} max={100} step={1} value={volumePct}
             onChange={(v) => { session.execute({ type: 'setVolume', volume: v / 100 }); onFeedback?.(`Volume ${v}%`, '↑ ↓'); }} />
         </div>
       </Popover>
@@ -512,7 +515,7 @@
                 onclick={() => setRate(t.rate - RATE_FINE)}>
                 <Minus size={12} />
               </IconButton>
-              <Slider label="Playback speed slider" min={RATE_MIN * 20} max={RATE_MAX * 20} step={1} value={rateSliderVal}
+              <Slider label="Playback speed slider" valueText={rateText} min={RATE_MIN * 20} max={RATE_MAX * 20} step={1} value={rateSliderVal}
                 onChange={(v) => setRate(v / 20)} />
               <IconButton label="Faster" class="h-[24px] min-w-[24px] px-0" disabled={t.rate >= RATE_MAX}
                 onclick={() => setRate(t.rate + RATE_FINE)}>
