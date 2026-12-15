@@ -51,15 +51,16 @@ Two diff-shape rules (`diffShape` in the policy) also gate to `humanGate`, in `t
 ## Deterministic landing
 
 Trunk-based: short-lived branches reach `main` only through a pull request that passes the required CI checks.
-[tools/land.js](../tools/land.js) is the only path to `main` for agent work. It never force-pushes, never pushes to
-`main` and never touches package versions. Branch names are `feat|fix|docs|refactor|perf|test|chore|ci/<lowercase-kebab-topic>`:
+With push access to this repository, [tools/land.js](../tools/land.js) is the only path to `main` for agent work.
+From a fork, open the pull request from the fork: CI and the Policy gate run the same, and the maintainer merges.
+`land.js` never force-pushes, never pushes to `main` and never touches package versions. Branch names are `feat|fix|docs|refactor|perf|test|chore|ci/<lowercase-kebab-topic>`:
 `land.js` refuses anything else (`--allow-branch-name` overrides) and [.githooks/pre-push](../.githooks/pre-push)
 refuses to push it, both through `checkBranchName` in `land.js`.
 
-Before landing, implementation includes a post-green simplification pass (the `work-ticket` skill) and an
-independent cold evaluation (`evaluate`); where the coordinator designated an architecture checkpoint
-(`architecture-acceptance`), it must accept the candidate before auto-merge is armed. CI and the maintainer gates
-below stay mandatory either way.
+Before landing, implementation includes a post-green simplification pass (the `work-ticket` skill) and a PASS
+from an independent cold evaluation (`evaluate`) by a fresh context that did not write the branch; a designated
+architecture checkpoint also needs **Accept** from `architecture-acceptance`. Both together get at most 2 review
+rounds; what is still disputed goes to the maintainer. A branch without that review goes back to its owner. CI and the maintainer gates below stay mandatory either way.
 
 ```powershell
 node tools/land.js <branch> --check-only

@@ -66,7 +66,8 @@ named platform, data-loss or accessibility case.
 
 Report **Accept**, **Revise** or **Split**. Each blocking finding names the behaviour, its file and line, the risk
 and the smallest change that clears it; preferences are listed as advisory. When no simpler design passes the same
-tests, stop refactoring. Repository checks, `evaluate` and the human gates in
+tests, stop refactoring. Rounds here count toward the 2-round review limit in `evaluate`. Repository checks,
+`evaluate` and the human gates in
 [docs/FACTORY.md](../../../docs/FACTORY.md) still decide whether the branch lands.
 
 ## 4. Cumulative checkpoint
@@ -74,5 +75,5 @@ tests, stop refactoring. Repository checks, `evaluate` and the human gates in
 At a designated cutover or release candidate, a fresh reviewer who built none of it traces the cumulative diff from
 the baseline to the candidate through every affected host and one interrupted operation (closed, cancelled or
 replaced mid-way), names each competing writer or surviving fallback and the test that would detect its return, and
-returns **Accept**, **Revise** or **Split**. The coordinator holds dependent work until it is accepted and escalates
-any unresolved contract change to the maintainer.
+returns **Accept**, **Revise** or **Split**. Dependent work waits until it is accepted; an unresolved contract change
+goes to the maintainer.

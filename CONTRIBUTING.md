@@ -53,7 +53,10 @@ rely on `strict: false` in `config/tsconfig.check.json`); TypeScript 7.0 has no 
 
 ## Pull requests
 
-Branch `fix/<topic>` or `feat/<topic>` from `main`, keep commits small with an imperative subject, and fill in the
-template. User-visible changes update `README.md` or `docs/` and add a line under **Unreleased** in `CHANGELOG.md`.
+Branch `<kind>/<topic>` from `main` (`fix`, `feat` and the other [kinds](docs/FACTORY.md#deterministic-landing)),
+keep commits small with an imperative subject, and fill in the template. Without write access, open the pull request
+from your fork; CI and the Policy gate run on it and the maintainer reviews and merges. Agents with write access land through
+`node tools/land.js <branch>` after an independent review ([docs/FACTORY.md](docs/FACTORY.md#deterministic-landing)).
+User-visible changes update `README.md` or `docs/` and add a line under **Unreleased** in `CHANGELOG.md`.
 Do not change `version` in `package.json`: a version bump on `main` publishes a release. Contributions are licensed
 under the project's [MIT licence](LICENSE).
