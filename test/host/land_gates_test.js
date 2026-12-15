@@ -422,4 +422,129 @@ assert.throws(() => land.runLandSteps(autoSteps, (args) => { ranArgs.push(args);
 assert.deepEqual(ranArgs, autoSteps.map((s) => s.args));
 assert.throws(() => land.runLandSteps(autoSteps, () => 2), (e) => e.message === 'wt-ready failed (exit 2)');
 
-finish('land.js: autoVisual visual gate, the holdout tamper guard, ESLint suppression gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');
+// gate telemetry: premerge names the verify:fast checks and test files that failed, from the runners' real failure lines
+const { report } = require('../../tools/parallel-run');
+let verifyOut = '';
+report('verify:fast', [
+  { name: 'format:check', ok: true, ms: 120, output: '' },
+  { name: 'eslint', ok: false, ms: 2310, output: 'src/ts/a.ts\n  1:1  error  no-unused-vars\n' },
+  { name: 'build-host --check', ok: false, ms: 95, output: 'dist/extension.js is stale\n' },
+  { name: 'check-policy', ok: false, ms: 7, output: 'policy/autonomy.json: unknown key\n' },
+], 5000, (text) => { verifyOut += text; });
+assert.deepEqual(premerge.failedChecks(verifyOut), ['eslint', 'build-host --check', 'check-policy']);
+const runOut = [
+  'layer unit: 3 files, 4 at a time',
+  'ok      0.4 s  test/host/fine_test.js',
+  'FAIL    2.0 s  test/host/old_test.js: exit 1',
+  '    | AssertionError: expected 1 to equal 2',
+  'TIMEOUT   60.0 s  test/engine/slow_test.js: TIMEOUT after 60 s (limit 60 s); last output: x',
+  'STALLED   31.0 s  test/unit/quiet_test.js: STALLED: no output for 31 s (limit 30 s) after: y',
+  ' FAIL  test/vitest/flaky.test.ts > Flaky > loses the race',
+  ' FAIL  test/vitest/flaky.test.ts > Flaky > loses it twice',
+  '\x1b[31m FAIL \x1b[0m test\\vitest\\win.test.ts > Win > backslashes',
+].join('\n');
+assert.deepEqual(premerge.failedChecks(runOut), ['test/host/old_test.js', 'test/engine/slow_test.js', 'test/unit/quiet_test.js', 'test/vitest/flaky.test.ts', 'test/vitest/win.test.ts']);
+assert.deepEqual(premerge.failedChecks('all 30 passed in 900 ms wall time\nPREMERGE OK'), []);
+
+const telemetryTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-land-telemetry-'));
+try {
+  const script = (name, text, exit) => {
+    const file = path.join(telemetryTmp, name);
+    fs.writeFileSync(file, `process.stdout.write(${JSON.stringify(text)});process.exit(${exit});`);
+    return `node ${JSON.stringify(file)}`;
+  };
+  const failLog = path.join(telemetryTmp, 'logs', 'fail.log');
+  const printed = [];
+  const failCode = premerge.runPremerge({
+    plan: [
+      { id: 'build', label: 'npm run build', cmd: script('build.js', 'built\n', 0) },
+      { id: 'verify', label: 'npm run verify:fast', cmd: script('verify.js', verifyOut, 1) },
+      { id: 'tests', label: 'node test/run.js unit engine --changed', cmd: script('tests.js', runOut, 1) },
+    ],
+    root: telemetryTmp, logFile: failLog, write: (t) => printed.push(t),
+  });
+  assert.equal(failCode, 1);
+  assert.match(printed.join('\n'), /FAILED: npm run verify:fast \(exit 1\)\n {2}rerun: .*\n {2}failed checks: eslint, build-host --check, check-policy\n/);
+  const parsed = premerge.parseLog(fs.readFileSync(failLog, 'utf8'));
+  assert.deepEqual(parsed.map((s) => [s.label, s.code]), [['npm run build', 0], ['npm run verify:fast', 1], ['node test/run.js unit engine --changed', 1]]);
+  assert.deepEqual(premerge.failureSummary(parsed), {
+    failedStep: 'npm run verify:fast',
+    failedChecks: ['eslint', 'build-host --check', 'check-policy', 'test/host/old_test.js', 'test/engine/slow_test.js', 'test/unit/quiet_test.js', 'test/vitest/flaky.test.ts', 'test/vitest/win.test.ts'],
+  });
+  assert.deepEqual(land.premergeFailure(failLog, 'premerge --thin'), premerge.failureSummary(parsed), 'land reads the failure back from the kept log');
+  assert.deepEqual(land.premergeFailure(path.join(telemetryTmp, 'gone.log'), 'premerge --thin'), { failedStep: 'premerge --thin', failedChecks: [] }, 'a missing log still names the land step');
+  const okLog = path.join(telemetryTmp, 'logs', 'ok.log');
+  assert.equal(premerge.runPremerge({ plan: [{ id: 'build', label: 'npm run build', cmd: script('build.js', 'built\n', 0) }], root: telemetryTmp, logFile: okLog, write: () => {} }), 0);
+  assert.deepEqual(premerge.failureSummary(premerge.parseLog(fs.readFileSync(okLog, 'utf8'))), { failedStep: null, failedChecks: [] });
+
+  // a failing land step says which one it was, so the receipt can tell premerge from the other gates
+  const stepError = (run) => { try { land.runLandSteps(autoSteps, run); } catch (e) { return e; } return null; };
+  assert.deepEqual([stepError((args) => (args.includes('--log') ? 1 : 0)).step, stepError((args) => (args.includes('--log') ? 1 : 0)).log], ['premerge', keptLog]);
+  assert.deepEqual([stepError(() => 2).step, stepError(() => 2).log], ['wt-ready', '']);
+
+  // the receipt: one outcome per way a landing ends, with what failed and which policy rules fired
+  const gatedCls = cls(f('tools/land.js'), f('config/eslint-suppressions.json', 'M', { before: ceilings(base), after: ceilings(raised) }), f('tools/premerge.js'));
+  const rc = (o = {}) => land.buildReceipt({
+    at: '2026-12-15T10:00:00.000Z', branch: 'fix/x', tip: B, sha: A, cls: cls(f('src/ts/a.ts')), decision: auto, premerge: 'thin', holdoutReason: '',
+    dryRun: false, pushed: true, pr: { url: URL, autoMerge: true }, code: 0, ms: 1234, stage: 'gh', failure: { failedStep: null, failedChecks: [] }, ...o,
+  });
+  const landed = rc();
+  assert.deepEqual(
+    { at: landed.at, branch: landed.branch, tier: landed.tier, ok: landed.ok, code: landed.code, pushed: landed.pushed, ms: landed.ms, holdout: landed.holdout },
+    { at: '2026-12-15T10:00:00.000Z', branch: 'fix/x', tier: 'auto', ok: true, code: 0, pushed: true, ms: 1234, holdout: [] },
+    'the fields older log readers rely on keep their names and meaning',
+  );
+  assert.deepEqual([landed.tip, landed.sha, landed.merge, landed.premerge, landed.dryRun, landed.pr, landed.autoMerge], [B, A, 'auto', 'thin', false, URL, true]);
+  assert.deepEqual([landed.outcome, landed.failedStep, landed.failedChecks, landed.gateRules, landed.flags], ['landed', null, [], [], []]);
+  assert.deepEqual(rc({ cls: visual }).gateRules, [], 'autoVisual carries no gate rules');
+  const reviewPr = rc({ cls: gatedCls, decision: land.mergeDecision('humanGate', { openPr: true }, ['x']), pr: { url: URL, autoMerge: false }, code: 3 });
+  assert.deepEqual([reviewPr.outcome, reviewPr.ok, reviewPr.code, reviewPr.failedStep, reviewPr.failedChecks], ['review_pr', false, 3, null, []], 'a review PR is a handoff, not a failure');
+  assert.deepEqual(reviewPr.gateRules, ['path', 'suppression-ceiling'], 'each gate rule once');
+  const needsHuman = rc({ cls: gatedCls, decision: land.mergeDecision('humanGate', {}, ['x']), sha: '', pushed: false, pr: null, code: 3, stage: 'gate' });
+  assert.deepEqual([needsHuman.outcome, needsHuman.code, needsHuman.pr, needsHuman.failedChecks], ['needs_human', 3, undefined, []]);
+  const heldOut = rc({ cls: cls(f('test/twin/specs/a.spec.js', 'M', { patch: '-expect(a).toBe(1);' })), decision: land.mergeDecision('humanGate', {}, ['x']), code: 3 });
+  assert.deepEqual(heldOut.gateRules, ['path', 'tamper', 'holdout'], 'a holdout spec is also a human-gated path');
+  assert.deepEqual(heldOut.holdout, ['test/twin/specs/a.spec.js']);
+  assert.deepEqual(rc({ cls: lossy }).flags, ['assertion-loss']);
+  assert.deepEqual(rc({ cls: lossy }).gateRules, [], 'a review flag is not a gate');
+  const failure = premerge.failureSummary(parsed);
+  const premergeFail = rc({ code: 1, stage: 'premerge', pushed: false, pr: null, failure });
+  assert.deepEqual([premergeFail.outcome, premergeFail.ok, premergeFail.failedStep], ['premerge_fail', false, 'npm run verify:fast']);
+  assert.deepEqual(premergeFail.failedChecks, failure.failedChecks);
+  assert.deepEqual([rc({ code: 2, stage: 'gate', pushed: false, pr: null }).outcome, rc({ code: 2, stage: 'premerge', failure }).outcome], ['preflight_fail', 'preflight_fail'], 'exit 2 is always a preflight failure');
+  assert.equal(rc({ code: 1, stage: 'push', pushed: false, pr: null }).outcome, 'push_fail');
+  assert.equal(rc({ code: 1, stage: 'gh', pr: null }).outcome, 'gh_fail');
+  const gateFail = rc({ code: 1, stage: 'gate', pushed: false, pr: null, failure: { failedStep: 'wt-ready', failedChecks: [] } });
+  assert.deepEqual([gateFail.outcome, gateFail.failedStep], ['gate_fail', 'wt-ready']);
+  assert.equal(rc({ code: 1, stage: 'gate', pushed: false, pr: null }).failedStep, null);
+  assert.deepEqual(rc({ failure }).failedChecks, [], 'a landing that passed lists no failed checks');
+
+  // failedChecks: once each, at most 20, and never a machine-local path
+  const manyChecks = Array.from({ length: 30 }, (_, i) => `test/host/t${i}_test.js`);
+  const cappedChecks = rc({ code: 1, stage: 'premerge', failure: { failedStep: 's', failedChecks: ['eslint', 'eslint', ...manyChecks] } }).failedChecks;
+  assert.equal(cappedChecks.length, 20);
+  assert.deepEqual(cappedChecks.slice(0, 3), ['eslint', 'test/host/t0_test.js', 'test/host/t1_test.js']);
+  // assembled so the personal-data check does not read these fixtures as real home paths
+  const homeWin = ['C:', 'Users', 'someone', 'AppData', 'Local', 'Temp', 'vpe-land-1', 'test', 'host', 'a_test.js'].join('\\');
+  const homeUnix = ['', 'home', 'someone', 'wt', 'test', 'unit', 'b_test.js'].join('/');
+  const local = rc({ code: 1, stage: 'premerge', failure: { failedStep: 's', failedChecks: [homeWin, homeUnix, '~/wt/c_test.js', 'test/host/d_test.js'] } }).failedChecks;
+  assert.deepEqual(local, ['a_test.js', 'b_test.js', 'c_test.js', 'test/host/d_test.js']);
+  assert.doesNotMatch(JSON.stringify(rc({ code: 1, stage: 'premerge', failure })), /AssertionError|no-unused-vars|is stale/, 'no raw output in the receipt');
+
+  // the receipt is written only where the private folder already exists
+  const withDir = path.join(telemetryTmp, 'with');
+  const without = path.join(telemetryTmp, 'without');
+  fs.mkdirSync(path.join(withDir, land.PRIVATE_DIR), { recursive: true });
+  fs.mkdirSync(without);
+  assert.equal(land.writeReceipt(without, landed), false);
+  assert.deepEqual(fs.readdirSync(without), [], 'nothing is created for a contributor without the folder');
+  assert.equal(land.writeReceipt(withDir, landed), true);
+  assert.equal(land.writeReceipt(withDir, premergeFail), true);
+  const logged = fs.readFileSync(path.join(withDir, land.PRIVATE_DIR, 'factory-log.jsonl'), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(logged.map((r) => r.outcome), ['landed', 'premerge_fail']);
+  assert.deepEqual(logged[1].failedChecks, failure.failedChecks);
+} finally {
+  fs.rmSync(telemetryTmp, { recursive: true, force: true });
+}
+
+finish('land.js: autoVisual visual gate, the holdout tamper guard, ESLint suppression gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run, gate telemetry)');

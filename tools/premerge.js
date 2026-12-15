@@ -53,6 +53,44 @@ function failingTests(out) {
   return [...seen];
 }
 
+/**
+ * The name behind each failure line: the verify:fast task (`FAIL  eslint  2310 ms`), the test/run.js file
+ * (`FAIL  2.0 s  test/host/a_test.js: exit 1`) or the Vitest file (`FAIL  test/vitest/a.test.ts > case`), once each.
+ * @param {string} out @returns {string[]}
+ */
+function failedChecks(out) {
+  const names = failingTests(out).map((line) => {
+    const rest = line.replace(/^\S+\s+/, '');
+    const task = /^(.+?)\s+\d+ ms$/.exec(rest);
+    const file = /^[\d.]+ s\s+(.+?)(?::\s.*)?$/.exec(rest);
+    return (task ? task[1] : file ? file[1] : rest.split(/\s+/)[0]).replace(/\\/g, '/');
+  });
+  return [...new Set(names.filter(Boolean))];
+}
+
+const logHeader = (r) => `==== ${r.label} (exit ${r.code}, ${(r.ms / 1000).toFixed(1)} s) ====`;
+const LOG_HEADER = /^==== (.+) \(exit (-?\d+), [\d.]+ s\) ====$/;
+
+/** The steps a --log file recorded, in order. @param {string} text @returns {{label: string, code: number, out: string}[]} */
+function parseLog(text) {
+  const steps = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = LOG_HEADER.exec(line);
+    if (m) steps.push({ label: m[1], code: Number(m[2]), out: '' });
+    else if (steps.length) steps[steps.length - 1].out += `${line}\n`;
+  }
+  return steps;
+}
+
+/**
+ * What failed, as names only: the first failing step and every failing check or test file of all failing steps.
+ * @param {{label: string, code: number, out?: string}[]} results @returns {{failedStep: string | null, failedChecks: string[]}}
+ */
+function failureSummary(results) {
+  const failed = results.filter((r) => r.code !== 0);
+  return { failedStep: failed.length ? failed[0].label : null, failedChecks: failedChecks(failed.map((r) => r.out || '').join('\n')) };
+}
+
 const rerun = (s) => `${s.env ? Object.entries(s.env).map(([k, v]) => `${k}=${v} `).join('') : ''}${s.cmd}`;
 
 function renderSummary(results, skipped, logFile = '') {
@@ -60,7 +98,9 @@ function renderSummary(results, skipped, logFile = '') {
   const failed = results.filter((r) => r.code !== 0);
   for (const f of failed) {
     const names = failingTests(f.out || '');
+    const checks = failedChecks(f.out || '');
     lines.push(`FAILED: ${f.label} (exit ${f.code})`, `  rerun: ${rerun(f)}`);
+    if (checks.length) lines.push(`  failed checks: ${checks.slice(0, MAX_FAILING_LINES).join(', ')}${checks.length > MAX_FAILING_LINES ? `, ... and ${checks.length - MAX_FAILING_LINES} more` : ''}`);
     if (names.length) lines.push('  failing tests:', ...names.slice(0, MAX_FAILING_LINES).map((n) => `    ${n}`));
     if (names.length > MAX_FAILING_LINES) lines.push(`    ... and ${names.length - MAX_FAILING_LINES} more (full log has all)`);
     lines.push(f.tail.replace(/^/gm, '  | '), '');
@@ -93,7 +133,7 @@ function runPremerge({ plan, root, logFile = '', write = (text) => console.log(t
     if (halted) { skipped.push(step); continue; }
     write(`running ${step.label} ...`);
     const r = runStep(step, root);
-    if (logFile) fs.appendFileSync(logFile, `\n==== ${r.label} (exit ${r.code}, ${(r.ms / 1000).toFixed(1)} s) ====\n${r.out}`);
+    if (logFile) fs.appendFileSync(logFile, `\n${logHeader(r)}\n${r.out}`);
     results.push(r);
     if (r.code !== 0 && step.stopOnFail) halted = true;
   }
@@ -108,4 +148,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { buildPlan, failingTests, renderSummary, runPremerge };
+module.exports = { buildPlan, failingTests, failedChecks, failureSummary, parseLog, renderSummary, runPremerge };
