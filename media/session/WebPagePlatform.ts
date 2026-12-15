@@ -30,6 +30,7 @@ export const WEB_BROWSER: Readonly<PlatformCapabilities> = Object.freeze({
   clipboard: true,
   maxVideos: 1,
   hostCommands: false,
+  detailRuler: true,
 });
 
 const STATE_KEY = 'vpe.page';

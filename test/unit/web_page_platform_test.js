@@ -91,7 +91,7 @@ const settle = () => new Promise((r) => setImmediate(r));
   { // Capabilities: no folder rail, no native ffmpeg, no Live transcode, one video, no settings page; overrides apply.
     assert.deepStrictEqual({ ...WEB_BROWSER }, {
       folderRail: false, nativeFfmpeg: false, liveTranscode: false, fullscreen: true, clipboard: true, maxVideos: 1,
-      hostCommands: false,
+      hostCommands: false, detailRuler: true,
     });
     assert.deepStrictEqual(Object.keys(WEB_BROWSER).sort(), Object.keys(VSCODE_DESKTOP).sort(), 'the same fields as the desktop');
     const b = browser();

@@ -74,6 +74,7 @@ export class DemoSession implements ISessionController {
     clipboard: true,
     maxVideos: MAX_VIDEOS,
     hostCommands: true,
+    detailRuler: false,
   };
   readonly #log: (line: string) => void;
   #toastId = 0;
