@@ -360,8 +360,9 @@ function resumeChecksOf(p, fileA, fileB) {
   ];
 }
 
-async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p, clip, file, requests)) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+/** `options.viewport`, `options.init` (more init scripts) and `options.onPage(page, context)` before the first load. */
+async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p, clip, file, requests), options = {}) {
+  const context = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 720 } });
   const rules = parseHeaders(fs.readFileSync(path.join(OUT, '_headers'), 'utf8'));
   const requests = [];
   const errors = [];
@@ -378,7 +379,9 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
     return route.fulfill({ path: f, contentType: typeOf(f), headers: headersFor(rules, url.pathname) });
   });
   await context.addInitScript(readGate);
+  for (const init of options.init || []) await context.addInitScript(init);
   const page = await context.newPage();
+  if (options.onPage) await options.onPage(page, context);
   // Trap: each waitForEvent('filechooser') alone arms Playwright's chooser interception without awaiting it, and a
   // keypress can win that race (the chooser then opens unintercepted and no event comes). Armed here, it stays on.
   page.on('filechooser', () => {});
@@ -429,7 +432,7 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
-module.exports = { CLIPS, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase };
+module.exports = { CLIPS, NUMBERED, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });

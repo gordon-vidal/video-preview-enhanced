@@ -27,8 +27,7 @@ the browser. Videos never leave the browser.
 - **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The "Open video…" button
   (keyboard-reachable, in the file bar right after the header's links) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
   session state the extension's host sends (one clip, its name and size). A later file, and the rollback after one that
-  cannot play, is the same session state for that clip alone: the one tile takes it at frame 0, paused, with Compare's
-  add mode off, so a Shift+D before the pick never makes it a second tile. The file that played before is
+  cannot play, is the same session state for that clip alone: the one tile takes it at frame 0, paused. The file that played before is
   kept until the new clip's decoder reports its first picture (`BlobEngineHost`'s `playing` report); if it reports
   `cannotPlay` instead, the previous clip comes back at its last `pos` (a `goto`, the only host message
   `WebPagePlatform` takes) and a status in the file bar says why (a live region that stays mounted, with a Dismiss button). Each decoder reads its file through
@@ -41,6 +40,13 @@ the browser. Videos never leave the browser.
   decoders, cancels the chooser while paused and playing, and opens a file that cannot play between two that can; it
   also checks that no request names a file or carries a body and that no file name is stored. WebCodecs needs a secure
   context: `localhost` or HTTPS.
+- **Browser host:** `WebPagePlatform`'s capabilities (`WEB_BROWSER`) are the session's: no folder, native ffmpeg,
+  Live transcode or Compare (`maxVideos: 1`) and no host commands (`hostCommands: false`: settings page, Open video
+  URL…, system player, A–B exports), so the shared page leaves those actions out. A browser without
+  `navigator.deviceMemory` gets the small-device memory budget of [`media/membudget.js`](../../media/membudget.js).
+  [`test/web/hardening.js`](../../test/web/hardening.js) checks both, 360×640 to 1280×800 layouts and focus, that
+  reserved browser shortcuts pass through, real sound after Play, a seek, a loop and a replacement, rapid A→B→C picks,
+  and that no file name reaches a request, the console, storage, IndexedDB, CacheStorage, a cookie or the address.
 - **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
   [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
   by the same amount as the bar's buttons, once per notch or once a trackpad's scroll adds up to one.
