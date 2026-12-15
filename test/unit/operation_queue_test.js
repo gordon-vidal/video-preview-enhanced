@@ -509,5 +509,20 @@ function controllablePort(opts = {}) {
   assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 0, then: { delta: 2, frame: 2 } }, 'two pictures from 0');
   q.dispose();
 }
+// A held step sent the moment the one before lands steps from where that one landed, not from its nominal slot.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s206 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 206 } }, 0);
+  q.poll(haveOf(s206.pos.gen, s206.gen, 206), 10);
+  const first = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 207 } }, 20);
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 208 } }, 30), null, 'held');
+  const have = haveOf(first.pos.gen, first.gen, 208);
+  const res = q.poll({ ...have, applied: { ...have.applied, posFrame: 208 } }, 40);
+  assert.equal(res.ackedPos.frame, 208, 'the first step landed on 208 (a VFR picture past its slot)');
+  assert.deepEqual(res.dispatch.pos, { kind: 'step', delta: 1, gen: res.dispatch.gen }, 'the held step goes at once');
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 208, then: { delta: 1, frame: 208 } }, 'from 208, not 207');
+  q.dispose();
+}
 
 finish('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

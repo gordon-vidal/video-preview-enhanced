@@ -70,6 +70,7 @@ export class OperationQueue {
   private acknowledgedControlsGen: Gen | null = null;
   private requestedPos: { readonly frame: number; readonly gen: Gen } | null = null;
   private acknowledgedPos: { readonly frame: number; readonly gen: Gen } | null = null;
+  private stageFrame: number | null = null;
   private inFlight: InFlight | null = null;
   private queued: QueuedOp | null = null;
   private lastControls: Omit<OpRequest, 'pos'> | null = null;
@@ -151,6 +152,7 @@ export class OperationQueue {
 
   clearPosition(): void {
     this.requestedPos = null;
+    this.stageFrame = null;
     this.queued = null;
     if (this.inFlight?.want.pos) {
       this.inFlight = { ...this.inFlight, want: { ...this.inFlight.want, pos: null } };
@@ -159,6 +161,7 @@ export class OperationQueue {
 
   notePosition(frame: number | null): void {
     if (this.hasPendingPos) return;
+    this.stageFrame = frame;
     if (frame === null) {
       this.requestedPos = null;
     } else if (this.requestedPos) {
@@ -217,6 +220,7 @@ export class OperationQueue {
           have.facts.shown ??
           (pos.kind === 'seek' ? pos.frame : (this.requestedPos?.frame ?? 0));
         this.acknowledgedPos = { gen: pos.gen, frame };
+        this.stageFrame = frame;
         ackedPos = this.acknowledgedPos;
       }
       if (have.applied.controls === cur.want.gen && this.acknowledgedControlsGen !== cur.want.gen) {
@@ -267,11 +271,14 @@ export class OperationQueue {
     this.inFlight = null;
     this.queued = null;
     this.lastControls = null;
+    this.stageFrame = null;
   }
 
   refuse(want: Want): void {
     if (this.inFlight?.want !== want) return;
+    const unmoved = this.stageFrame;
     this.cancel();
+    this.stageFrame = unmoved;
     this.requestedControlsGen = this.acknowledgedControlsGen;
     this.requestedPos = this.acknowledgedPos;
   }
@@ -306,7 +313,7 @@ export class OperationQueue {
     if (next?.kind === 'seek') pos = { kind: 'seek', frame: next.frame, gen };
     else if (next) pos = { kind: 'step', delta: next.delta, gen };
     if (then) this.queued = { req: { ...req, pos: { kind: 'step', ...then } }, since: now };
-    const from = next?.kind === 'step' ? (this.requestedPos?.frame ?? this.acknowledgedPos?.frame ?? null) : null;
+    const from = next?.kind === 'step' ? this.stageFrame : null;
     const want = this.send({ ...controlsOf(req), playing: req.playing && !then, gen, pos }, now, retries, next?.frame);
     if (this.inFlight) this.inFlight = { ...this.inFlight, stepFrom: from };
     this.lastControls = controlsOf(req);

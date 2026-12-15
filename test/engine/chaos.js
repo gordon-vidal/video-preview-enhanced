@@ -437,9 +437,11 @@ async function vfrStepsAroundRestart(vfrShortGop) {
     { seeks: [], acts: ['restart', 1, 1, 'restart'], to: 225 },
     { seeks: [60], acts: [1, 1, 'restart'], to: 48 },
     { seeks: [140, 206], acts: [1, 1, 'restart'], to: 225 },
+    // Restarted the moment the first lands (picture 224, frame 208 past its slot 207), the second in flight.
+    { seeks: [], acts: [1, 1, 'landed', 'restart'], to: 225, on: 224 },
   ];
-  for (const { seeks, acts, to } of cases) {
-    const what = [...seeks.map((f) => `seek ${f}`), ...acts.map((a) => (a === 'restart' ? 'restart' : '+1'))].join(', ');
+  for (const { seeks, acts, to, on = to - 2 } of cases) {
+    const what = [...seeks.map((f) => `seek ${f}`), ...acts.map((a) => (typeof a === 'string' ? a : '+1'))].join(', ');
     const P = await open(vfrShortGop, { virtualClock: true });
     let page = null;
     const Qs = [];
@@ -458,8 +460,10 @@ async function vfrStepsAroundRestart(vfrShortGop) {
       }
       const next = [...Qs];
       for (const f of seeks) page.seek(f);
+      const landed = page.landed.length;
       for (const a of acts) {
         if (a === 'restart') page.restart(next.shift());
+        else if (a === 'landed') assert.ok(await P.until(() => page.landed.length > landed, 'the first step', 4000));
         else page.step(a);
       }
       const Q = Qs.at(-1);
@@ -470,7 +474,8 @@ async function vfrStepsAroundRestart(vfrShortGop) {
       await expectPicture(Q, refs, to, `${what}: two pictures on`);
       assert.ok(await P.until(page.idle, 'acknowledged', 4000), `${what}: never acknowledged`);
       assert.equal(pictureOf(Q, refs)(page.landed.at(-1)), to, `${what}: acknowledged on ${to}`);
-      assert.equal(shown.map(pictureOf(Q, refs)).indexOf(to - 1), -1, `${what}: picture ${to - 1} never shown`);
+      if (on !== to - 1) assert.equal(shown.map(pictureOf(Q, refs)).indexOf(to - 1), -1, `${what}: picture ${to - 1} never shown`);
+      else assert.deepEqual(shown.map(pictureOf(Q, refs)).slice(-2), [on, to], `${what}: from ${on} straight on to ${to}`);
       assert.deepEqual(page.problems(), [], `${what}: no playback error`);
     } finally {
       page?.dispose();
