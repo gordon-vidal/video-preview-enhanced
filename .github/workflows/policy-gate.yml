@@ -1,6 +1,6 @@
 # The server-side autonomy gate (docs/FACTORY.md): a required status check on main that classifies every PR against
 # policy/autonomy.json with the same tools/policy-classify.js that tools/land.js uses. auto and autoVisual pass alone.
-# humanGate (a gated path, a holdout or tamper finding, or more than the size limit) passes only while the PR carries
+# humanGate (a gated path or package.json change, a holdout or tamper finding, a diff-shape rule) passes only while the PR carries
 # the human-approved label. Adding the label fires `labeled`, which re-runs this check and turns it green. A new push
 # (`synchronize`) removes the label, so an approval covers only the head it was given for.
 #

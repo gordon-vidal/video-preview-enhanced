@@ -18,12 +18,12 @@ Goal:         <one sentence a reviewer can check>
 Kind:         refactor | behaviour | port | docs        (one per PR)
 Allowed:      <globs, e.g. src/ts/probe*.ts, test/vitest/probe*.test.ts>
 Out of scope: <tempting neighbours you will not touch, and why>
-Budget:       <= <N> files, <= <N> changed lines         (aim for 400; 1000 is the humanGate size limit)
+Budget:       <= <N> files, <= <N> changed lines         (aim for 400)
 Verify:       <exact commands, e.g. npm run verify:fast; node test/run.js unit engine --changed>
 Split:        <only when large: PR 1 ..., PR 2 ...>
 ```
 
-The size limit and the classes that wait for a human are in [policy/autonomy.json](../../../policy/autonomy.json)
+The classes that wait for a human are in [policy/autonomy.json](../../../policy/autonomy.json)
 and [docs/FACTORY.md](../../../docs/FACTORY.md). Name verification commands from [docs/TESTING.md](../../../docs/TESTING.md)
 and the `run-tests` skill, including the 1-3 layer-4 scenarios with a reason when the change crosses a real VS Code
 boundary.

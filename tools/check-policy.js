@@ -17,8 +17,8 @@ function policyGlobs(policy) {
   const ds = policy.diffShape || {};
   return [
     ...(ds.testPaths || []), ...((ds.testPort || {}).from || []), ...((ds.testPort || {}).to || []), ...(ds.productionPaths || []),
-    ...(hg.paths || []), ...(hg.allowlistFiles || []), ...(policy.protectedTests || []), ...(policy.autoVisual || []),
-    ...(hg.contentRules || []).flatMap((r) => r.paths || (r.path ? [r.path] : [])), ...((policy.sizeLimit || {}).excludePaths || []),
+    ...(hg.paths || []), ...(hg.packageJsonGlobs || []), ...(hg.ceilingFiles || []), ...(hg.allowlistFiles || []),
+    ...(policy.protectedTests || []), ...(policy.autoVisual || []), ...(hg.contentRules || []).flatMap((r) => r.paths || (r.path ? [r.path] : [])),
   ];
 }
 

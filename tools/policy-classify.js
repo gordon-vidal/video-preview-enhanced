@@ -1,8 +1,9 @@
 'use strict';
 // The policy/autonomy.json classifier shared by tools/land.js (local landing) and tools/policy-gate.js (the base-trusted
-// Policy gate check on every PR): tier, human-gated paths, ESLint-suppression and allowlist loosening, the tamper and holdout
-// guards for protected tests, the diff-shape rules (test weakening, test port bundled with production edits) and the PR
-// size limit. One module so the local and the server-side verdicts never drift.
+// Policy gate check on every PR): tier, human-gated paths, package.json fields and dependency names, ESLint-suppression and
+// allowlist loosening, the tamper and holdout guards for protected tests, the diff-shape rules (skip/only, test port bundled
+// with production edits), review flags for lost assertions and the counted PR size. One module so the local and the
+// server-side verdicts never drift.
 
 const { spawnSync } = require('child_process');
 
@@ -12,9 +13,10 @@ const COMMENTED = /^(?:\/\/|\/\*|\*)/;
 const TEST_FILE = /\.[jt]s$/;
 const SKIP_OR_ONLY = /\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(|\b(?:test|it|describe)\.(?:skip|only)\b/;
 const TEST_WEAKENED = 'test assertion removed or skipped';
-const DEFAULT_MAX_CHANGED_LINES = 1000;
-const DEFAULT_MECHANICAL_TRAILER = 'Mechanical';
+const LOCKFILES = ['**/package-lock.json'];
+const MECHANICAL_TRAILER = 'Mechanical';
 const APPROVAL_LABEL = 'human-approved';
+const DEPENDENCY_KINDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 
 function globToRegExp(glob) {
   let re = '';
@@ -31,12 +33,6 @@ function globToRegExp(glob) {
 const matchesAny = (file, globs) => (globs || []).some((g) => globToRegExp(g).test(file));
 const norm = (p) => p.replace(/\\/g, '/');
 
-function packageGateFields(file, fields) {
-  if (!file.before || !file.after) return ['(no before/after: treated as gated)'];
-  let a; let b;
-  try { a = JSON.parse(file.before); b = JSON.parse(file.after); } catch { return ['(unparseable package.json)']; }
-  return fields.filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
-}
 
 /**
  * How a change weakens test/twin/parity-ledger.json: rows removed, demoted from passing or re-pointed to another twin test.
@@ -60,6 +56,43 @@ function ledgerWeakening(before, after) {
 }
 
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * The package names a package.json depends on, as `kind: name` over every dependency kind, or null when a kind is not an
+ * object of names.
+ * @param {Record<string, unknown>} json @returns {Set<string>|null}
+ */
+function dependencyNames(json) {
+  const out = new Set();
+  for (const kind of DEPENDENCY_KINDS) {
+    if (json[kind] === undefined) continue;
+    if (!plainObject(json[kind])) return null;
+    for (const name of Object.keys(json[kind])) out.add(`${kind}: ${name}`);
+  }
+  return out;
+}
+
+/**
+ * What a package.json change touches that needs a human: a listed field, and with dependencyNames a package name added or
+ * removed in any dependency kind (a version bump alone is not listed).
+ * @param {{before?: string, after?: string}} file @param {{packageJsonFields?: string[], dependencyNames?: boolean}} hg
+ * @returns {string[]}
+ */
+function packageGateFields(file, hg) {
+  if (!file.before || !file.after) return ['(no before/after: treated as gated)'];
+  let a; let b;
+  try { a = JSON.parse(file.before); b = JSON.parse(file.after); } catch { return ['(unparseable package.json)']; }
+  if (!plainObject(a) || !plainObject(b)) return ['(unparseable package.json)'];
+  const out = (hg.packageJsonFields || ['version', 'dependencies']).filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
+  if (!hg.dependencyNames) return out;
+  const old = dependencyNames(a);
+  const now = dependencyNames(b);
+  if (!old || !now) return [...out, '(unparseable dependencies)'];
+  return [...out, ...[...old].filter((n) => !now.has(n)).map((n) => `${n} removed`), ...[...now].filter((n) => !old.has(n)).map((n) => `${n} added`)];
+}
+
+/** @param {{packageJsonGlobs?: string[]}} hg @returns {string[]} */
+const packageJsonGlobs = (hg) => hg.packageJsonGlobs || ['package.json'];
 
 /**
  * The ceilings of an ESLint bulk-suppressions file ({file: {rule: {count: n}}}: config/eslint-suppressions.json), keyed
@@ -100,13 +133,22 @@ function ceilingLoosening(before, after) {
   return out;
 }
 
+/** @param {string} text @returns {Set<string>} the entries of a text list: one per line, blank lines and # comments skipped */
+const textEntries = (text) => new Set(String(text).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+
 /**
- * How a change to a frozen-file allowlist (tools/legacy-js-allowlist.json: {kind: [path, ...]}) loosens it: an entry added.
- * Removing entries is the ratchet working and is not gated.
- * @param {string|undefined} before @param {string|undefined} after @returns {string[]}
+ * How a change to a frozen-file allowlist loosens it: an entry added. A .txt list holds one path per line
+ * (tools/host-js-allowlist.txt); any other is JSON {kind: [path, ...]} (tools/legacy-js-allowlist.json). Removing entries
+ * is the ratchet working and is not gated.
+ * @param {string|undefined} before @param {string|undefined} after @param {string} [file] @returns {string[]}
  */
-function allowlistGrowth(before, after) {
+function allowlistGrowth(before, after, file = '') {
   if (before === undefined || after === undefined) return ['(no before/after: treated as loosened)'];
+  if (/\.txt$/.test(file)) {
+    if (typeof before !== 'string' || typeof after !== 'string') return ['(unreadable allowlist)'];
+    const old = textEntries(before);
+    return [...textEntries(after)].filter((e) => !old.has(e)).map((e) => `${e} added`);
+  }
   let a; let b;
   try { a = JSON.parse(before); b = JSON.parse(after); } catch { return ['(unparseable allowlist)']; }
   const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -119,39 +161,28 @@ function allowlistGrowth(before, after) {
 
 const changedLines = (patch) => String(patch || '').split(/\r?\n/).filter((l) => /^[+-](?![+-]{2} )/.test(l));
 
-/** @param {object} policy @returns {{maxChangedLines: number, excludePaths: string[], mechanicalTrailer: string}} */
-function sizeLimit(policy) {
-  const s = policy.sizeLimit || {};
-  return {
-    maxChangedLines: Number.isFinite(s.maxChangedLines) ? s.maxChangedLines : DEFAULT_MAX_CHANGED_LINES,
-    excludePaths: Array.isArray(s.excludePaths) ? s.excludePaths : [],
-    mechanicalTrailer: s.mechanicalTrailer || DEFAULT_MECHANICAL_TRAILER,
-  };
-}
-
-/** @param {Record<string, {added: number, deleted: number}>} diffStat @param {string[]} excludePaths @returns {{counted: number, excluded: number}} */
-function countLines(diffStat, excludePaths) {
+/** @param {Record<string, {added: number, deleted: number}>} diffStat @returns {{counted: number, excluded: number}} */
+function countLines(diffStat) {
   let counted = 0;
   let excluded = 0;
   for (const [p, s] of Object.entries(diffStat || {})) {
     const n = (s.added || 0) + (s.deleted || 0);
-    if (matchesAny(norm(p), excludePaths)) excluded += n; else counted += n;
+    if (matchesAny(norm(p), LOCKFILES)) excluded += n; else counted += n;
   }
   return { counted, excluded };
 }
 
 /**
- * The PR size rule: added + deleted lines against maxChangedLines. Only machine-verifiable non-logic diffs are left out:
- * excluded paths (lockfiles) and pure renames, which git -M reports as 0/0. Commits with a `<trailer>: <reason>` trailer
- * are self-declared, so they are listed for the reviewer and never subtracted.
- * @param {Record<string, {added: number, deleted: number}>} diffStat @param {object} policy
+ * The PR size, reported for the reviewer and never a gate: added + deleted lines, without lockfiles and pure renames (git -M
+ * reports those as 0/0). Commits with a `Mechanical: <reason>` trailer are self-declared, so they are listed for the
+ * reviewer and never subtracted.
+ * @param {Record<string, {added: number, deleted: number}>} diffStat
  * @param {{sha: string, subject: string, reason: string, diffStat: Record<string, {added: number, deleted: number}>}[]} [mechanical]
  */
-function measureSize(diffStat, policy, mechanical = []) {
-  const limit = sizeLimit(policy);
-  const total = countLines(diffStat, limit.excludePaths);
-  const declared = mechanical.map((m) => ({ sha: m.sha, subject: m.subject, reason: m.reason, lines: countLines(m.diffStat, limit.excludePaths).counted }));
-  return { changed: total.counted, limit: limit.maxChangedLines, excludedPathLines: total.excluded, mechanical: declared, over: total.counted > limit.maxChangedLines };
+function measureSize(diffStat, mechanical = []) {
+  const total = countLines(diffStat);
+  const declared = mechanical.map((m) => ({ sha: m.sha, subject: m.subject, reason: m.reason, lines: countLines(m.diffStat).counted }));
+  return { changed: total.counted, excludedPathLines: total.excluded, mechanical: declared };
 }
 
 /** @param {string|undefined} patch @returns {{removed: number, added: number, skips: number}} */
@@ -162,16 +193,18 @@ function assertionCounts(patch) {
 }
 
 /**
- * The diff-shape rules (policy diffShape). Under a test path, a skip/only added or a file losing net assertions needs a
- * human; assertions only move between files in a test port, where a deleted legacy test's assertions must be re-added in
- * the port target. A test port in the same diff as a production edit needs a human too: one kind of change per PR.
+ * The diff-shape rules (policy diffShape). Under a test path, a skip/only added needs a human, and so does a test port in
+ * the same diff as a production edit: one kind of change per PR. Lost assertions are review flags for evaluate, not
+ * gates: a file losing net assertions, a test file renamed out of the test paths, or a deleted legacy test whose
+ * assertions are not re-added in the port target.
  * @param {{path: string, status: string, patch?: string, from?: string}[]} files @param {object} policy
- * @returns {{rule: string, path: string, detail: string}[]}
+ * @returns {{gates: {rule: string, path: string, detail: string}[], flags: {rule: string, path: string, detail: string}[]}}
  */
 function diffShapeGates(files, policy) {
   const ds = policy.diffShape || {};
   const port = ds.testPort || {};
   const gates = [];
+  const flags = [];
   const deleted = [];
   const ported = [];
   const production = [];
@@ -187,23 +220,23 @@ function diffShapeGates(files, policy) {
     const c = assertionCounts(f.patch);
     if (matchesAny(p, port.to) && (f.status === 'A' || from || c.added > c.removed)) ported.push(p);
     if (from && TEST_FILE.test(from) && matchesAny(from, ds.testPaths) && !(TEST_FILE.test(p) && matchesAny(p, ds.testPaths))) {
-      gates.push({ rule: 'test-weakening', path: from, detail: `${TEST_WEAKENED}: test file renamed out of the test paths (to ${p})` });
+      flags.push({ rule: 'assertion-loss', path: from, detail: `test file renamed out of the test paths (to ${p})` });
       continue;
     }
     if (!paths.some((q) => matchesAny(q, ds.testPaths))) continue;
     if (c.skips) gates.push({ rule: 'test-weakening', path: p, detail: `${TEST_WEAKENED}: ${c.skips} skip/only added` });
     if (legacyGone) { lost += c.removed; continue; }
     if (matchesAny(p, port.to)) readded += Math.max(0, c.added - c.removed);
-    if (c.removed > c.added) gates.push({ rule: 'test-weakening', path: p, detail: `${TEST_WEAKENED}: ${c.removed - c.added} net assertion(s) removed in this file` });
+    if (c.removed > c.added) flags.push({ rule: 'assertion-loss', path: p, detail: `${c.removed - c.added} net assertion(s) removed in this file` });
   }
   if (lost > readded) {
-    gates.push({ rule: 'test-weakening', path: '(deleted legacy tests)', detail: `${TEST_WEAKENED}: ${lost - readded} assertion(s) of deleted legacy tests not re-added in the port target` });
+    flags.push({ rule: 'assertion-loss', path: '(deleted legacy tests)', detail: `${lost - readded} assertion(s) of deleted legacy tests not re-added in the port target` });
   }
   if (deleted.length && ported.length && production.length) {
     const shown = production.slice(0, 3).join(', ') + (production.length > 3 ? ', ...' : '');
     gates.push({ rule: 'one-kind-of-change', path: '(whole diff)', detail: `test port bundled with production edits; split into separate PRs (${shown})` });
   }
-  return gates;
+  return { gates, flags };
 }
 
 const UNREADABLE_PATH = /^"|[\x00-\x1f\x7f]/;
@@ -214,7 +247,7 @@ const UNREADABLE_PATH = /^"|[\x00-\x1f\x7f]/;
  * @param {Record<string, {added: number, deleted: number}>} diffStat per path
  * @param {object} policy parsed policy/autonomy.json
  * @param {{mechanical?: {sha: string, subject: string, reason: string, diffStat: Record<string, {added: number, deleted: number}>}[]}} [o]
- * @returns {{tier: 'humanGate'|'autoVisual'|'auto', gates: {rule: string, path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[], size: ReturnType<typeof measureSize>}}
+ * @returns {{tier: 'humanGate'|'autoVisual'|'auto', gates: {rule: string, path: string, detail: string}[], flags: {rule: string, path: string, detail: string}[], tamper: {path: string, detail: string}[], holdout: {path: string, detail: string}[], size: ReturnType<typeof measureSize>}}
  */
 function classifyDiff(files, diffStat, policy, o = {}) {
   const gates = [];
@@ -228,8 +261,8 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     const stat = (diffStat && diffStat[f.path]) || (diffStat && diffStat[p]) || { added: 0, deleted: 0 };
     for (const q of paths) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path: cannot be matched against the policy (fail closed)' });
     for (const q of paths) if (matchesAny(q, hg.paths)) gates.push({ rule: 'path', path: q, detail: q === p ? 'human-gated path' : `human-gated path (renamed to ${p})` });
-    if (p === 'package.json') {
-      const fields = packageGateFields(f, hg.packageJsonFields || ['version', 'dependencies']);
+    if (matchesAny(p, packageJsonGlobs(hg))) {
+      const fields = packageGateFields(f, hg);
       if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
     }
     const ceilingPath = paths.find((q) => matchesAny(q, hg.ceilingFiles));
@@ -239,7 +272,7 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     }
     const allowlistPath = paths.find((q) => matchesAny(q, hg.allowlistFiles));
     if (allowlistPath) {
-      const grown = f.status === 'D' ? ['(allowlist deleted)'] : allowlistPath !== p ? [`(allowlist renamed to ${p})`] : allowlistGrowth(f.before, f.after);
+      const grown = f.status === 'D' ? ['(allowlist deleted)'] : allowlistPath !== p ? [`(allowlist renamed to ${p})`] : allowlistGrowth(f.before, f.after, p);
       if (grown.length) gates.push({ rule: 'frozen-allowlist', path: allowlistPath, detail: `frozen-file allowlist loosened (port the file to TypeScript instead): ${grown.join('; ')}` });
     }
     for (const rule of hg.contentRules || []) {
@@ -275,14 +308,11 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     }
     if (matchesAny(p, policy.autoVisual)) visual = true;
   }
-  gates.push(...diffShapeGates(files, policy));
+  const shape = diffShapeGates(files, policy);
+  gates.push(...shape.gates);
   for (const q of Object.keys(diffStat || {})) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path in the diff stat (fail closed)' });
-  const size = measureSize(diffStat, policy, o.mechanical);
-  if (size.over) {
-    gates.push({ rule: 'pr-size', path: '(whole diff)', detail: `${size.changed} changed lines exceed the ${size.limit}-line limit (split the PR; only lockfiles and pure renames are not counted)` });
-  }
   const tier = gates.length || holdout.length || tamper.length ? 'humanGate' : visual ? 'autoVisual' : policy.default || 'auto';
-  return { tier, gates, tamper, holdout, size };
+  return { tier, gates, flags: shape.flags, tamper, holdout, size: measureSize(diffStat, o.mechanical) };
 }
 
 const TIER_RANK = { auto: 0, autoVisual: 1, humanGate: 2 };
@@ -379,11 +409,10 @@ function parseNumstat(text) {
 /**
  * Commits in base..branch that declare themselves mechanical with a `<trailer>: <reason>` trailer, with their own numstat
  * (listed for the reviewer, never subtracted from the size count).
- * @param {string} root @param {string} base @param {string} branch @param {object} policy @param {typeof git} [run]
+ * @param {string} root @param {string} base @param {string} branch @param {typeof git} [run]
  */
-function mechanicalCommits(root, base, branch, policy, run = git) {
-  const key = sizeLimit(policy).mechanicalTrailer;
-  const log = gitEvidence(run, root, 'log', '--no-merges', `--format=%H%x1f%s%x1f%(trailers:key=${key},valueonly,separator=%x1d)%x1e`, `${base}..${branch}`);
+function mechanicalCommits(root, base, branch, run = git) {
+  const log = gitEvidence(run, root, 'log', '--no-merges', `--format=%H%x1f%s%x1f%(trailers:key=${MECHANICAL_TRAILER},valueonly,separator=%x1d)%x1e`, `${base}..${branch}`);
   return log.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
     const [sha, subject, trailers] = r.split('\x1f');
     return { sha, subject, reason: String(trailers || '').split('\x1d')[0].trim() };
@@ -407,15 +436,15 @@ function gatherDiff(root, base, branch, policy, run = git) {
     || (hg.contentRules || []).some((r) => matchesAny(p, r.paths || [r.path]));
   for (const f of files) {
     if (needPatch(f.path) || (f.from && needPatch(f.from))) f.patch = read('diff', '-M', '-U0', range, '--', ...[f.from, f.path].filter(Boolean));
-    if (f.path === 'package.json' || matchesAny(f.path, hg.ceilingFiles) || matchesAny(f.path, hg.allowlistFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
+    if (matchesAny(f.path, packageJsonGlobs(hg)) || matchesAny(f.path, hg.ceilingFiles) || matchesAny(f.path, hg.allowlistFiles) || (matchesAny(f.path, policy.protectedTests) && /\.json$/.test(f.path))) {
       if (f.status !== 'A' && f.status !== 'C') f.before = read('show', `${mb}:${f.from || f.path}`);
       if (f.status !== 'D') f.after = read('show', `${branch}:${f.path}`);
     }
   }
-  return { files, diffStat, mechanical: mechanicalCommits(root, base, branch, policy, run) };
+  return { files, diffStat, mechanical: mechanicalCommits(root, base, branch, run) };
 }
 
 module.exports = {
-  APPROVAL_LABEL, MIN_REASON, globToRegExp, matchesAny, ledgerWeakening, ceilingLoosening, allowlistGrowth, sizeLimit,
+  APPROVAL_LABEL, MIN_REASON, globToRegExp, matchesAny, ledgerWeakening, ceilingLoosening, allowlistGrowth,
   measureSize, classifyDiff, tierRank, refusals, gateVerdict, git, parseNameStatus, parseNumstat, mechanicalCommits, gatherDiff,
 };

@@ -33,7 +33,7 @@ function parseArgs(argv, env = process.env) {
 const md = (s) => String(s).replace(/[|\r\n]/g, ' ');
 
 /**
- * @param {{tier: string, size: {changed: number, limit: number, excludedPathLines: number, mechanical: {sha: string, subject: string, reason: string, lines: number}[]}}} cls
+ * @param {{tier: string, flags: {path: string, detail: string}[], size: {changed: number, excludedPathLines: number, mechanical: {sha: string, subject: string, reason: string, lines: number}[]}}} cls
  * @param {{pass: boolean, needsHuman: boolean, approved: boolean, reasons: string[]}} v
  * @param {{base: string, head: string, files: number}} ctx @returns {string}
  */
@@ -49,11 +49,12 @@ function renderSummary(cls, v, ctx) {
     '|---|---|',
     `| Diff | \`${short(ctx.base)}...${short(ctx.head)}\`, ${ctx.files} file(s) |`,
     `| Tier | \`${cls.tier}\` |`,
-    `| Changed lines | ${cls.size.changed} counted (limit ${cls.size.limit}); ${cls.size.excludedPathLines} in excluded paths |`,
+    `| Changed lines | ${cls.size.changed} counted; ${cls.size.excludedPathLines} in lockfiles |`,
     `| Verdict | ${verdict} |`,
     '',
   ];
   if (v.reasons.length) lines.push('### Why a human must approve', '', ...v.reasons.map((r) => `- ${md(r)}`), '');
+  if (cls.flags.length) lines.push('### Review flags (for evaluate)', '', ...cls.flags.map((g) => `- \`${md(g.path)}\`: ${md(g.detail)}`), '');
   if (cls.size.mechanical.length) lines.push('### Commits declared mechanical (still counted; check the claim)', '', ...cls.size.mechanical.map((m) => `- \`${short(m.sha)}\` ${md(m.subject)}: ${md(m.reason)} (${m.lines} lines)`), '');
   if (v.needsHuman && !v.pass) {
     lines.push('### How to approve', '',
