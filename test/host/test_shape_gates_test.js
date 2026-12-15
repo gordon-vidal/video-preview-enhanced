@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ESLint } = require('eslint');
-const { SUPPRESSIONS_FILE, TEST_SHAPE_ID, TEST_SHAPE_RULES } = require('../../config/eslint-statement-budget.cjs');
+const { SUPPRESSIONS_FILE, TEST_SHAPE_ID, TEST_SHAPE_RULES } = require('../../config/eslint-directives.cjs');
 const { verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');

@@ -64,51 +64,49 @@ assert.throws(() => land.parseArgs(['b', '--allow-holdout-edit', 'ok']), /needs 
 assert.throws(() => land.parseArgs(['b', '--allow-holdout-edit', '--dry-run']), /needs a reason/);
 assert.equal(land.parseArgs(['b']).holdoutReason, '');
 
-// LOC ceilings: an agent can lower them, never raise, add or drop one without the maintainer (commit 1a918992 raised one alone)
+// ESLint bulk suppressions ({file: {rule: {count}}}): an agent can lower or prune them, never add, raise or malform one
+// without the maintainer (commit 1a918992 raised a ceiling alone)
 const ceilings = (o) => JSON.stringify(o);
-const ceilingFile = 'tools/loc-ratchet.json';
+const ceilingFile = 'config/eslint-suppressions.json';
 const ceil = (before, after) => cls(f(ceilingFile, 'M', { before: ceilings(before), after: ceilings(after) }));
-const base = { 'media/engine.js': 100, 'ui/src/Stage.svelte': 50 };
-assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).tier, 'humanGate', 'raising a ceiling needs the maintainer');
-assert.match(land.refusals(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }), {}, policy).join(), /--allow-human-gate/);
-assert.match(ceil(base, { ...base, 'ui/src/Stage.svelte': 51 }).gates[0].detail, /split the file or function instead.*ceiling raised 50 -> 51/);
-assert.equal(ceil(base, { ...base, 'new.js': 10 }).tier, 'humanGate', 'a new entry is a new ceiling');
-assert.equal(ceil(base, { 'media/engine.js': 100 }).tier, 'humanGate', 'dropping an entry un-ratchets the file');
-assert.equal(ceil(base, { ...base, 'ui/src/Stage.svelte': 40 }).tier, 'auto', 'lowering a ceiling is the ratchet working');
-assert.equal(ceil(base, base).tier, 'auto');
+const sup = (before, after) => ceil(before, after).tier;
+const base = { 'media/engine.js': { complexity: { count: 3 }, 'max-depth': { count: 1 } }, 'src/a.js': { complexity: { count: 2 } } };
+const raised = { ...base, 'src/a.js': { complexity: { count: 3 } } };
+assert.equal(sup(base, raised), 'humanGate', 'a raised count needs the maintainer');
+assert.match(land.refusals(ceil(base, raised), {}, policy).join(), /--allow-human-gate/);
+assert.match(ceil(base, raised).gates[0].detail, /fix the finding instead.*src\/a\.js \[complexity\]: count raised 2 -> 3/);
+assert.equal(ceil(base, raised).gates[0].rule, 'suppression-ceiling');
+assert.equal(sup(base, { ...base, 'src/new.js': { complexity: { count: 1 } } }), 'humanGate', 'a new suppressed file');
+assert.equal(sup(base, { ...base, 'src/a.js': { complexity: { count: 2 }, 'max-params': { count: 1 } } }), 'humanGate', 'a new rule under an existing file');
+assert.equal(sup(base, { ...base, 'src/a.js': { complexity: { count: '3' } } }), 'humanGate', 'a string count is malformed');
+for (const count of [0, -1, 1.5]) {
+  assert.equal(sup(base, { ...base, 'src/a.js': { complexity: { count } } }), 'humanGate', 'suppression counts must be positive integers');
+}
+assert.equal(sup(base, { ...base, 'src/a.js': { complexity: {} } }), 'humanGate', 'a missing count is malformed');
+assert.equal(sup(base, { ...base, 'src/a.js': 5 }), 'humanGate', 'nested to flat');
+assert.equal(sup({ ...base, 'src/a.js': 5 }, base), 'humanGate', 'flat to nested');
+assert.equal(sup({ ...base, 'src/a.js': 5 }, { ...base, 'src/a.js': 5 }), 'humanGate', 'a malformed entry stays gated while it lasts');
+assert.equal(sup(base, { ...base, 'src/a.js': { complexity: { count: 1 } } }), 'auto', 'a lowered count is the ratchet working');
+assert.equal(sup(base, { 'media/engine.js': base['media/engine.js'] }), 'auto', 'a pruned file');
+assert.equal(sup(base, { ...base, 'media/engine.js': { complexity: { count: 3 } } }), 'auto', 'a pruned rule');
+assert.equal(sup(base, base), 'auto');
 assert.equal(cls(f(ceilingFile)).tier, 'humanGate', 'no before/after: fail closed');
 assert.deepEqual(land.ceilingLoosening(ceilings(base), '{'), ['(unparseable ceilings)']);
-for (const p of ['test/host/loc_ratchet_test.js', 'tools/check-loc-ratchet.js', 'tools/verify-fast.js', 'test/host/verify_fast_test.js', 'tools/premerge.js']) {
+for (const p of ['tools/check-comments.js', 'test/host/check_comments_test.js', 'tools/verify-fast.js', 'test/host/verify_fast_test.js', 'tools/premerge.js', 'config/eslint.config.cjs', 'config/eslint-directives.cjs']) {
   assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
   assert.match(land.refusals(cls(f(p)), {}, policy).join(), /--allow-human-gate/, `${p} is refused until the maintainer approves`);
 }
 
-// a ceiling file renamed away, or holding something other than an object, is loosened
-const moved = cls(f('tools/old-ratchet.json', 'R', { from: ceilingFile, before: ceilings(base), after: ceilings(base) }));
-assert.equal(moved.tier, 'humanGate', 'renaming the ceiling file away is gated');
-assert.equal(moved.gates.find((g) => g.rule === 'loc-ceiling').path, ceilingFile);
-assert.equal(cls(f(ceilingFile, 'D')).tier, 'humanGate', 'deleting the ceiling file is gated');
+// the suppressions file renamed away, deleted or holding something other than an object, is loosened
+const moved = cls(f('config/old-suppressions.json', 'R', { from: ceilingFile, before: ceilings(base), after: ceilings(base) }));
+assert.equal(moved.tier, 'humanGate', 'renaming the suppressions file away is gated');
+assert.equal(moved.gates.find((g) => g.rule === 'suppression-ceiling').path, ceilingFile);
+assert.equal(cls(f(ceilingFile, 'D')).tier, 'humanGate', 'deleting the suppressions file is gated');
 for (const odd of ['null', '[]', '3', '"x"']) {
   assert.deepEqual(land.ceilingLoosening(odd, ceilings(base)), ['(unparseable ceilings)'], `before=${odd}`);
   assert.deepEqual(land.ceilingLoosening(ceilings(base), odd), ['(unparseable ceilings)'], `after=${odd}`);
 }
-assert.equal(ceil(base, null).tier, 'humanGate', 'a null ceiling file fails closed instead of crashing');
-
-// ESLint bulk suppressions ({file: {rule: {count}}}): pruning and lowering counts is the ratchet, anything else needs the maintainer
-const supFile = 'config/eslint-suppressions.json';
-const sup = (before, after) => cls(f(supFile, 'M', { before: ceilings(before), after: ceilings(after) })).tier;
-const supBase = { 'media/engine.js': { complexity: { count: 3 }, 'max-depth': { count: 1 } }, 'src/a.js': { complexity: { count: 2 } } };
-assert.equal(sup(supBase, { ...supBase, 'src/new.js': { complexity: { count: 1 } } }), 'humanGate', 'a new suppressed file');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 2 }, 'max-params': { count: 1 } } }), 'humanGate', 'a new rule under an existing file');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 3 } } }), 'humanGate', 'a raised count');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: '3' } } }), 'humanGate', 'a string count is malformed');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: {} } }), 'humanGate', 'a missing count is malformed');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': 5 }), 'humanGate', 'nested to flat');
-assert.equal(sup({ ...supBase, 'src/a.js': 5 }, supBase), 'humanGate', 'flat to nested');
-assert.equal(sup(supBase, { ...supBase, 'src/a.js': { complexity: { count: 1 } } }), 'auto', 'a lowered count');
-assert.equal(sup(supBase, { 'media/engine.js': supBase['media/engine.js'] }), 'auto', 'a pruned file');
-assert.equal(sup(supBase, { ...supBase, 'media/engine.js': { complexity: { count: 3 } } }), 'auto', 'a pruned rule');
-for (const p of ['config/eslint.config.cjs', 'config/eslint-statement-budget.cjs']) assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
+assert.equal(ceil(base, null).tier, 'humanGate', 'a null suppressions file fails closed instead of crashing');
 
 // frozen-file allowlist: an agent can only shrink it; adding an entry (legacy JS/.d.ts exception) needs the maintainer
 const allow = (before, after) => cls(f('tools/legacy-js-allowlist.json', 'M', { before: JSON.stringify(before), after: JSON.stringify(after) }));
@@ -126,13 +124,13 @@ assert.deepEqual(land.allowlistGrowth('[]', '{}'), ['(unparseable allowlist)']);
 assert.equal(allow(frozen, null).tier, 'humanGate', 'a null allowlist fails closed instead of crashing');
 for (const p of ['tools/check-no-new-js.js', 'test/host/check_no_new_js_test.js']) assert.equal(cls(f(p)).tier, 'humanGate', `${p} is human-gated`);
 
-// the package.json scripts that wire verify:fast and the ratchet need the maintainer; other script edits do not
+// the package.json scripts that wire verify:fast and the decision-note check need the maintainer; other script edits do not
 const pkg = (...lines) => cls(f('package.json', 'M', { before: '{"scripts":{}}', after: '{"scripts":{}}', patch: lines.join('\n') }));
 assert.equal(pkg('-    "verify:fast": "node tools/verify-fast.js",', '+    "verify:fast": "echo skipped",').tier, 'humanGate');
-assert.equal(pkg('+    "check-loc-ratchet": "node tools/check-loc-ratchet.js --update",').tier, 'humanGate');
+assert.equal(pkg('-    "check:comments": "node tools/check-comments.js",').tier, 'humanGate');
 assert.equal(pkg('+    "lint:extra": "node tools/extra.js",').tier, 'auto', 'ordinary script updates stay automatic');
 
-// post-rebase re-classification: a merge commit that reverts a ceiling raise hides it from the branch-tip diff, but the
+// post-rebase re-classification: a merge commit that reverts a suppression raise hides it from the branch-tip diff, but the
 // rebase replays the raising commit, so land must look at the rebased result too
 const gitIn = (cwd, ...args) => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=you@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
@@ -142,10 +140,10 @@ const gitIn = (cwd, ...args) => {
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'land-gates-'));
 try {
   const repo = path.join(sandbox, 'repo');
-  fs.mkdirSync(path.join(repo, 'tools'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'config'), { recursive: true });
   gitIn(repo, 'init', '-q', '-b', 'main');
   const write = (dir, file, text) => fs.writeFileSync(path.join(dir, file), text);
-  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 100 }));
+  write(repo, ceilingFile, ceilings({ 'a.js': { complexity: { count: 1 } } }));
   gitIn(repo, 'add', '-A');
   gitIn(repo, 'commit', '-q', '-m', 'base');
   gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -154,21 +152,21 @@ try {
   gitIn(repo, 'add', '-A');
   gitIn(repo, 'commit', '-q', '-m', 'side work');
   gitIn(repo, 'checkout', '-q', '-b', 'feature', 'main');
-  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 200 }));
-  gitIn(repo, 'commit', '-q', '-am', 'raise the ceiling');
+  write(repo, ceilingFile, ceilings({ 'a.js': { complexity: { count: 2 } } }));
+  gitIn(repo, 'commit', '-q', '-am', 'raise the suppression');
   gitIn(repo, 'merge', '-q', '--no-ff', '--no-commit', 'side');
-  write(repo, 'tools/loc-ratchet.json', ceilings({ 'a.js': 100 }));
+  write(repo, ceilingFile, ceilings({ 'a.js': { complexity: { count: 1 } } }));
   gitIn(repo, 'commit', '-q', '-am', 'merge side');
   const tip = gitIn(repo, 'rev-parse', 'HEAD');
   const tipDiff = land.gatherDiff(repo, 'origin/main', tip, policy);
   const pre = land.classifyDiff(tipDiff.files, tipDiff.diffStat, policy);
-  assert.equal(pre.tier, 'auto', 'the branch tip shows no ceiling change, so the pre-rebase classification is auto');
+  assert.equal(pre.tier, 'auto', 'the branch tip shows no suppression change, so the pre-rebase classification is auto');
   const wt = path.join(sandbox, 'wt');
   gitIn(repo, 'worktree', 'add', '-q', '-b', 'land-tmp', wt, tip);
   gitIn(wt, 'rebase', 'origin/main');
   const drift = land.postRebaseDrift(wt, policy, pre, {});
   assert.ok(drift.some((d) => /tier auto -> humanGate/.test(d)), drift.join('\n'));
-  assert.ok(drift.some((d) => /ceiling raised 100 -> 200/.test(d)), drift.join('\n'));
+  assert.ok(drift.some((d) => /count raised 1 -> 2/.test(d)), drift.join('\n'));
   assert.deepEqual(land.postRebaseDrift(wt, policy, { tier: 'humanGate' }, { allowHumanGate: true }), [], 'an approved human-gated landing is not drift');
   assert.ok(land.postRebaseDrift(wt, policy, { tier: 'humanGate' }, {}).some((d) => /--allow-human-gate/.test(d)), 'still refused without the approval');
 } finally {
@@ -416,4 +414,4 @@ assert.throws(() => land.runLandSteps(autoSteps, (args) => { ranArgs.push(args);
 assert.deepEqual(ranArgs, autoSteps.map((s) => s.args));
 assert.throws(() => land.runLandSteps(autoSteps, () => 2), (e) => e.message === 'wt-ready failed (exit 2)');
 
-finish('land.js: autoVisual visual gate, the holdout tamper guard, LOC ceiling gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');
+finish('land.js: autoVisual visual gate, the holdout tamper guard, ESLint suppression gate, clean-history guard, conventional branch names and PR landing (thin premerge, merge decision, push plan, PR body, gh flow, dry run)');

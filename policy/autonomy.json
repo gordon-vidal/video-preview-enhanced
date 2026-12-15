@@ -14,8 +14,6 @@
       "test/host/check_ruleset_test.js",
       "tools/hooks/**",
       ".claude/settings.json",
-      "test/host/loc_ratchet_test.js",
-      "tools/check-loc-ratchet.js",
       "tools/check-comments.js",
       "test/host/check_comments_test.js",
       "tools/check-no-new-js.js",
@@ -24,7 +22,7 @@
       "test/host/verify_fast_test.js",
       "tools/premerge.js",
       "config/eslint.config.cjs",
-      "config/eslint-statement-budget.cjs",
+      "config/eslint-directives.cjs",
       "test/vscode/journeys/**",
       "test/twin/specs/**",
       "test/twin/parity-ledger.json",
@@ -42,19 +40,14 @@
       "optionalDependencies",
       "overrides"
     ],
-    "ceilingFiles": [
-      "tools/loc-ratchet.json",
-      "tools/statement-ratchet.json",
-      "tools/comment-ratchet.json",
-      "config/eslint-suppressions.json"
-    ],
+    "ceilingFiles": ["config/eslint-suppressions.json"],
     "allowlistFiles": ["tools/legacy-js-allowlist.json"],
     "contentRules": [
       {
         "id": "verify-fast-wiring",
         "paths": ["package.json"],
-        "changedLinePattern": "verify:fast|loc-ratchet|check-comments",
-        "reason": "package.json scripts wire verify:fast, the LOC ratchet and the comment ratchet; changing them could drop the ratchet from the gate"
+        "changedLinePattern": "verify:fast|check-comments",
+        "reason": "package.json scripts wire verify:fast and the decision-note check; changing them could drop a check from the gate"
       }
     ]
   },

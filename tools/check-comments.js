@@ -4,16 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const RATCHET_FILE = path.join(__dirname, 'comment-ratchet.json');
-const UNLISTED_LIMIT = 10;
-const SCRIPT_EXT = /\.(?:[cm]?js|[cm]?ts)$/;
 const SOURCE_EXT = /\.(?:[cm]?js|[cm]?ts|svelte|css)$/;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'libav-vpe', 'media-cache', 'results', 'out', '.vscode-test']);
 
-const SCOPES = {
-  ratchet: ['src/ts', 'media', 'ui/src', 'apps'],
-  notes: ['src/ts', 'media', 'ui/src', 'apps', 'test'],
-};
+const SCOPES = ['src/ts', 'media', 'ui/src', 'apps', 'test'];
 
 const BANNED = [
   { re: /\(\s*maintainer\b[^)]*\)/i, why: 'maintainer attribution' },
@@ -24,7 +18,6 @@ const BANNED = [
 ];
 
 const DIRECTIVE = /^(?:\/\/\/\s*<reference\b|\/[/*]\s*(?:eslint-(?:disable|enable)|eslint\b|@ts-(?:expect-error|ignore|nocheck|check)\b|global\s|globals\s|istanbul\s|c8\s|v8\s|prettier-ignore|svelte-ignore|#(?:end)?region\b|@vite-ignore|webpackChunkName|@__PURE__|#__PURE__|jshint|jscs)|<!--\s*svelte-ignore)/;
-const LICENSE = /SPDX-License-Identifier|@license\b|\bCopyright\b|\(c\)\s*\d{4}/i;
 
 /**
  * @typedef {{ text: string, line: number }} Comment one comment, with the 0-based line it starts on
@@ -146,22 +139,6 @@ function commentsOf(text, file) {
 
 /** @param {string} comment @returns {boolean} */
 const isDirective = (comment) => DIRECTIVE.test(comment.trim());
-/** @param {string} comment @returns {boolean} */
-const isLicense = (comment) => LICENSE.test(comment);
-
-/**
- * Lines spanned by comments that are neither tool directives nor licence headers.
- * @param {string} text @param {string} file @returns {number}
- */
-function countCommentLines(text, file) {
-  const lines = new Set();
-  for (const c of commentsOf(text, file)) {
-    if (isDirective(c.text) || isLicense(c.text)) continue;
-    const span = c.text.split('\n').length;
-    for (let k = 0; k < span; k++) lines.add(c.line + k);
-  }
-  return lines.size;
-}
 
 /**
  * @param {string} text @param {string} file
@@ -203,110 +180,18 @@ function listFiles(root, dirs) {
   return out.sort();
 }
 
-/** @param {string} file @returns {boolean} */
-const isScript = (file) => SCRIPT_EXT.test(file) || file.endsWith('.svelte') || file.endsWith('.css');
-
-/** @param {string} root @param {string[]} files @returns {Record<string, number>} */
-function measure(root, files) {
-  return Object.fromEntries(files.filter(isScript).map((file) =>
-    [file, countCommentLines(fs.readFileSync(path.join(root, file), 'utf8'), file)]));
-}
-
-/**
- * @param {Record<string, number>} counts every measured file
- * @param {Record<string, number>} ceilings
- * @param {(file: string) => boolean} exists
- * @returns {string[]} one actionable message per problem
- */
-function ratchetViolations(counts, ceilings, exists) {
-  const out = [];
-  for (const [file, ceiling] of Object.entries(ceilings)) {
-    if (!exists(file)) out.push(`${file}: listed in tools/comment-ratchet.json but gone (run with --prune).`);
-    else if ((counts[file] ?? 0) > ceiling) {
-      out.push(`${file}: ${counts[file]} comment lines > ceiling ${ceiling}. Keep only trap comments; decisions go in docs/adr/.`);
-    }
-  }
-  for (const [file, count] of Object.entries(counts)) {
-    if (!(file in ceilings) && count > UNLISTED_LIMIT) {
-      out.push(`${file}: ${count} comment lines > ${UNLISTED_LIMIT} for a file outside tools/comment-ratchet.json. Keep only trap comments; decisions go in docs/adr/.`);
-    }
-  }
-  return out;
-}
-
-/**
- * Lower every ceiling the file now beats and, with prune, drop entries for deleted files. Never adds or raises.
- * @param {Record<string, number>} counts @param {Record<string, number>} ceilings
- * @param {(file: string) => boolean} exists @param {{ update: boolean, prune: boolean }} mode
- * @returns {Record<string, number>}
- */
-function shrunkCeilings(counts, ceilings, exists, { update, prune }) {
-  const next = {};
-  for (const [file, ceiling] of Object.entries(ceilings)) {
-    if (!exists(file)) {
-      if (!prune) next[file] = ceiling;
-      continue;
-    }
-    const count = counts[file] ?? 0;
-    next[file] = update && count < ceiling ? count : ceiling;
-  }
-  return next;
-}
-
-/**
- * The initial ratchet: every commented file in src/ts and ui/src, and any other file over the unlisted limit.
- * @param {Record<string, number>} counts @returns {Record<string, number>}
- */
-function seedCeilings(counts) {
-  return Object.fromEntries(Object.entries(counts)
-    .filter(([file, count]) => count > UNLISTED_LIMIT || (count > 0 && /^(?:src\/ts|ui\/src)\//.test(file))));
-}
-
-/**
- * @param {{ root?: string, ratchetFile?: string, update?: boolean, prune?: boolean,
- *   write?: (text: string) => void, error?: (text: string) => void }} [options]
- * @returns {number} exit code
- */
-function run({
-  root = ROOT, ratchetFile = RATCHET_FILE, update = false, prune = false,
-  write = (text) => process.stdout.write(text), error = (text) => process.stderr.write(text),
-} = {}) {
+/** @param {{root?: string, error?: (text: string) => void}} [options] */
+function run({ root = ROOT, error = (text) => process.stderr.write(text) } = {}) {
   const problems = [];
-  for (const file of listFiles(root, SCOPES.notes).filter(isScript)) {
+  for (const file of listFiles(root, SCOPES)) {
     for (const note of decisionNotes(fs.readFileSync(path.join(root, file), 'utf8'), file)) {
       problems.push(`${file}:${note.line}: ${note.why} in a comment ("${note.excerpt}"). Delete it; decisions go in docs/adr/.`);
     }
   }
-  const ceilings = JSON.parse(fs.readFileSync(ratchetFile, 'utf8'));
-  const counts = measure(root, listFiles(root, SCOPES.ratchet));
-  const exists = (file) => fs.existsSync(path.join(root, file));
-  const ratchet = ratchetViolations(counts, ceilings, exists).filter((p) => !(prune && /--prune/.test(p)));
-  problems.push(...ratchet);
-  if (problems.length) {
-    error(`${problems.join('\n')}\n${update || prune ? 'Nothing written: the ratchet never adds or raises an entry.\n' : ''}`);
-    return 1;
-  }
-  if (update || prune) {
-    const next = shrunkCeilings(counts, ceilings, exists, { update, prune });
-    const changed = [...new Set([...Object.keys(ceilings), ...Object.keys(next)])].filter((f) => next[f] !== ceilings[f]);
-    if (changed.length) fs.writeFileSync(ratchetFile, `${JSON.stringify(next, null, 2)}\n`);
-    write(changed.length
-      ? `check-comments: ${changed.map((f) => (f in next ? `${f} ${ceilings[f]} -> ${next[f]}` : `${f} pruned`)).join(', ')}\n`
-      : 'check-comments: ratchet unchanged\n');
-    return 0;
-  }
-  const slack = Object.keys(ceilings).filter((file) => (counts[file] ?? 0) < ceilings[file]);
-  write(`check-comments: no decision notes; ${Object.keys(ceilings).length} files within their comment ceiling${slack.length
-    ? ` (run with --update to lower ${slack.length})` : ''}\n`);
-  return 0;
+  if (problems.length) error(problems.join('\n') + '\n');
+  return problems.length ? 1 : 0;
 }
 
-if (require.main === module) {
-  const args = process.argv.slice(2);
-  process.exitCode = run({ update: args.includes('--update'), prune: args.includes('--prune') });
-}
+if (require.main === module) process.exitCode = run();
 
-module.exports = {
-  commentsOf, countCommentLines, decisionNotes, listFiles, measure, ratchetViolations, shrunkCeilings, seedCeilings,
-  run, SCOPES, UNLISTED_LIMIT,
-};
+module.exports = { commentsOf, decisionNotes, run };

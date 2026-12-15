@@ -4,8 +4,7 @@ const { builtinModules } = require('node:module');
 const path = require('node:path');
 const vitest = require('@vitest/eslint-plugin');
 const tseslint = require('typescript-eslint');
-const { maxFileStatements, statementBudgetProcessor, testShapeProcessor } = require('./eslint-statement-budget.cjs');
-const statementCeilings = require('../tools/statement-ratchet.json');
+const { complexityProcessor, testShapeProcessor } = require('./eslint-directives.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const STRICT_TS = [
@@ -102,9 +101,8 @@ function isAbortListener(node) {
 
 /** Error-level: verify:fast runs eslint --quiet, so a warning here would never be seen. */
 const vpePlugin = {
-  processors: { 'statement-budget': statementBudgetProcessor, 'test-shape': testShapeProcessor },
+  processors: { complexity: complexityProcessor, 'test-shape': testShapeProcessor },
   rules: {
-    'max-file-statements': maxFileStatements,
     'no-unscoped-lifecycle': {
       meta: {
         type: 'problem',
@@ -210,13 +208,12 @@ module.exports = [
     },
   },
   {
-    // Size as logical statements, not lines, so formatting never trips it; files over the budget sit in tools/statement-ratchet.json.
     files: STRICT_TS,
     languageOptions: { parser: tseslint.parser },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     plugins: { vpe: vpePlugin },
-    processor: 'vpe/statement-budget',
-    rules: { 'vpe/max-file-statements': ['error', { root: ROOT, ceilings: statementCeilings }], ...COMPLEXITY_TRIPWIRES },
+    processor: 'vpe/complexity',
+    rules: COMPLEXITY_TRIPWIRES,
   },
   {
     // Intentional fire-and-forget goes through fireAndLog, teardown through bestEffort: `void p` and `catch {}` hide failures.

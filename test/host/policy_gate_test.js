@@ -177,7 +177,7 @@ const run = (head, labels, summary) => spawnSync(process.execPath,
 try {
   git('init', '-q', '-b', 'main');
   write('policy/autonomy.json', JSON.stringify(policy));
-  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 100 }));
+  write('config/eslint-suppressions.json', JSON.stringify({ 'src/a.js': { complexity: { count: 3 } } }));
   write('src/a.js', 'a\n');
   write('src/table.js', lines(1200, 't'));
   git('add', '-A');
@@ -239,17 +239,17 @@ try {
   assert.equal(uniCls.tier, 'humanGate', 'a non-ASCII workflow file is still a human-gated path');
   assert.ok(uniCls.gates.some((g) => g.rule === 'path' && g.path === '.github/workflows/\u00fc.yml'));
 
-  // main lowers a ceiling after the branch forked; the branch did not touch it, so it is not "raised"
+  // main lowers a suppression after the branch forked; the branch did not touch it, so it is not "raised"
   git('checkout', '-q', '-b', 'feat/ceiling', 'main');
-  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 100, 'src/b.js': 10 }));
-  git('commit', '-q', '-am', 'add a ceiling');
+  write('config/eslint-suppressions.json', JSON.stringify({ 'src/a.js': { complexity: { count: 3 } }, 'src/b.js': { complexity: { count: 1 } } }));
+  git('commit', '-q', '-am', 'add a suppression');
   git('checkout', '-q', 'main');
-  write('tools/loc-ratchet.json', JSON.stringify({ 'src/a.js': 50 }));
-  git('commit', '-q', '-am', 'lower a ceiling on main');
+  write('config/eslint-suppressions.json', JSON.stringify({ 'src/a.js': { complexity: { count: 2 } } }));
+  git('commit', '-q', '-am', 'lower a suppression on main');
   const ceilingRun = run('feat/ceiling', []);
-  assert.equal(ceilingRun.status, 1, 'a new ceiling still needs a human');
-  assert.match(ceilingRun.stdout, /src\/b\.js: new ceiling 10/);
-  assert.doesNotMatch(ceilingRun.stdout, /src\/a\.js: ceiling raised/, 'before comes from the merge base, not the moved base');
+  assert.equal(ceilingRun.status, 1, 'a new suppression still needs a human');
+  assert.match(ceilingRun.stdout, /src\/b\.js \[complexity\]: new suppression 1/);
+  assert.doesNotMatch(ceilingRun.stdout, /src\/a\.js \[complexity\]: count raised/, 'before comes from the merge base, not the moved base');
 
   const gone = run('no-such-ref', []);
   assert.equal(gone.status, 1, 'an unreadable head fails closed');
@@ -262,8 +262,8 @@ try {
     ['feat/weaken', /^diff --name-status/],
     ['feat/weaken', /^diff --numstat/],
     ['feat/weaken', /^diff -M -U0/],
-    ['feat/ceiling', new RegExp(`^show ${mbCeiling}:tools/loc-ratchet\\.json$`)],
-    ['feat/ceiling', /^show feat\/ceiling:tools\/loc-ratchet\.json$/],
+    ['feat/ceiling', new RegExp(`^show ${mbCeiling}:config/eslint-suppressions\\.json$`)],
+    ['feat/ceiling', /^show feat\/ceiling:config\/eslint-suppressions\.json$/],
     ['feat/mech', /^log /],
     ['feat/mech', /^show --numstat/],
   ]) {
@@ -273,17 +273,17 @@ try {
   assert.deepEqual(pc.gatherDiff(dir, 'main', 'main', policy).files, [], 'an empty diff is still read as empty');
   git('checkout', '-q', '-b', 'feat/allowlist', 'main');
   write('tools/legacy-js-allowlist.json', JSON.stringify({ host: ['src/a.js'] }));
-  git('rm', '-q', 'tools/loc-ratchet.json');
+  git('rm', '-q', 'config/eslint-suppressions.json');
   git('add', '-A');
-  git('commit', '-q', '-m', 'add an allowlist, drop the ratchet');
+  git('commit', '-q', '-m', 'add an allowlist, drop the suppressions');
   const addDel = pc.gatherDiff(dir, 'main', 'feat/allowlist', policy);
   const byPath = Object.fromEntries(addDel.files.map((x) => [x.path, x]));
   assert.equal(byPath['tools/legacy-js-allowlist.json'].before, undefined, 'an added file has no before');
   assert.match(byPath['tools/legacy-js-allowlist.json'].after, /src\/a\.js/);
-  assert.equal(byPath['tools/loc-ratchet.json'].after, undefined, 'a deleted file has no after');
-  assert.match(byPath['tools/loc-ratchet.json'].before, /src\/a\.js/);
+  assert.equal(byPath['config/eslint-suppressions.json'].after, undefined, 'a deleted file has no after');
+  assert.match(byPath['config/eslint-suppressions.json'].before, /src\/a\.js/);
   const addDelCls = pc.classifyDiff(addDel.files, addDel.diffStat, policy, { mechanical: addDel.mechanical });
-  assert.deepEqual(addDelCls.gates.map((g) => g.rule).sort(), ['frozen-allowlist', 'loc-ceiling']);
+  assert.deepEqual(addDelCls.gates.map((g) => g.rule).sort(), ['frozen-allowlist', 'suppression-ceiling']);
 
   // a missing blob in a real repository: the gate must not read the unreadable test patch as "no assertions removed"
   git('checkout', '-q', '-b', 'feat/corrupt', 'main');
