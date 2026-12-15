@@ -21,8 +21,6 @@
       ...(page.vpeMarks || {}), lib,
     };
   };
-  // Must match membudget.js TABLE at 32 GB.
-  const MEM_DEFAULT = { frames: 400e6, pool: 600e6, batch: 100e6, blocks: 64e6, freeBufs: 64e6, thumbs: 30e6, workers: 6, gb: 0 };
   /** zoomed is in CSS px; the result is in device px. */
   function pictureArea(zoomed = undefined) {
     const st = typeof document !== 'undefined' ? document.getElementById('stage') : null;
@@ -35,10 +33,12 @@
     return w >= 16 && h >= 16 ? { w, h } : null;
   }
 
+  /** The host's numbers (cfg.mem) over the 32 GB values, else sized from the browser's deviceMemory (media/membudget.js). */
   function memFor(cfg) {
-    if (cfg.mem) return { ...MEM_DEFAULT, ...cfg.mem };
-    const MB = /** @type {any} */ (globalThis).MemBudget;
-    return MB ? MB.fromDeviceMemory(/** @type {any} */ (navigator).deviceMemory) : MEM_DEFAULT;
+    // @ts-ignore The webview has no CommonJS require; its page loads membudget.js first (media/page-manifest.json).
+    const MB = page.MemBudget || require('./membudget.js');
+    if (cfg.mem) return { ...MB.budgets(null), ...cfg.mem };
+    return MB.fromDeviceMemory(page.navigator?.deviceMemory);
   }
 
   function create({ log, debug }) {

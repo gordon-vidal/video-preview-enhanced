@@ -23,7 +23,14 @@ assert.strictEqual(b8.pool, 240e6);
 assert.strictEqual(b8.workers, 3);
 assert.deepStrictEqual(mb.fromDeviceMemory(8), mb.budgets(null), 'the browser caps its report at 8 GB');
 assert.deepStrictEqual(mb.fromDeviceMemory(4), mb.budgets(4), 'reports below the cap can size the webview');
-assert.deepStrictEqual(mb.fromDeviceMemory(undefined), mb.budgets(null), 'missing browser report uses defaults');
+for (const unknown of [undefined, null, 0, -1, NaN, Infinity, '8']) {
+  assert.deepStrictEqual(mb.fromDeviceMemory(unknown), mb.budgets(mb.UNKNOWN_DEVICE_GB), `no usable report (${String(unknown)}): a small device`);
+}
+assert.ok(mb.budgets(mb.UNKNOWN_DEVICE_GB).frames < mb.budgets(null).frames, 'unknown sizes below the 32 GB values');
+// The page's one owner (media/decoder-boot.js memFor): the host's numbers over the 32 GB values, else the browser's report.
+const { memFor } = require('../../media/decoder-boot.js');
+assert.strictEqual(memFor({ mem: { frames: 1 } }).pool, b32.pool, 'host numbers fill in from the 32 GB values');
+assert.strictEqual(memFor({ mem: null }).frames, mb.fromDeviceMemory(globalThis.navigator?.deviceMemory).frames, 'no host numbers: the browser report');
 const b4 = mb.budgets(4);
 assert.ok(b4.frames >= 96e6 && b4.frames < b8.frames && b4.workers >= 1, '4 GB: less, not below the floor');
 for (const k of Object.keys(mb.TABLE)) assert.ok(mb.budgets(16)[k] <= b32[k] && mb.budgets(16)[k] >= b8[k], `16 GB between 8 and 32 (${k})`);

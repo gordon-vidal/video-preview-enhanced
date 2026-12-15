@@ -17,7 +17,7 @@ const media = path.join(__dirname, '..', '..', 'media');
 const ctx = { performance: { now: () => ctx.perfNow }, perfNow: 0, console, setTimeout, clearTimeout, queueMicrotask, AbortController, globalThis: null };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'dist/engine-core.js', 'codec-utils.js', 'decoder-boot.js']) {
+for (const file of ['membudget.js', 'dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'dist/engine-core.js', 'codec-utils.js', 'decoder-boot.js']) {
   vm.runInContext(fs.readFileSync(path.join(media, file), 'utf8'), ctx, { filename: file });
 }
 vm.runInContext(`${fs.readFileSync(path.join(media, 'engine.js'), 'utf8')}\n;globalThis.createEngine = createEngine;`, ctx);

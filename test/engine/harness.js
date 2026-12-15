@@ -162,7 +162,7 @@ async function open(file, o = {}) {
     onTracks: () => {},
     onEnded: (p, info) => { if (P.onEnded) P.onEnded(info); },
   });
-  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem },
+  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem || globalThis.MemBudget.budgets(32) },
     o.videoSink ? { videoSink: o.videoSink } : undefined);
   P.player.setLoop && P.player.setLoop(!!o.loop);
   if ('loop' in P.player) P.player.loop = !!o.loop;
