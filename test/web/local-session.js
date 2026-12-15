@@ -43,7 +43,7 @@ const CLIPS = [
 function makeClip(dir, clip) {
   const file = path.join(dir, clip.name);
   const ff = process.env.VPE_FFMPEG || 'ffmpeg';
-  const r = spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', NUMBERED, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
+  const r = spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', clip.vf || NUMBERED, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
   if (r.error || r.status !== 0) throw new Error(`${ff} could not make ${clip.name}: ${r.error ? r.error.message : r.stderr}`);
   return file;
 }
