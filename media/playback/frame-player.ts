@@ -12,7 +12,7 @@ import type {
   ServeTarget,
   Want,
 } from './decoder-port';
-import { EnginePortAdapter } from './engine-port-adapter';
+import { EnginePortAdapter, type PresentedPicture } from './engine-port-adapter';
 import type { TileSync } from './sync';
 import * as timeline from './timeline';
 import * as transport from './transport';
@@ -50,6 +50,8 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     private readonly events = createPortEvents({
       onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e}`),
     });
+    private readonly presented = new Set<(picture: PresentedPicture) => void>();
+    private revision = 0;
     private readonly wantPort = new EnginePortAdapter(this, (ack) => this.events.emit('ack', ack));
     private readonly bitmaps = new Map<number, ImageBitmap>();
     private readonly inflight = new Set<number>();
@@ -294,6 +296,13 @@ export function createFramePlayer(deps: FramePlayerDeps) {
           this.shownCount++;
           this.redraw = false;
           drew = true;
+          const receipt: PresentedPicture = {
+            frame: target,
+            quality: 'full',
+            gen: this.gen,
+            revision: ++this.revision,
+          };
+          for (const listener of [...this.presented]) listener(receipt);
           this.events.emit('picture', {
             pts: target / this.fps,
             frame: target,
@@ -430,6 +439,14 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         height: this.meta.height || 0,
         hasAudio: !!this.audio,
         lossy: false,
+        stepAdjacency: 'exact',
+      };
+    }
+    /** Every picture drawn, as a receipt (the frame player draws on its own canvas, without a VideoSink). */
+    onPresented(listener: (picture: PresentedPicture) => void) {
+      this.presented.add(listener);
+      return () => {
+        this.presented.delete(listener);
       };
     }
     onPort<K extends keyof DecoderEvents>(event: K, cb: (e: DecoderEvents[K]) => void) {
@@ -466,6 +483,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     dispose() {
       if (this.disposed) return;
       this.wantPort.dispose();
+      this.presented.clear();
       this.events.clear();
       this.disposed = true;
       this.pause();

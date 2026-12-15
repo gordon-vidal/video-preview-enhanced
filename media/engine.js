@@ -124,6 +124,7 @@ function createEngine(env) {
       this.sinkInjected = !!opts.videoSink;
       this.sink = opts.videoSink || null;
       if (this.sinkInjected) this.sink.setRotation?.(this.rotation);
+      this.wantPort = new EnginePortAdapter(this, (ack) => this.ports().emit('ack', ack));
       this.ac = null;
       this.rate = 1;
       this.loopEnabled = true;
@@ -1262,6 +1263,7 @@ function createEngine(env) {
         kind, startT: this.startT || 0, duration: this.meta.live || !(duration > 0) ? null : duration, fps: this.fps || 0,
         frames: this.n || 0, width: this.meta.width || v.width || 0, height: this.meta.height || v.height || 0,
         hasAudio: !!(this.info && this.info.audio), lossy: !!this.nativeLossy,
+        stepAdjacency: decoderPort.stepAdjacencyOf(kind, { seekable: !this.meta.live, video: this.vmode !== 'none' }),
       };
     }
 
@@ -1270,7 +1272,6 @@ function createEngine(env) {
     setWant(want, clock) {
       if (this.disposed) throw new Error('Decoder port is closed');
       if (this.meta.live && want.pos) throw new Error('Live streams cannot seek');
-      this.wantPort ??= new EnginePortAdapter(this, (ack) => this.ports().emit('ack', ack));
       this.wantPort.setWant(want, clock);
       wake();
     }
@@ -2508,7 +2509,8 @@ function createEngine(env) {
     present(vf, yuv, picture) {
       const meta = { pts: picture.pts, srcPts: Number.isFinite(picture.srcPts) ? picture.srcPts : null,
         frame: Number.isFinite(picture.frame) ? picture.frame : null, width: picture.width, height: picture.height,
-        ...this.sourceSize(picture.width, picture.height), rotation: this.rotation || 0, quality: picture.quality };
+        ...this.sourceSize(picture.width, picture.height), rotation: this.rotation || 0, quality: picture.quality,
+        gen: picture.gen };
       const sink = this.videoSink();
       return vf ? sink.presentVideoFrame(vf, meta) : sink.presentYuv(yuv, meta);
     }

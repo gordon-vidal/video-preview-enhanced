@@ -227,6 +227,7 @@ const unit = [
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/page'] },
   { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js'] },
   { file: 'test/unit/operation_queue_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
+  { file: 'test/unit/engine_port_adapter_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/frame_player_test.js', sources: [...PLAYBACK_SRC, 'media/page'] },
   { file: 'test/unit/gl_renderer_test.js', sources: ['media/gl-renderer.js', 'media/engine.js', 'media/compare-compositor.js', 'media/page'] },
   { file: 'test/unit/player_test.js', sources: PAGE_SIM_SRC },

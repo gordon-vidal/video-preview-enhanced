@@ -1,9 +1,11 @@
 'use strict';
 // A synchronous DecoderPort for tests above the decoder (the playback core, the page). The stub gives its own moves
 // (seekFrame, play, pause ...) and its state as portFacts(); the production EnginePortAdapter, the one media/engine.js
-// and the frame player put in front of themselves, turns each want into those moves and acknowledges it. Contract
+// and the frame player put in front of themselves, turns each want into those moves and acknowledges it on the picture
+// it then shows: a stub has no sink, so each new picture its facts report counts as one full presented receipt. Contract
 // methods the stub leaves out do nothing. Real decoders are held to the whole contract in test/lib/decoder_port_contract.js.
 const { EnginePortAdapter, decoderPort } = require('../../media/dist/playback-core');
+const { NullVideoSink } = require('../../media/dist/engine-core');
 
 const noop = () => {};
 const FILL = {
@@ -96,13 +98,28 @@ function asPort(stub) {
   if (typeof p.portFacts !== 'function') p.portFacts = () => fieldFacts(p);
   for (const [k, fn] of Object.entries(FILL)) if (typeof p[k] !== 'function') p[k] = fn;
   const events = decoderPort.createPortEvents();
-  const adapter = new EnginePortAdapter(p, (ack) => events.emit('ack', ack));
+  const sink = new NullVideoSink((e) => { throw e; });
+  let seen = null;
+  /** The stub's facts, with a receipt for each picture they report that the sink has not had yet. */
+  const facts = () => {
+    const f = p.portFacts();
+    if (f.shown !== null && (!seen || seen.shown !== f.shown || seen.shownCount !== f.shownCount)) {
+      seen = f;
+      sink.presentYuv(null, { pts: f.shown / 30, srcPts: null, frame: f.shown, width: 0, height: 0, sourceWidth: 0,
+        sourceHeight: 0, rotation: 0, quality: 'full', gen: f.gen });
+    }
+    return f;
+  };
+  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'setFollowerMode']
+    .map((k) => [k, (...args) => p[k](...args)]));
+  const adapter = new EnginePortAdapter({ ...moves, portFacts: facts, onPresented: (fn) => sink.onPresented(fn) },
+    (ack) => events.emit('ack', ack));
   p.setWant = (want, clock) => { adapter.setWant(want, clock); adapter.reconcile(true); };
   p.portHave = () => adapter.have();
   p.onPort = (event, cb) => events.on(event, cb);
   // A stub that sets its own tick() or close() later still gets the port's part around it.
   wrap(p, 'tick', (inner) => function (now) { inner.call(this, now); adapter.reconcile(true); });
-  wrap(p, 'close', (inner) => function () { adapter.dispose(); events.clear(); inner.call(this); });
+  wrap(p, 'close', (inner) => function () { adapter.dispose(); sink.dispose(); events.clear(); inner.call(this); });
   p.emitPort = (event, data) => events.emit(event, data);
   return p;
 }

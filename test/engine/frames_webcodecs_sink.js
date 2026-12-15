@@ -1,7 +1,8 @@
 'use strict';
 // LibavPlayer's VideoSink seam (media/engine/video-sink.ts): an injected sink gets every picture as a numbered
 // PresentationReceipt on seek, step forward and step back (WebCodecs VideoFrames and software planes alike), several
-// listeners subscribe through player.onPresented(), and dispose() ends them. Without one, the renderer still draws.
+// listeners subscribe through player.onPresented(), and dispose() ends them. Without one, the renderer still draws. The
+// decoder port acknowledges a position only by the committed receipt on stage: never by a quick one drawn over it.
 const assert = require('node:assert/strict');
 const { open, checks, installWebCodecs } = require('./harness');
 const media = require('../media/make_cases_media');
@@ -83,9 +84,49 @@ async function journey(P, w) {
         P.step(-1);
         await P.until(() => w.notes.length > notes, 'one more receipt', 8000);
         assert.equal(w.scopes.length, w.notes.length - 1, 'an unsubscribed listener hears nothing more');
-        assert.equal(sink.listenerCount, 2);
+        assert.equal(sink.listenerCount, 3, 'scopes, notes and the decoder port, which acknowledges positions by receipt');
         P.close();
         assert.equal(sink.listenerCount, 0, 'dispose ends every listener');
+      });
+    });
+  }
+
+  for (const [mode, options] of [['webcodecs', {}], ['soft', { supported: false }]]) {
+    await c.run(`${mode}/position-acknowledged-by-the-committed-receipt-never-a-quick-one`, async () => {
+      const sink = new NullVideoSink((e) => { throw e; });
+      await withVideo(options, sink, async (P) => {
+        const p = P.player;
+        const receipts = [];
+        sink.onPresented((r) => receipts.push(r));
+        const acks = [];
+        p.onPort('ack', (e) => { if (e.operation === 'position') acks.push({ ...e, onStage: receipts[receipts.length - 1] }); });
+        // A quick preview drawn over the landing picture, as a remote still can be: it must not settle the request.
+        const present = p.present.bind(p);
+        let preview = true;
+        p.present = (vf, yuv, picture) => {
+          const r = present(vf, yuv, picture);
+          if (preview && picture.frame === 40 && picture.quality === 'full') { preview = false; present(vf, yuv, { ...picture, quality: 'quick' }); }
+          return r;
+        };
+        const controls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
+        const sent = receipts.length ? receipts[receipts.length - 1].revision : 0;
+        p.setWant({ ...controls, gen: 1, pos: { frame: 40, gen: 1 } });
+        assert.ok(await P.until(() => !preview, 'the landing picture and its preview', 8000), 'landed');
+        await P.clock.advance(300);
+        assert.deepEqual(acks, [], 'a quick picture on stage acknowledges nothing');
+        assert.equal(p.portHave().applied.pos, null);
+        const quick = receipts[receipts.length - 1];
+        assert.equal(quick.quality, 'quick');
+        present(null, {}, { pts: quick.pts, frame: 40, gen: quick.gen, quality: 'sharp', width: quick.width, height: quick.height });
+        assert.ok(await P.until(() => acks.length === 1, 'acknowledged on the sharp picture', 2000), 'acknowledged');
+        assert.equal(acks[0].onStage.quality, 'sharp');
+        assert.deepEqual([acks[0].gen, acks[0].frame], [1, 40]);
+        assert.ok(acks[0].onStage.revision > sent && acks[0].onStage.gen === p.portFacts().gen,
+          'by a picture of the seek\'s own decoder generation, presented after it was sent');
+
+        p.setWant({ ...controls, gen: 2, pos: { frame: 41, gen: 2 } });
+        assert.ok(await P.until(() => acks.length === 2, 'the next frame acknowledged', 8000), 'step acknowledged');
+        assert.deepEqual([acks[1].gen, acks[1].frame, acks[1].onStage.frame, acks[1].onStage.quality], [2, 41, 41, 'full']);
       });
     });
   }
@@ -96,7 +137,7 @@ async function journey(P, w) {
       await journey(P, w);
       assert.ok(w.draws >= w.scopes.length, `${w.draws} draws for ${w.scopes.length} receipts`);
       const sink = P.player.videoSink();
-      assert.equal(sink.listenerCount, 2);
+      assert.equal(sink.listenerCount, 3, 'scopes, notes and the decoder port');
       P.close();
       assert.equal(sink.listenerCount, 0, 'dispose ends every listener');
     });

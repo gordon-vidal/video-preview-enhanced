@@ -16,7 +16,7 @@ const FACT_TYPES = {
 };
 const INFO_TYPES = {
   kind: 'string', startT: 'number', duration: 'number|null', fps: 'number', frames: 'number', width: 'number',
-  height: 'number', hasAudio: 'boolean', lossy: 'boolean',
+  height: 'number', hasAudio: 'boolean', lossy: 'boolean', stepAdjacency: 'string',
 };
 const SYNC_TYPES = {
   startT: 'number|null', shownT: 'number|null', pauseT: 'number', seekTarget: 'number|null',
@@ -95,6 +95,8 @@ async function runDecoderPortContract(label, makePort) {
     shape(info, INFO_TYPES, at('portInfo()'));
     assert.ok(info.fps > 0 && info.frames > 1 && info.width > 0 && info.height > 0, at(`portInfo() numbers: ${JSON.stringify(info)}`));
     assert.ok(info.duration === null || info.duration > 0, at('portInfo().duration'));
+    assert.equal(info.stepAdjacency, ['native', 'remote'].includes(info.kind) ? 'resampled' : 'exact',
+      at(`portInfo().stepAdjacency of a seekable ${info.kind} video`));
     shape(facts(), FACT_TYPES, at('portFacts()'));
     assert.ok(facts().shownCount > 0, at('counts the first picture'));
     // ---- full DecoderPort surface (ADR 0007 Rule 3): no optional timing or sync methods ----
