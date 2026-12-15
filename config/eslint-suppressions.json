@@ -510,11 +510,6 @@
       "count": 1
     }
   },
-  "src/ts/rotation.ts": {
-    "max-depth": {
-      "count": 2
-    }
-  },
   "src/ts/settings.ts": {
     "complexity": {
       "count": 1

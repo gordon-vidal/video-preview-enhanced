@@ -267,6 +267,23 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(engine.snapshot('C', 1), null, 'no picture yet: null');
   }
 
+  // ---- engine: the shown picture of a turned clip saves at its upright size, a smaller one scales to it ----
+  {
+    /** @type {number[][]} */
+    const scaled = [];
+    const doc = { createElement: () => ({ width: 0, height: 0, getContext() { return { drawImage: () => scaled.push([this.width, this.height]) }; },
+      toDataURL: () => `data:image/png;base64,${Buffer.from(pngSource.snapshot('clip-0', 0).data).toString('base64')}` }) };
+    const { engine, players } = makeEngine({ doc });
+    players.A.rotation = 90;
+    const source = players.A.snapshotSource;
+    const sized = (/** @type {number} */ width, /** @type {number} */ height) => () => ({ ...source(), width, height });
+    players.A.snapshotSource = sized(1080, 1920);
+    const s = engine.snapshot('A');
+    assert.deepStrictEqual([s.width, s.height, scaled], [1080, 1920, []], 'the upright canvas is saved as it is');
+    players.A.snapshotSource = sized(540, 960);
+    assert.deepStrictEqual([engine.snapshot('A').width, scaled], [1080, [[1080, 1920]]], 'a smaller one scales to the upright size');
+  }
+
   // ---- host: page / boot envelope on every post ----
   {
     const b = makeBridge({ page: 'p7', boot: 'b7' });

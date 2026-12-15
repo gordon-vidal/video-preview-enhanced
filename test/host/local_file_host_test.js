@@ -3,7 +3,8 @@
 // and shows it through the session state once the page is ready. A later file replaces it through the session state
 // too (one tile at frame 0, paused, capture off, even with Compare capture on) while the previous file stays held until the new clip's decoder shows a picture; if
 // it cannot play, the previous clip comes back at its reported place and the file action says so. The file bar learns
-// the name of each file the session shows, the rollback's included, and nothing for a file sent before ready.
+// the name of each file the session shows, the rollback's included, and nothing for a file sent before ready. Each
+// file goes out with its track header's rotation once that is read; a later pick before then drops it unsent.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -12,34 +13,41 @@ const esbuild = require('esbuild');
 
 const WEB = path.resolve(__dirname, '..', '..', 'apps', 'web', 'src');
 const out = esbuild.buildSync({
-  stdin: { contents: "export { LocalFileHost } from './local-file-host'; export { WebClipFiles } from './main';", resolveDir: WEB, loader: 'ts' },
+  stdin: { contents: "export { LocalFileHost, readFileRotation } from './local-file-host'; export { WebClipFiles } from './main';", resolveDir: WEB, loader: 'ts' },
   bundle: true, format: 'cjs', platform: 'node', target: 'es2022', write: false,
 });
 const mod = new Module('local-file-host');
 mod._compile(out.outputFiles[0].text, path.join(WEB, 'local-file-host.bundle.js'));
-const { LocalFileHost, WebClipFiles } = mod.exports;
+const { LocalFileHost, WebClipFiles, readFileRotation } = mod.exports;
 
-function setup({ ready = false } = {}) {
+/** Answers each file's rotation at once (its `turn` property, else 0), or holds it in `pending` when `hold` is set. */
+function rotations({ hold = false } = {}) {
+  const pending = [];
+  const read = (f, done) => (hold ? pending.push({ f, done }) : done(f.turn || 0));
+  return { read, pending };
+}
+
+function setup({ ready = false, reader = rotations() } = {}) {
   const files = new WebClipFiles();
   const added = [];
   const add = files.add.bind(files);
   files.add = (id, blob) => { added.push(id); add(id, blob); };
   const statuses = [];
   const shows = [];
-  const host = new LocalFileHost(files, { onStatus: (text) => statuses.push(text), onShow: (name) => shows.push(name) });
+  const host = new LocalFileHost(files, { onStatus: (text) => statuses.push(text), onShow: (name) => shows.push(name) }, reader.read);
   const sent = [];
   host.connect((m) => sent.push(m));
   if (ready) host.pageReady();
   const has = (id) => { try { files.fileOf(id); return true; } catch { return false; } };
   return { files, host, sent, added, statuses, shows, has };
 }
-const file = (name, size = 4) => new File([new Uint8Array(size)], name);
+const file = (name, size = 4, turn = 0) => Object.assign(new File([new Uint8Array(size)], name), { turn });
 const clipIds = (m) => m.clips.map((c) => c.clipId);
 const playing = { type: 'playing' };
 const cannotPlay = { type: 'cannotPlay', message: 'This file could not be opened.' };
-const replaceOf = (id, name, size = 4) => ({
+const replaceOf = (id, name, size = 4, rotation = 0) => ({
   type: 'sessionState',
-  clips: [{ clipId: id, label: name, name, size, kind: 'file' }],
+  clips: [{ clipId: id, label: name, name, size, kind: 'file', rotation }],
   order: [id],
   capture: false,
   maxVideos: 1,
@@ -71,7 +79,7 @@ function withShownA(t = 1 / 3) {
   assert.deepEqual(shows, ['a.mp4'], 'the bar names the file the session now shows');
   assert.deepEqual(sent[0], {
     type: 'sessionState',
-    clips: [{ clipId: id, label: 'a.mp4', name: 'a.mp4', size: 7, kind: 'file' }],
+    clips: [{ clipId: id, label: 'a.mp4', name: 'a.mp4', size: 7, kind: 'file', rotation: 0 }],
     order: [id],
     capture: false,
     maxVideos: 1,
@@ -304,4 +312,53 @@ function withShownA(t = 1 / 3) {
   assert.deepEqual(clipIds(sent[0]), [added[1]], 'ready sends only the latest file, as the session state');
 }
 
-finish('local file host: first open and every replacement are the session state of one file, the previous Blob is held until a picture and restored at its place on failure, rapid picks settle on the last');
+{
+  // Rotation: each file carries its own, and a rollback brings A back with A's.
+  const { host, sent, added } = setup({ ready: true });
+  host.open(file('a.mp4', 4, 90));
+  const idA = added[0];
+  host.onEngineReport(idA, playing);
+  host.open(file('b.mp4', 4, 0));
+  host.onEngineReport(added[1], cannotPlay);
+  assert.deepEqual(sent, [replaceOf(idA, 'a.mp4', 4, 90), replaceOf(added[1], 'b.mp4'), replaceOf(idA, 'a.mp4', 4, 90)]);
+}
+
+{
+  // A turned file replaced before its rotation is read: only the replacement is held and shown, unturned.
+  const reader = rotations({ hold: true });
+  const { host, sent, added, statuses } = setup({ ready: true, reader });
+  host.open(file('turned.mp4', 4, 90));
+  host.open(file('plain.mp4', 5, 0));
+  assert.deepEqual([sent, added, statuses], [[], [], []], 'nothing is held, shown or said before a rotation is read');
+  const [turned, plain] = reader.pending;
+  plain.done(0);
+  turned.done(90);
+  assert.equal(added.length, 1, 'the superseded file is never held');
+  assert.deepEqual(sent, [replaceOf(added[0], 'plain.mp4', 5)], 'only the replacement, with its own rotation');
+}
+
+(async () => {
+  // The real reader: a moov after a large mdat is found by header reads; slices stay far below the file size.
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const box = (type, ...parts) => { const body = Buffer.concat(parts); return Buffer.concat([u32(8 + body.length), Buffer.from(type, 'latin1'), body]); };
+  const matrix = Buffer.alloc(36);
+  [0, 0x10000, 0, -0x10000, 0, 0, 0, 0, 0x40000000].forEach((v, i) => matrix.writeInt32BE(v, i * 4));
+  const hdlr = box('hdlr', Buffer.alloc(8), Buffer.from('vide'), Buffer.alloc(12));
+  const moov = box('moov', box('trak', box('tkhd', Buffer.alloc(40), matrix, Buffer.alloc(8)), box('mdia', hdlr)));
+  const bytes = Buffer.concat([box('ftyp', Buffer.from('isom'), Buffer.alloc(4)), box('mdat', Buffer.alloc(4 << 20)), moov]);
+  const ask = async (name, data) => {
+    const f = new File([data], name);
+    let sliced = 0;
+    const slice = f.slice.bind(f);
+    f.slice = (a, b) => { sliced += Math.min(b, f.size) - a; return slice(a, b); };
+    const degrees = await new Promise((done) => readFileRotation(f, done));
+    return { degrees, sliced };
+  };
+  const late = await ask('late.mp4', bytes);
+  assert.equal(late.degrees, 90, 'the moov at the end is read');
+  assert.ok(late.sliced < 4096, `header reads only: ${late.sliced} bytes of ${bytes.length}`);
+  assert.deepEqual(await ask('late.webm', bytes), { degrees: 0, sliced: 0 }, 'not an MP4 family name: nothing is read');
+  assert.equal((await ask('cut.mp4', bytes.subarray(0, bytes.length - 20))).degrees, 0, 'a cut moov is 0');
+  assert.equal((await ask('text.mp4', Buffer.from('not an mp4 at all'))).degrees, 0);
+  finish('local file host: first open and every replacement are the session state of one file with its own rotation, the previous Blob is held until a picture and restored at its place on failure, rapid picks settle on the last');
+})();

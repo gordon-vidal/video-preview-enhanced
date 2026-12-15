@@ -25,6 +25,8 @@ function loadLocalFileHost() {
 }
 
 const { test, done } = createRunner('web_boot_sim');
+/** These files carry no track header: their rotation is 0 at once, so each opens in the same turn as before. */
+const unturned = (_file, done) => done(0);
 
 const clip = (id, fps = 30, frames = 90) => ({ id, name: `${id.toLowerCase()}.mp4`, fps, frames, width: 1280, height: 720 });
 const A = clip('A');
@@ -164,7 +166,7 @@ test('goto: the web host\'s time link on the channel puts the clip at that frame
 test('file replacement with Compare capture on: the new file takes the one tile at frame 0, paused, capture off', () => {
   withWebPage('replaceCapture', (page, w) => {
     const { LocalFileHost, WebClipFiles } = loadLocalFileHost();
-    const host = new LocalFileHost(new WebClipFiles());
+    const host = new LocalFileHost(new WebClipFiles(), undefined, unturned);
     host.connect((m) => w.deliver(m));
     host.pageReady();
     host.open(new File([new Uint8Array(4)], 'a.mp4'));
@@ -191,7 +193,7 @@ test('file replacement with Compare capture on: the new file takes the one tile 
 test('a replacement that cannot play: A comes back at its frame and the failed clip\'s message goes with its decoder', () => {
   withWebPage('replaceBroken', (page, w) => {
     const { LocalFileHost, WebClipFiles } = loadLocalFileHost();
-    const host = new LocalFileHost(new WebClipFiles());
+    const host = new LocalFileHost(new WebClipFiles(), undefined, unturned);
     host.connect((m) => w.deliver(m));
     host.pageReady();
     host.open(new File([new Uint8Array(4)], 'a.mp4'));
