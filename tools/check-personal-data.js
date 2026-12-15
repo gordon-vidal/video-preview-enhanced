@@ -23,8 +23,8 @@ const PRIVATE_REFS = [
 const allowed = (allow, f) => allow.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const EMAIL_OK = /(@users\.noreply\.github\.com|noreply@|@example\.(com|org|net)$|@localhost)/i;
-// Text up to an address that is URL userinfo: scheme://[user:]password@host. Any "/", "?" or "#" after "://" ends the authority.
-const URL_USERINFO = /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*$/i;
+// Text up to an address that is URL userinfo: scheme://[user:]password@host (RFC 3986 userinfo chars only, excluding punctuation like quotes/commas/brackets).
+const URL_USERINFO = /[a-z][a-z0-9+.-]*:\/\/[A-Za-z0-9._~%!$&*+=:-]*$/i;
 const CODENAME_HASHES = new Set([
   '23815cea4c270ac7eb2bc6c1197bc3300f2245f991abc043333b78e88c5d0b01',
   '693b286515bd1dd00865e7b60e4e53556537bbe4b1cc90ab608d94eb7c56fdc6',

@@ -63,12 +63,20 @@ try {
     `write to ${mail}`,
     `https://site.org/share?to=${mail}`,
     `see https://site.org/a and ${mail}`,
+    `{"url":"https://github.com","email":"${mail}"}`,
+    `[docs](https://site.org)${mail}`,
+    `https://site.org,${mail}`,
+    `<https://site.org>${mail}`,
   ].join('\n'));
   git('add', 'urls.md');
   assert.deepEqual(findProblems(tmp).problems.filter((p) => p.startsWith('urls.md:')), [
     `urls.md:3: e-mail address "${mail}"`,
     `urls.md:4: e-mail address "${mail}"`,
     `urls.md:5: e-mail address "${mail}"`,
+    `urls.md:6: e-mail address "${mail}"`,
+    `urls.md:7: e-mail address "${mail}"`,
+    `urls.md:8: e-mail address "${mail}"`,
+    `urls.md:9: e-mail address "${mail}"`,
   ], 'URL userinfo (scheme://user@host) is not an e-mail address; an address anywhere else still is');
 
   assert.deepEqual(loadLocalPatterns(tmp), none, 'no local file, no extras');
