@@ -305,6 +305,7 @@ function landSteps(tier, o, tmp, logFile) {
 /**
  * Runs the steps through `run` (returns the exit status), stopping at the first failure with an error that names the kept log.
  * @param {{label: string, args: string[], log: string}[]} steps @param {(args: string[]) => number | null} run
+ * The error carries `step` (the label) and `log` for the receipt.
  * @param {() => number} [now] @returns {{label: string, ms: number}[]}
  */
 function runLandSteps(steps, run, now = Date.now) {
@@ -312,10 +313,72 @@ function runLandSteps(steps, run, now = Date.now) {
   for (const { label, args, log } of steps) {
     const s0 = now();
     const status = run(args);
-    if (status !== 0) throw new Error(`${label} failed (exit ${status})${log ? `; full log (kept after the temp worktree is removed): ${log}` : ''}`);
+    if (status !== 0) throw Object.assign(new Error(`${label} failed (exit ${status})${log ? `; full log (kept after the temp worktree is removed): ${log}` : ''}`), { step: label, log });
     ran.push({ label, ms: now() - s0 });
   }
   return ran;
+}
+
+const MAX_FAILED_CHECKS = 20;
+
+/**
+ * What a failed premerge left in its kept log, as names only; the land step label stands in when the log says nothing.
+ * @param {string} logFile @param {string} step @returns {{failedStep: string, failedChecks: string[]}}
+ */
+function premergeFailure(logFile, step) {
+  const premerge = require('./premerge');
+  let found = { failedStep: null, failedChecks: [] };
+  try { found = premerge.failureSummary(premerge.parseLog(fs.readFileSync(logFile, 'utf8'))); } catch { /* no log, no names */ }
+  return { failedStep: found.failedStep || step, failedChecks: found.failedChecks };
+}
+
+/**
+ * How a run ended. Exit 3 is a handoff to a human (a review PR, or nothing opened yet), not a failure; exit 1 is named
+ * after the stage that failed.
+ * @param {number} code @param {string} action mergeDecision().action @param {'gate'|'premerge'|'push'|'gh'} stage
+ * @returns {'landed'|'review_pr'|'needs_human'|'premerge_fail'|'preflight_fail'|'push_fail'|'gh_fail'|'gate_fail'}
+ */
+function landOutcome(code, action, stage) {
+  if (code === 0) return 'landed';
+  if (code === 3) return action === 'refuse' ? 'needs_human' : 'review_pr';
+  if (code === 2) return 'preflight_fail';
+  return { premerge: 'premerge_fail', push: 'push_fail', gh: 'gh_fail' }[stage] || 'gate_fail';
+}
+
+/** A name with no machine-local directory in it: an absolute or home path keeps only its file name. */
+const portableName = (name) => {
+  const p = String(name).replace(/\\/g, '/');
+  return /^([A-Za-z]:|\/|~)/.test(p) ? p.slice(p.lastIndexOf('/') + 1) : p;
+};
+
+/**
+ * One line of the private factory log. Names only: no output, no local paths.
+ * @param {{at: string, branch: string, tip: string, sha: string, cls: {tier: string, gates: {rule: string}[], flags?: {rule: string}[], tamper: object[], holdout: {path: string}[]},
+ *   decision: {action: string}, premerge: string, holdoutReason?: string, dryRun: boolean, pushed: boolean, pr: {url: string, autoMerge: boolean} | null,
+ *   code: number, ms: number, stage: 'gate'|'premerge'|'push'|'gh', failure?: {failedStep: string | null, failedChecks: string[]}}} r
+ */
+function buildReceipt(r) {
+  const outcome = landOutcome(r.code, r.decision.action, r.stage);
+  const failed = outcome.endsWith('_fail') && r.failure ? r.failure : { failedStep: null, failedChecks: [] };
+  const distinct = (items) => [...new Set(items)];
+  return {
+    at: r.at, branch: r.branch, tip: r.tip, sha: r.sha, tier: r.cls.tier, merge: r.decision.action, premerge: r.premerge, holdout: r.cls.holdout.map((h) => h.path),
+    holdoutReason: r.holdoutReason || undefined, dryRun: r.dryRun, pushed: r.pushed, pr: r.pr ? r.pr.url : undefined, autoMerge: r.pr ? r.pr.autoMerge : undefined,
+    ok: r.code === 0, code: r.code, ms: r.ms,
+    outcome,
+    failedStep: outcome === 'premerge_fail' || outcome === 'gate_fail' ? failed.failedStep || null : null,
+    failedChecks: distinct(failed.failedChecks.map(portableName).filter(Boolean)).slice(0, MAX_FAILED_CHECKS),
+    gateRules: distinct([...r.cls.gates.map((g) => g.rule), ...(r.cls.tamper.length ? ['tamper'] : []), ...(r.cls.holdout.length ? ['holdout'] : [])]),
+    flags: distinct((r.cls.flags || []).map((g) => g.rule)),
+  };
+}
+
+/** Appends the receipt to the private factory log, only where that folder already exists. @returns {boolean} whether it was written */
+function writeReceipt(root, receipt) {
+  const dir = path.join(root, PRIVATE_DIR);
+  if (!fs.existsSync(dir)) return false;
+  try { fs.appendFileSync(path.join(dir, 'factory-log.jsonl'), `${JSON.stringify(receipt)}\n`); } catch { return false; }
+  return true;
 }
 
 function claimLock(lock, info) {
@@ -496,8 +559,13 @@ function main(argv) {
   const refused = refusals(cls, o, policy);
   const decision = mergeDecision(cls.tier, o, refused);
   say(`  merge: ${decision.summary}`);
+  const receipt = (r) => writeReceipt(root, buildReceipt({
+    at: new Date().toISOString(), branch: o.branch, tip: pinned, sha: '', cls, decision, premerge: premergeMode(o), holdoutReason: o.holdoutReason,
+    dryRun: o.dryRun, pushed: false, pr: null, ms: Date.now() - t0, stage: 'gate', ...r,
+  }));
   if (refused.length && (decision.action === 'refuse' || o.checkOnly)) {
     for (const r of refused) say(`REFUSED: ${r}`);
+    if (!o.checkOnly) receipt({ code: 3 });
     return 3;
   }
   for (const r of refused) say(`NEEDS A HUMAN: ${r}`);
@@ -505,7 +573,7 @@ function main(argv) {
   if (o.checkOnly) { say('CHECK OK'); return 0; }
   if (!o.dryRun) {
     const gh = spawnSync('gh', ['auth', 'status'], { cwd: root, encoding: 'utf8', windowsHide: true });
-    if (gh.status !== 0) { console.error(`land: the GitHub CLI is missing or not signed in (gh auth status): ${(gh.stderr || String(gh.error || '')).trim()}`); return 2; }
+    if (gh.status !== 0) { console.error(`land: the GitHub CLI is missing or not signed in (gh auth status): ${(gh.stderr || String(gh.error || '')).trim()}`); receipt({ code: 2 }); return 2; }
   }
 
   let lock;
@@ -518,6 +586,8 @@ function main(argv) {
   let plan = null;
   let pushed = false;
   let pr = null;
+  let stage = 'gate';
+  let failure = { failedStep: null, failedChecks: [] };
   try {
     const add = git(root, 'worktree', 'add', '-b', tmpBranch, tmp, pinned);
     if (!add.ok) throw new Error(`worktree add failed: ${add.err}`);
@@ -552,12 +622,14 @@ function main(argv) {
       code = decision.exit;
       return code;
     }
+    stage = 'push';
     if (plan.push) {
       const push = git(root, 'push', 'origin', `${plan.push}:refs/heads/${o.branch}`);
       if (!push.ok) throw new Error(`push of ${o.branch} failed (main is untouched): ${push.err}`);
       pushed = true;
       say(`pushed ${plan.push.slice(0, 9)} to origin/${o.branch}`);
     }
+    stage = 'gh';
     const bodyFile = path.join(os.tmpdir(), `vpe-land-pr-${Date.now()}.md`);
     fs.writeFileSync(bodyFile, body);
     try {
@@ -573,6 +645,10 @@ function main(argv) {
     code = decision.exit;
   } catch (e) {
     console.error(`land: ${e.message}`);
+    if (e.log) {
+      stage = 'premerge';
+      failure = premergeFailure(e.log, e.step);
+    } else if (e.step) failure = { failedStep: e.step, failedChecks: [] };
   } finally {
     if (wtMade) {
       git(root, 'worktree', 'remove', '--force', tmp);
@@ -582,15 +658,11 @@ function main(argv) {
     if (plan && plan.head === sha && sha !== pinned && (pushed || plan.action === 'none') && !o.dryRun) {
       try { syncBranchRef(root, o.branch, pinned, sha, say); } catch (e) { console.error(`land: could not update ${o.branch}: ${e.message}`); }
     }
-    const logDir = path.join(root, PRIVATE_DIR);
-    if (fs.existsSync(logDir)) {
-      const receipt = { at: new Date().toISOString(), branch: o.branch, tip: pinned, sha, tier: cls.tier, merge: decision.action, premerge: premergeMode(o), holdout: cls.holdout.map((h) => h.path), holdoutReason: o.holdoutReason || undefined, dryRun: o.dryRun, pushed, pr: pr ? pr.url : undefined, autoMerge: pr ? pr.autoMerge : undefined, ok: code === 0, code, ms: Date.now() - t0 };
-      try { fs.appendFileSync(path.join(logDir, 'factory-log.jsonl'), `${JSON.stringify(receipt)}\n`); } catch { /* the receipt is best effort */ }
-    }
+    receipt({ sha, pushed, pr, code, stage, failure });
   }
   return code;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { BRANCH_PREFIXES, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, landLogFile, pruneLandLogs, landSteps, runLandSteps, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
+module.exports = { BRANCH_PREFIXES, PRIVATE_DIR, buildReceipt, landOutcome, premergeFailure, writeReceipt, checkBranchName, isValidBranchName, pushRefViolations, acquireLock, landLogFile, pruneLandLogs, landSteps, runLandSteps, gatherDiff, postRebaseDrift, tierRank, ceilingLoosening, allowlistGrowth, classifyDiff, historyViolations, parseCommitLog, describeGates, globToRegExp, ledgerWeakening, parseNameStatus, parseNumstat, parseArgs, refusals, syncBranchRef, visualGate, premergeMode, premergeArgs, mergeDecision, pushPlan, prTitle, renderPrBody, prCommands, openPullRequest, dryRunReport, remoteFacts };
