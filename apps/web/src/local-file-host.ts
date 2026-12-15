@@ -1,4 +1,5 @@
 import type { EngineReport } from '../../../media/platform/engine-host';
+import { mayCarryRotation, mp4Rotation } from '../../../media/platform/mp4-rotation';
 import type { HostToPage } from '../../../media/wire';
 import type { WebClipFiles, WebHost } from './main';
 
@@ -6,7 +7,17 @@ import type { WebClipFiles, WebHost } from './main';
 interface LocalClip {
   readonly id: string;
   readonly file: File;
+  readonly rotation: number;
 }
+
+export type RotationReader = (file: File, done: (degrees: number) => void) => void;
+
+export const readFileRotation: RotationReader = (file, done) => {
+  if (!mayCarryRotation(file.name)) return done(0);
+  const read = async (pos: number, len: number): Promise<Uint8Array> =>
+    new Uint8Array(await file.slice(pos, pos + len).arrayBuffer());
+  mp4Rotation({ size: file.size, read }).then(done, () => done(0));
+};
 
 export interface LocalFileHostEvents {
   onStatus(text: string): void;
@@ -31,6 +42,7 @@ export class LocalFileHost implements WebHost {
   constructor(
     private readonly files: WebClipFiles,
     private readonly events: LocalFileHostEvents = { onStatus() {}, onShow() {} },
+    private readonly readRotation: RotationReader = readFileRotation,
   ) {}
 
   connect(post: (message: unknown) => void): void {
@@ -70,10 +82,16 @@ export class LocalFileHost implements WebHost {
   }
 
   open(file: File): void {
-    const previous = this.current;
     this.next += 1;
-    const clip: LocalClip = { id: `local-${this.load}-${this.next}`, file };
-    this.files.add(clip.id, file);
+    const n = this.next;
+    this.readRotation(file, (rotation) => {
+      if (n === this.next) this.adopt({ id: `local-${this.load}-${n}`, file, rotation });
+    });
+  }
+
+  private adopt(clip: LocalClip): void {
+    const previous = this.current;
+    this.files.add(clip.id, clip.file);
     this.current = clip;
     this.restoreAt = null;
     this.events.onStatus('');
@@ -116,6 +134,7 @@ export class LocalFileHost implements WebHost {
       name: clip.file.name,
       size: clip.file.size,
       kind: 'file',
+      rotation: clip.rotation,
     };
     const state: HostToPage<'sessionState'> = {
       type: 'sessionState',

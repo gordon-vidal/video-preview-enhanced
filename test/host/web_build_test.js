@@ -59,7 +59,7 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     // A missing file fails the build by name and leaves no half-built site behind it.
     const copy = path.join(scratch, 'repo');
     for (const f of [...inv.files, ...['decoder-assets', 'page-assets', 'unified-html', 'package-inventory'].map((m) => `src/${m}.js`),
-      'apps/web/public/_headers', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
+      'apps/web/public/_headers', 'media/platform/mp4-rotation.ts', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
       fs.mkdirSync(path.dirname(path.join(copy, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(copy, f));
     }

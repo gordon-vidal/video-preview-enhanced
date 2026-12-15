@@ -151,8 +151,10 @@ function checks(file, second, gate) {
       await hover(p, 0.75);
       await presented(p, 'clip A at 75 %');
       gate.hold();
-      await p.page.evaluate(() => window.__vpeReads.hold());
       await p.page.locator('input[type=file]').setInputFiles(second);
+      // A pick replaces the clip once its header's rotation is read; B's own reads are held from then on.
+      await p.page.waitForFunction((name) => document.querySelector('.vpe-web-file-name')?.textContent === name, path.basename(second));
+      await p.page.evaluate(() => window.__vpeReads.hold());
       const t0 = Date.now();
       while (Date.now() - t0 < 600) {
         const s = await preview(p);

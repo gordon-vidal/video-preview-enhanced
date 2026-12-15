@@ -388,17 +388,21 @@
       }
       const src = p && typeof p.snapshotSource === 'function' ? p.snapshotSource() : null;
       if (!src) return null;
+      // The canvas shows the picture turned upright: a quarter turn swaps the video's stored width and height.
+      const side = p.rotation === 90 || p.rotation === 270;
+      const w = side ? c.height : c.width;
+      const h = side ? c.width : c.height;
       try {
         let cv = src;
-        if (doc && typeof doc.createElement === 'function' && (src.width !== c.width || src.height !== c.height)) {
+        if (doc && typeof doc.createElement === 'function' && (src.width !== w || src.height !== h)) {
           // A native tile may hold a smaller frame: scale it to the video's own size, as Save frame does.
           cv = doc.createElement('canvas');
-          cv.width = c.width;
-          cv.height = c.height;
-          cv.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+          cv.width = w;
+          cv.height = h;
+          cv.getContext('2d').drawImage(src, 0, 0, w, h);
         }
         const data = typeof cv.toDataURL === 'function' ? toBytes(cv.toDataURL('image/png')) : null;
-        return isPng(data) ? out(/** @type {Uint8Array} */ (data), c.width, c.height) : null;
+        return isPng(data) ? out(/** @type {Uint8Array} */ (data), w, h) : null;
       } catch { return null; }
     }
 
