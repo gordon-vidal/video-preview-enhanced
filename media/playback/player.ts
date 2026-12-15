@@ -82,11 +82,8 @@ export class PlaybackCore {
   }
 
   on = <K extends keyof Events>(event: K, cb: (event: Events[K]) => void): (() => void) => {
-    const group = this.listeners[event];
-    group.add(cb);
-    return () => {
-      group.delete(cb);
-    };
+    this.listeners[event].add(cb);
+    return () => this.listeners[event].delete(cb);
   };
 
   setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change', steps: number | null = null): void => {
@@ -164,10 +161,12 @@ export class PlaybackCore {
     this.syncCore.release(id);
   };
 
-  restartTile = (id: string, port: Decoder): void => {
+  carryOver = (id: string): PositionRequest | null => this.tiles.get(id)?.carryOver() ?? null;
+
+  restartTile = (id: string, port: Decoder, carried = this.carryOver(id)): void => {
     this.removeTile(id);
     this.newTile(id, port, true).reopenAt(
-      this.tab && positionAt(this.tab, this.time.decoderTarget(this.tab, id, this.tab.frame)),
+      carried ?? (this.tab && positionAt(this.tab, this.time.decoderTarget(this.tab, id, this.tab.frame))),
     );
     this.syncCore.invalidate();
     this.positionOpening(id);
@@ -400,7 +399,11 @@ export class PlaybackCore {
   private dispatchWant(tile: TilePlayback, want: Want): void {
     if (want.pos && tile.queue.lastRequestedFrame !== null)
       this.emit('discontinuity', { id: tile.id, target: tile.queue.lastRequestedFrame });
-    this.sendWant(tile, want);
+    try {
+      this.sendWant(tile, want);
+    } catch (err) {
+      this.options.log(`decoder ${tile.id}: ${String(err)}`);
+    }
   }
 
   private sendWant(tile: TilePlayback, want: Want): void {
@@ -431,8 +434,10 @@ export class PlaybackCore {
 
   private failTile(id: string, p: Decoder, error: unknown): void {
     this.removeTile(id);
-    const failed = this.newTile(id, null);
-    failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
+    this.newTile(id, null).lifecycle = {
+      kind: 'failed',
+      reason: error instanceof Error ? error.message : String(error),
+    };
     try {
       p.pause();
     } catch {

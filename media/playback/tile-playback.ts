@@ -136,6 +136,11 @@ export class TilePlayback {
     if (this.restarting && pos) this.reopen = composePosition(this.reopen, pos);
   }
 
+  /** Where a decoder replacing this one reopens: its own reopen position, else the position its queue still owes. */
+  carryOver(): PositionRequest | null {
+    return (this.restarting ? this.reopen : null) ?? this.queue.unresolved();
+  }
+
   /** The tile runs from here on a fresh queue; returns its reopen position if steps were taken while it opened. */
   resume(): PositionRequest | null {
     const pos = this.opening ? this.reopen : null;

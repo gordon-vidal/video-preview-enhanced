@@ -1,4 +1,4 @@
-import type { Player } from '../playback/index';
+import type { Player, PositionRequest } from '../playback/index';
 import type { ClipCatalog } from './ClipCatalog';
 import type { ExactFrames } from './ExactFrames';
 import type { OpeningOverlay } from './OpeningOverlay';
@@ -57,7 +57,7 @@ export class DecoderRoster {
   }
 
   /** Not before 'open': the host serves blocks only from then on. */
-  ensure(id: string, replacing = false): PageDecoder | null {
+  ensure(id: string, replacing = false, carried: PositionRequest | null = null): PageDecoder | null {
     const { scope, deps } = this;
     const { players } = scope;
     const { createPlayer } = deps;
@@ -74,7 +74,7 @@ export class DecoderRoster {
       if (p) {
         port = p;
         players.set(id, p);
-        if (replacing) deps.playback().restartTile(id, p);
+        if (replacing) deps.playback().restartTile(id, p, carried);
         else deps.playback().addTile({ id }, p);
         if (typeof p === 'object') p.onSubCue = (c) => deps.subtitles.onCue(id, c);
         deps.probes().syncLumaCapture();
@@ -137,8 +137,9 @@ export class DecoderRoster {
 
   restart(id: string): PageDecoder | null {
     const replacing = this.scope.players.has(id);
+    const carried = replacing ? this.deps.playback().carryOver(id) : null;
     this.dispose(id);
-    const p = this.ensure(id, replacing);
+    const p = this.ensure(id, replacing, carried);
     if (!replacing) this.deps.playback().applyIntent();
     return p;
   }

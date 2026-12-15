@@ -240,6 +240,17 @@ for (const end of ['timeout', 'dispose']) {
   assert.equal(q.poll(haveOf(null, null, 40), 300).dispatch, null, `${end}: none sent later`);
 }
 
+// ---- An acknowledgement names the picture that answered it, though playback has drawn on since ----
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g });
+  const w = q.enqueue({ ...baseControls, playing: true, pos: { kind: 'seek', frame: 60 } }, 0);
+  const have = haveOf(w.pos.gen, w.gen, 65);
+  const res = q.poll({ ...have, applied: { ...have.applied, posFrame: 62 } }, 10);
+  assert.deepEqual(res.ackedPos, { gen: w.pos.gen, frame: 62 }, 'the receipt, not the picture shown at poll time');
+  assert.equal(q.landedFrame, 62);
+}
+
 // ---- ADR 0007 Rule 4: every waiting state has a bounded time limit and an explicit exit ----
 function makeCore(vc, timeouts) {
   const errors = [];

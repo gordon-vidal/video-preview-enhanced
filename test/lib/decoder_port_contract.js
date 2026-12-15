@@ -42,8 +42,8 @@ async function runDecoderPortContract(label, makePort) {
   const h = await makePort((port) => {
     const controls = { playing: false, rate: 1.25, loop: true, follow: null, hidden: false };
     port.onPort('ack', (e) => acks.push(e));
-    port.setWant({ ...controls, gen: 101, pos: { frame: 4, gen: 201 } });
-    port.setWant({ ...controls, gen: 102, pos: { frame: 8, gen: 202 } });
+    port.setWant({ ...controls, gen: 101, pos: { kind: 'seek', frame: 4, gen: 201 } });
+    port.setWant({ ...controls, gen: 102, pos: { kind: 'seek', frame: 8, gen: 202 } });
     assert.strictEqual(port.portHave().applied.pos, null, at('no seek ack before a picture lands'));
   });
   const { port } = h;
@@ -85,7 +85,7 @@ async function runDecoderPortContract(label, makePort) {
   try {
     await h.until(() => port.portHave().applied.pos === 202, at('latest opening position acknowledged'), 20000);
     assert.strictEqual(facts().shown, 8, at('latest opening position shown'));
-    assert.deepStrictEqual(port.portHave().applied, { controls: 102, pos: 202 }, at('opening generations'));
+    assert.deepStrictEqual(port.portHave().applied, { controls: 102, pos: 202, posFrame: 8 }, at('opening generations'));
     assert.deepStrictEqual(acks, [{ operation: 'position', gen: 202, frame: 8 }, { operation: 'controls', gen: 102 }],
       at('only the latest opening want acknowledged'));
 
@@ -208,7 +208,7 @@ async function runDecoderPortContract(label, makePort) {
     port.tick(1e9);
     facts();
     port.portHave();
-    const refused = { gen: 999, pos: { frame: 0, gen: 999 }, playing: true, rate: 1, loop: false, follow: null, hidden: false };
+    const refused = { gen: 999, pos: { kind: 'seek', frame: 0, gen: 999 }, playing: true, rate: 1, loop: false, follow: null, hidden: false };
     assert.throws(() => port.setWant(refused), /closed/, at('a want after close is refused'));
     await h.wait(100);
     assert.strictEqual(count(), after, at('no events after close'));

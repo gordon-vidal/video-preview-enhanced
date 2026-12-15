@@ -110,7 +110,7 @@ async function journey(P, w) {
         };
         const controls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
         const sent = receipts.length ? receipts[receipts.length - 1].revision : 0;
-        p.setWant({ ...controls, gen: 1, pos: { frame: 40, gen: 1 } });
+        p.setWant({ ...controls, gen: 1, pos: { kind: 'seek', frame: 40, gen: 1 } });
         assert.ok(await P.until(() => !preview, 'the landing picture and its preview', 8000), 'landed');
         await P.clock.advance(300);
         assert.deepEqual(acks, [], 'a quick picture on stage acknowledges nothing');
@@ -124,8 +124,12 @@ async function journey(P, w) {
         assert.ok(acks[0].onStage.revision > sent && acks[0].onStage.gen === p.portFacts().gen,
           'by a picture of the seek\'s own decoder generation, presented after it was sent');
 
-        p.setWant({ ...controls, gen: 2, pos: { frame: 41, gen: 2 } });
+        const steps = [];
+        const stepFrame = p.stepFrame.bind(p);
+        p.stepFrame = (delta, from) => { steps.push(delta); return stepFrame(delta, from); };
+        p.setWant({ ...controls, gen: 2, pos: { kind: 'step', delta: 1, gen: 2 } });
         assert.ok(await P.until(() => acks.length === 2, 'the next frame acknowledged', 8000), 'step acknowledged');
+        assert.deepEqual(steps, [1], 'a step, not a seek');
         assert.deepEqual([acks[1].gen, acks[1].frame, acks[1].onStage.frame, acks[1].onStage.quality], [2, 41, 41, 'full']);
       });
     });

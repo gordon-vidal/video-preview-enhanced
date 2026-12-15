@@ -10,7 +10,7 @@ export { FALLBACK_FPS } from './frameRate';
 export { createPlayer, PlaybackCore, presented } from './player';
 export type { CommitKind, Player, PlayerState, TabIntent } from './player';
 export { OperationQueue, ACK_TIMEOUT_MS } from './operation-queue';
-export type { OpPollResult, OpRequest } from './operation-queue';
+export type { OpPollResult, OpRequest, PositionRequest } from './operation-queue';
 export { OPENING_TIMEOUT_MS, HOLDING_TIMEOUT_MS, MAX_PREROLL_ATTEMPTS } from './tile-playback';
 export type { TileLifecycle } from './tile-playback';
 export type {

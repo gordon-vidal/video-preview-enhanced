@@ -248,7 +248,7 @@ check('8. unseekable and invalid positions', () => {
   unopened.setWant(step(1, 1));
   later.info = { seekable: false, stepAdjacency: 'unavailable' };
   unopened.reconcile(true);
-  assert.deepEqual([later.seeks, later.steps, unopened.have().applied], [[], [], { controls: 1, pos: null }],
+  assert.deepEqual([later.seeks, later.steps, unopened.have().applied], [[], [], { controls: 1, pos: null, posFrame: null }],
     'found live after it was sent: no position applied, the controls are');
   const d = handDecoder();
   const a = new EnginePortAdapter(d, () => {});
@@ -435,6 +435,29 @@ check('step adjacency by decoder kind', () => {
   assert.equal(of('remote', { seekable: true, video: true }), 'resampled');
   assert.equal(of('remote', { seekable: false, video: true }), 'unavailable');
   assert.equal(of('wasm', { seekable: true, video: false }), 'unavailable');
+});
+
+check('12. the receipt that answers a position is kept: playback drawing on cannot rewrite it', () => {
+  const { d, a, acks } = rig();
+  d.present(10);
+  d.cold();
+  a.setWant({ ...want(1, 60), playing: true });
+  d.land(60);
+  a.reconcile(true);
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 60 }], 'answered by picture 60');
+  d.present(61);
+  d.present(62);
+  assert.deepEqual(a.have().applied, { controls: 1, pos: 1, posFrame: 60 }, 'the answering picture, not the later one');
+  const q = new OperationQueue({ nextGen: () => 1 });
+  q.enqueue({ ...controls, playing: true, pos: { kind: 'seek', frame: 60 } }, 0);
+  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: 1, frame: 60 }, 'the queue lands on the receipt');
+});
+check('13. a position without its kind is refused, never taken for a seek', () => {
+  const { d, a } = rig();
+  d.present(10);
+  const untagged = { frame: 1, gen: 1 };
+  assert.throws(() => a.setWant({ ...controls, gen: 1, pos: untagged }), RangeError);
+  assert.deepEqual([d.seeks, d.steps], [[], []], 'nothing moved');
 });
 
 check('9. the simulator\'s quick preview then sharp', () => {

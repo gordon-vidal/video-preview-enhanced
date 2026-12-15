@@ -237,7 +237,13 @@ async function open(file, o = {}) {
   const controls = (playing) => ({
     playing, rate: page.rate ?? (p.rate || 1), loop: !!p.loopEnabled, follow: null, hidden: page.hidden,
   });
-  const ask = (pos, playing = p.isPlaying()) => send(queue.enqueue({ pos, ...controls(playing) }, performance.now(), seekPending()));
+  /** Play or pause as asked, until the decoder has it: Play held behind a step is not yet the decoder's. */
+  let asked = null;
+  const playingNow = () => asked ?? p.isPlaying();
+  const ask = (pos, playing = playingNow()) => {
+    asked = playing;
+    send(queue.enqueue({ pos, ...controls(playing) }, performance.now(), seekPending()));
+  };
   const held = () => queue.hasPendingPos;
 
   // The page's decoderFrame/restartAt (media/page/WorkspaceBridge.ts).
@@ -250,6 +256,7 @@ async function open(file, o = {}) {
       }
     }
     send(queue.poll(p.portHave(), performance.now()).dispatch);
+    if (!held() && queue.controlsAcked) asked = null;
   };
 
   P.frame = () => p.currentFrame();
@@ -257,7 +264,7 @@ async function open(file, o = {}) {
   // A seek by time has no position op: it supersedes the queue's, as a page seek supersedes a step.
   P.seek = (t) => {
     queue.cancel();
-    send({ ...controls(p.isPlaying()), gen: ++gen, pos: null });
+    send({ ...controls(playingNow()), gen: ++gen, pos: null });
     p.seekTime(t);
   };
   P.seekFrame = (k) => ask({ kind: 'seek', frame: k, now: true });
@@ -275,7 +282,7 @@ async function open(file, o = {}) {
   /** A control the page changes alone (Play, speed, hide and show): only a want through the queue and the port. */
   P.control = ({ playing, ...change }) => {
     page = { ...page, ...change };
-    ask(null, playing ?? p.isPlaying());
+    ask(null, playing ?? playingNow());
   };
   P.held = held;
   P.landed = () => queue.landedFrame;

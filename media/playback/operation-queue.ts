@@ -104,6 +104,20 @@ export class OperationQueue {
     return this.requestedPos?.frame ?? null;
   }
 
+  unresolved(): PositionRequest | null {
+    const sent = this.ownPending ? (this.inFlight?.want.pos ?? null) : null;
+    const held = this.queued?.req.pos ?? null;
+    if (!sent && !held) return null;
+    const landed = this.landedFrame;
+    let pos: PositionRequest | null = landed === null ? null : { kind: 'seek', frame: landed };
+    if (sent?.kind === 'seek') pos = { kind: 'seek', frame: sent.frame };
+    else if (sent && pos)
+      pos = composePosition(pos, { kind: 'step', delta: sent.delta, frame: this.requestedPos?.frame ?? pos.frame });
+    else if (sent) return null;
+    if (held) pos = composePosition(pos, held);
+    return pos?.kind === 'seek' ? pos : null;
+  }
+
   get controlsAcked(): boolean {
     return this.requestedControlsGen === null || this.acknowledgedControlsGen === this.requestedControlsGen;
   }
@@ -194,7 +208,10 @@ export class OperationQueue {
     if (cur) {
       const pos = cur.want.pos;
       if (pos && have.applied.pos === pos.gen && this.acknowledgedPos?.gen !== pos.gen) {
-        const frame = have.facts.shown ?? (pos.kind === 'seek' ? pos.frame : (this.requestedPos?.frame ?? 0));
+        const frame =
+          have.applied.posFrame ??
+          have.facts.shown ??
+          (pos.kind === 'seek' ? pos.frame : (this.requestedPos?.frame ?? 0));
         this.acknowledgedPos = { gen: pos.gen, frame };
         ackedPos = this.acknowledgedPos;
       }

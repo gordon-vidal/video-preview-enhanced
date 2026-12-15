@@ -112,7 +112,7 @@ export interface Want {
 
 export interface Have {
   readonly facts: DecoderFacts;
-  readonly applied: { readonly controls: Gen | null; readonly pos: Gen | null };
+  readonly applied: { readonly controls: Gen | null; readonly pos: Gen | null; readonly posFrame?: number | null };
 }
 
 export type AckEvent = { operation: 'controls'; gen: Gen } | { operation: 'position'; gen: Gen; frame: number };

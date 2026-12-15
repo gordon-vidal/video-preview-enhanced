@@ -152,7 +152,7 @@ async function compareLoopPort(P) {
       { onEnd: 'loop', rangeTarget: null, rate: 1, tiles: 2, canGoNext: false });
     if (d.action !== 'loop') return;
     ends++;
-    want({ frame: 0, gen: gen + 1 }, true);
+    want({ kind: 'seek', frame: 0, gen: gen + 1 }, true);
   };
   want(null, true);
   for (let pass = 2; pass <= 4; pass++) {

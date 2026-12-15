@@ -41,12 +41,23 @@ interface PendingPosition {
   readonly stays?: boolean;
 }
 
+function checkPosition(pos: Position): void {
+  if (pos.kind === 'seek' && !(Number.isSafeInteger(pos.frame) && pos.frame >= 0)) {
+    throw new RangeError('Invalid playback frame');
+  } else if (pos.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
+    throw new RangeError('Invalid frame step');
+  } else if (pos.kind !== 'seek' && pos.kind !== 'step') {
+    throw new RangeError('Invalid playback position');
+  }
+}
+
 export class EnginePortAdapter {
   private request: Request | null = null;
   private configured: Request | null = null;
   private controls: Gen | null = null;
   private position: PendingPosition | null = null;
   private appliedPos: Gen | null = null;
+  private appliedFrame: number | null = null;
   private stage: PresentedPicture | null = null;
   private opened = false;
   private resyncGen: Gen | null = null;
@@ -69,12 +80,7 @@ export class EnginePortAdapter {
     }
     if (!(Number.isFinite(want.rate) && want.rate > 0)) throw new RangeError('Invalid playback rate');
     const pos = want.pos;
-    if (pos?.kind === 'seek' && !(Number.isSafeInteger(pos.frame) && pos.frame >= 0)) {
-      throw new RangeError('Invalid playback frame');
-    }
-    if (pos?.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
-      throw new RangeError('Invalid frame step');
-    }
+    if (pos) checkPosition(pos);
     if (pos && !seekableOf(this.decoder)) throw new Error('Decoder position is unavailable for this source');
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true);
@@ -83,7 +89,7 @@ export class EnginePortAdapter {
   have(): Have {
     return {
       facts: this.decoder.portFacts(),
-      applied: { controls: this.controls, pos: this.appliedPos },
+      applied: { controls: this.controls, pos: this.appliedPos, posFrame: this.appliedFrame },
     };
   }
 
@@ -121,6 +127,7 @@ export class EnginePortAdapter {
       if (frame === null) return;
       landed = true;
       this.appliedPos = pos.gen;
+      this.appliedFrame = frame;
       this.position = null;
       this.ack({ operation: 'position', gen: pos.gen, frame });
       if (this.request !== request || this.closed) return;

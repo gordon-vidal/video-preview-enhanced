@@ -798,6 +798,58 @@ test('a decoder restarted before its first picture: steps taken meanwhile go aft
   }, { createPlayer: steppingPlayer, raf: true });
 });
 
+test('a decoder restarted around steps still under way: the new one reopens where they were going, from the picture they step from', () => {
+  const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step').map((c) => c.join(' '));
+  const cases = [
+    { name: 'Restart, +1, +1', seeks: [], acts: ['restart', 1, 1], want: ['seek 206', 'step 2'] },
+    { name: '+1, Restart, +1', seeks: [], acts: [1, 'restart', 1], want: ['seek 206', 'step 2'] },
+    { name: '+1, +1, Restart', seeks: [], acts: [1, 1, 'restart'], want: ['seek 206', 'step 2'] },
+    { name: 'Restart, +1, +1, Restart', seeks: [], acts: ['restart', 1, 1, 'restart'], want: ['seek 206', 'step 2'] },
+    { name: 'Seek 60, +1, +1, Restart', seeks: [60], acts: [1, 1, 'restart'], want: ['seek 60', 'step 2'] },
+    { name: 'Seek 140, Seek 206, +1, +1, Restart', seeks: [140, 206], acts: [1, 1, 'restart'], want: ['seek 206', 'step 2'] },
+  ];
+  for (const { name, seeks, acts, want } of cases) {
+    withPage(({ app, send, made, frames }) => {
+      send({ type: 'open' });
+      frames(5);
+      pageAct(app, 'seek', 206);
+      frames(5);
+      made[0].settleTicks = 6;
+      for (const f of seeks) pageAct(app, 'seek', f);
+      for (const act of acts) {
+        if (act === 'restart') send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+        else pageAct(app, 'nextFrame');
+      }
+      frames(30);
+      assert.deepStrictEqual(moves(made.at(-1)), want, `${name}: the replacement`);
+    }, { createPlayer: steppingPlayer, raf: true });
+  }
+});
+
+test('a held step its decoder refuses as it is released: the tick goes on, logged, and Play still works', () => {
+  withPage(({ app, send, made, frames, posted, rafQueue }) => {
+    send({ type: 'open' });
+    frames(5);
+    const p = made[0];
+    p.settleTicks = 6;
+    const setWant = p.setWant.bind(p);
+    p.setWant = (want, clock) => {
+      if (want.pos?.kind === 'step') throw new Error('injected: the decoder refused the step');
+      setWant(want, clock);
+    };
+    pageAct(app, 'seek', 60);
+    pageAct(app, 'nextFrame');
+    assert.doesNotThrow(() => frames(20), 'the refusal stays inside the tick');
+    const logs = posted.filter((m) => m.type === 'log').map((m) => m.msg);
+    assert.ok(logs.some((l) => /injected: the decoder refused the step/.test(l)), 'logged');
+    p.calls.length = 0;
+    pageAct(app, 'playPause');
+    assert.ok(rafQueue.length > 0, 'the loop runs on');
+    frames(5);
+    assert.strictEqual(p.playing, true, 'Play still works');
+  }, { createPlayer: steppingPlayer, raf: true });
+});
+
 test('a live source (unseekable): a step only pauses, paused or playing; nothing owed, no retry, no failure', () => {
   const livePlayer = (clip, host, hooks) => {
     const p = enginePlayer(clip, host, hooks);

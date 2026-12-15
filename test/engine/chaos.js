@@ -399,36 +399,84 @@ async function vfrNetStepsThenPlay(vfrShortGop) {
   }
 }
 
-/** A decoder restarted on picture 223 and +1, +1 before its first picture: the new decoder lands two pictures on. */
-async function vfrStepsWhileReopening(vfrShortGop) {
-  const P = await open(vfrShortGop, { virtualClock: true });
-  let page = null;
-  let Q = null;
-  try {
-    const refs = await P.refs();
-    page = pageCore(P);
-    page.seek(206);
-    await expectPicture(P, refs, 223, 'nominal 206 on picture 223');
-    assert.ok(await P.until(page.idle, 'settled', 4000), 'never settled');
-    Q = await open(vfrShortGop, { clock: P.clock });
-    const q = Q.player;
-    // Its rate read from the first timestamps (decoded, not drawn: nothing ticks it yet) maps 206 as the first did.
-    await P.until(() => q.eof || (q.fps > 0 && q.tsSeen?.length >= 40), 'the new decoder\'s rate', 5000);
-    page.restart(Q);
-    page.step(1);
-    page.step(1);
-    assert.equal(q.shownT, null, 'both steps before the new decoder\'s first picture');
-    const shown = [];
-    P.onTick = () => { if (q.shownT !== null && shown.at(-1) !== q.shownT) shown.push(q.shownT); };
-    await expectPicture(Q, refs, 225, 'two pictures on from 223');
-    assert.ok(await P.until(page.idle, 'acknowledged', 4000), 'never acknowledged');
-    assert.equal(pictureOf(Q, refs)(page.landed.at(-1)), 225, 'acknowledged on 225');
-    assert.equal(shown.map(pictureOf(Q, refs)).indexOf(224), -1, 'picture 224 never shown');
-    assert.deepEqual(page.problems(), [], 'no playback error');
-  } finally {
-    page?.dispose();
-    Q?.close();
-    P.close();
+/** Seek 206, +1, +1, Play, then a speed change or hide and show before a tick: Play is kept, two pictures on, then plays. */
+async function vfrStepsPlayThenControl(vfrShortGop) {
+  for (const change of ['rate', 'hide']) {
+    const P = await open(vfrShortGop, { virtualClock: true });
+    try {
+      const p = P.player;
+      const refs = await P.refs();
+      const shown = [];
+      P.onTick = () => { if (shown.at(-1) !== p.shownT) shown.push(p.shownT); };
+      P.seekFrame(206);
+      P.step(1);
+      P.step(1);
+      P.play();
+      if (change === 'rate') P.control({ rate: 1.5 });
+      else for (const hidden of [true, false]) P.control({ hidden });
+      const on = refs[230].t + (p.startT || 0);
+      assert.ok(await P.until(() => p.shownT > on && P.playing(), `${change}: plays on`, 6000), `${change}: never played`);
+      const pictures = shown.map(pictureOf(P, refs)).filter((i) => i >= 0);
+      const at = pictures.indexOf(225);
+      assert.ok(at >= 0 && pictures.indexOf(224) === -1, `${change}: 225, never 224: ${pictures.slice(0, 8).join(', ')}`);
+    } finally {
+      P.close();
+    }
+  }
+}
+
+/**
+ * Settled on picture 223 (nominal 206), a decoder restart before, between or after +1, +1 (or after a seek still under
+ * way), all before a picture: the last decoder lands two pictures on from where the steps step from, never one.
+ */
+async function vfrStepsAroundRestart(vfrShortGop) {
+  const cases = [
+    { seeks: [], acts: ['restart', 1, 1], to: 225 },
+    { seeks: [], acts: [1, 'restart', 1], to: 225 },
+    { seeks: [], acts: [1, 1, 'restart'], to: 225 },
+    { seeks: [], acts: ['restart', 1, 1, 'restart'], to: 225 },
+    { seeks: [60], acts: [1, 1, 'restart'], to: 48 },
+    { seeks: [140, 206], acts: [1, 1, 'restart'], to: 225 },
+  ];
+  for (const { seeks, acts, to } of cases) {
+    const what = [...seeks.map((f) => `seek ${f}`), ...acts.map((a) => (a === 'restart' ? 'restart' : '+1'))].join(', ');
+    const P = await open(vfrShortGop, { virtualClock: true });
+    let page = null;
+    const Qs = [];
+    try {
+      const refs = await P.refs();
+      page = pageCore(P);
+      page.seek(206);
+      await expectPicture(P, refs, 223, 'nominal 206 on picture 223');
+      assert.ok(await P.until(page.idle, 'settled', 4000), 'never settled');
+      for (const _ of acts.filter((a) => a === 'restart')) {
+        const Q = await open(vfrShortGop, { clock: P.clock });
+        Qs.push(Q);
+        const q = Q.player;
+        // Its rate read from the first timestamps (decoded, not drawn: nothing ticks it yet) maps 206 as the first did.
+        await P.until(() => q.eof || (q.fps > 0 && q.tsSeen?.length >= 40), "the new decoder's rate", 5000);
+      }
+      const next = [...Qs];
+      for (const f of seeks) page.seek(f);
+      for (const a of acts) {
+        if (a === 'restart') page.restart(next.shift());
+        else page.step(a);
+      }
+      const Q = Qs.at(-1);
+      const q = Q.player;
+      assert.equal(q.shownT, null, `${what}: all before the last decoder's first picture`);
+      const shown = [];
+      P.onTick = () => { if (q.shownT !== null && shown.at(-1) !== q.shownT) shown.push(q.shownT); };
+      await expectPicture(Q, refs, to, `${what}: two pictures on`);
+      assert.ok(await P.until(page.idle, 'acknowledged', 4000), `${what}: never acknowledged`);
+      assert.equal(pictureOf(Q, refs)(page.landed.at(-1)), to, `${what}: acknowledged on ${to}`);
+      assert.equal(shown.map(pictureOf(Q, refs)).indexOf(to - 1), -1, `${what}: picture ${to - 1} never shown`);
+      assert.deepEqual(page.problems(), [], `${what}: no playback error`);
+    } finally {
+      page?.dispose();
+      for (const Q of Qs) Q.close();
+      P.close();
+    }
   }
 }
 
@@ -496,7 +544,8 @@ async function largeSeek() {
   await c.run('VFR steps behind a held seek through Play and speed', () => vfrStepsBehindHeldSeek(vfrShortGop));
   await c.run('VFR steps then Play: the step drawn and acknowledged first', () => vfrStepsThenPlay(vfrShortGop));
   await c.run('VFR steps that partly cancel, then Play: the net step', () => vfrNetStepsThenPlay(vfrShortGop));
-  await c.run('VFR steps while a restarted decoder opens', () => vfrStepsWhileReopening(vfrShortGop));
+  await c.run('VFR steps around a decoder restart', () => vfrStepsAroundRestart(vfrShortGop));
+  await c.run('VFR steps and Play, then a speed change or hide and show: Play kept', () => vfrStepsPlayThenControl(vfrShortGop));
   await c.run('a step on a live source pauses, owes nothing', () => liveStep(vfrShortGop));
   await c.run('10-second GOP stepping, seeks, speed and A-B loop', () => fuzz(longGop, false));
   if (process.env.VPE_HEAVY_MEDIA === '1') await c.run('multi-GiB random access', largeSeek);
