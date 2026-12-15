@@ -255,28 +255,40 @@ function ghRun(cwd, args) {
   return { status: r.error ? null : r.status, stdout: r.stdout || '' };
 }
 
+const GH_PR_LIMIT = 500;
+
 /**
- * Fails closed: any gh error answers false, and gh is not asked again in this run.
- * Only an exact tip match counts, so commits added after the merged PR keep the branch.
+ * Fails closed: fetches merged PRs once per run; any gh error answers false.
+ * Only an exact branch and tip match counts, so commits added after the merged PR keep the branch.
  * @param {string} cwd
  * @param {string|null} baseBranch
  * @param {GhRun} [run]
  * @returns {(branch: string, tip: string) => boolean}
  */
 function squashMergeCheck(cwd, baseBranch, run = ghRun) {
-  let usable = baseBranch !== null;
+  /** @type {Set<string>|null} */
+  let merged = null;
+  let loaded = baseBranch === null;
   return (branch, tip) => {
-    if (!usable || !baseBranch) return false;
-    try {
-      const r = run(cwd, ['pr', 'list', '--state', 'merged', '--head', branch, '--base', baseBranch, '--json', 'headRefOid']);
-      if (r.status !== 0) throw new Error('gh failed');
-      const prs = JSON.parse(r.stdout);
-      if (!Array.isArray(prs)) throw new Error('unexpected gh output');
-      return prs.some((pr) => pr && pr.headRefOid === tip);
-    } catch {
-      usable = false;
-      return false;
+    if (!loaded && baseBranch) {
+      loaded = true;
+      try {
+        const r = run(cwd, [
+          'pr', 'list', '--state', 'merged', '--base', baseBranch,
+          '--limit', String(GH_PR_LIMIT), '--json', 'headRefName,headRefOid',
+        ]);
+        if (r.status !== 0) throw new Error('gh failed');
+        const prs = JSON.parse(r.stdout);
+        if (!Array.isArray(prs)) throw new Error('unexpected gh output');
+        merged = new Set(
+          prs.filter((pr) => pr && typeof pr.headRefName === 'string' && typeof pr.headRefOid === 'string')
+            .map((pr) => `${pr.headRefName}\0${pr.headRefOid}`),
+        );
+      } catch {
+        merged = null;
+      }
     }
+    return merged !== null && merged.has(`${branch}\0${tip}`);
   };
 }
 
