@@ -305,10 +305,11 @@
     }
 
     // A scrub is coalesced to one microtask so thumbnailLeave() can cancel it.
-    /** @type {{ clipId: string, seconds: number, cb: any, scrub?: boolean } | null} */
+    /** @typedef {{ clipId: string, seconds: number, cb: any, scrub?: boolean, shown?: (frame: number) => void }} ThumbAsk */
+    /** @type {ThumbAsk | null} */
     let pendingThumb = null;
     let thumbGen = 0;
-    /** @param {{ clipId: string, seconds: number, cb: any, scrub?: boolean }} q */
+    /** @param {ThumbAsk} q */
     function deliverThumb(q) {
       const c = clipOrFirst(q.clipId);
       if (!c) return;
@@ -323,6 +324,10 @@
         else if (q.cb && typeof q.cb.getContext === 'function') {
           let drawn = false;
           try { drawn = drawThumbPicture(q.cb, picture); } catch { drawn = false; }
+          // The frame the picture is, not the one asked for; a stand-in from elsewhere in the cache (exact: false) and
+          // the stage fallback below are no answer for the hovered place.
+          const rel = drawn && picture && Number.isFinite(picture.t) && typeof p.rel === 'function' ? Number(p.rel(picture.t)) : seconds;
+          if (drawn && q.shown && picture.exact !== false) q.shown(Math.max(0, Math.min(c.frames - 1, Math.round(rel * c.fps))));
           if (!drawn) {
             // The canvas' own backing size: sized from its clientWidth x dpr it grew on every hover on HiDPI screens.
             const dpr = (typeof window !== 'undefined' && Number(window.devicePixelRatio) > 0) ? Number(window.devicePixelRatio) : 1;
@@ -338,12 +343,12 @@
     }
     /**
      * @param {string} clipId @param {number} seconds @param {any} cb
-     * @param {boolean} [scrubbing]
+     * @param {boolean} [scrubbing] @param {(frame: number) => void} [shown] a picture drew into the canvas `cb`
      */
-    function thumbnail(clipId, seconds, cb, scrubbing) {
-      if (!scrubbing) { pendingThumb = null; deliverThumb({ clipId, seconds, cb }); return; }
+    function thumbnail(clipId, seconds, cb, scrubbing, shown) {
+      if (!scrubbing) { pendingThumb = null; deliverThumb({ clipId, seconds, cb, shown }); return; }
       const first = !pendingThumb;
-      pendingThumb = { clipId, seconds, cb, scrub: true };
+      pendingThumb = { clipId, seconds, cb, scrub: true, shown };
       if (!first) return;
       const gen = thumbGen;
       Promise.resolve().then(() => {

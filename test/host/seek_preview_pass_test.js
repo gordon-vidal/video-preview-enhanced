@@ -571,5 +571,20 @@ function mk(o = {}) {
     } else console.log('skip: ffmpeg missing (GPU fallback)');
   }
 
+  step('15');
+  // 15. A picture the pass decodes that is nearer the resting pointer than the keyframe on show replaces it at once:
+  //     the preview does not stay on a keyframe seconds away while the cache already holds the hovered slot's frame.
+  {
+    const { s } = mk({ duration: 60, gop: 10, frameMs: 2, restMs: 1e9 });
+    const shown = [];
+    s.hover(7, (p) => shown.push(p.t));
+    s.passArm();
+    assert.ok(await done(s), 'the pass finishes');
+    assert.strictEqual(shown[0], 20, `first the nearer keyframe (${shown})`);
+    const last = shown[shown.length - 1];
+    assert.ok(last >= 16 && last < 18, `then the hovered slot's own frame from the pass (${shown})`);
+    s.dispose();
+  }
+
   finish('seek_preview_pass_test: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

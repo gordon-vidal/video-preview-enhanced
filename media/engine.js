@@ -2886,7 +2886,7 @@ function createEngine(env) {
     thumbnail(rel, cb, scrub = false) {
       if (this.hidden || this.disposed) return false;
       const s = this.thumbService();
-      if (!s) return false;
+      if (!s) { if (this.startT === null) this.thumbAsk = { rel, cb, scrub }; return this.startT === null; }
       const gen = this.gen;
       s.hover(rel, (picture) => {
         if (!this.hidden && !this.disposed && this.gen === gen) cb(picture);
@@ -2899,12 +2899,12 @@ function createEngine(env) {
      * @param {{pass?: boolean, to?: number, step?: number, gpu?: boolean}} [opts]
      */
     hostThumb(rel, w, h, signal, mode = 'key', opts = {}) {
-      if (!host.native) return Promise.resolve(null);
-      return host.native.thumbnail({ t: rel, w, h, mode, pass: !!opts.pass,
+      return !host.native ? Promise.resolve(null) : host.native.thumbnail({ t: rel, w, h, mode, pass: !!opts.pass,
         ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}) }, signal);
     }
 
     captureThumb(t) {
+      if (this.thumbAsk) { const a = this.thumbAsk; this.thumbAsk = null; this.thumbnail(a.rel, a.cb, a.scrub); }
       if (!this.thumbPassArmed) this.armThumbPass();
       if (this.capturing || this.captureOff || this.hidden || this.disposed || typeof createImageBitmap !== 'function') return;
       const cv = this.gl && this.gl.cv;
@@ -2935,7 +2935,7 @@ function createEngine(env) {
 
     thumbStrip() { return this.thumbs ? this.thumbs.stats0() : null; }
 
-    thumbnailLeave(immediate = false) { if (this.thumbs) this.thumbs.leave(immediate); }
+    thumbnailLeave(immediate = false) { this.thumbAsk = null; if (this.thumbs) this.thumbs.leave(immediate); }
 
     thumbRead(pos, len) {
       this.onWorkerRead(pos, len, 'thumbs');

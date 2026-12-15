@@ -18,9 +18,10 @@ export interface ClipSurfacePort {
   readonly clock: ReadonlySignal<PlaybackClockSnapshot>;
   /**
    * Paints the clip's picture at `seconds` into the seek preview, now or once it is decoded; false when there is
-   * none to wait for. A later call or leavePreview() drops a paint still due.
+   * none to wait for. `shown` hears the frame of each decoded picture painted (the nearest the cache has, which
+   * may differ from the one asked for). A later call or leavePreview() drops a paint still due.
    */
-  drawPreview?(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean;
+  drawPreview?(target: HTMLCanvasElement, clipId: ClipId, seconds: number, shown: (frame: number) => void): boolean;
   /** The seek preview closed; `immediate`: also stop what the decoder fetches for it. */
   leavePreview?(immediate: boolean): void;
 }

@@ -557,11 +557,12 @@ export class DemoSurfaces implements ClipSurfacePort {
   }
 
   /** Paints the test pattern as it looks at `seconds` for the seek preview; its label names the frame, the picture does not. */
-  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
+  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number, shown: (frame: number) => void): boolean {
     const ctx = target.getContext('2d');
     if (!ctx) return false;
     const time = clamp(seconds, 0, DURATION);
     this.#paintFrame(ctx, target.width, target.height, clipId, time, 0, false);
+    shown(Math.min(DURATION * FPS - 1, Math.round(time * FPS)));
     return true;
   }
 

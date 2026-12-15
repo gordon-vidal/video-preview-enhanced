@@ -224,8 +224,9 @@ describe('SeekBar buffered bar and preview', () => {
     const session = fakeSession();
     const clock = signal(clockAt(2.5));
     const painted: number[] = [];
-    const preview = (canvas: HTMLCanvasElement, at: number): boolean => {
+    const preview = (canvas: HTMLCanvasElement, at: number, shown: (frame: number) => void): boolean => {
       painted.push(at);
+      shown(Math.round(at * 24));
       return canvas.getContext('2d') !== null;
     };
     const screen = await render(SeekBarHarness, { session, clock, preview, above: 300 });
@@ -250,6 +251,7 @@ describe('SeekBar buffered bar and preview', () => {
     const canvas = screen.container.querySelector<HTMLCanvasElement>('[data-seek-thumbnail]')!;
     expect(canvas).not.toBeNull();
     expect(canvas.hasAttribute('data-painted')).toBe(true);
+    expect(canvas.dataset['frame'], 'the frame the painted picture is').toBe('120');
     expect(painted.at(-1)).toBeCloseTo(5, 3);
     expect(getComputedStyle(canvas).objectFit, 'a non-16:9 picture keeps its shape in the card').toBe('contain');
     send('pointermove', 0.75);
@@ -263,11 +265,11 @@ describe('SeekBar buffered bar and preview', () => {
   it('lets an engine paint later into the same canvas, and ends the preview once on pointer-out, a scrub and unmount', async () => {
     const session = fakeSession();
     const clock = signal(clockAt(2.5));
-    const asked: [HTMLCanvasElement, number][] = [];
+    const asked: [HTMLCanvasElement, number, (frame: number) => void][] = [];
     const left: boolean[] = [];
     // Like ClipSurfaces over the engine: it accepts now and paints once the frame is decoded.
-    const preview = (canvas: HTMLCanvasElement, at: number): boolean => {
-      asked.push([canvas, at]);
+    const preview = (canvas: HTMLCanvasElement, at: number, shown: (frame: number) => void): boolean => {
+      asked.push([canvas, at, shown]);
       return true;
     };
     const leavePreview = (immediate: boolean): void => {
@@ -298,7 +300,6 @@ describe('SeekBar buffered bar and preview', () => {
     expect(asked[0]![0]).toBe(asked[1]![0]);
     expect(left, 'a hover move keeps the preview').toEqual([]);
     const canvas = asked[1]![0];
-    expect(canvas.hasAttribute('data-painted')).toBe(true);
     // The engine's own fallback sizes the canvas inline; the card's size wins.
     canvas.style.width = '160px';
     canvas.style.height = '90px';
@@ -324,6 +325,111 @@ describe('SeekBar buffered bar and preview', () => {
     await tick();
     screen.unmount();
     expect(left, 'unmount ends the open preview').toEqual([false, false, false]);
+  });
+});
+
+describe('SeekBar hover preview: pending until a picture of the latest place is painted', () => {
+  it("stays pending (dimmed) until the latest ask's picture lands; an earlier ask's picture never counts", async () => {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const asked: ((frame: number) => void)[] = [];
+    const preview = (_canvas: HTMLCanvasElement, _at: number, shown: (frame: number) => void): boolean => {
+      asked.push(shown);
+      return true;
+    };
+    const left: boolean[] = [];
+    const leavePreview = (immediate: boolean): void => {
+      left.push(immediate);
+    };
+    const screen = await render(SeekBarHarness, { session, clock, preview, leavePreview, above: 300 });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    for (const f of [0.2, 0.4]) {
+      const at = { clientX: box.left + box.width * f, clientY: box.top + 8, pointerId: 1, pointerType: 'mouse' };
+      seek.dispatchEvent(new PointerEvent('pointermove', { ...at, bubbles: true }));
+      await tick();
+    }
+    const canvas = screen.container.querySelector<HTMLCanvasElement>('[data-seek-thumbnail]')!;
+    expect(canvas.hasAttribute('data-pending'), 'asked, nothing painted yet').toBe(true);
+    expect(getComputedStyle(canvas).opacity, 'a pending preview is dimmed').not.toBe('1');
+    asked[0]!(48);
+    await tick();
+    expect(canvas.hasAttribute('data-painted'), "the earlier hover's picture never counts as this one").toBe(false);
+    asked[1]!(96);
+    await tick();
+    expect(canvas.hasAttribute('data-painted')).toBe(true);
+    expect(canvas.dataset['frame']).toBe('96');
+    asked.length = 0;
+    seek.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: box.left + box.width * 0.6,
+        clientY: box.top + 8,
+        pointerId: 1,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    await tick();
+    screen.unmount();
+    asked[0]!(144);
+    expect(left, 'unmounted mid-ask: the preview ends once, and its late picture lands nowhere').toEqual([false]);
+  });
+});
+
+describe('SeekBar hover preview across a clip replacement', () => {
+  it('gives the new clip a blank canvas of its own; a late picture of the old one never shows or counts', async () => {
+    const session = fakeSession();
+    const clock = signal(clockAt(2.5));
+    const asks: { clip: string; canvas: HTMLCanvasElement; shown: (frame: number) => void }[] = [];
+    const events: string[] = [];
+    const painterOf = (clip: string) => (canvas: HTMLCanvasElement, _at: number, shown: (frame: number) => void) => {
+      asks.push({ clip, canvas, shown });
+      events.push(`ask ${clip}`);
+      return true;
+    };
+    const red = (canvas: HTMLCanvasElement): void => {
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = 'rgb(255, 0, 0)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+    const leavePreview = (): void => {
+      events.push('leave');
+    };
+    const screen = await render(SeekBarHarness, { session, clock, preview: painterOf('A'), leavePreview, above: 300 });
+    const seek = screen.getByRole('slider', { name: 'Seek' }).element() as HTMLElement;
+    const box = seek.getBoundingClientRect();
+    seek.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: box.left + box.width * 0.75,
+        clientY: box.top + 8,
+        pointerId: 1,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    await tick();
+    red(asks[0]!.canvas);
+    asks[0]!.shown(180);
+    await tick();
+    expect(asks[0]!.canvas.dataset['frame']).toBe('180');
+
+    await screen.rerender({ preview: painterOf('B') });
+    await tick();
+    expect(events, 'the old preview ends before the new clip is asked').toEqual(['ask A', 'leave', 'ask B']);
+    const canvas = screen.container.querySelector<HTMLCanvasElement>('[data-seek-thumbnail]')!;
+    expect(canvas, 'a canvas of its own for the new clip').toBe(asks[1]!.canvas);
+    expect(asks[0]!.canvas.isConnected, "the old clip's canvas is gone").toBe(false);
+    red(asks[0]!.canvas);
+    asks[0]!.shown(180);
+    await tick();
+    expect([...canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data], 'a late picture of A never shows').toEqual([
+      0, 0, 0, 0,
+    ]);
+    expect(canvas.hasAttribute('data-pending')).toBe(true);
+    expect(canvas.hasAttribute('data-painted'), "nor counts as B's").toBe(false);
+    asks[1]!.shown(180);
+    await tick();
+    expect(canvas.hasAttribute('data-painted')).toBe(true);
   });
 });
 

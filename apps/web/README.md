@@ -47,6 +47,11 @@ the browser. Videos never leave the browser.
   [`test/web/hardening.js`](../../test/web/hardening.js) checks both, 360×640 to 1280×800 layouts and focus, that
   reserved browser shortcuts pass through, real sound after Play, a seek, a loop and a replacement, rapid A→B→C picks,
   and that no file name reaches a request, the console, storage, IndexedDB, CacheStorage, a cookie or the address.
+- **Hover preview:** the shared seek bar's hover picture is the extension's (`media/thumbs.js` behind the page's
+  `drawPreview`); the canvas says `data-pending` until a decoded picture of the pointed place is drawn, then
+  `data-painted` with that picture's `data-frame`. [`test/web/hover-preview.js`](../../test/web/hover-preview.js)
+  reads the number off the preview canvas: pending while the preview decoder cannot start, about 25 % and 75 % with the
+  stage on frame 0, a fast sweep that settles on its last place, and a replacement under a still pointer.
 - **Wheel:** `WebPagePlatform` asks for the browser wheel bindings (`wheelPolicy`, read by the stage in
   [`ui/src/lib/stageWheel.ts`](../../ui/src/lib/stageWheel.ts)): only the plain wheel over a paused picture steps,
   by the same amount as the bar's buttons, once per notch or once a trackpad's scroll adds up to one.

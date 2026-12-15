@@ -36,8 +36,8 @@ export class PlaybackClockFeed {
 
 /** The engine's seek thumbnails (media/player-engine-adapter.js thumbnail / thumbnailLeave). */
 export interface PreviewPainter {
-  /** False when the engine has no thumbnails. */
-  show(clipId: ClipId, seconds: number, target: HTMLCanvasElement): boolean;
+  /** False when the engine has no thumbnails; `shown` hears the frame of each decoded picture drawn. */
+  show(clipId: ClipId, seconds: number, target: HTMLCanvasElement, shown: (frame: number) => void): boolean;
   leave(immediate: boolean): void;
 }
 
@@ -63,11 +63,11 @@ export class ClipSurfaces implements ClipSurfacePort {
     return this.deps.canvasOf(clipId);
   }
 
-  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number): boolean {
+  drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number, shown: (frame: number) => void): boolean {
     const painter = this.deps.preview;
     if (!painter || this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId))
       return false;
-    return painter.show(clipId, Math.max(0, seconds), target);
+    return painter.show(clipId, Math.max(0, seconds), target, shown);
   }
 
   leavePreview(immediate: boolean): void {

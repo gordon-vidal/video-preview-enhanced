@@ -225,6 +225,20 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     cv.getContext = () => /** @type {any} */ (ctx);
     engine.thumbnail('C', 1, cv);
     assert.deepStrictEqual([cv.style.width, cv.style.height, cv.width, cv.height], ['', '', 300, 150], 'a real thumbnail keeps the canvas size too');
+    // The hover preview hears the frame of the picture drawn (the cache's nearest, by its own time), never the stage's.
+    /** @type {number[]} */
+    const shown = [];
+    cv.getContext = () => /** @type {any} */ ({ setTransform() {}, clearRect() {}, translate() {}, rotate() {}, drawImage() {} });
+    players.C.rel = (/** @type {number} */ t) => t - 10;
+    players.C.thumbnail = (/** @type {number} */ _t, /** @type {any} */ cb) => { cb({ bmp: {}, w: 160, h: 90, rot: 0, t: 11.5 }); return true; };
+    engine.thumbnail('C', 1, cv, false, (/** @type {number} */ f) => shown.push(f));
+    assert.deepStrictEqual(shown, [45], 'asked for frame 30, the picture drawn is frame 45');
+    players.C.thumbnail = (/** @type {number} */ _t, /** @type {any} */ cb) => { cb({ bmp: {}, w: 160, h: 90, rot: 0, t: 13, exact: false }); return true; };
+    engine.thumbnail('C', 1, cv, false, (/** @type {number} */ f) => shown.push(f));
+    assert.deepStrictEqual(shown, [45], 'a stand-in from elsewhere in the cache is not presented as the hovered frame');
+    players.C.thumbnail = () => false;
+    engine.thumbnail('C', 1, cv, false, (/** @type {number} */ f) => shown.push(f));
+    assert.deepStrictEqual(shown, [45], 'the stage picture drawn as a fallback is not presented as the hovered frame');
   }
 
   // ---- engine: a drag reaches the player as a scrub, so it skips the neighbour prefetch (media/thumbs.js hover) ----

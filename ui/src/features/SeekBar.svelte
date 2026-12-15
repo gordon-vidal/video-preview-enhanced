@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Paints the picture at `seconds`, now or later (`shown` hears its frame); false when it has none. */
+  export type SeekPreview = (target: HTMLCanvasElement, seconds: number, shown: (frame: number) => void) => boolean;
+</script>
+
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
   import type { Attachment } from 'svelte/attachments';
@@ -12,8 +17,7 @@
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
     label?: string;
-    /** Paints the picture at `seconds` into the hover preview; false when it has none. */
-    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    preview?: SeekPreview;
     /** The preview closed (pointer out, a scrub, a menu, unmount): a paint still due must not land. */
     leavePreview?: (immediate: boolean) => void;
     /** Chapter starts (seconds) to tick on the track, with their titles in the hover preview; Codec X-ray shows them. */
@@ -241,14 +245,28 @@
 
   $effect(() => () => endPinDrag());
 
-  // Re-runs on every hover move; the engine may paint later, into the same canvas.
+  let presented = $state<number | null>(null);
+  let ask: object | null = null;
+
+  // Re-runs on every hover move (the engine may paint later); each clip's painter gets its own canvas ({#key} below).
   const paintThumb: Attachment<HTMLCanvasElement> = (canvas) => {
     const at = hoverAt;
-    if (at !== undefined && preview) canvas.toggleAttribute('data-painted', preview(canvas, at));
+    const paint = preview;
+    if (at === undefined || !paint) return;
+    const mine = {};
+    ask = mine;
+    presented = null;
+    paint(canvas, at, (frame) => {
+      if (ask === mine) presented = frame;
+    });
   };
 
   // Reads nothing reactive: it ends only with the canvas, never between two hover moves.
-  const leaveThumb: Attachment<HTMLCanvasElement> = () => () => leavePreview?.(false);
+  const leaveThumb: Attachment<HTMLCanvasElement> = () => () => {
+    ask = null;
+    presented = null;
+    leavePreview?.(false);
+  };
 
   function release(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
@@ -330,7 +348,19 @@
             class="relative flex items-center justify-center overflow-hidden rounded-[4px] border border-bd-subtle bg-bg"
           >
             {#if preview}
-              <canvas data-seek-thumbnail width={THUMB_W * 2} height={THUMB_H * 2} class="absolute inset-0 block size-full! object-contain" {@attach paintThumb} {@attach leaveThumb}></canvas>
+              {#key preview}
+              <canvas
+                data-seek-thumbnail
+                data-painted={presented === null ? undefined : ''}
+                data-pending={presented === null ? '' : undefined}
+                data-frame={presented ?? undefined}
+                width={THUMB_W * 2}
+                height={THUMB_H * 2}
+                class={['absolute inset-0 block size-full! object-contain transition-opacity duration-150', presented === null && 'opacity-40']}
+                {@attach paintThumb}
+                {@attach leaveThumb}
+              ></canvas>
+              {/key}
             {:else}
               <span class="font-mono text-[9px] text-dim">preview</span>
             {/if}

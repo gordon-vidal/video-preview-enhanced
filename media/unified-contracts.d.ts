@@ -119,8 +119,11 @@ export interface EngineAdapter {
     panY?: number,
   ): PictureRect;
   draw(canvas: any, clipId: string, frame: number, opts?: DrawOptions): void;
-  /** `cb`: a function taking `{ clipId, seconds, frame, width, height, picture? }`, or a canvas to draw into. */
-  thumbnail(clipId: string, seconds: number, cb: any, scrubbing?: boolean): void;
+  /**
+   * `cb`: a function taking `{ clipId, seconds, frame, width, height, picture? }`, or a canvas to draw into; `shown`
+   * hears the frame of each decoded picture drawn into that canvas.
+   */
+  thumbnail(clipId: string, seconds: number, cb: any, scrubbing?: boolean, shown?: (frame: number) => void): void;
   thumbnailLeave(immediate?: boolean): void;
   /** A still of the clip: PNG bytes in `{ data }` (or a promise of it), null when there is none. */
   snapshot(clipId: string, frame?: number): any;

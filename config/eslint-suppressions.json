@@ -871,7 +871,7 @@
   },
   "ui/test/seek-bar.test.ts": {
     "@vitest/max-expects": {
-      "count": 2
+      "count": 1
     }
   },
   "ui/test/signal.test.ts": {

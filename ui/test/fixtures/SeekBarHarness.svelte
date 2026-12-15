@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { ReadonlySignal } from '@preact/signals-core';
-  import SeekBar from '../../src/features/SeekBar.svelte';
+  import SeekBar, { type SeekPreview } from '../../src/features/SeekBar.svelte';
   import type { PlaybackClockSnapshot } from '../../src/lib/clock';
   import type { ISessionController } from '../../src/lib/session';
 
   interface Props {
     session: ISessionController;
     clock: ReadonlySignal<PlaybackClockSnapshot>;
-    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    preview?: SeekPreview;
     leavePreview?: (immediate: boolean) => void;
     chapters?: readonly { readonly start: number; readonly title?: string }[];
     /** Pane width in CSS px; 20 px padding on each side. */

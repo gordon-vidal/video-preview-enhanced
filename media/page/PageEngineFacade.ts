@@ -40,10 +40,10 @@ export class PageEngineFacade {
   previewPainter(): PreviewPainter {
     // Read at each call: the engine is a facade over the clip catalog's current adapter.
     return {
-      show: (clipId, seconds, target) => {
+      show: (clipId, seconds, target, shown) => {
         const { engine } = this;
         if (typeof engine.thumbnail !== 'function') return false;
-        engine.thumbnail(clipId, seconds, target, false);
+        engine.thumbnail(clipId, seconds, target, false, shown);
         return true;
       },
       leave: (immediate) => {
