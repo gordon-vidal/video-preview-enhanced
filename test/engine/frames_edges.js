@@ -32,7 +32,7 @@ runJobs('engine frames: edges, end of file, A-B loop, rounded times', [
     for (const dir of [1, -1]) {
       const order = dir > 0 ? pics : [...pics].reverse();
       for (let i = 1; i < order.length; i++) {
-        P.player.seekFrame(P.frame() + dir, false, dir);
+        P.step(dir);
         await P.expectFrame(order[i], `step ${dir > 0 ? 'forward' : 'back'} from ${order[i - 1]}`, 5000);
       }
     }

@@ -6,6 +6,7 @@
 // body.compare), decoder messages to the right decoder and UI messages to the page, back to one (the removed decoder
 // closed) and pagehide (decoders, view and host adapter disposed). What the Svelte components draw is tested in ui/.
 const { finish } = require('../lib/finish');
+const { watchTeardown } = require('../lib/teardown');
 const assert = require('assert');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
@@ -687,18 +688,66 @@ test('frame steps while a paused seek decodes: one seek on its way, then the new
   }, { createPlayer: enginePlayer, raf: true });
 });
 
+test('frame steps: one video steps its decoder by pictures; Compare seeks each tile to the shared frame', () => {
+  /** An engine decoder that says how each move reached it. */
+  const stepping = (clip, host, hooks) => {
+    const p = enginePlayer(clip, host, hooks);
+    p.stepFrame = (d) => { p.calls.push(['step', d]); p.seekTarget = p.frame + d; p.shownStale = true; p.wait = 1; hooks.wake(); return true; };
+    return p;
+  };
+  const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step');
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 40);
+    frames(5);
+    made[0].calls.length = 0;
+    pageAct(app, 'nextFrame');
+    frames(5);
+    pageAct(app, 'prevFrame');
+    pageAct(app, 'prevFrame');
+    frames(5);
+    assert.deepStrictEqual(moves(made[0]), [['step', 1], ['step', -1], ['step', -1]], 'no frame number reaches it');
+    assert.strictEqual(S.getTab(app.ui.getState()).frame, 39);
+    send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
+    frames(5);
+    for (const p of made) p.calls.length = 0;
+    pageAct(app, 'nextFrame');
+    frames(5);
+    assert.deepStrictEqual(made.map(moves), [[['seek', 40]], [['seek', 40]]], 'Compare: one timeline, a seek per tile');
+  }, { createPlayer: stepping, raf: true });
+});
+
+test('a page closed while a step decodes leaves nothing running', () => {
+  let watch = null;
+  withPage(({ win, app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    made[0].settleTicks = 6;
+    pageAct(app, 'nextFrame');
+    frames(1);
+    win.fire('pagehide');
+    assert.ok(made[0].disposed);
+  }, { createPlayer: enginePlayer, raf: true, beforeBoot: (dom) => { watch = watchTeardown(dom); } });
+  watch.assertClean('a step in flight ends with the page');
+});
+
 test('single video, gapped timestamps: frame steps move to the next / previous actual picture, never stick', () => {
   // A file with frames 20-21 missing. media/engine.js: a paused seek into the gap keeps the picture before it (the one
-  // on screen at that time) unless the seek says it steps forward (land > 0): then the next picture.
+  // on screen at that time); a step goes to the next actual picture either way.
   const pics = [...Array(20).keys(), ...Array.from({ length: 30 }, (_, i) => 22 + i)];
   const gapped = (clip, host, hooks) => {
     const p = enginePlayer(clip, host, hooks);
-    p.seekFrame = (f, force, land) => {
-      p.calls.push(['seek', f, land]);
-      p.seekTarget = land > 0 ? pics.find((x) => x >= f) : pics.filter((x) => x <= f).pop();
+    p.seekFrame = (f) => {
+      p.calls.push(['seek', f]);
+      p.seekTarget = pics.filter((x) => x <= f).pop();
       p.shownStale = true;
       p.wait = p.settleTicks;
       hooks.wake();
+    };
+    p.stepFrame = (d) => {
+      p.seekFrame(pics[Math.max(0, Math.min(pics.length - 1, pics.indexOf(p.frame) + d))]);
+      return true;
     };
     return p;
   };

@@ -805,13 +805,13 @@ test('a paused step forward takes the next decoded picture only when the shown o
   // Scrubbing: the bar's previous target was lower, but the picture on screen (and its read-ahead) is past this one.
   const p = player({ shownT: 39 / 30, firstShown: true });
   for (let i = 40; i < 50; i++) p.queue.push(frame(i / 30));
-  P.seekFrame.call(p, 28, false, 1);
+  P.seekFrame.call(p, 28);
   const seek = p.worker.msgs.find((m) => m.type === 'seek');
   assert.ok(seek && Math.abs(seek.t - 28.5 / 30) < 1e-9, `no seek to frame 28 (${seek && seek.t}, pauseT ${p.pauseT})`);
   // Shown before the target, the read-ahead continuing from it: the next picture at once (frames 21-22 missing).
   const q = player({ shownT: 20 / 30, firstShown: true });
   for (const k of [23, 24, 25]) q.queue.push(frame(k / 30));
-  P.seekFrame.call(q, 21, false, 1);
+  assert.strictEqual(P.stepFrame.call(q, 1), true);
   assert.ok(!q.worker.msgs.some((m) => m.type === 'seek') && q.pauseT === 23 / 30, `pauseT ${q.pauseT * 30}`);
 });
 
@@ -1123,7 +1123,9 @@ test('steps back while a step is decoding add up to one target, in few seeks', (
   // Forward from there while it decodes: from frame 50, not from the 60 still shown.
   ctx.perfNow += 1000;
   P.stepFrame.call(p, 1);
-  assert.ok(Math.abs(seeksOf(p).pop().t - 51 / 30) < 1e-6, 'a step forward counts from the pending frame');
+  // It decodes from the keyframe before frame 50 and lands on the first picture after it, not at 50 + 1 / fps.
+  assert.ok(Math.abs(seeksOf(p).pop().t - 50 / 30) < 1e-6, 'a step forward counts from the pending frame');
+  assert.ok(Math.abs(p.seekAfter.t - 50 / 30) < 1e-6 && p.seekAfter.left === 1, 'the first picture after frame 50');
   // Once a new frame is shown, steps count from it again.
   p.seekTarget = null;
   p.queue = [yuvFrame(51 / 30)];

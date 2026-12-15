@@ -193,6 +193,15 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.runFrom = this.t;
       this.syncAudio(true);
     }
+    /** Every frame of a sequence is a picture of its own. */
+    stepFrame(delta: number, from?: number) {
+      this.pause();
+      const base = from === undefined ? Math.max(0, this.shown) : Math.round(from * this.fps);
+      const to = Math.max(0, Math.min(this.n - 1, base + delta));
+      if (to === base) return false;
+      this.seekFrame(to);
+      return true;
+    }
     setRate(rate?: number) {
       this.rate = rate ?? null;
       this.syncAudio(true);
@@ -309,6 +318,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
           this.redraw = false;
           drew = true;
           const receipt: PresentedPicture = {
+            pts: target / this.fps,
             frame: target,
             quality: 'full',
             gen: this.gen,

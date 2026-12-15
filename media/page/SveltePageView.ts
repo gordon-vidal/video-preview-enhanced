@@ -85,7 +85,7 @@ export interface SveltePageViewDeps {
   readonly showMediaInfo: () => boolean;
   readonly signal: AbortSignal;
   onChange(ws: WorkspaceState): void;
-  onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
+  onIntent(tab: TabIntent, commit: number, kind: CommitKind, steps: number | null): void;
   /** The frame each tile shows (realised playback), else its target. */
   shownFrame(clipId: string): number;
   /** True once the clip's decoder showed a picture. */
@@ -231,7 +231,7 @@ export class SveltePageView implements PageViewApi {
         muted: shared.muted ?? init['muted'] === true,
         onEnd,
       },
-      onIntent: (t, commit, kind) => d.onIntent(t, commit, kind),
+      onIntent: (t, commit, kind, steps) => d.onIntent(t, commit, kind, steps),
       rendered: () => this.rendered(),
       viewport: () => this.tileSize(),
       toast: (t) => this.toast(t),

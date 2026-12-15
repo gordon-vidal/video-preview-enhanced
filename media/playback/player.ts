@@ -1,7 +1,7 @@
 import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
-import { ACK_TIMEOUT_MS, type OpRequest } from './operation-queue';
+import { ACK_TIMEOUT_MS, stepPosition, type OpRequest, type PositionRequest } from './operation-queue';
 import {
   atEnd,
   decoderBusy,
@@ -88,11 +88,11 @@ export class PlaybackCore {
     };
   };
 
-  setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change'): void => {
+  setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change', steps: number | null = null): void => {
     if (commit <= this.committed) return;
     this.committed = commit;
     this.tab = t;
-    this.applyIntent(kind);
+    this.applyIntent(kind, steps);
   };
 
   setHidden = (hidden: boolean): void => {
@@ -117,7 +117,7 @@ export class PlaybackCore {
     this.options.scheduleTick();
   };
 
-  applyIntent = (kind: CommitKind = 'change'): void => {
+  applyIntent = (kind: CommitKind = 'change', steps: number | null = null): void => {
     const t = this.tab;
     if (!t) return;
     this.setup(t);
@@ -142,7 +142,12 @@ export class PlaybackCore {
       this.options.scheduleTick();
       return;
     }
-    this.reconcile(t, { record: kind === 'presentation', seek: kind !== 'presentation', force: kind === 'restart' });
+    this.reconcile(t, {
+      record: kind === 'presentation',
+      seek: kind !== 'presentation',
+      force: kind === 'restart',
+      steps,
+    });
   };
 
   addTile = (spec: { id: string }, port: Decoder): void => {
@@ -252,17 +257,19 @@ export class PlaybackCore {
         if (failed && id !== clockId) continue;
 
         const before = tile.queue.lastRequestedFrame ?? tile.queue.landedFrame;
-        let seekTarget: { readonly frame: number; readonly land?: number; readonly now?: boolean } | null = null;
+        let seekTarget: PositionRequest | null = null;
 
         if (o.record) {
           tile.queue.notePosition(target);
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
-          } else if (o.force || before !== target) {
-            const land = t.tiles.length < 2 && !playing && typeof before === 'number' ? Math.sign(target - before) : 0;
+          } else if (o.force || o.steps || before !== target) {
             tile.clearEnd();
-            seekTarget = { frame: target, land, now: failed };
+            seekTarget =
+              o.steps && t.tiles.length < 2 && !playing && !failed
+                ? stepPosition(o.steps, target, factsOf(p).playing === true)
+                : { kind: 'seek', frame: target, now: failed };
           }
         }
 
@@ -278,7 +285,7 @@ export class PlaybackCore {
             !tile.queue.hasPendingPos &&
             this.syncCore.correct(id, target, frameOf(p))
           ) {
-            seekTarget = { frame: target };
+            seekTarget = { kind: 'seek', frame: target };
           }
           const want = tile.queue.enqueue({ ...this.controlsOf(t, id, false), pos: seekTarget }, now, seekPending(p));
           if (want) this.dispatchWant(tile, want);
@@ -289,14 +296,14 @@ export class PlaybackCore {
         let wantPlaying = true;
         if (!seekTarget && tile.queue.hasHeld && tile.queue.lastRequestedFrame !== null) {
           tile.clearEnd();
-          seekTarget = { frame: tile.queue.lastRequestedFrame, now: true };
+          seekTarget = { kind: 'seek', frame: tile.queue.lastRequestedFrame, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
           const ended = tile.end?.frame ?? (atEnd(p) ? frameOf(p) : null);
           if (!failed && ended !== null && target >= ended) {
             wantPlaying = false;
           } else if (!failed && (ended !== null || before === null || o.tick)) {
             tile.clearEnd();
-            seekTarget = { frame: target, now: true };
+            seekTarget = { kind: 'seek', frame: target, now: true };
           }
         }
         if (failed && wantPlaying) tile.clearEnd();
@@ -390,7 +397,8 @@ export class PlaybackCore {
   }
 
   private dispatchWant(tile: TilePlayback, want: Want): void {
-    if (want.pos) this.emit('discontinuity', { id: tile.id, target: want.pos.frame });
+    if (want.pos && tile.queue.lastRequestedFrame !== null)
+      this.emit('discontinuity', { id: tile.id, target: tile.queue.lastRequestedFrame });
     this.sendWant(tile, want);
   }
 
@@ -462,7 +470,10 @@ export class PlaybackCore {
     if (restart === null) return false;
     tile.clearEnd();
     const now = this.options.clock.now();
-    const want = tile.queue.enqueue({ ...this.controlsOf(t, cid, true), pos: { frame: restart, now: true } }, now);
+    const want = tile.queue.enqueue(
+      { ...this.controlsOf(t, cid, true), pos: { kind: 'seek', frame: restart, now: true } },
+      now,
+    );
     if (want) this.dispatchWant(tile, want);
     const start = Math.max(0, this.options.sharedFrameOf(t, cid, restart));
     this.reconcile(t, { force: true, frame: start, playing: true, ids: t.tiles.filter((id) => id !== cid) });

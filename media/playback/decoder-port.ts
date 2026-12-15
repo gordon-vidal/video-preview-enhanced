@@ -92,11 +92,15 @@ export interface StatsEvent {
 }
 export type FollowerClock = () => number;
 
+export type Position =
+  | { readonly kind: 'seek'; readonly frame: number; readonly gen: Gen }
+  | { readonly kind: 'step'; readonly delta: number; readonly gen: Gen };
+
 export interface Want {
   /** Retries keep the same generation. */
   readonly gen: Gen;
   /** Null leaves position alone, including for an unseekable source. */
-  readonly pos: { readonly frame: number; readonly gen: Gen; readonly land?: number } | null;
+  readonly pos: Position | null;
   readonly playing: boolean;
   readonly rate: number;
   readonly loop: boolean;
@@ -148,8 +152,9 @@ export interface DecoderPort {
   tick(now: number, range?: DecoderLoopRange | null): void;
   play(): void;
   pause(): void;
-  seekFrame(frame: number, stepping?: boolean, land?: number): void;
-  seekTime(time: number, stepping?: boolean, preview?: boolean, land?: number): void;
+  seekFrame(frame: number): void;
+  seekTime(time: number, stepping?: boolean, preview?: boolean): void;
+  stepFrame(delta: number, fromPts?: number): boolean;
   setRate(rate: number): void;
   setLoop(loop: boolean): void;
   frameSeekTime(frame: number): number;

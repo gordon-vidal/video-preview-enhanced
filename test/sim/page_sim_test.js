@@ -23,7 +23,7 @@ const oracle = (page, clips, id, t = page.tab()) => {
   return tileFrame(t.frame, by[id], by[page.clockId()], S.getOffset(t, id));
 };
 const edgeOf = (p, op) => p.edge.filter((e) => e.op === op);
-const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
+const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime' || e.op === 'stepFrame');
 /** Every frame from now on, until stopped: fn() must hold. */
 const always = (page, fn) => { let on = true; page.onFrame(() => { if (on) fn(); }); return () => { on = false; }; };
 

@@ -784,6 +784,7 @@ export class SessionController implements ISessionController {
       clockId: s.clockId,
       seekId: this.seekId.peek(),
       frame: this.clock.frame.peek(),
+      step: this.clock.lastStep,
       tiles: s.tiles.map((c) => ({ clipId: c.id, offset: s.offsets[c.id] ?? IN_STEP })),
     };
   }

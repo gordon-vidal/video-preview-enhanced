@@ -474,6 +474,7 @@ export interface PlaybackPlan {
   readonly seekId: number;
   /** The clock frame of the last seek (or of the plan's start); the engine's own playback runs on from it. */
   readonly frame: number;
+  readonly step: number;
   readonly tiles: readonly { readonly clipId: ClipId; readonly offset: TileOffset }[];
 }
 

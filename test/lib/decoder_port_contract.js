@@ -68,11 +68,11 @@ async function runDecoderPortContract(label, makePort) {
     assert.ok(last && last.frame === k, at(`${what}: the last picture is frame ${k}, got ${last && last.frame}`));
   };
   /** A seek the decoder cannot serve from what it holds starts a new generation, and says when it landed. */
-  const seekTo = async (k, what, stepping = false, landing = 0) => {
+  const seekTo = async (k, what) => {
     const before = facts().gen;
     const fresh = port.canServe({ frame: k }).cost !== 'cached';
     const seen = events.seeked.length;
-    port.seekFrame(k, stepping, landing);
+    port.seekFrame(k);
     const gen = facts().gen;
     assert.ok(fresh ? gen > before : gen >= before, at(`${what}: generation ${before} -> ${gen} (fresh decode: ${fresh})`));
     await land(k, what);
@@ -119,8 +119,15 @@ async function runDecoderPortContract(label, makePort) {
     const pic = events.picture[events.picture.length - 1];
     assert.ok(['quick', 'sharp', 'full'].includes(pic.quality) && pic.width > 0 && pic.height > 0
       && Number.isFinite(pic.pts), at(`picture descriptor ${JSON.stringify(pic)}`));
-    await seekTo(k + 1, 'step forward', false, 1);
-    await seekTo(k, 'step back', false, -1);
+    /** A step of `d` pictures from the one shown, onto frame `to` of this constant-rate clip. */
+    const stepTo = async (d, to, what) => {
+      const before = facts().gen;
+      assert.strictEqual(port.stepFrame(d), true, at(`${what}: the decoder moves`));
+      assert.ok(facts().gen >= before, at(`${what}: generation ${before} -> ${facts().gen}`));
+      await land(to, what);
+    };
+    await stepTo(1, k + 1, 'step forward');
+    await stepTo(-1, k, 'step back');
 
     // ---- canServe: the shown picture is at hand, any frame has a cost ----
     assert.strictEqual(port.canServe({ frame: k }).cost, 'cached', at('canServe(shown frame)'));

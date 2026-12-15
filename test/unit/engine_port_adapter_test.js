@@ -12,7 +12,8 @@ const { createDom } = require('../host/fake-dom');
 const { runTeardownContract } = require('../lib/teardown');
 
 const controls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
-const want = (gen, frame) => ({ ...controls, gen, pos: { frame, gen } });
+const want = (gen, frame) => ({ ...controls, gen, pos: { kind: 'seek', frame, gen } });
+const step = (gen, delta) => ({ ...controls, gen, pos: { kind: 'step', delta, gen } });
 
 /** A decoder the test moves by hand: its facts, its seeks, and every picture it presents as a numbered receipt. */
 function handDecoder() {
@@ -24,19 +25,23 @@ function handDecoder() {
       previewReady: false, loop: false },
     info: { stepAdjacency: 'exact' },
     seeks: [],
+    steps: [],
     onSeek: (_frame) => {},
+    /** Whether a step finds a picture that way. */
+    stepsTo: true,
     portFacts: () => ({ ...d.facts }),
     portInfo: () => d.info,
     seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
+    stepFrame(delta, from) { d.steps.push([delta, from]); d.onSeek(); return d.stepsTo; },
     play() { d.facts.playing = true; },
     pause() { d.facts.playing = false; },
     setRate() {}, setLoop() {}, setHidden() {}, setFollowerMode() {},
     onPresented(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     get listeners() { return listeners.size; },
     /** Counts every picture, as the simulator's decoder does: a count alone cannot tell quick from sharp. */
-    present(frame, quality = 'full', gen = d.facts.gen) {
+    present(frame, quality = 'full', gen = d.facts.gen, pts = frame / 30) {
       Object.assign(d.facts, { shown: frame, frame, presented: true, shownCount: d.facts.shownCount + 1 });
-      const receipt = Object.freeze({ frame, quality, gen, revision: ++revision });
+      const receipt = Object.freeze({ pts, frame, quality, gen, revision: ++revision });
       for (const fn of [...listeners]) fn(receipt);
     },
     /** A cold seek: a new decoder generation, owed until a picture lands. */
@@ -181,7 +186,7 @@ check('7. timeout', () => {
   d.cold();
   let g = 0;
   const q = new OperationQueue({ nextGen: () => ++g, ackTimeoutMs: 100 });
-  a.setWant(q.enqueue({ ...controls, pos: { frame: 70 } }, 0));
+  a.setWant(q.enqueue({ ...controls, pos: { kind: 'seek', frame: 70 } }, 0));
   tick();
   assert.equal(q.poll(a.have(), 50).ackedPos, null);
   const retry = q.poll(a.have(), 100);
@@ -204,6 +209,48 @@ check('8. unseekable and invalid positions', () => {
   assert.throws(() => a.reconcile(true, false), /unavailable/, 'an unseekable source refuses a position');
   assert.throws(() => a.setWant(want(2, -1)), RangeError);
   assert.throws(() => a.setWant(want(2, 1.5)), RangeError);
+  assert.throws(() => a.setWant(step(2, 0)), RangeError, 'a step of no pictures');
+  assert.throws(() => a.setWant(step(2, 0.5)), RangeError);
+});
+
+// 11. A step moves from the committed picture's time; its own receipt answers it, though the nominal frame repeats
+//     (60 fps pictures 45 and 46 share 30 fps slot 60).
+check('11. a step: the receipt, never the frame label', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(60, 'full', d.facts.gen, 2.0);
+  d.onSeek = () => { d.facts.stale = true; };
+  a.setWant(step(1, 1));
+  tick();
+  assert.deepEqual(d.steps, [[1, 2.0]], 'stepped from the picture on stage, by its time');
+  assert.deepEqual(acks, [], 'the same frame label on stage is not the step');
+  d.facts.stale = false;
+  d.present(60, 'full', d.facts.gen, 2.0 + 1 / 60);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 60 }], 'the next picture, in the same slot');
+});
+check('11. a step with nowhere to go answers at once on the picture on stage', () => {
+  const { d, a, acks } = rig();
+  d.present(104);
+  d.stepsTo = false;
+  a.setWant(step(1, 1));
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 104 }], 'the last picture stays and answers');
+});
+check('11. a step sent again steps from the same picture, never twice', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10, 'full', d.facts.gen, 1.0);
+  d.cold();
+  const first = step(1, -5);
+  a.setWant(first);
+  d.present(9, 'quick', d.facts.gen, 0.9);
+  a.setWant({ ...first, gen: 2 });
+  tick();
+  assert.deepEqual(d.steps, [[-5, 1.0]], 'the same step (its generation) is not stepped again');
+  d.facts.gen++;
+  tick();
+  assert.deepEqual(d.steps, [[-5, 1.0], [-5, 1.0]], 'a decoder restarted under it steps again from the same picture');
+  d.land(5, 'full', d.facts.gen, 0.5);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 5 }]);
 });
 check('8. hidden want', () => {
   const { d, a, acks, tick } = rig();

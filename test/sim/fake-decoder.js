@@ -213,14 +213,29 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       // Playing, the decoder runs on from the keyframe: a target in a gap shows the next picture.
       const k = landingOf(tm, t, p.playing ? 1 : land);
       if (k < 0) return;
-      // Forward within the decoded run (media/engine.js seekTime): no seek, the picture shows on the next tick.
+      // Forward within the decoded run (media/engine.js seekTime passTo): no seek, the pictures between never show.
       if (!force && !p.playing && p.shownT !== null && p.seekTarget === null && k > p.shownK && k <= run.hi) {
         p.pauseT = pics[k].t;
-        p.shownStale = true;
+        show(k, 'full');
         hooks.wake();
         return;
       }
       seekAbs(t, k, false);
+    },
+    // media/engine.js stepFrame: `d` pictures on from the one at `from` (else the one shown), by presentation time.
+    stepFrame(d, from) {
+      const at = from === undefined ? p.shownK : pics.findLastIndex((x) => x.t <= from + 1e-6);
+      const k = Math.max(0, Math.min(lastPic, at + d));
+      note({ op: 'stepFrame', delta: d, frame: frameAtOf(tm, pics[k].t), ...callState() });
+      p.pause();
+      if (k === at) return false;
+      // media/engine.js showQueued: a decoded picture shows at once, never the ones between.
+      if (k > p.shownK && k <= run.hi && p.seekTarget === null) {
+        p.pauseT = pics[k].t;
+        show(k, 'full');
+        hooks.wake();
+      } else seekAbs(pics[k].t, k, false);
+      return true;
     },
     play() {
       note({ op: 'play', ...callState() });

@@ -158,8 +158,11 @@ const paused = (pending) => ({ pending, playing: false });
   assert.deepEqual(SP.landingDecision({ ...ctx, holding: true }, { t: 1.0 }), { kind: 'show', picture: 'this' });
   // A gap: the next picture after the target is past its slot. Paused, the earlier held one shows ...
   assert.deepEqual(SP.landingDecision({ ...ctx, holding: true }, { t: 1.2 }), { kind: 'show', picture: 'held' });
-  // ... but a paused step forward goes on to the next actual picture and the clock moves there.
-  assert.deepEqual(SP.landingDecision({ ...ctx, holding: true, land: 1 }, { t: 1.2 }),
+  // ... but a step forward counts pictures by time from the one it steps from, and the clock moves to its landing.
+  const after = { ...ctx, holding: true, after: { t: 1.0, left: 2 } };
+  assert.deepEqual(SP.landingDecision(after, { t: 1.0 }), { kind: 'wait' }, 'the picture it steps from');
+  assert.deepEqual(SP.landingDecision(after, { t: 1.01 }), { kind: 'wait', past: true }, 'one past, in the same slot');
+  assert.deepEqual(SP.landingDecision({ ...after, after: { t: 1.0, left: 1 } }, { t: 1.2 }),
     { kind: 'show', picture: 'this', clockTo: 1.2 });
   // Nothing held (the target is the first picture after a gap): this one, and the clock follows it.
   assert.deepEqual(SP.landingDecision(ctx, { t: 1.2 }), { kind: 'show', picture: 'this', clockTo: 1.2 });
@@ -179,7 +182,7 @@ const paused = (pending) => ({ pending, playing: false });
 
 {
   assert.deepEqual(SP.seekStart(2, { picture: true }),
-    { seekTarget: 2, seekLand: 0, seekBefore: null, shownStale: true, pauseT: 2, runFromT: 2 });
+    { seekTarget: 2, seekAfter: null, seekBefore: null, shownStale: true, pauseT: 2, runFromT: 2 });
   assert.equal(SP.seekStart(2, { picture: false }).seekTarget, null, 'no picture: nothing would clear a target');
 }
 

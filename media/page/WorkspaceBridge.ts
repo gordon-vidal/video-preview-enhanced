@@ -47,7 +47,7 @@ export interface WorkspaceBridgeDeps {
   readonly initial: WorkspaceState;
   /** The tab's prefs the session adopts at the first seed. */
   readonly prefs: { readonly rate: number; readonly volume: number; readonly muted: boolean; readonly onEnd: string };
-  onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
+  onIntent(tab: TabIntent, commit: number, kind: CommitKind, steps: number | null): void;
   /** After every landing: the page's own work (the old view's render). */
   rendered(): void;
   /** The clock tile's size in CSS px, which the picture is laid out in; null before it shows. */
@@ -352,15 +352,15 @@ export class WorkspaceBridge {
     };
   }
 
-  private notifyIntent(kind: CommitKind = 'change'): void {
-    if (this.disposed || (kind === 'change' && this.ws === this.committed)) return;
+  private notifyIntent(kind: CommitKind = 'change', steps: number | null = null): void {
+    if (this.disposed || (kind === 'change' && !steps && this.ws === this.committed)) return;
     this.committed = this.ws;
-    this.d.onIntent(this.tab(), ++this.commitNumber, kind);
+    this.d.onIntent(this.tab(), ++this.commitNumber, kind, steps);
   }
 
-  private render(kind?: CommitKind): void {
+  private render(kind?: CommitKind, steps: number | null = null): void {
     if (this.disposed) return;
-    this.notifyIntent(kind);
+    this.notifyIntent(kind, steps);
     this.d.rendered();
   }
 
@@ -543,7 +543,7 @@ export class WorkspaceBridge {
     const intent = this.d.session.take();
     const k = intent ? intent.kind : kind || (compared ? 'change' : this.ws !== before ? 'presentation' : undefined);
     if (!k && !mirrored && !compared) return;
-    this.render(k);
+    this.render(k, intent?.steps ?? null);
   }
 
   private seed(): void {

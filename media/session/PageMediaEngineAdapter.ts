@@ -18,6 +18,8 @@ export type PageCommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'p
 export interface PagePlaybackIntent {
   readonly kind: PageCommitKind;
   readonly plan: PlaybackPlan;
+  /** The pictures its seeks all stepped, net; null when one seeks to `plan.frame` (or none moves). */
+  readonly steps: number | null;
 }
 
 /** The host transcodes, the page's decoders play its stream; without a source no clip reports one. */
@@ -74,6 +76,8 @@ export class PageMediaEngineAdapter implements IMediaEngine {
   private last: PlaybackPlan | null = null;
   private pending: PageCommitKind | null = null;
   private override: PageCommitKind | null = null;
+  /** This take's seeks: none, one to a frame (whatever else they did), or the pictures they stepped. */
+  private moves: number | 'seek' | null = null;
   private audioKey = '';
 
   constructor(private readonly sink: PageEngineSink) {
@@ -111,6 +115,9 @@ export class PageMediaEngineAdapter implements IMediaEngine {
     if (prev === null) return;
     const kind = kindOf(prev, plan);
     if (kind === null) return;
+    // Seek, then step in one take: no picture lands between, so its frame says where they both go.
+    if (plan.seekId !== prev.seekId)
+      this.moves = plan.step === 0 || this.moves === 'seek' ? 'seek' : (this.moves ?? 0) + plan.step;
     this.pending = stronger(this.pending, kind);
     this.sink.planChanged();
   }
@@ -131,8 +138,10 @@ export class PageMediaEngineAdapter implements IMediaEngine {
 
   take(): PagePlaybackIntent | null {
     const kind = this.pending === null ? null : (this.override ?? this.pending);
+    const steps = typeof this.moves === 'number' ? this.moves : null;
     this.pending = null;
     this.override = null;
-    return kind !== null && this.last !== null ? { kind, plan: this.last } : null;
+    this.moves = null;
+    return kind !== null && this.last !== null ? { kind, plan: this.last, steps } : null;
   }
 }

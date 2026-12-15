@@ -137,6 +137,34 @@ async function exactVfrSteps(file, direction) {
   }
 }
 
+/** After a seek from far away, steps count pictures in the 15 and the 60 fps stretch: +1, -1, -1, +5, -5, reversed. */
+async function vfrStepsBySeek(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const slow = refs.findIndex((r, k) => k >= 13 && refs[k + 1].t - r.t > 0.06);
+    const dense = refs.findIndex((r) => r.t >= 2.083);
+    for (const at of [slow, dense]) {
+      P.seek(refs[refs.length - 2].t + 0.002);
+      await expectPicture(P, refs, refs.length - 2, 'seek far away');
+      P.seek(refs[at].t + 0.002);
+      await expectPicture(P, refs, at, `seek to picture ${at}`);
+      let i = at;
+      for (const d of [1, -1, -1, 5, -5, 1]) {
+        P.step(d);
+        i += d;
+        await expectPicture(P, refs, i, `step ${d} onto picture ${i}`);
+      }
+    }
+    P.seek(0);
+    await expectPicture(P, refs, 0, 'the first picture');
+    P.step(-1);
+    await expectPicture(P, refs, 0, 'no step before the first picture');
+  } finally {
+    P.close();
+  }
+}
+
 async function largeSeek() {
   const file = makeLarge();
   let maxOffset = 0;
@@ -169,6 +197,7 @@ async function largeSeek() {
   await c.run('VFR seeks, speed and A-B loop', () => fuzz(vfr, true, { step: false }));
   await c.run('exact forward step in dense VFR', () => exactVfrSteps(vfr, 1), denseVfr);
   await c.run('exact backward step in dense VFR', () => exactVfrSteps(vfr, -1), denseVfr);
+  await c.run('VFR steps by pictures after a seek', () => vfrStepsBySeek(vfr));
   await c.run('10-second GOP stepping, seeks, speed and A-B loop', () => fuzz(longGop, false));
   if (process.env.VPE_HEAVY_MEDIA === '1') await c.run('multi-GiB random access', largeSeek);
   await c.done();

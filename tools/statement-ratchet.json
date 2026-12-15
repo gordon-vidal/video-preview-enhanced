@@ -2,7 +2,7 @@
   "media/page/SveltePageView.ts": 694,
   "media/page/UnifiedPage.ts": 395,
   "media/playback/audio-output.ts": 458,
-  "media/playback/player.ts": 400,
+  "media/playback/player.ts": 399,
   "media/session/SessionController.ts": 545,
   "media/session/subtitles/parse.ts": 415,
   "src/ts/decode/native/native-decoder.ts": 459,

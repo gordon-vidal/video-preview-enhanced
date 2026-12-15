@@ -84,7 +84,10 @@ export class GroupJoin {
     const frame = pred.tileFrame;
     try {
       tile.queue.cancel();
-      const want = tile.queue.enqueue({ ...this.host.controlsOf(t, tile.id, false), pos: { frame, now: true } }, now);
+      const want = tile.queue.enqueue(
+        { ...this.host.controlsOf(t, tile.id, false), pos: { kind: 'seek', frame, now: true } },
+        now,
+      );
       if (!want) return;
       this.host.sendWant(tile, want);
       tile.lifecycle = {

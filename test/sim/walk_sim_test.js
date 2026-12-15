@@ -59,7 +59,7 @@ function walk(kind, seed, steps) {
     let step = 0;
     const at = () => `step ${step} (${op}) at ${page.clock.now().toFixed(1)} ms: ${JSON.stringify(page.snapshot())}`;
     /** The newest seek / step target and its direction, kept through landing (invariants 2 and 3). */
-    let target = /** @type {{ frame: number, dir: number } | null} */ (null);
+    let target = /** @type {{ frame: number, dir: number, pic?: any, landed?: boolean } | null} */ (null);
     /** The clock decoder currently reopening and the latest action during the reopen. */
     let reopen = /** @type {any} */ (null);
     const intents = [];
@@ -195,7 +195,7 @@ function walk(kind, seed, steps) {
       if (wc !== null) check(c.currentFrame() === wc, 1, `bar ${t.frame}: clock picture ${c.currentFrame()}, oracle ${wc}; ${at()}`);
       // 2: a settled paused seek or step shows the fixture's picture for its target.
       if (!multi() && target) {
-        const pic = landingPicture(c.timing.pics, target.frame, target.dir);
+        const pic = target.pic ?? landingPicture(c.timing.pics, target.frame, target.dir);
         check(c.shownT === pic.t && t.frame === pic.i, 2, `target ${target.frame} (dir ${target.dir}) wants picture ${pic.i} at ${pic.t}, shown ${c.shownT}; ${at()}`);
       }
       // 6: paused, every tile in its clip shows the oracle's frame.
@@ -215,6 +215,22 @@ function walk(kind, seed, steps) {
     const pick = (n) => Math.floor(r() * n);
     /** A seek or step: the new target, its direction from the frame before. */
     const aim = (before) => { const f = tab().frame; target = { frame: f, dir: Math.sign(f - before) }; };
+    /** Before a step: the picture it counts from, the newest target's, else the settled one on screen. */
+    const stepBase = () => {
+      const c = clockDec();
+      const pics = c.timing.pics;
+      if (target) return target.pic ?? landingPicture(pics, target.frame, target.dir);
+      if (c.seekTarget === null && !c.isPlaying() && !c.shownStale) return pics.find((x) => x.t === c.shownT);
+      return undefined;
+    };
+    /** A paused step lands `d` pictures on from its base, never by frame number. */
+    const stepAim = (before, base, d) => {
+      const pics = clockDec().timing.pics;
+      const f = tab().frame;
+      if (f === before) return;
+      if (!base) { aim(before); return; }
+      target = { frame: f, dir: Math.sign(d), pic: pics[Math.max(0, Math.min(pics.length - 1, pics.indexOf(base) + d))] };
+    };
     const OPS = multi()
       ? ['playPause', 'playPause', 'seek', 'steps', 'wheel', 'offset', 'setClock', 'loop', 'hide', 'restart', 'wait']
       : ['playPause', 'playPause', 'seek', 'steps', 'wheel', 'rate', 'loop', 'ab', 'hide', 'restart', 'wait'];
@@ -234,18 +250,28 @@ function walk(kind, seed, steps) {
         const key = r() < 0.5 ? 'nextFrame' : 'prevFrame';
         for (let i = 0, n = 1 + pick(6); i < n; i++) {
           const f0 = tab().frame;
+          const playing = tab().playing;
+          const base = stepBase();
           page.act(key);
           did();
-          if (!tab().playing) aim(f0);
+          if (!tab().playing) {
+            if (playing) aim(f0);
+            else stepAim(f0, base, key === 'nextFrame' ? 1 : -1);
+          }
           page.advance(pick(40));
         }
       } else if (name === 'wheel') {
         const d = r() < 0.5 ? 100 : -100;
         for (let i = 0, n = 1 + pick(8); i < n; i++) {
           const f0 = tab().frame;
+          const playing = tab().playing;
+          const base = stepBase();
           page.wheel(d);
           did();
-          if (!tab().playing) aim(f0);
+          if (!tab().playing) {
+            if (playing) aim(f0);
+            else stepAim(f0, base, Math.sign(tab().frame - f0));
+          }
           page.advance(30);
         }
       } else if (name === 'rate') page.act('rateSet', [0.5, 1, 2][pick(3)]);

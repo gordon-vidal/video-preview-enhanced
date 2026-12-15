@@ -135,7 +135,8 @@ export interface LandingContext {
   playing: boolean;
   timing: Timing;
   playbackFps?: number;
-  land?: number;
+  /** A step forward: the picture `left` pictures after the one at `t`, by presentation time. */
+  after?: { readonly t: number; readonly left: number } | null;
   before?: number | null;
   backCount?: number;
   holding: boolean;
@@ -143,17 +144,21 @@ export interface LandingContext {
 
 export type LandingDecision =
   | { kind: 'drop' }
-  | { kind: 'wait'; back?: boolean }
+  | { kind: 'wait'; back?: boolean; past?: boolean }
   | { kind: 'show'; picture: 'this' | 'held' | 'back'; clockTo?: number };
 
 export function landingDecision(ctx: LandingContext, p: PictureInfo): LandingDecision {
   if (p.gen !== undefined && p.gen !== ctx.gen) return { kind: 'drop' };
+  if (ctx.after) {
+    if (p.t <= ctx.after.t + 1e-4) return { kind: 'wait' };
+    return ctx.after.left > 1 ? { kind: 'wait', past: true } : { kind: 'show', picture: 'this', clockTo: p.t };
+  }
   if (typeof ctx.before === 'number') {
     return p.t < ctx.before - 1e-4 ? { kind: 'wait', back: true } : { kind: 'show', picture: 'back' };
   }
   const relation = landingRelation(ctx.target, p.t, ctx.timing, { playing: ctx.playing, playbackFps: ctx.playbackFps });
   if (relation < 0) return { kind: 'wait' };
-  if (ctx.holding && relation > 0 && !((ctx.land || 0) > 0 && !ctx.playing)) return { kind: 'show', picture: 'held' };
+  if (ctx.holding && relation > 0) return { kind: 'show', picture: 'held' };
   // Paused, show a picture past the target: tick never draws a frame more than a quarter frame ahead of the target.
   const f = 1 / ((ctx.playbackFps ?? ctx.timing.fps) || FALLBACK_FPS);
   return !ctx.playing && p.t > ctx.target + 0.25 * f
@@ -189,5 +194,12 @@ export function previewReady(s: PreviewState): boolean {
 }
 
 export function seekStart(t: number, { picture }: { picture: boolean }) {
-  return { seekTarget: picture ? t : null, seekLand: 0, seekBefore: null, shownStale: true, pauseT: t, runFromT: t };
+  return {
+    seekTarget: picture ? t : null,
+    seekAfter: null,
+    seekBefore: null,
+    shownStale: true,
+    pauseT: t,
+    runFromT: t,
+  };
 }

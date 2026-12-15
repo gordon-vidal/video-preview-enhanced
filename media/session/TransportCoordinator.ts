@@ -17,6 +17,8 @@ export interface ClockSnapshot {
 export class TransportCoordinator {
   private readonly playingState = signal(false);
   private readonly frameState = signal(0);
+  /** The pictures the newest move stepped; 0 after a seek. */
+  lastStep = 0;
   private readonly loadingState = signal<readonly ClipId[]>([]);
   private readonly previewedState = signal<readonly ClipId[]>(Object.freeze([]));
   private readonly waitingSince = new Map<ClipId, number>();
@@ -80,6 +82,7 @@ export class TransportCoordinator {
 
   /** null when nothing changed. */
   seekFrame(frame: number): number | null {
+    this.lastStep = 0;
     if (!this.clock.peek() || !Number.isFinite(frame)) return null;
     const f = Math.max(0, Math.min(this.maxFrame(), Math.round(frame)));
     if (f === this.frameState.peek()) return null;
@@ -91,9 +94,13 @@ export class TransportCoordinator {
     return this.seekFrame(seconds * this.fps());
   }
 
+  /** Steps `frames` source pictures (`lastStep`); the frame meanwhile on the nominal slot: the decoder reports its own. */
   step(frames: number): number | null {
     this.pause();
-    return this.seekFrame(this.frameState.peek() + Math.trunc(frames));
+    const from = this.frameState.peek();
+    const to = this.seekFrame(from + Math.trunc(frames));
+    if (to !== null) this.lastStep = to - from;
+    return to;
   }
 
   skip(seconds: number): number | null {
@@ -138,11 +145,13 @@ export class TransportCoordinator {
   }
 
   resetForClock(autoPlay: boolean): void {
+    this.lastStep = 0;
     this.frameState.value = 0;
     this.playingState.value = autoPlay && this.clock.peek() !== null;
   }
 
   retime(prevFps: number): void {
+    this.lastStep = 0;
     const f = Math.round((this.frameState.peek() / (prevFps > 0 ? prevFps : this.fps())) * this.fps());
     this.frameState.value = Math.max(0, Math.min(this.maxFrame(), f));
     this.clampToClock();

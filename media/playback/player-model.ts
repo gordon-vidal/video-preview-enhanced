@@ -23,6 +23,8 @@ export type Reconcile = {
   record?: boolean;
   force?: boolean;
   seek?: boolean;
+  /** Pictures a paused single video steps from the one it shows, instead of seeking to `frame`. */
+  steps?: number | null;
   ids?: readonly string[];
 };
 

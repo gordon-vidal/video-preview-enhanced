@@ -11,6 +11,15 @@ const noop = () => {};
 const FILL = {
   play: noop, pause: noop, seekFrame: noop, seekTime: noop, setRate: noop, setLoop: noop, setHidden: noop,
   setFollowerMode: noop, holdAt: noop, tick: noop, close: noop,
+  /** A stub is a constant-rate decoder: each frame is a picture of its own. */
+  stepFrame(delta) {
+    const f = this.portFacts();
+    const from = f.shown ?? f.frame;
+    const to = Math.max(0, Math.min(f.frames > 0 ? f.frames - 1 : Infinity, from + delta));
+    if (to === from) return false;
+    this.seekFrame(to);
+    return true;
+  },
   portInfo: () => null,
   canServe: () => ({ cost: 'decode' }),
   setOutputSize: () => false,
@@ -110,7 +119,7 @@ function asPort(stub) {
     }
     return f;
   };
-  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'setFollowerMode']
+  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'stepFrame', 'setFollowerMode']
     .map((k) => [k, (...args) => p[k](...args)]));
   const adapter = new EnginePortAdapter({ ...moves, portFacts: facts, onPresented: (fn) => sink.onPresented(fn) },
     (ack) => events.emit('ack', ack));

@@ -557,7 +557,7 @@ export class UnifiedPage implements UnifiedApp {
       showMediaInfo: svelte.showMediaInfo,
       signal: lifetime.signal,
       onChange: (ws) => this.onChange(ws),
-      onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
+      onIntent: (t, commit, kind, steps) => this.onIntent(t, commit, kind, steps),
       shownFrame: (id) => this.read.shownFrame(id),
       presented: (id) => this.roster.isReady(this.players.get(id)),
     });
@@ -680,11 +680,11 @@ export class UnifiedPage implements UnifiedApp {
     this.raf = this.clock.requestFrame(this.frame);
   }
 
-  private onIntent(t: TabIntent, commit: number, kind: CommitKind): void {
+  private onIntent(t: TabIntent, commit: number, kind: CommitKind, steps: number | null = null): void {
     const { scope } = this;
     if (!scope.view || scope.disposed) return;
     this.roster.sync(scope.view.getState());
-    this.playback.setIntent(t, commit, kind);
+    this.playback.setIntent(t, commit, kind, steps);
     if (kind === 'change' || kind === 'restart' || (kind === 'play' && !t.playing)) this.report.reportPos();
     if (t.playing) this.probes.wake();
     this.report.feedClock();

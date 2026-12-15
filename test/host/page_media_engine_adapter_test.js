@@ -39,6 +39,20 @@ test('each transport change is one commit of its kind', () => {
   assert.strictEqual(run({ type: 'seekFrame', frame: 41 }), null, 'already there: nothing to tell');
 });
 
+test('a step carries its pictures to the decoders, net; a seek in the same take wins', () => {
+  const { s, engine } = setup();
+  const take = (...cmds) => { for (const c of cmds) s.execute(c); return engine.take(); };
+  take({ type: 'seekFrame', frame: 100 });
+  const one = take({ type: 'step', frames: 1 }, { type: 'step', frames: 1 });
+  assert.deepStrictEqual([one.kind, one.steps, one.plan.frame], ['change', 2, 102], 'two steps: two pictures on');
+  assert.strictEqual(take({ type: 'step', frames: 1 }, { type: 'step', frames: -1 }).steps, 0, 'there and back');
+  const seek = take({ type: 'seekFrame', frame: 30 }, { type: 'step', frames: 1 });
+  assert.deepStrictEqual([seek.steps, seek.plan.frame], [null, 31], 'a seek, then a step: one seek to its frame');
+  assert.strictEqual(take({ type: 'step', frames: -5 }).steps, -5);
+  take({ type: 'seekFrame', frame: 0 });
+  assert.strictEqual(take({ type: 'step', frames: -1 }), null, 'nothing before the first frame: no step');
+});
+
 test('nothing the decoders do not play from becomes a commit', () => {
   const { run, s } = setup([clip('a'), clip('b')]);
   assert.strictEqual(run({ type: 'setSplit', ratio: 0.3 }), null);

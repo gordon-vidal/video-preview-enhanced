@@ -789,7 +789,7 @@ function createEngine(env) {
         if (this.seekTarget !== null) {
           this.insertHold();
           this.seekTarget = null;
-          this.seekBefore = null;
+          this.seekBefore = this.seekAfter = null;
           if (this.playing) this.reanchor(this.pauseT);
         }
         this.pump();
@@ -946,7 +946,7 @@ function createEngine(env) {
       if (this.seekTarget !== null) {
         const d = seekPlanner.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
           timing: { startT: this.startT, fps: this.frameNumberRate(), frames: this.n }, playbackFps: this.fps,
-          land: this.seekLand, before: this.seekBefore, backCount: this.seekBackCount, holding: !!this.hold }, fr);
+          after: this.seekAfter, before: this.seekBefore, backCount: this.seekBackCount, holding: !!this.hold }, fr);
         if (d.kind === 'drop') { this.release(fr); return; }
         if (d.kind === 'wait' && d.back) {
           const run = this.holdRun || (this.holdRun = []);
@@ -956,6 +956,7 @@ function createEngine(env) {
           return;
         }
         if (d.kind === 'wait') {
+          if (d.past) this.seekAfter = { t: this.seekAfter.t, left: this.seekAfter.left - 1 };
           if (this.hold) this.keepBack(this.hold);
           this.hold = fr;
           return;
@@ -974,7 +975,7 @@ function createEngine(env) {
           }
           this.hold = null;
         }
-        this.seekTarget = null;
+        this.seekTarget = this.seekAfter = null;
         // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
         if (this.seekStartMs !== undefined) this.epochs().mark('landing');
         if (!this.playing) this.scheduleFill();
@@ -2341,8 +2342,7 @@ function createEngine(env) {
       this.worker.postMessage({ type: 'seek', gen: this.gen, t, fast: true });
     }
 
-    // land +1: a target in a gap lands on the next picture, not the one before.
-    seekTime(rel, stepping = false, force = false, land = 0) {
+    seekTime(rel, stepping = false, force = false) {
       if (this.vmode === undefined) return;
       if (this.meta.live) return;
       if (!stepping) this.clearStepGoal();
@@ -2351,13 +2351,7 @@ function createEngine(env) {
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       const r = Math.max(0, dur ? Math.min(rel, dur - 0.5 / (this.fps || FALLBACK_FPS)) : rel);
-      let t = (this.startT || 0) + r;
-      if (land > 0 && !force && !this.playing && this.shownT !== null && this.shownT < t && this.queue.length
-        && this.queue[0].t > this.shownT) {
-        const want = this.frameAt(t);
-        const next = this.queue.find((x) => this.frameAt(x.t) >= want);
-        if (next && next.t > t) t = next.t;
-      }
+      const t = (this.startT || 0) + r;
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         this.passTo(t);
         this.endState = undefined;
@@ -2370,10 +2364,9 @@ function createEngine(env) {
       if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT - 1e-4
         && this.stepBack({ to: t }, this.shownT) !== null) return;
       this.seekAbs(t);
-      this.seekLand = land;
     }
     frameSeekTime(i) { return timeline.timeOfFrame(i, { fps: this.frameNumberRate() }); }
-    seekFrame(i, force = false, land = 0) { this.seekTime(this.frameSeekTime(i), false, force, land); }
+    seekFrame(i, force = false) { this.seekTime(this.frameSeekTime(i), false, force); }
     pendingStep() {
       const st = this.stepTo;
       if (!this.playing && st && st.gen === this.gen
@@ -2382,26 +2375,28 @@ function createEngine(env) {
     }
 
     // A step before the previous one is on screen counts from that step's frame: else 10 notches back moved 1-2 frames.
-    stepFrame(d) {
+    stepFrame(d, from) {
       this.seekGoalFrame = null;
       this.pause();
       const f = 1 / (this.fps || FALLBACK_FPS);
-      if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return; }
-      const st = this.pendingStep();
+      if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return true; }
+      const st = from === undefined ? this.pendingStep() : null;
       const pending = !!st;
       const waiting = pending && !!st.timer; // memory belongs to an older target
-      const base = pending ? st.t : this.shownT;
+      const base = from ?? (pending ? st.t : this.shownT);
       const start = this.startT || 0;
       const last = this.meta.duration ? start + this.meta.duration - f : Infinity;
       let to;
       let seek;
       let origin;
       let count;
+      let after;
       if (d > 0) {
         const next = waiting ? null : this.queue.filter((x) => x.t > base + 1e-4)[d - 1];
         if (next) { to = next.t; this.passTo(to); this.showQueued(to); }
-        else if (!this.eof || this.queue.length) { to = Math.min(last, base + d * f); seek = this.rel(base) + d * f; }
-        else return;
+        // Decoded again from the keyframe before it, by presentation time: never base + d / fps (VFR skips or sticks).
+        else if (!this.eof || this.queue.length) { to = Math.min(last, base + d * f); seek = this.rel(base); after = d; }
+        else return false;
       } else {
         const hit = waiting ? null : this.stepBack({ steps: -d }, base);
         if (hit !== null) {
@@ -2417,25 +2412,32 @@ function createEngine(env) {
         }
       }
       const now = clock.now();
-      if (seek === undefined) { this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: pending ? st.at : 0 }; return; }
-      if (this.meta.live) return;
+      if (seek === undefined) { this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: pending ? st.at : 0 }; return true; }
+      if (this.meta.live) return false;
       if (waiting) {
-        st.t = to; st.seek = seek; st.origin = origin; st.count = count;
+        st.t = to; st.seek = seek; st.origin = origin; st.count = count; st.after = after; st.from = base;
         if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
         return;
       }
       const remote = !!this.remoteStream;
       const wait = pending && this.seekTarget !== null ? (remote ? REMOTE_STEP_QUIET_MS : STEP_SEEK_MS - (now - st.at)) : 0;
       if (wait > 0) {
-        const s = { t: to, gen: this.gen, shown: this.shownCount || 0, at: st.at, seek, origin, count };
+        const s = { t: to, gen: this.gen, shown: this.shownCount || 0, at: st.at, seek, origin, count, after, from: base };
         if (remote) s.quietFrom = now;
         s.timer = clock.setTimer(() => this.flushStep(s), wait);
         this.stepTo = s;
-        return;
+        return true;
       }
-      this.seekTime(seek, true);
-      if (origin !== undefined && this.seekTarget !== null) { this.seekBefore = origin; this.seekBackCount = count; }
+      this.stepSeek({ seek, origin, count, after, from: base });
       this.stepTo = { t: to, gen: this.gen, shown: this.shownCount || 0, at: now, origin, count };
+      return true;
+    }
+
+    stepSeek(s) {
+      this.seekTime(s.seek, true, s.after !== undefined);
+      if (this.seekTarget === null) return;
+      if (s.after !== undefined) this.seekAfter = { t: s.from, left: s.after };
+      if (s.origin !== undefined) { this.seekBefore = s.origin; this.seekBackCount = s.count; }
     }
 
     showQueued(t) {
@@ -2447,8 +2449,7 @@ function createEngine(env) {
     flushStep(s) {
       s.timer = null;
       if (this.stepTo !== s || s.gen !== this.gen || this.playing) return;
-      this.seekTime(s.seek, true);
-      if (s.origin !== undefined && this.seekTarget !== null) { this.seekBefore = s.origin; this.seekBackCount = s.count; }
+      this.stepSeek(s);
       this.stepTo = { t: s.t, gen: this.gen, shown: this.shownCount || 0, at: clock.now(), origin: s.origin, count: s.count };
     }
 

@@ -20,7 +20,7 @@ const haveOf = (pos, controls, shown = 0) => ({
 {
   let g = 0;
   const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
-  const w1 = q.enqueue({ ...baseControls, pos: { frame: 10 } }, 0);
+  const w1 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 10 } }, 0);
   assert.ok(w1 && w1.pos && w1.pos.frame === 10 && w1.pos.gen === 1);
   assert.equal(q.maskedTarget(), 10, 'masked to requested frame before ack');
   assert.equal(q.landedGen, null, 'landedGen stays null before matching ack');
@@ -31,8 +31,8 @@ const haveOf = (pos, controls, shown = 0) => ({
   assert.equal(q.landedGen, null);
 
   // Newer paused seeks while in flight are coalesced (latest wins).
-  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 20 } }, 200), null, 'held while paused seek in flight');
-  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 30 } }, 300), null, 'latest wins');
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 20 } }, 200), null, 'held while paused seek in flight');
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 30 } }, 300), null, 'latest wins');
   assert.equal(q.maskedTarget(), 30, 'masking shows newest requested target immediately');
 
   // Matching ack for gen 1 lands gen 1 and immediately dispatches coalesced frame 30.
@@ -49,6 +49,42 @@ const haveOf = (pos, controls, shown = 0) => ({
   assert.equal(retry.timedOut, false);
   const fail = q.poll(haveOf(w1.pos.gen, w1.gen, 10), 10400);
   assert.equal(fail.timedOut, true, 'times out after retry');
+  q.dispose();
+}
+
+// ---- Steps: one accumulator, relative to the picture the position before them lands on ----
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 100, ackTimeoutMs: 5000 });
+  const seek = (frame) => ({ ...baseControls, pos: { kind: 'seek', frame } });
+  const step = (delta, frame) => ({ ...baseControls, pos: { kind: 'step', delta, frame } });
+  // 0 shown, seek 100, then +1 +1 while it decodes: one step of 2 from the picture the seek lands on.
+  const s100 = q.enqueue(seek(100), 0);
+  assert.equal(q.enqueue(step(1, 101), 10), null, 'a step waits for the seek it follows');
+  assert.equal(q.enqueue(step(1, 102), 20), null);
+  assert.equal(q.maskedTarget(), 102, 'the bar shows where the steps are expected');
+  assert.equal(q.poll(haveOf(null, s100.gen, 0), 500).dispatch, null, 'a held step never expires into a guess');
+  const after = q.poll(haveOf(s100.pos.gen, s100.gen, 100), 600);
+  assert.deepEqual(after.dispatch.pos, { kind: 'step', delta: 2, gen: after.dispatch.gen }, 'two pictures from 100');
+  // Reversal: +2 -2 while that step is under way adds up to no move at all.
+  q.enqueue(step(2, 104), 610);
+  q.enqueue(step(-2, 102), 620);
+  const none = q.poll(haveOf(after.dispatch.pos.gen, after.dispatch.gen, 102), 630);
+  assert.equal(none.dispatch.pos, null, '+2 -2: nothing to step');
+  // A seek supersedes held steps; steps after a held seek wait for its landing too.
+  const s10 = q.enqueue({ ...seek(10), pos: { kind: 'seek', frame: 10, now: true } }, 700);
+  q.enqueue(step(1, 11), 710);
+  q.enqueue(seek(50), 720);
+  q.enqueue(step(-1, 49), 730);
+  const s50 = q.poll(haveOf(s10.pos.gen, s10.gen, 10), 740).dispatch;
+  assert.deepEqual(s50.pos, { kind: 'seek', frame: 50, gen: s50.gen }, 'the newer seek, not the step before it');
+  assert.equal(q.poll(haveOf(s10.pos.gen, s50.gen, 10), 750).dispatch, null, 'its step waits for it to land');
+  const back = q.poll(haveOf(s50.pos.gen, s50.gen, 50), 760).dispatch;
+  assert.deepEqual(back.pos, { kind: 'step', delta: -1, gen: back.gen }, 'then one picture back from it');
+  // An unanswered step is sent again as itself: same generation, so the decoder never steps it twice.
+  const retry = q.poll(haveOf(s50.pos.gen, back.gen, 50), 6000);
+  assert.ok(retry.retried && retry.dispatch.gen !== back.gen);
+  assert.deepEqual(retry.dispatch.pos, back.pos, 'the same step, not a new one');
   q.dispose();
 }
 
@@ -99,7 +135,7 @@ function controllablePort(opts = {}) {
         pendingSeek: false, stale: false, owesFrame: !presented, busy: !presented, waitingPicture: false, previewReady: false, loop: false,
       };
     },
-    portInfo() { return { kind: 'fake', startT: 0, duration: 10, fps: 30, frames: 300, width: 320, height: 180, hasAudio: false, lossy: false }; },
+    portInfo() { return { kind: 'fake', startT: 0, duration: 10, fps: 30, frames: 300, width: 320, height: 180, hasAudio: false, lossy: false, stepAdjacency: 'exact' }; },
     onPort() { return () => {}; },
     canServe() { return { cost: 'decode' }; },
     setOutputSize() { return false; },

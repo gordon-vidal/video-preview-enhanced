@@ -1,7 +1,8 @@
-import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PictureQuality, Want } from './decoder-port';
+import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PictureQuality, Position, Want } from './decoder-port';
 
 /** What the adapter reads of a VideoSink PresentationReceipt (media/engine/video-sink.ts): the picture now on stage. */
 export interface PresentedPicture {
+  readonly pts: number;
   readonly frame: number | null;
   readonly quality: PictureQuality;
   /** The decoder generation that drew it. */
@@ -12,7 +13,16 @@ export interface PresentedPicture {
 
 type DecoderControls = Pick<
   DecoderPort,
-  'portFacts' | 'portInfo' | 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden' | 'seekFrame' | 'setFollowerMode'
+  | 'portFacts'
+  | 'portInfo'
+  | 'play'
+  | 'pause'
+  | 'setRate'
+  | 'setLoop'
+  | 'setHidden'
+  | 'seekFrame'
+  | 'stepFrame'
+  | 'setFollowerMode'
 > & { onPresented(listener: (picture: PresentedPicture) => void): () => void };
 
 interface Request {
@@ -21,12 +31,12 @@ interface Request {
 }
 
 interface PendingPosition {
-  readonly gen: Gen;
-  readonly frame: number;
-  readonly land?: number;
+  readonly pos: Position;
   readonly decoderGen: Gen;
-  /** The sink revision on stage when the seek was sent. */
+  /** The sink revision on stage when it was sent. */
   readonly revision: number;
+  readonly from?: number;
+  readonly stays?: boolean;
 }
 
 export class EnginePortAdapter {
@@ -56,8 +66,12 @@ export class EnginePortAdapter {
       throw new Error('Follower playback requires a clock');
     }
     if (!(Number.isFinite(want.rate) && want.rate > 0)) throw new RangeError('Invalid playback rate');
-    if (want.pos && !(Number.isSafeInteger(want.pos.frame) && want.pos.frame >= 0)) {
+    const pos = want.pos;
+    if (pos?.kind === 'seek' && !(Number.isSafeInteger(pos.frame) && pos.frame >= 0)) {
       throw new RangeError('Invalid playback frame');
+    }
+    if (pos?.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
+      throw new RangeError('Invalid frame step');
     }
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true, this.seekable);
@@ -93,15 +107,10 @@ export class EnginePortAdapter {
     let landed = false;
     const pos = want.pos;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
-      const before = d.portFacts();
-      if (this.position?.gen !== pos.gen || this.position.decoderGen !== before.gen) {
-        const revision = this.stage?.revision ?? 0;
-        if (before.playing && !want.playing) d.pause();
-        d.seekFrame(pos.frame, false, pos.land ?? 0);
-        if (want.playing && !before.playing) d.play();
-        this.position = { ...pos, decoderGen: d.portFacts().gen, revision };
-      }
-      const frame = this.answer(this.position);
+      const again = this.position?.pos.gen === pos.gen ? this.position : null;
+      const pending = again && again.decoderGen === d.portFacts().gen ? again : this.issue(want.playing, pos, again);
+      this.position = pending;
+      const frame = this.answer(pending);
       if (frame === null) return;
       landed = true;
       this.appliedPos = pos.gen;
@@ -120,9 +129,25 @@ export class EnginePortAdapter {
     }
   }
 
+  /** A step sent again steps from the picture it first stepped from: never twice. */
+  private issue(playing: boolean, pos: Position, again: PendingPosition | null): PendingPosition {
+    const d = this.decoder;
+    const before = d.portFacts();
+    const revision = this.stage?.revision ?? 0;
+    if (before.playing && !playing) d.pause();
+    let from: number | undefined;
+    let stays = false;
+    if (pos.kind === 'step') {
+      from = again ? again.from : this.stage?.pts;
+      stays = !d.stepFrame(pos.delta, from);
+    } else d.seekFrame(pos.frame);
+    if (playing && !before.playing) d.play();
+    return { pos, decoderGen: d.portFacts().gen, revision, ...(from === undefined ? {} : { from }), stays };
+  }
+
   /**
-   * The frame that answers a pending position, or null: a settled decoder with a non-quick picture on stage that was
-   * presented after the seek by its decoder generation, or (no redraw) was already there showing the exact target.
+   * The frame that answers a pending position: a settled, non-quick picture of its decoder generation presented after
+   * it, or (no redraw) a seek's exact target or a step with nowhere to go. A nominal frame never answers a step.
    */
   private answer(pending: PendingPosition): number | null {
     const have = this.decoder.portFacts();
@@ -132,8 +157,13 @@ export class EnginePortAdapter {
       return Number.isFinite(have.frame) ? have.frame : null;
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
+    const { pos } = pending;
     const answers =
-      stage.revision > pending.revision ? stage.gen === pending.decoderGen : stage.frame === pending.frame;
+      stage.revision > pending.revision
+        ? stage.gen === pending.decoderGen
+        : pos.kind === 'seek'
+          ? stage.frame === pos.frame
+          : pending.stays === true;
     return answers ? stage.frame : null;
   }
 
