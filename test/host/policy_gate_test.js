@@ -103,13 +103,15 @@ for (const kind of ['peerDependencies', 'optionalDependencies']) {
   assert.equal(pkgIn('ui/package.json', {}, { [kind]: { x: '1' } }).tier, 'humanGate', `${kind} names are dependencies too`);
 }
 assert.deepEqual(pkgIn('ui/package.json', deps, { ...deps, dependencies: ['a'] }).gates.map((g) => g.detail), ['changes (unparseable dependencies)'], 'a non-object dependency list fails closed');
-for (const spec of ['npm:evil@1.0.0', 'github:attacker/a', 'attacker/a', 'file:../x', 'https://evil.example/a.tgz', '', 123]) {
+for (const spec of ['npm:evil@1.0.0', 'github:attacker/a', 'attacker/a', 'file:../x', 'https://evil.example/a.tgz', 'evil.tgz', 'a-1.0.0.tar.gz', '1.2.3-evil.tgz', '.', '..', '.vendor', '..\\x', 'latest', 'next', '', ' ', 123]) {
   const swapped = pkgIn('package.json', deps, { ...deps, dependencies: { a: spec } });
   assert.equal(swapped.tier, 'humanGate', `non-version specifier ${JSON.stringify(spec)} needs a human`);
   assert.deepEqual(swapped.gates.map((g) => g.detail), ['changes dependencies: a specifier changed']);
 }
 assert.equal(pkgIn('ui/package.json', { devDependencies: { b: 'file:../x' } }, { devDependencies: { b: '2.0.0' } }).tier, 'humanGate', 'switching from a non-version specifier needs a human');
-assert.equal(pkgIn('ui/package.json', { devDependencies: { b: '^2.0.0' } }, { devDependencies: { b: '~2.1.0-beta.1' } }).tier, 'auto', 'semver range bump stays auto');
+for (const range of ['~2.1.0-beta.1', '>=1.0.0 <2.0.0', '1.0.0 - 2.0.0', '^1.0.0 || ^2.0.0', '1.x', '*', 'v1.2.3', '1.2.3+build.5']) {
+  assert.equal(pkgIn('ui/package.json', { devDependencies: { b: '^2.0.0' } }, { devDependencies: { b: range } }).tier, 'auto', `semver range ${range} stays auto`);
+}
 assert.equal(pc.classifyDiff([{ ...f('ui/pkg.json', 'R'), from: 'ui/package.json' }], {}, policy).tier, 'humanGate', 'renaming a package.json away fails closed');
 assert.equal(pc.classifyDiff([{ path: 'ui/package.json', status: 'M', before: '{}', after: 'null' }], {}, policy).tier, 'humanGate', 'a non-object package.json fails closed instead of crashing');
 assert.equal(pc.classifyDiff([f('ui/package.json')], {}, policy).tier, 'humanGate', 'no before/after in a nested package.json: conservative');

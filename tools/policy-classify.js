@@ -72,8 +72,23 @@ function dependencySpecs(json) {
   return out;
 }
 
-// Plain semver version/range specifiers contain neither `:` nor `/` (excludes npm:, github:, file:, URLs and owner/repo).
-const isVersionRange = (v) => typeof v === 'string' && v.trim().length > 0 && !/[:/]/.test(v);
+// Positive semver range allowlist (policy-gate.yml runs zero-dep); reject tarball suffixes that npm resolves as files.
+const SEMVER_PARTIAL = /^v?(?:[xX*]|\d+(?:\.(?:[xX*]|\d+(?:\.(?:[xX*]|\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?))?)?)?)$/;
+const SEMVER_COMP = /^(?:[<>]=?|[=~^])?(?:v?(?:[xX*]|\d+(?:\.(?:[xX*]|\d+(?:\.(?:[xX*]|\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?))?)?)?))$/;
+function isVersionRange(v) {
+  if (typeof v !== 'string') return false;
+  const s = v.trim();
+  if (!s || /\.(?:tgz|tar\.gz|tar)$/i.test(s)) return false;
+  return s.split('||').every((clause) => {
+    const c = clause.trim();
+    if (!c) return false;
+    if (/\s+-\s+/.test(c)) {
+      const parts = c.split(/\s+-\s+/);
+      return parts.length === 2 && parts.every((p) => SEMVER_PARTIAL.test(p.trim()));
+    }
+    return c.replace(/([<>]=?|[=~^])\s+/g, '$1').split(/\s+/).every((tok) => SEMVER_COMP.test(tok));
+  });
+}
 
 /**
  * What a package.json change touches that needs a human: a listed field, and with dependencyNames a package name added,
