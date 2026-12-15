@@ -257,11 +257,35 @@ test('cc26548 (steps): play while a step\'s seek still decodes sends the newest 
     page.act('prevFrame');
     page.act('playPause');
     const p = page.player();
-    const sent = seeksOf(p).slice(-2).map((s) => s.frame);
-    assert.deepStrictEqual(sent, [49, 48], 'the held target goes out before play');
-    page.runUntil(() => p.seekTarget === null, 2000);
+    page.runUntil(() => seeksOf(p).at(-1).frame === 48 && p.seekTarget === null, 2000);
+    assert.deepStrictEqual(seeksOf(p).slice(-2).map((s) => s.frame), [49, 48], 'the held step goes out, then play');
     assert.ok(p.currentFrame() >= 48);
   });
+});
+
+test('steps go by pictures: from the one playing shows, and kept through Play, speed and hide while a seek decodes', () => {
+  const A = clip('A', 30, 300, { vfr: [{ from: 0, to: 299, every: 2 }] });
+  for (const then of ['next', 'play', 'rate', 'hide']) {
+    withPage(`step-${then}`, { clips: [A], model: () => ({ ...A, seekBaseMs: 250 }) }, (page) => {
+      page.open().settle();
+      const p = page.player();
+      const n = seeksOf(p).length;
+      page.act(then === 'next' ? 'playPause' : 'seek', 200);
+      page.advance(then === 'next' ? 400 : 20);
+      const k = p.timing.pics.findIndex((x) => x.t === p.shownT);
+      for (let i = then === 'next' ? 1 : 0; i < 2; i++) page.act('nextFrame');
+      if (then === 'play' || then === 'rate') page.act(then === 'play' ? 'playPause' : 'rateSet', 1.5);
+      if (then === 'hide') for (const visible of [false, true]) page.send({ type: 'setVisible', visible });
+      page.runUntil(() => seeksOf(p).some((e) => e.op === 'stepFrame') && p.seekTarget === null, 2000);
+      assert.strictEqual(page.tab().playing, then === 'play');
+      const sent = seeksOf(p).slice(n);
+      if (then === 'next') assert.deepStrictEqual(sent.map((e) => e.op), ['stepFrame'], 'no seek before the step');
+      if (then === 'next') return assert.strictEqual(p.shownT, p.timing.pics[k + 1].t, 'the picture after the one shown');
+      assert.deepStrictEqual(sent.map((e) => e.frame), [200, 204], `${then}: the seek, then two pictures on`);
+      assert.strictEqual(p.edge.find((e) => e.ev === 'picture' && e.frame > 200).frame, 204, 'nothing shown between');
+      if (then === 'rate') assert.strictEqual(edgeOf(p, 'setRate').pop().rate, 1.5);
+    });
+  }
 });
 
 test('6f6c1dd a seek to the frame shown settles: the page rests on it and the bar does not move', () => {

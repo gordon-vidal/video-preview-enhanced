@@ -2434,7 +2434,7 @@ function createEngine(env) {
     }
 
     stepSeek(s) {
-      this.seekTime(s.seek, true, s.after !== undefined);
+      this.seekTime(s.seek, true, true);
       if (this.seekTarget === null) return;
       if (s.after !== undefined) this.seekAfter = { t: s.from, left: s.after };
       if (s.origin !== undefined) { this.seekBefore = s.origin; this.seekBackCount = s.count; }

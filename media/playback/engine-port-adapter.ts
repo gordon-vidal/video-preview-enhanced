@@ -11,19 +11,10 @@ export interface PresentedPicture {
   readonly revision: number;
 }
 
-type DecoderControls = Pick<
-  DecoderPort,
-  | 'portFacts'
-  | 'portInfo'
-  | 'play'
-  | 'pause'
-  | 'setRate'
-  | 'setLoop'
-  | 'setHidden'
-  | 'seekFrame'
-  | 'stepFrame'
-  | 'setFollowerMode'
-> & { onPresented(listener: (picture: PresentedPicture) => void): () => void };
+type Moves = 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden' | 'seekFrame' | 'stepFrame' | 'setFollowerMode';
+type DecoderControls = Pick<DecoderPort, 'portFacts' | 'portInfo' | Moves> & {
+  onPresented(listener: (picture: PresentedPicture) => void): () => void;
+};
 
 interface Request {
   readonly want: Want;
@@ -47,6 +38,7 @@ export class EnginePortAdapter {
   private appliedPos: Gen | null = null;
   private stage: PresentedPicture | null = null;
   private opened = false;
+  private shown = false;
   private seekable = true;
   private closed = false;
   private readonly unsubscribe: () => void;
@@ -98,6 +90,7 @@ export class EnginePortAdapter {
     const previous = this.configured;
     if (previous?.want.gen !== want.gen) {
       if (previous ? previous.want.hidden !== want.hidden : want.hidden) d.setHidden(want.hidden);
+      if (previous?.want.hidden && !want.hidden) this.shown = true;
       if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
       if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
       if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
@@ -108,8 +101,12 @@ export class EnginePortAdapter {
     const pos = want.pos;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const again = this.position?.pos.gen === pos.gen ? this.position : null;
-      const pending = again && again.decoderGen === d.portFacts().gen ? again : this.issue(want.playing, pos, again);
-      this.position = pending;
+      this.shown &&= d.portFacts().pendingSeek;
+      if (this.shown && !again) return;
+      const gen = d.portFacts().gen;
+      const kept = again && (again.decoderGen === gen || this.shown) ? { ...again, decoderGen: gen } : null;
+      const pending = (this.position = kept ?? this.issue(want.playing, pos, again));
+      if (!want.playing && d.portFacts().playing) d.pause();
       const frame = this.answer(pending);
       if (frame === null) return;
       landed = true;
@@ -135,12 +132,9 @@ export class EnginePortAdapter {
     const before = d.portFacts();
     const revision = this.stage?.revision ?? 0;
     if (before.playing && !playing) d.pause();
-    let from: number | undefined;
-    let stays = false;
-    if (pos.kind === 'step') {
-      from = again ? again.from : this.stage?.pts;
-      stays = !d.stepFrame(pos.delta, from);
-    } else d.seekFrame(pos.frame);
+    const from = pos.kind === 'step' ? (again ? again.from : this.stage?.pts) : undefined;
+    const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from);
+    if (pos.kind !== 'step') d.seekFrame(pos.frame);
     if (playing && !before.playing) d.play();
     return { pos, decoderGen: d.portFacts().gen, revision, ...(from === undefined ? {} : { from }), stays };
   }
@@ -158,12 +152,8 @@ export class EnginePortAdapter {
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
     const { pos } = pending;
-    const answers =
-      stage.revision > pending.revision
-        ? stage.gen === pending.decoderGen
-        : pos.kind === 'seek'
-          ? stage.frame === pos.frame
-          : pending.stays === true;
+    const same = pos.kind === 'seek' ? stage.frame === pos.frame : pending.stays === true;
+    const answers = stage.revision > pending.revision ? stage.gen === pending.decoderGen : same;
     return answers ? stage.frame : null;
   }
 

@@ -195,6 +195,10 @@ async function coldVfrSteps(vfr, vfrShortGop) {
     P.player.frames = null;
     P.step(-5);
     await expectPicture(P, refs, 8, 'cold -5 across the keyframe at picture 10');
+    P.seekFrame(206);
+    await expectPicture(P, refs, 223, 'nominal 206 on picture 223');
+    P.step(-5);
+    await expectPicture(P, refs, 218, '-5 with 3 of its 5 pictures kept');
   } finally {
     P.close();
   }

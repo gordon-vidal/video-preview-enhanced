@@ -1,7 +1,7 @@
 import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
-import { ACK_TIMEOUT_MS, stepPosition, type OpRequest, type PositionRequest } from './operation-queue';
+import { ACK_TIMEOUT_MS, type OpRequest, type PositionRequest } from './operation-queue';
 import {
   atEnd,
   decoderBusy,
@@ -268,7 +268,7 @@ export class PlaybackCore {
             tile.clearEnd();
             seekTarget =
               o.steps && t.tiles.length < 2 && !playing && !failed
-                ? stepPosition(o.steps, target, factsOf(p).playing === true)
+                ? { kind: 'step', delta: o.steps, frame: target }
                 : { kind: 'seek', frame: target, now: failed };
           }
         }
@@ -294,7 +294,7 @@ export class PlaybackCore {
 
         this.syncCore.release(id);
         let wantPlaying = true;
-        if (!seekTarget && tile.queue.hasHeld && tile.queue.lastRequestedFrame !== null) {
+        if (!seekTarget && tile.queue.hasHeld && !tile.queue.holdsStep && tile.queue.lastRequestedFrame !== null) {
           tile.clearEnd();
           seekTarget = { kind: 'seek', frame: tile.queue.lastRequestedFrame, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
