@@ -200,7 +200,7 @@ class ThumbService {
     this.lastHover = this.now();
     if (slot !== this.restSlot || scrub) this.moved(slot);
     const b = this.best(slot, this.wantT);
-    if (b) this.give(b.e);
+    if (b) this.give(b.e, b.exact);
     this.warmAround(slot);
     const work = !(b && b.exact && this.nextNear() === null);
     if (this.inflight && this.inflight.pass && (work || scrub)) this.cancel(this.inflight);
@@ -247,15 +247,15 @@ class ThumbService {
     return s.length ? s[s.length >> 1] : 0;
   }
 
-  give(e) {
+  give(e, exact) {
     const cb = this.cb;
     if (!cb) return;
     e.used = this.now();
-    if (e.bmp) { this.shown = { t: e.t, kind: e.kind, refined: !!e.refined }; cb({ bmp: e.bmp, w: e.w, h: e.h, rot: e.rot, t: e.t }); return; }
+    if (e.bmp) { this.shown = { t: e.t, kind: e.kind, refined: !!e.refined }; cb({ bmp: e.bmp, w: e.w, h: e.h, rot: e.rot, t: e.t, exact }); return; }
     this.warm(e).then(() => {
       if (this.cb !== cb || !e.bmp) return;
       const b = this.want === null ? null : this.best(this.want, this.wantT);
-      if (b && b.e === e) this.give(e);
+      if (b && b.e === e) this.give(e, b.exact);
     });
   }
 
@@ -325,11 +325,14 @@ class ThumbService {
       this.stats.captureMs.push(/** @type {number} */ (ms));
     }
     this.encode(e);
-    if (this.want !== null && this.cb) {
-      const b = this.best(this.want, this.wantT);
-      if (b && b.e === e) this.give(e);
-    }
+    this.toHover(e);
     return true;
+  }
+
+  toHover(e) {
+    if (this.want === null || !this.cb) return;
+    const b = this.best(this.want, this.wantT);
+    if (b && b.e === e) this.give(e, b.exact);
   }
 
   insert(e) {
@@ -698,7 +701,7 @@ class ThumbService {
         for (const y of fill.slice(i + 1)) if (y.bmp) y.bmp.close();
         return;
       }
-      if (p) { this.add(x.kt, 'frame', p, m.w, m.h); if (bw) bw.pictures++; }
+      if (p) { this.toHover(this.add(x.kt, 'frame', p, m.w, m.h)); if (bw) bw.pictures++; }
     }
     if (bw && ok) {
       for (let s = req.slot; s < this.n && this.o.startT + s * this.X < req.to; s++) bw.tried.add(s);
@@ -794,10 +797,7 @@ class ThumbService {
         const kp = Number.isFinite(m.kp) ? m.kp : this.gop(m.kt)?.kp;
         const frames = m.frames > 0 ? m.frames : kp !== undefined ? (m.kt - kp) * (this.o.fps || THUMB_FPS) : 0;
         if (frames >= 10) this.frameMs = 0.5 * this.frameMs + 0.5 * Math.max(0.05, (ms - this.medianMs()) / frames);
-        if (this.want !== null && this.cb) {
-          const b = this.best(this.want, this.wantT);
-          if (b && b.e === e) this.give(e);
-        }
+        this.toHover(e);
       }
     } else if (p) p.bmp.close();
     if (this.inflight === req) this.inflight = null;
@@ -815,7 +815,7 @@ class ThumbService {
       if (this.keyAt(x.kt)) continue;
       const p = await this.picture({ data: x.data, w: m.w, h: m.h, fmt: m.fmt });
       if (this.inflight !== req) { if (p) p.bmp.close(); return; }
-      if (p) { this.add(x.kt, 'key', p, m.w, m.h); this.stats.decoded++; }
+      if (p) { this.toHover(this.add(x.kt, 'key', p, m.w, m.h)); this.stats.decoded++; }
     }
     if (!pics.length && !m.cancelled && !req.cancelSent) this.asked.set(req.slot, null);
     this.passAfter(req, m);
@@ -862,7 +862,7 @@ class ThumbService {
         e.used = this.now();
         if (this.want !== null && this.cb) {
           const b = this.best(this.want, this.wantT);
-          if (b && (b.e === e || req.slot === this.want)) this.give(b.e);
+          if (b && (b.e === e || req.slot === this.want)) this.give(b.e, b.exact);
         }
       } else if (!req.cancelSent) {
         this.asked.set(req.slot, null);

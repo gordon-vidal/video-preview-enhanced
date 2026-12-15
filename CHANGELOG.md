@@ -5,6 +5,7 @@
 - **Local web player preview** — The page has a site header with its destinations and, below it, a file bar that shows the open file's name beside **Open video…**. With no file open, **Open video…** sits in the middle of the player. A file that cannot play leaves the previous video on screen and explains why in the file bar. The player fits the window on narrow and wide screens.
 - **Local web player preview** — Scroll over a paused picture to step by the amount shown in the player bar. Scroll outside the picture or hold a modifier key to use the browser's usual scrolling and zoom controls. Wheel shortcuts in VS Code are unchanged.
 - **Local web player preview** — The web player no longer shows actions that only work in VS Code: the Folder tab, Compare, Live transcode, **Extension settings…**, **Open video URL…**, **Open in system player**, the A–B exports and the **Set up ffmpeg** notice. A browser that does not report its memory (Safari, Firefox and privacy-hardened browsers) now keeps a small-device frame cache instead of the largest one.
+- **Seek-bar previews show the place you point at:** the hover picture now switches to a closer picture as soon as one is decoded in the background, instead of staying on a keyframe up to a second away. While no picture of the pointed place is ready yet, the old one is dimmed. Pointing at the bar while a video is still loading, or right after opening another file in the web player, shows that video's own picture once it has loaded, instead of a black preview.
 
 ## 0.15.3 (2026-12-14)
 

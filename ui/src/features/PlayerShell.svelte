@@ -21,6 +21,7 @@
   import NoticeBanner from './NoticeBanner.svelte';
   import PlaybackOsd from './PlaybackOsd.svelte';
   import PlayerBar from './PlayerBar.svelte';
+  import type { SeekPreview } from './SeekBar.svelte';
   import QuickActions, { type QuickActionItem } from './QuickActions.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import ShortcutsOverlay from './ShortcutsOverlay.svelte';
@@ -192,14 +193,11 @@
   const stageIdle = $derived(!pointerActive && !chrome.current.panel && !railOpen);
   const barHidden = $derived(barFloating && stageIdle && !barKeyFocus);
 
-  const paintPreview = $derived(
-    surfaces.drawPreview
-      ? (target: HTMLCanvasElement, seconds: number): boolean => {
-          const id = clockId;
-          return id ? surfaces.drawPreview!(target, id, seconds) : false;
-        }
-      : undefined,
-  );
+  const paintPreview = $derived.by((): SeekPreview | undefined => {
+    const id = clockId;
+    if (!surfaces.drawPreview) return undefined;
+    return (target, seconds, shown) => (id ? surfaces.drawPreview!(target, id, seconds, shown) : false);
+  });
   const leavePreview = $derived(surfaces.leavePreview ? (immediate: boolean): void => surfaces.leavePreview?.(immediate) : undefined);
 
   const canNeighbour = $derived(chrome.current.available.nextInFolder);

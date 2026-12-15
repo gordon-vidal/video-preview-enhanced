@@ -28,7 +28,7 @@
   import Slider from '../primitives/Slider.svelte';
   import ComparePopover from './ComparePopover.svelte';
   import XrayStrip from './inspect/XrayStrip.svelte';
-  import SeekBar from './SeekBar.svelte';
+  import SeekBar, { type SeekPreview } from './SeekBar.svelte';
   import TransportGroup from './TransportGroup.svelte';
 
   interface Props {
@@ -56,7 +56,7 @@
     /** Floating overlay style (translucent card lifted above the bottom of the stage). */
     floating?: boolean;
     /** Paints the picture at `seconds` into the seek preview; false when it has none. */
-    preview?: (target: HTMLCanvasElement, seconds: number) => boolean;
+    preview?: SeekPreview;
     /** The seek preview closed: a paint still due is dropped. */
     leavePreview?: (immediate: boolean) => void;
   }

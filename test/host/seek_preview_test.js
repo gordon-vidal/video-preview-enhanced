@@ -145,8 +145,10 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     near.hover(300, (p) => ng.push(p));
     assert.strictEqual(ng.length, 1, 'the nearest picture is drawn at once');
     assert.ok(Math.abs(ng[0].t - 12.2) < 1e-6, 'the nearest is the captured one');
+    assert.strictEqual(ng[0].exact, false, 'a stand-in from elsewhere in the cache, not an answer for the hovered place');
     await tick(80);
     assert.ok(ng.length >= 2 && Math.abs(ng[ng.length - 1].t - 311.25) < 1e-6, "then the slot's own keyframe");
+    assert.strictEqual(ng[ng.length - 1].exact, true, 'the answer for the hovered place');
     near.dispose();
     delete ctx.OffscreenCanvas;
   }
@@ -565,6 +567,39 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     assert.ok(Math.abs(guess(sent, { native: true }) - 1920 * 1080 * 1e-6) < 1e-9,
       `native 1080p sent at 720p: ${guess(sent, { native: true })} ms, expected the 1080p source's cost`);
     assert.ok(Math.abs(guess({ width: 1920, height: 1080 }, { native: true }) - 1920 * 1080 * 1e-6) < 1e-9, 'native, no source size');
+  }
+
+  // A hover before the clip's first picture (no start time yet) waits for that picture instead of being lost; the
+  // newest ask wins and leaving drops it.
+  {
+    const hovers = [];
+    const ectx = { performance, ThumbService: class { hover(rel) { hovers.push(rel); } leave() {} } };
+    ectx.VpePlatform = require('../../media/dist/platform-core');
+    ectx.VpeGlRenderer = require('../../media/gl-renderer');
+    ectx.VpePlayback = require('../../media/dist/playback-core');
+    ectx.VpeCodecUtils = require('../../media/codec-utils');
+    ectx.VpeDecoderBoot = require('../../media/decoder-boot');
+    ectx.VpeEngine = require('../../media/dist/engine-core');
+    const engine = vm.runInNewContext(`${fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8')}\ncreateEngine`, ectx);
+    const proto = engine({ log: () => {}, onMeta: () => {} }).LibavPlayer.prototype;
+    const loading = () => Object.assign(Object.create(proto), {
+      info: { video: { width: 320, height: 180 } }, meta: { duration: 4, size: 1e6 }, vmode: 'soft', startT: null, fps: 30, gen: 0,
+      mem: { thumbs: 30e6 }, cfg: { workerUrl: 'decoder-worker.js' }, libavBlobs: {}, thumbPassArmed: true, captureOff: true,
+    });
+    const p = loading();
+    assert.strictEqual(p.thumbnail(1, () => {}), true, 'a hover while loading is taken');
+    assert.strictEqual(p.thumbnail(3, () => {}), true);
+    assert.deepStrictEqual(hovers, [], 'nothing to ask before the first picture');
+    p.startT = 0;
+    p.captureThumb(0);
+    p.captureThumb(1 / 30);
+    assert.deepStrictEqual(hovers, [3], 'the newest hover is asked once, when the first picture shows');
+    const q = loading();
+    q.thumbnail(2, () => {});
+    q.thumbnailLeave();
+    q.startT = 0;
+    q.captureThumb(0);
+    assert.deepStrictEqual(hovers, [3], 'a hover that left before the first picture is never asked');
   }
 
   finish('seek_preview_test: ok');
