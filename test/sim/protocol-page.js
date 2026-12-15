@@ -26,7 +26,7 @@ async function engineContract() {
   };
   env.self = env;
   vm.createContext(env);
-  for (const file of ['dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'dist/engine-core.js', 'engine.js']) {
+  for (const file of ['membudget.js', 'dist/platform-core.js', 'gl-renderer.js', 'dist/playback-core.js', 'codec-utils.js', 'decoder-boot.js', 'dist/engine-core.js', 'engine.js']) {
     const filename = path.join(__dirname, '..', '..', 'media', file);
     vm.runInContext(fs.readFileSync(filename, 'utf8'), env, { filename });
   }

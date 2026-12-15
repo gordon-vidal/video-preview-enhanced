@@ -42,10 +42,15 @@
     return out;
   }
 
-  // deviceMemory reports 8 for any client with 8 GB or more.
-  function fromDeviceMemory(gb) { return budgets(gb > 0 && gb < 8 ? gb : null); }
+  const UNKNOWN_DEVICE_GB = 4;
 
-  const api = { budgets, basisGB, fromDeviceMemory, TABLE, GB };
+  /** @param {unknown} gb deviceMemory: 8 for 8 GB or more; none in Safari, Firefox and hardened Chromium (a small device) */
+  function fromDeviceMemory(gb) {
+    if (typeof gb !== 'number' || !Number.isFinite(gb) || !(gb > 0)) return budgets(UNKNOWN_DEVICE_GB);
+    return budgets(gb < 8 ? gb : null);
+  }
+
+  const api = { budgets, basisGB, fromDeviceMemory, UNKNOWN_DEVICE_GB, TABLE, GB };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MemBudget = api;
 }(typeof self !== 'undefined' ? self : this));
