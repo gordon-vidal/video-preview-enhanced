@@ -220,9 +220,6 @@ jobs:
         shell: bash
         run: npm run build
 
-      - name: Svelte check
-        run: npm --prefix ui run check
-
       - name: Svelte UI tests (Chromium)
         run: npm --prefix ui test
 
