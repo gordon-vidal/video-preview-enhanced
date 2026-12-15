@@ -103,6 +103,14 @@ for (const kind of ['peerDependencies', 'optionalDependencies']) {
   assert.equal(pkgIn('ui/package.json', {}, { [kind]: { x: '1' } }).tier, 'humanGate', `${kind} names are dependencies too`);
 }
 assert.deepEqual(pkgIn('ui/package.json', deps, { ...deps, dependencies: ['a'] }).gates.map((g) => g.detail), ['changes (unparseable dependencies)'], 'a non-object dependency list fails closed');
+for (const spec of ['npm:evil@1.0.0', 'github:attacker/a', 'attacker/a', 'file:../x', 'https://evil.example/a.tgz', '', 123]) {
+  const swapped = pkgIn('package.json', deps, { ...deps, dependencies: { a: spec } });
+  assert.equal(swapped.tier, 'humanGate', `non-version specifier ${JSON.stringify(spec)} needs a human`);
+  assert.deepEqual(swapped.gates.map((g) => g.detail), ['changes dependencies: a specifier changed']);
+}
+assert.equal(pkgIn('ui/package.json', { devDependencies: { b: 'file:../x' } }, { devDependencies: { b: '2.0.0' } }).tier, 'humanGate', 'switching from a non-version specifier needs a human');
+assert.equal(pkgIn('ui/package.json', { devDependencies: { b: '^2.0.0' } }, { devDependencies: { b: '~2.1.0-beta.1' } }).tier, 'auto', 'semver range bump stays auto');
+assert.equal(pc.classifyDiff([{ ...f('ui/pkg.json', 'R'), from: 'ui/package.json' }], {}, policy).tier, 'humanGate', 'renaming a package.json away fails closed');
 assert.equal(pc.classifyDiff([{ path: 'ui/package.json', status: 'M', before: '{}', after: 'null' }], {}, policy).tier, 'humanGate', 'a non-object package.json fails closed instead of crashing');
 assert.equal(pc.classifyDiff([f('ui/package.json')], {}, policy).tier, 'humanGate', 'no before/after in a nested package.json: conservative');
 const rootOnly = { humanGate: { packageJsonFields: ['version'], dependencyNames: true } };
@@ -111,7 +119,7 @@ assert.equal(pkgIn('ui/package.json', {}, { dependencies: { x: '1' } }, rootOnly
 
 // the package.json scripts CI runs need a human in every package.json; other script edits do not
 const scriptEdit = (p, ...lines) => pc.classifyDiff([{ path: p, status: 'M', before: '{}', after: '{}', patch: lines.join('\n') }], {}, policy);
-for (const [p, line] of [['package.json', '+    "build": "echo",'], ['package.json', '-    "package": "vsce package",'], ['package.json', '+    "test:web": "echo",'],
+for (const [p, line] of [['package.json', '+    "build": "echo",'], ['package.json', '-    "package": "vsce package",'], ['package.json', '+    "vscode:prepublish": "echo",'], ['package.json', '+    "test:web": "echo",'],
   ['package.json', '+    "verify:fast": "echo skipped",'], ['ui/package.json', '+    "test": "echo",'], ['apps/web/package.json', '+    "build": "echo",']]) {
   assert.ok(scriptEdit(p, line).gates.some((g) => g.rule === 'ci-scripts'), `${p}: ${line}`);
 }

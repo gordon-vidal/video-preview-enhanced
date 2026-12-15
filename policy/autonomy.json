@@ -72,7 +72,7 @@
       {
         "id": "ci-scripts",
         "paths": ["**/package.json"],
-        "changedLinePattern": "\"(build|package|test|test:web|verify:fast)\"\\s*:",
+        "changedLinePattern": "\"(build|package|vscode:prepublish|test|test:web|verify:fast)\"\\s*:",
         "reason": "package.json scripts that CI runs; changing them could drop a check from the gate"
       }
     ]

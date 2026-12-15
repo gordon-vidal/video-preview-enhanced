@@ -38,13 +38,13 @@ nobody declares it.
 | `humanGate` | `humanGate`, the gating `diffShape` rules and `protectedTests` | The pull request waits for maintainer review. |
 
 `humanGate.paths` comes in four groups, each kept by its reason: the harness itself (CI, policy, landing, hooks, the
-checks `verify:fast` runs and their configs, agent instructions and skills, the review rubric); architecture and product
-truth (ADRs, `PRODUCT.md`, `ARCHITECTURE.md`); security, licences and publishing; protected holdouts and Marketplace
-claims. Outside the paths, a human also approves: listed `package.json` fields (`packageJsonFields`, for every
-`packageJsonGlobs` file), a dependency name added, removed or moved between dependency kinds (a version bump alone
-is `auto`), the `package.json` scripts CI runs (`contentRules`), and a grown ratchet (`ceilingFiles`,
-`allowlistFiles`). [tools/check-policy.js](../tools/check-policy.js), part of `verify:fast`, fails when a glob in the
-policy matches no tracked file.
+core checks `verify:fast` runs and shared configs, agent instructions and skills, the review rubric); architecture and
+product truth (ADRs, `PRODUCT.md`, `ARCHITECTURE.md`); security, licences and publishing; protected holdouts and
+Marketplace claims. Outside the paths, a human also approves: listed `package.json` fields (`packageJsonFields`, for
+every `packageJsonGlobs` file), a dependency name added, removed, moved between dependency kinds, or switched to/from a
+non-version specifier (a plain semver bump alone is `auto`), the `package.json` scripts CI runs (`contentRules`), and a
+grown ratchet (`ceilingFiles`, `allowlistFiles`). [tools/check-policy.js](../tools/check-policy.js), part of
+`verify:fast`, fails when a glob in the policy matches no tracked file.
 
 The size of a diff is never a gate. The Policy gate and the landing receipt report its added plus deleted lines,
 without lockfiles and pure renames (git reports an unchanged rename as 0/0); `Mechanical: <reason>` commits are listed

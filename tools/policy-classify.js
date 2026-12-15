@@ -58,23 +58,26 @@ function ledgerWeakening(before, after) {
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * The package names a package.json depends on, as `kind: name` over every dependency kind, or null when a kind is not an
- * object of names.
- * @param {Record<string, unknown>} json @returns {Set<string>|null}
+ * The dependency specifiers a package.json declares, keyed `kind: name` over every dependency kind, or null when a kind
+ * is not an object.
+ * @param {Record<string, unknown>} json @returns {Map<string, unknown>|null}
  */
-function dependencyNames(json) {
-  const out = new Set();
+function dependencySpecs(json) {
+  const out = new Map();
   for (const kind of DEPENDENCY_KINDS) {
     if (json[kind] === undefined) continue;
     if (!plainObject(json[kind])) return null;
-    for (const name of Object.keys(json[kind])) out.add(`${kind}: ${name}`);
+    for (const [name, spec] of Object.entries(json[kind])) out.set(`${kind}: ${name}`, spec);
   }
   return out;
 }
 
+// Plain semver version/range specifiers contain neither `:` nor `/` (excludes npm:, github:, file:, URLs and owner/repo).
+const isVersionRange = (v) => typeof v === 'string' && v.trim().length > 0 && !/[:/]/.test(v);
+
 /**
- * What a package.json change touches that needs a human: a listed field, and with dependencyNames a package name added or
- * removed in any dependency kind (a version bump alone is not listed).
+ * What a package.json change touches that needs a human: a listed field, and with dependencyNames a package name added,
+ * removed, or switched to/from a non-version specifier (a plain semver version bump alone is not listed).
  * @param {{before?: string, after?: string}} file @param {{packageJsonFields?: string[], dependencyNames?: boolean}} hg
  * @returns {string[]}
  */
@@ -85,10 +88,16 @@ function packageGateFields(file, hg) {
   if (!plainObject(a) || !plainObject(b)) return ['(unparseable package.json)'];
   const out = (hg.packageJsonFields || ['version', 'dependencies']).filter((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f]));
   if (!hg.dependencyNames) return out;
-  const old = dependencyNames(a);
-  const now = dependencyNames(b);
+  const old = dependencySpecs(a);
+  const now = dependencySpecs(b);
   if (!old || !now) return [...out, '(unparseable dependencies)'];
-  return [...out, ...[...old].filter((n) => !now.has(n)).map((n) => `${n} removed`), ...[...now].filter((n) => !old.has(n)).map((n) => `${n} added`)];
+  const changed = [];
+  for (const [n, prev] of old) {
+    if (!now.has(n)) changed.push(`${n} removed`);
+    else if (now.get(n) !== prev && (!isVersionRange(prev) || !isVersionRange(now.get(n)))) changed.push(`${n} specifier changed`);
+  }
+  for (const n of now.keys()) if (!old.has(n)) changed.push(`${n} added`);
+  return [...out, ...changed];
 }
 
 /** @param {{packageJsonGlobs?: string[]}} hg @returns {string[]} */
@@ -261,9 +270,10 @@ function classifyDiff(files, diffStat, policy, o = {}) {
     const stat = (diffStat && diffStat[f.path]) || (diffStat && diffStat[p]) || { added: 0, deleted: 0 };
     for (const q of paths) if (UNREADABLE_PATH.test(q)) gates.push({ rule: 'unreadable-path', path: JSON.stringify(q), detail: 'quoted or control-character path: cannot be matched against the policy (fail closed)' });
     for (const q of paths) if (matchesAny(q, hg.paths)) gates.push({ rule: 'path', path: q, detail: q === p ? 'human-gated path' : `human-gated path (renamed to ${p})` });
-    if (matchesAny(p, packageJsonGlobs(hg))) {
-      const fields = packageGateFields(f, hg);
-      if (fields.length) gates.push({ rule: 'package-json', path: p, detail: `changes ${fields.join(', ')}` });
+    const pkgPath = paths.find((q) => matchesAny(q, packageJsonGlobs(hg)));
+    if (pkgPath) {
+      const fields = pkgPath !== p ? [`(package.json renamed to ${p})`] : packageGateFields(f, hg);
+      if (fields.length) gates.push({ rule: 'package-json', path: pkgPath, detail: `changes ${fields.join(', ')}` });
     }
     const ceilingPath = paths.find((q) => matchesAny(q, hg.ceilingFiles));
     if (ceilingPath) {
