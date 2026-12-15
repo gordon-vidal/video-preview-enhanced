@@ -269,8 +269,8 @@
           <EdgeRibbon
             direction="open"
             side={railSide}
-            label="Open tools and folder sidebar"
-            title="Tools & Folder"
+            label={session.capabilities.folderRail ? 'Open tools and folder sidebar' : 'Open tools sidebar'}
+            title={session.capabilities.folderRail ? 'Tools & Folder' : 'Tools'}
             state={stageIdle ? 'hidden' : nearEdge ? 'near' : 'dim'}
             onclick={toggleSidebar}
             class={railSide === 'right' ? 'right-0 z-rail-tab' : 'left-0 z-rail-tab'}

@@ -36,9 +36,11 @@
   {#if mediaInfo}
     <MediaInfoCard info={mediaInfo} bind:expanded={infoExpanded} />
   {/if}
-  <section aria-label="Compare" data-tools-compare class="flex flex-col gap-0.5">
+  <section aria-label={session.capabilities.maxVideos > 1 ? 'Compare' : 'Playback'} data-tools-compare class="flex flex-col gap-0.5">
     <div class="px-1.5 py-0.5 text-[11px] font-semibold tracking-wider text-dim uppercase">Playback</div>
-    <FolderRailCompare {session} bind:expanded={compareExpanded} {onFeedback} />
+    {#if session.capabilities.maxVideos > 1}
+      <FolderRailCompare {session} bind:expanded={compareExpanded} {onFeedback} />
+    {/if}
 
     <FolderRailAbLoop {session} bind:expanded={abExpanded} {abActions} {onFeedback} />
   </section>

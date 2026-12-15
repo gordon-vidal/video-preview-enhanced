@@ -166,6 +166,7 @@ export function fakeSession({
       fullscreen: true,
       clipboard: true,
       maxVideos,
+      hostCommands: true,
     },
     storage: memoryStorage(),
     send: (cmd) => {

@@ -80,6 +80,7 @@ export interface PlatformCapabilities {
   readonly fullscreen: boolean;
   readonly clipboard: boolean;
   readonly maxVideos: number;
+  readonly hostCommands: boolean;
 }
 
 export interface SessionPrefs {

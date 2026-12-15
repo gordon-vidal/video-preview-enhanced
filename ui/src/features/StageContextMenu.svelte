@@ -123,8 +123,10 @@
         {@render item(chrome.current.capture ? 'Stop adding to Compare' : 'Start Compare',
           () => session.execute({ type: 'toggleCapture' }), 'Shift+D')}
       {/if}
-      {@render item(chrome.current.rail.open ? 'Hide sidebar' : 'Show Tools & Folder',
-        () => session.execute({ type: 'toggleRail' }))}
+      {#if session.capabilities.folderRail}
+        {@render item(chrome.current.rail.open ? 'Hide sidebar' : 'Show Tools & Folder',
+          () => session.execute({ type: 'toggleRail' }))}
+      {/if}
     {/if}
     {@render sep()}
     {@render item('Player settings', () => session.execute({ type: 'togglePanel', panel: 'settings' }))}

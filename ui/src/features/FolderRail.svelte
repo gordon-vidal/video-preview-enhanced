@@ -278,7 +278,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside
     bind:this={railEl}
-    aria-label="Folder"
+    aria-label={session.capabilities.folderRail ? 'Folder' : 'Tools'}
     data-folder-rail={rail.layout}
     data-overlay={overlay ? '' : undefined}
     data-rail-side={side}

@@ -314,7 +314,7 @@ export class UnifiedPage implements UnifiedApp {
       else {
         const fresh = behind.some((id) => !this.behindNotified.has(id));
         for (const id of behind) this.behindNotified.add(id);
-        if (fresh) scope.view?.slowPlayback({ variant: 'setupFfmpeg' });
+        if (fresh && platform.capabilities.nativeFfmpeg) scope.view?.slowPlayback({ variant: 'setupFfmpeg' });
       }
     });
 
@@ -377,7 +377,10 @@ export class UnifiedPage implements UnifiedApp {
       host: new Session.VsCodeHostAdapter({
         port: host,
         ready: 'page',
-        capabilities: { maxVideos: Session.MAX_VIDEOS_LIMIT },
+        capabilities: {
+          ...platform.capabilities,
+          maxVideos: platform.capabilities.maxVideos > 1 ? Session.MAX_VIDEOS_LIMIT : 1,
+        },
       }),
       audio: Session.pageAudioOf(this.engine),
       scheduler: Session.pageSchedulerOf(win || G),

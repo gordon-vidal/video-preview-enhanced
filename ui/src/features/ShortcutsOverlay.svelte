@@ -20,7 +20,9 @@
   const layout = $derived(fromSignal(session.layout));
   const open = $derived(chrome.current.overlay === 'shortcuts');
   const compare = $derived(layout.current.mode === 'compare' && layout.current.tiles.length >= 2);
-  const groups = $derived(shortcutGroups({ compare, mac: mac ?? isMacPlatform(), jump }));
+  const groups = $derived(
+    shortcutGroups({ compare, canCompare: session.capabilities.maxVideos > 1, mac: mac ?? isMacPlatform(), jump }),
+  );
 
   const close = (): void => session.execute({ type: 'closeOverlay' });
 </script>

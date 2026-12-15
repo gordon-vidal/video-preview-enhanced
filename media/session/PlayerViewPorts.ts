@@ -202,6 +202,7 @@ export interface FrameExportApi {
 
 export interface PlayerViewAccess {
   readonly transcode: LiveTranscode;
+  readonly hostCommands: boolean;
   readonly tileKeys: readonly string[];
   tiles(): readonly string[];
   clockId(): string | null;
@@ -240,7 +241,7 @@ export interface PlayerPortSources {
   readonly inspection: InspectionStatePort;
   readonly mediaInfo: MediaInfoPort;
   readonly quality: QualityPort;
-  readonly sourceActions: SourcePort;
+  readonly sourceActions: SourcePort | null;
   readonly actions: HostActions;
 }
 
@@ -298,7 +299,7 @@ export class PlayerViewPorts {
         else v.saveShownFrame(id);
       },
       copyTileTime: (id) => v.act.copyTileTime(id),
-      openExtensionSettings: () => v.post({ type: 'openSettings' }),
+      ...(v.hostCommands ? { openExtensionSettings: () => v.post({ type: 'openSettings' }) } : {}),
     };
     this.inspection = new InspectionStatePort(() => this.inspectionSource());
     this.mediaInfo = new MediaInfoPort({
@@ -364,7 +365,7 @@ export class PlayerViewPorts {
       inspection: this.inspection,
       mediaInfo: this.mediaInfo,
       quality: this.quality,
-      sourceActions: this.source,
+      sourceActions: this.v.hostCommands ? this.source : null,
       actions: this.actions,
     };
   }
@@ -410,7 +411,7 @@ export class PlayerViewPorts {
         shortcut: 'Shift+C',
         run: () => v.act.copyLink(),
       },
-      ...(fx
+      ...(fx && v.hostCommands
         ? [
             ab('export-frames-ab', 'Export frames A–B…', 'exportRange'),
             ...(isUrl

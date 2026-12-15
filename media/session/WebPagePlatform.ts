@@ -21,14 +21,15 @@ import { savedOf, sharedPrefsOf } from './PagePrefs';
 import { platformWireOf } from './PlatformWire';
 import { PageStateStore, type PageState, type TimerPort } from './PageStateStore';
 
-/** A browser tab: no folder rail, no native ffmpeg (so no Live transcode), and fewer tiles than the desktop. */
+/** A browser tab: no folder rail, no native ffmpeg (so no Live transcode), one file at a time and no host commands. */
 export const WEB_BROWSER: Readonly<PlatformCapabilities> = Object.freeze({
   folderRail: false,
   nativeFfmpeg: false,
   liveTranscode: false,
   fullscreen: true,
   clipboard: true,
-  maxVideos: 4,
+  maxVideos: 1,
+  hostCommands: false,
 });
 
 const STATE_KEY = 'vpe.page';

@@ -325,7 +325,7 @@ describe('mountSvelte', () => {
   it('leaves the I key to the page: the shell alone never opens Media info from a key', async () => {
     const { ctx } = context({ tiles: 1 });
     const handle = createSvelteMount({ mediaInfo: fakeMediaInfo() })(ctx);
-    await expect.element(page.getByRole('button', { name: 'Open tools and folder sidebar' })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Open tools sidebar' })).toBeInTheDocument();
     for (const repeat of [false, true, true]) {
       const event = new KeyboardEvent('keydown', { key: 'i', repeat, bubbles: true, cancelable: true });
       document.body.dispatchEvent(event);

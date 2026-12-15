@@ -251,11 +251,9 @@ describe('SettingsPanel commands', () => {
   });
 
   it('offers Next only with a folder, and hides live transcode without the capability', async () => {
-    const { session } = await mount({ panel: 'settings' });
-    const next = page.getByRole('radio', { name: 'Next' });
-    await expect.element(next).toBeDisabled();
-    await next.click({ force: true });
-    expect(session.commands).toEqual([]);
+    await mount({ panel: 'settings' });
+    await expect.element(page.getByRole('radio', { name: 'Loop' })).toBeVisible();
+    expect(page.getByRole('radio', { name: 'Next' }).query()).toBeNull();
     expect(page.getByRole('group', { name: 'Live transcode' }).query()).toBeNull();
   });
 

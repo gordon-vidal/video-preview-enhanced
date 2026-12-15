@@ -71,16 +71,20 @@
       label: 'Fast forward (2×)',
       run: () => session.execute({ type: 'setRate', rate: 2 }),
     },
-    {
-      id: 'compare', group: 'View', shortcut: SHORTCUT_LABELS.compare,
-      label: chrome.current.capture ? 'Stop adding to Compare' : 'Compare / Add videos',
-      run: () => session.execute({ type: 'toggleCapture' }),
-    },
-    {
-      id: 'rail', group: 'View',
-      label: chrome.current.rail.open ? 'Hide Folder Rail' : 'Show Folder Rail',
-      run: () => session.execute({ type: 'toggleRail' }),
-    },
+    ...(session.capabilities.maxVideos > 1
+      ? [{
+          id: 'compare', group: 'View', shortcut: SHORTCUT_LABELS.compare,
+          label: chrome.current.capture ? 'Stop adding to Compare' : 'Compare / Add videos',
+          run: () => session.execute({ type: 'toggleCapture' }),
+        }]
+      : []),
+    ...(session.capabilities.folderRail
+      ? [{
+          id: 'rail', group: 'View',
+          label: chrome.current.rail.open ? 'Hide Folder Rail' : 'Show Folder Rail',
+          run: () => session.execute({ type: 'toggleRail' }),
+        }]
+      : []),
     {
       id: 'settings', group: 'View',
       label: 'Open Player settings',
