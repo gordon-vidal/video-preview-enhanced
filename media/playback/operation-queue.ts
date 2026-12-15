@@ -3,17 +3,27 @@ import { HOLD_MAX_MS } from './seek-planner';
 
 export const ACK_TIMEOUT_MS = 10_000;
 
-/** `then`: pictures a seek steps once it lands; a step's `frame`: the slot it is expected near. */
+interface Step {
+  readonly delta: number;
+  readonly frame: number;
+}
+
+/** `then`: the step a seek makes once it lands; a step's `frame`: the slot it is expected near. */
 export type PositionRequest =
-  | { readonly kind: 'seek'; readonly frame: number; readonly now?: boolean; readonly then?: number }
-  | { readonly kind: 'step'; readonly delta: number; readonly frame: number };
+  | { readonly kind: 'seek'; readonly frame: number; readonly now?: boolean; readonly then?: Step }
+  | ({ readonly kind: 'step' } & Step);
 
 /** `next` after `held`, both still unsent: a seek supersedes, steps add up, behind a held seek too. */
 function composePosition(held: PositionRequest | null | undefined, next: PositionRequest): PositionRequest {
   if (!held || next.kind === 'seek') return next;
   if (held.kind === 'step') return { ...next, delta: held.delta + next.delta };
-  return { ...held, then: (held.then ?? 0) + next.delta };
+  return { ...held, then: { delta: (held.then?.delta ?? 0) + next.delta, frame: next.frame } };
 }
+
+const stepAfter = (pos: PositionRequest): Step | null =>
+  pos.kind === 'step' ? pos : pos.then?.delta ? pos.then : null;
+
+const slotOf = (pos: PositionRequest): number => (pos.kind === 'seek' && pos.then ? pos.then.frame : pos.frame);
 
 export interface OpRequest {
   readonly pos?: PositionRequest | null;
@@ -74,7 +84,7 @@ export class OperationQueue {
   }
 
   maskedTarget(): number | null {
-    if (this.queued?.req.pos) return this.queued.req.pos.frame;
+    if (this.queued?.req.pos) return slotOf(this.queued.req.pos);
     if (this.requestedPos && this.acknowledgedPos?.gen !== this.requestedPos.gen) {
       return this.requestedPos.frame;
     }
@@ -90,7 +100,7 @@ export class OperationQueue {
   }
 
   get lastRequestedFrame(): number | null {
-    if (this.queued?.req.pos) return this.queued.req.pos.frame;
+    if (this.queued?.req.pos) return slotOf(this.queued.req.pos);
     return this.requestedPos?.frame ?? null;
   }
 
@@ -99,7 +109,10 @@ export class OperationQueue {
   }
 
   get hasPendingPos(): boolean {
-    if (this.queued?.req.pos) return true;
+    return !!this.queued?.req.pos || this.ownPending;
+  }
+
+  private get ownPending(): boolean {
     const pos = this.inFlight?.want.pos;
     return !!pos && this.acknowledgedPos?.gen !== pos.gen;
   }
@@ -110,7 +123,7 @@ export class OperationQueue {
 
   get holdsStep(): boolean {
     const pos = this.queued?.req.pos;
-    return pos?.kind === 'step' || !!pos?.then;
+    return !!pos && stepAfter(pos) !== null;
   }
 
   get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
@@ -143,15 +156,10 @@ export class OperationQueue {
   /** Returns the Want to send now, or null when held behind a paused seek in flight. */
   enqueue(req: OpRequest, now: number, decoderPending = false): Want | null {
     const pos = req.pos ?? null;
-    const inFlightPos = this.inFlight?.want.pos ?? null;
-    const posPending = (!!inFlightPos && this.acknowledgedPos?.gen !== inFlightPos.gen) || decoderPending;
-
     // Controls alone: the same ones change nothing; others keep the position in flight and the one held behind it.
-    const controls = pos ? undefined : this.controlsOnly(req, now, posPending);
+    const controls = pos ? undefined : this.controlsOnly(req, now, this.ownPending || decoderPending);
     if (controls !== undefined) return controls;
-
-    // While a seek is in flight (including a decoder-internal re-seek after show), hold newer paused seeks.
-    if (pos && !(pos.kind === 'seek' && pos.now) && !req.playing && posPending) {
+    if (pos && this.holds(pos, req.playing, decoderPending)) {
       const since = this.queued ? this.queued.since : now;
       this.queued = { req: { ...req, pos: composePosition(this.queued?.req.pos, pos) }, since };
       if (this.inFlight?.want.playing) {
@@ -167,6 +175,12 @@ export class OperationQueue {
 
     this.queued = null;
     return this.dispatch(req, now, 0);
+  }
+
+  /** Paused positions wait behind a seek in flight; a step never behind the decoder's own: it counts from the stage. */
+  private holds(pos: PositionRequest, playing: boolean, decoderPending: boolean): boolean {
+    if (playing || (pos.kind === 'seek' && pos.now)) return false;
+    return this.ownPending || (pos.kind === 'step' ? this.queued !== null : decoderPending);
   }
 
   poll(have: Have, now: number): OpPollResult {
@@ -191,11 +205,10 @@ export class OperationQueue {
     }
 
     if (this.queued) {
-      const posPending =
-        (!!this.inFlight?.want.pos && this.acknowledgedPos?.gen !== this.inFlight.want.pos.gen) ||
-        have.facts.pendingSeek;
+      const posPending = this.ownPending || have.facts.pendingSeek;
       // A held step waits for the picture it steps from: sent sooner it would step from the wrong one.
-      const expired = this.queued.req.pos?.kind !== 'step' && now - this.queued.since > this.holdMaxMs;
+      const expired =
+        this.queued.req.pos?.kind !== 'step' && !this.queued.req.hidden && now - this.queued.since > this.holdMaxMs;
       if (!posPending || (this.queued.req.playing && !this.holdsStep) || expired) {
         const next = this.queued.req;
         this.queued = null;
@@ -203,10 +216,11 @@ export class OperationQueue {
       }
     }
 
-    if (this.inFlight && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
+    // A hidden tile applies no position: hidden time is no waiting time (show starts the clock again).
+    if (this.inFlight && !this.inFlight.want.hidden && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
       if (this.inFlight.retries < 1) {
         const prev = this.inFlight;
-        const owed = prev.want.pos && this.acknowledgedPos?.gen !== prev.want.pos.gen ? prev.want.pos : null;
+        const owed = this.ownPending ? prev.want.pos : null;
         const controls = controlsOf(prev.want);
         // A step goes again as itself (its generation): the decoder steps from the same picture, never twice.
         const seek = owed?.kind === 'seek' ? ({ kind: 'seek', frame: owed.frame, now: true } as const) : null;
@@ -242,10 +256,13 @@ export class OperationQueue {
   private controlsOnly(req: OpRequest, now: number, posPending: boolean): Want | null | undefined {
     if (this.lastControls && this.sameControls(this.lastControls, req)) return null;
     if (req.follow !== this.lastControls?.follow || !(this.queued || posPending)) return undefined;
-    if (this.queued) this.queued = { ...this.queued, req: { ...this.queued.req, ...controlsOf(req) } };
+    const shown = this.lastControls?.hidden === true && !req.hidden;
+    if (this.queued) {
+      this.queued = { req: { ...this.queued.req, ...controlsOf(req) }, since: shown ? now : this.queued.since };
+    }
     const playing = req.playing && !this.holdsStep; // a held step keeps the decoder paused until it is sent
     const want = { ...controlsOf(req), playing, gen: this.nextGen(), pos: this.inFlight?.want.pos ?? null };
-    this.send(want, this.inFlight?.sentAt ?? now, this.inFlight?.retries ?? 0);
+    this.send(want, shown ? now : (this.inFlight?.sentAt ?? now), this.inFlight?.retries ?? 0);
     this.lastControls = controlsOf(req);
     return want;
   }
@@ -253,13 +270,14 @@ export class OperationQueue {
   private dispatch(req: OpRequest, now: number, retries: number): Want {
     const gen = this.nextGen();
     const next = req.pos ?? null;
+    const then = next?.kind === 'seek' ? stepAfter(next) : null;
     let pos: Position | null = null;
-    if (next?.kind === 'seek') {
-      pos = { kind: 'seek', frame: next.frame, gen };
-      if (next.then)
-        this.queued = { req: { ...req, pos: { kind: 'step', delta: next.then, frame: next.frame } }, since: now };
-    } else if (next && next.delta !== 0) pos = { kind: 'step', delta: next.delta, gen };
-    return this.send({ ...controlsOf(req), gen, pos }, now, retries, next?.frame);
+    if (next?.kind === 'seek') pos = { kind: 'seek', frame: next.frame, gen };
+    else if (next && next.delta !== 0) pos = { kind: 'step', delta: next.delta, gen };
+    if (then) this.queued = { req: { ...req, pos: { kind: 'step', ...then } }, since: now };
+    const want = this.send({ ...controlsOf(req), playing: req.playing && !then, gen, pos }, now, retries, next?.frame);
+    this.lastControls = controlsOf(req);
+    return want;
   }
 
   private send(want: Want, now: number, retries: number, frame = this.requestedPos?.frame): Want {

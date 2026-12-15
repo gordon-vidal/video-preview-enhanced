@@ -252,6 +252,48 @@ check('11. a step sent again steps from the same picture, never twice', () => {
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 5 }]);
 });
+// 12. Hidden and shown before a step is drawn: the decoder re-seeks on show to the picture it had (its own resync),
+//     which is not the step. The step goes again from the picture it first stepped from, cached or cold; a seek's
+//     resync is that seek.
+check('12. hide and show under a step', () => {
+  for (const kind of ['cached', 'cold']) {
+    for (const delta of [1, -1, 2, -2]) {
+      const { d, a, acks, tick } = rig();
+      d.present(223, 'full', d.facts.gen, 7.4);
+      if (kind === 'cold') d.cold();
+      else d.onSeek = () => { d.facts.stale = true; };
+      const first = step(1, delta);
+      a.setWant(first);
+      a.setWant({ ...first, gen: 2, hidden: true });
+      d.setHidden = (h) => { if (!h) { d.facts.gen++; d.facts.pendingSeek = true; d.facts.stale = true; } };
+      d.cold();
+      a.setWant({ ...first, gen: 3 });
+      const resync = d.facts.gen - 1;
+      assert.deepEqual(d.steps, [[delta, 7.4], [delta, 7.4]], `${kind} ${delta}: stepped again from the same picture`);
+      d.facts.stale = false;
+      d.land(223, 'full', resync);
+      tick();
+      assert.deepEqual(acks, [], `${kind} ${delta}: the resync's picture is not the step`);
+      d.land(223 + delta);
+      tick();
+      assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 223 + delta }], `${kind} ${delta}`);
+    }
+  }
+});
+check('12. hide and show under a seek: the decoder\'s resync is that seek', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  d.cold();
+  const first = want(1, 40);
+  a.setWant(first);
+  a.setWant({ ...first, gen: 2, hidden: true });
+  d.setHidden = (h) => { if (!h) { d.facts.gen++; d.facts.pendingSeek = true; } };
+  a.setWant({ ...first, gen: 3 });
+  assert.deepEqual(d.seeks, [40], 'no second seek');
+  d.land(40);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 40 }]);
+});
 check('8. hidden want', () => {
   const { d, a, acks, tick } = rig();
   a.setWant({ ...want(1, 5), hidden: true });

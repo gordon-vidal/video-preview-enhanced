@@ -88,6 +88,77 @@ const haveOf = (pos, controls, shown = 0) => ({
   q.dispose();
 }
 
+// A step behind a seek the decoder runs itself (an A-B loop wrapping, nothing sent from here) goes out at once: it
+// counts from the picture on stage, not from where that seek lands. A paused seek still waits for it.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const step = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 78 } }, 0, true);
+  assert.deepEqual(step && step.pos, { kind: 'step', delta: -1, gen: step && step.gen }, 'sent, not held');
+  q.dispose();
+  const r = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  assert.equal(r.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 40 } }, 0, true), null, 'a seek waits');
+  assert.equal(r.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 41 } }, 10, true), null, 'behind it');
+  assert.equal(r.lastRequestedFrame, 41, 'the step composes behind the held seek');
+  r.dispose();
+}
+
+// Steps held behind a held seek: their slot is the request (Play and speed are no new seek), and the seek lands paused
+// so the steps go out before play starts.
+for (const change of ['play', 'rate']) {
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s140 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 140 } }, 0);
+  q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 206 } }, 10);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 207 } }, 20);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 208 } }, 30);
+  assert.equal(q.lastRequestedFrame, 208, `${change}: the slot the steps are expected near`);
+  assert.equal(q.maskedTarget(), 208);
+  const controls = change === 'play' ? { ...baseControls, playing: true } : { ...baseControls, rate: 1.5 };
+  const c = q.enqueue(controls, 40);
+  assert.equal(c.playing, false, `${change}: held steps keep the decoder paused`);
+  const seek = q.poll(haveOf(s140.pos.gen, c.gen, 140), 50).dispatch;
+  assert.deepEqual(seek.pos, { kind: 'seek', frame: 206, gen: seek.gen }, `${change}: the held seek`);
+  assert.equal(seek.playing, false, `${change}: it lands paused, its steps go first`);
+  assert.equal(q.lastRequestedFrame, 208, `${change}: still the steps' slot`);
+  assert.equal(q.poll(haveOf(s140.pos.gen, seek.gen, 140), 60).dispatch, null, `${change}: the steps wait for it`);
+  const steps = q.poll(haveOf(seek.pos.gen, seek.gen, 206), 70).dispatch;
+  assert.deepEqual(steps.pos, { kind: 'step', delta: 2, gen: steps.gen }, `${change}: two pictures from its landing`);
+  assert.equal(steps.playing, change === 'play', `${change}: then play starts`);
+  assert.equal(steps.rate, controls.rate);
+  q.dispose();
+}
+
+// Hidden time is no waiting time: the acknowledgement clock and a held seek's expiry stop while hidden and start
+// again on show, so 12 s hidden, a brief show and 12 s hidden again neither retry nor fail.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 10000 });
+  const s = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 40 } }, 0);
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 60 } }, 10), null, 'held behind it');
+  let controls = s.gen;
+  const show = (hidden, at) => { controls = q.enqueue({ ...baseControls, hidden }, at).gen; };
+  const quiet = (from, to) => {
+    for (let t = from; t <= to; t += 500) {
+      const r = q.poll(haveOf(null, controls), t);
+      assert.deepEqual([r.dispatch, r.retried, r.timedOut], [null, false, false], `nothing sent or failed at ${t} ms`);
+    }
+  };
+  show(true, 100);
+  quiet(100, 12100);
+  show(false, 12100);
+  quiet(12100, 12600);
+  show(true, 12600);
+  quiet(12600, 24600);
+  show(false, 24600);
+  quiet(24600, 32500);
+  const expired = q.poll(haveOf(null, controls), 32700);
+  assert.equal(expired.dispatch.pos.frame, 60, 'shown 8 s: the held seek goes out');
+  const retried = q.poll(haveOf(null, expired.dispatch.gen), 42700);
+  assert.ok(retried.retried && !retried.timedOut, 'shown 10 s unanswered: retried once');
+  q.dispose();
+}
+
 // A seek that never lands drops the steps held behind it; so does a new clip (dispose).
 for (const end of ['timeout', 'dispose']) {
   let g = 0;

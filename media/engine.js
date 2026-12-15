@@ -612,6 +612,7 @@ function createEngine(env) {
 
     /** A jump the viewer asked for. */
     jumpTo(t) { this.transport({ type: 'seek', to: t, playing: !!this.playing }); }
+    showAt(t) { this.shownStale = true; this.pauseT = t; this.jumpTo(t); }
 
     ensureAudio() {
       if (!this.info.audio || this.ac) return;
@@ -2358,9 +2359,7 @@ function createEngine(env) {
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         this.passTo(t);
         this.endState = undefined;
-        this.shownStale = true;
-        this.pauseT = t;
-        this.jumpTo(t);
+        this.showAt(t);
         return;
       }
       // A paused seek back to a kept picture: without this each one re-decoded its GOP.
@@ -2442,8 +2441,7 @@ function createEngine(env) {
 
     showQueued(t) {
       while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.release(this.queue.shift());
-      this.pauseT = t;
-      this.jumpTo(t);
+      this.showAt(t);
     }
 
     flushStep(s) {
@@ -2662,8 +2660,7 @@ function createEngine(env) {
       log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${store.stats().frames} kept)`);
       this.scheduleFill();
       this.endState = undefined;
-      this.pauseT = moved[0].t;
-      this.jumpTo(this.pauseT);
+      this.showAt(moved[0].t);
       return moved[0].t;
     }
 

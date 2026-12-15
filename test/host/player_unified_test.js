@@ -678,23 +678,34 @@ test('frame steps while a paused seek decodes: one seek on its way, then the new
     frames(20);
     assert.deepStrictEqual(seeksOf(p), [99, 95], 'once it lands, the newest target is sought, once');
     assert.strictEqual(p.frame, 95);
-    // Play while a step's seek still decodes: the newest target is sought before play, never the stale one.
+    // Play while a step's seek still decodes: the held step waits for the picture it steps from (a nominal seek
+    // could land on a neighbour on a variable-rate clip), goes out once that lands, and only then does play start.
     p.calls.length = 0;
     pageAct(app, 'prevFrame');
     pageAct(app, 'prevFrame');
     pageAct(app, 'playPause');
-    assert.deepStrictEqual(seeksOf(p), [94, 93], 'play sends the waiting target first');
+    const moves = () => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'play').map((c) => c.join(' '));
+    assert.deepStrictEqual(moves(), ['seek 94'], 'play neither seeks nominally nor starts before the held step');
+    assert.strictEqual(p.playing, false);
+    frames(20);
+    assert.deepStrictEqual(moves(), ['seek 94', 'seek 93', 'play'], 'play sends the waiting target first');
     assert.strictEqual(p.playing, true);
   }, { createPlayer: enginePlayer, raf: true });
 });
 
-test('frame steps: one video steps its decoder by pictures; Compare seeks each tile to the shared frame', () => {
-  /** An engine decoder that says how each move reached it. */
-  const stepping = (clip, host, hooks) => {
-    const p = enginePlayer(clip, host, hooks);
-    p.stepFrame = (d) => { p.calls.push(['step', d]); p.seekTarget = p.frame + d; p.shownStale = true; p.wait = 1; hooks.wake(); return true; };
-    return p;
+/** An engine decoder that says how each move reached it: a step as a step, settling like a seek. */
+function steppingPlayer(clip, host, hooks) {
+  const p = enginePlayer(clip, host, hooks);
+  p.stepFrame = (d) => {
+    p.calls.push(['step', d]);
+    Object.assign(p, { seekTarget: p.frame + d, shownStale: true, wait: p.settleTicks });
+    hooks.wake();
+    return true;
   };
+  return p;
+}
+
+test('frame steps: one video steps its decoder by pictures; Compare seeks each tile to the shared frame', () => {
   const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step');
   withPage(({ app, send, made, frames }) => {
     send({ type: 'open' });
@@ -715,7 +726,32 @@ test('frame steps: one video steps its decoder by pictures; Compare seeks each t
     pageAct(app, 'nextFrame');
     frames(5);
     assert.deepStrictEqual(made.map(moves), [[['seek', 40]], [['seek', 40]]], 'Compare: one timeline, a seek per tile');
-  }, { createPlayer: stepping, raf: true });
+  }, { createPlayer: steppingPlayer, raf: true });
+});
+
+test('steps behind a seek held behind another: Play and speed keep them; it lands paused, then two pictures on', () => {
+  const moves = (p) => p.calls.filter((c) => ['seek', 'step', 'play', 'rate'].includes(c[0])).map((c) => c.join(' '));
+  for (const change of ['play', 'rate']) {
+    withPage(({ app, send, made, frames }) => {
+      send({ type: 'open' });
+      frames(5);
+      const p = made[0];
+      p.settleTicks = 6;
+      p.calls.length = 0;
+      pageAct(app, 'seek', 140);
+      pageAct(app, 'seek', 206);
+      pageAct(app, 'nextFrame');
+      pageAct(app, 'nextFrame');
+      if (change === 'play') pageAct(app, 'playPause');
+      else pageAct(app, 'rateSet', 1.5);
+      frames(40);
+      const tail = change === 'play' ? ['play'] : [];
+      const rate = change === 'rate' ? ['rate 1.5'] : [];
+      const want = ['seek 140', ...rate, 'seek 206', 'step 2', ...tail];
+      assert.deepStrictEqual(moves(p), want, `${change}: no nominal seek to 208`);
+      assert.strictEqual(S.getTab(app.ui.getState()).frame >= 208, true);
+    }, { createPlayer: steppingPlayer, raf: true });
+  }
 });
 
 test('a page closed while a step decodes leaves nothing running', () => {

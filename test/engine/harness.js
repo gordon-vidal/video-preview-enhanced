@@ -230,7 +230,10 @@ async function open(file, o = {}) {
   let gen = 0;
   const queue = new VP.OperationQueue({ nextGen: () => ++gen });
   const send = (want) => { if (want) p.setWant(want); };
-  const controls = (playing) => ({ playing, rate: p.rate || 1, loop: !!p.loopEnabled, follow: null, hidden: false });
+  let page = { hidden: false };
+  const controls = (playing) => ({
+    playing, rate: page.rate ?? (p.rate || 1), loop: !!p.loopEnabled, follow: null, hidden: page.hidden,
+  });
   const ask = (pos, playing = p.isPlaying()) => send(queue.enqueue({ pos, ...controls(playing) }, performance.now(), seekPending()));
   const held = () => queue.hasPendingPos;
 
@@ -275,6 +278,13 @@ async function open(file, o = {}) {
   P.play = () => { ask(null, true); p.play(); };
   P.pause = () => { ask(null, false); p.pause(); };
   P.playing = () => p.isPlaying();
+  /** A control the page changes alone (Play, speed, hide and show): only a want through the queue and the port. */
+  P.control = ({ playing, ...change }) => {
+    page = { ...page, ...change };
+    ask(null, playing ?? p.isPlaying());
+  };
+  P.held = held;
+  P.landed = () => queue.landedFrame;
   // player.js: the mute button and the speed menu call setVolume(volume, muted) and setRate(rate).
   P.setMuted = (m) => p.setVolume(p.volume === undefined ? 1 : p.volume, !!m);
   P.setRate = (r) => p.setRate(r);
@@ -368,8 +378,12 @@ function virtualClock(P, wallTick, logs, realMs = 2) {
       const end = now + ms;
       while (now < end && !P.closed) {
         now = Math.min(end, now + stepMs);
-        try { P.player.tick(now / 1000, P.range()); } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
-        P.afterTick?.();
+        // P.drive(now): a page's playback core ticks the player instead (media/playback/player.ts tick).
+        try {
+          if (P.drive) P.drive(now);
+          else P.player.tick(now / 1000, P.range());
+        } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
+        if (!P.drive) P.afterTick?.();
         if (P.onTick) P.onTick();
         await new Promise((r) => setImmediate(r));
         if (realMs) await sleep(realMs); // the decoder runs in real time: give it a slice per virtual step
