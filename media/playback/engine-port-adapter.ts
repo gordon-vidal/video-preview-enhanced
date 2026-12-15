@@ -106,7 +106,9 @@ export class EnginePortAdapter {
       if (resyncing && !again) return;
       const gen = facts.gen;
       const resyncIsTheSeek = resyncing && again?.pos.kind === 'seek';
-      const kept = again && (again.decoderGen === gen || resyncIsTheSeek) ? { ...again, decoderGen: gen } : null;
+      const sentAgain = pos.kind === 'step' && again?.pos.kind === 'step' && pos.attempt !== again.pos.attempt;
+      const kept =
+        again && !sentAgain && (again.decoderGen === gen || resyncIsTheSeek) ? { ...again, decoderGen: gen } : null;
       const pending = (this.position = kept ?? this.issue(want.playing, pos, again));
       if (!want.playing && d.portFacts().playing) d.pause();
       const frame = this.answer(pending);

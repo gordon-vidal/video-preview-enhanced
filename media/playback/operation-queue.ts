@@ -21,7 +21,7 @@ function composePosition(held: PositionRequest | null | undefined, next: Positio
 }
 
 const stepAfter = (pos: PositionRequest): Step | null =>
-  pos.kind === 'step' ? pos : pos.then?.delta ? pos.then : null;
+  pos.kind === 'step' ? (pos.delta ? pos : null) : pos.then?.delta ? pos.then : null;
 
 const slotOf = (pos: PositionRequest): number => (pos.kind === 'seek' && pos.then ? pos.then.frame : pos.frame);
 
@@ -227,7 +227,7 @@ export class OperationQueue {
         const retry = prev.retries + 1;
         const want =
           owed?.kind === 'step'
-            ? this.send({ ...controls, gen: this.nextGen(), pos: owed }, now, retry)
+            ? this.send({ ...controls, gen: this.nextGen(), pos: { ...owed, attempt: retry } }, now, retry)
             : this.dispatch({ ...controls, pos: seek }, now, retry);
         return { ackedPos, ackedControls, dispatch: want, retried: true, timedOut: false };
       }

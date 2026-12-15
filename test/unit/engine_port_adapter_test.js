@@ -200,6 +200,35 @@ check('7. timeout', () => {
   assert.equal(q.landedGen, null);
 });
 
+// 7b. A stalled step's retry steps again, once, from the picture it first stepped from; a change of controls alone
+//     around it never steps it again.
+check('7b. stalled step retry', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(0);
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, ackTimeoutMs: 100 });
+  a.setWant(q.enqueue({ ...controls, pos: { kind: 'step', delta: 1, frame: 1 } }, 0));
+  tick();
+  assert.deepEqual(d.steps, [[1, 0]], 'one step from the picture on stage');
+  a.setWant(q.enqueue({ ...controls, rate: 2 }, 50));
+  tick();
+  assert.equal(d.steps.length, 1, 'a rate change alone steps nothing');
+  const retry = q.poll(a.have(), 100);
+  assert.ok(retry.retried && retry.dispatch, 'retried once');
+  a.setWant(retry.dispatch);
+  assert.deepEqual(d.steps, [[1, 0], [1, 0]], 'the retry steps again, from the same picture');
+  a.setWant(q.enqueue({ ...controls, rate: 2, loop: true }, 120));
+  a.setWant(q.enqueue({ ...controls, rate: 2, loop: true, playing: true }, 130));
+  tick();
+  assert.equal(d.steps.length, 2, 'controls after the retry step nothing');
+  d.present(1);
+  tick();
+  assert.equal(acks.length, 1, 'the retried step is answered by its picture');
+  const done = q.poll(a.have(), 140);
+  assert.deepEqual(done.ackedPos, { gen: retry.dispatch.pos.gen, frame: 1 });
+  assert.equal(q.poll(a.have(), 400).timedOut, false, 'and never times out');
+});
+
 // 8. Unsupported: an unseekable source refuses a position; a hidden want seeks nothing; invalid frames are refused;
 //    a source without pictures (audio only) settles on the decoder's facts.
 check('8. unseekable and invalid positions', () => {

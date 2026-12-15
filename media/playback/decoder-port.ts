@@ -94,7 +94,7 @@ export type FollowerClock = () => number;
 
 export type Position =
   | { readonly kind: 'seek'; readonly frame: number; readonly gen: Gen }
-  | { readonly kind: 'step'; readonly delta: number; readonly gen: Gen };
+  | { readonly kind: 'step'; readonly delta: number; readonly gen: Gen; readonly attempt?: number };
 
 export interface Want {
   /** Retries keep the same generation. */

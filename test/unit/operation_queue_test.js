@@ -84,7 +84,21 @@ const haveOf = (pos, controls, shown = 0) => ({
   // An unanswered step is sent again as itself: same generation, so the decoder never steps it twice.
   const retry = q.poll(haveOf(s50.pos.gen, back.gen, 50), 6000);
   assert.ok(retry.retried && retry.dispatch.gen !== back.gen);
-  assert.deepEqual(retry.dispatch.pos, back.pos, 'the same step, not a new one');
+  assert.deepEqual(retry.dispatch.pos, { ...back.pos, attempt: 1 }, 'the same step, not a new one, sent again');
+  q.dispose();
+}
+
+// +1 -1 behind a seek in flight hold no step: Play plays at once instead of waiting paused for the landing.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 40 } }, 0);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 41 } }, 10);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 40 } }, 20);
+  assert.equal(q.holdsStep, false, 'a step of no pictures is no held step');
+  const play = q.enqueue({ ...baseControls, playing: true }, 30);
+  assert.equal(play && play.playing, true, 'Play plays now');
+  assert.equal(play.pos && play.pos.gen, s.pos.gen, 'over the same seek');
   q.dispose();
 }
 
