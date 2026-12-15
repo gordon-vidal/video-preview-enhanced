@@ -1,14 +1,16 @@
 'use strict';
-// node tools/flake-report.js [--dir <out dir>]... [--min-runs N] [--json]
+// node tools/flake-report.js [--dir <out dir>]... [--min-runs N] [--json] [--scenarios]
 // Flake detection over saved run reports: layers 1-2 (test/out/{unit,engine}-*.json, one entry per test file)
 // and layer 4 (test/vscode/out/scenarios-*.json, one entry per `scenario/case/result`). A test is flaky when
 // the same clean commit has both a pass and a fail; the report also gives fail rates and quarantine candidates.
+// --scenarios prints the per-check fail rates of the saved layer-4 runs instead (the nightly history report).
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const DEFAULT_DIRS = [path.join(ROOT, 'test', 'out'), path.join(ROOT, 'test', 'vscode', 'out')];
+const SCENARIO_DIR = path.join(ROOT, 'test', 'vscode', 'out');
+const DEFAULT_DIRS = [path.join(ROOT, 'test', 'out'), SCENARIO_DIR];
 const QUARANTINE = { minRuns: 5, minRate: 0.1 };
 
 /** @param {string} [cwd] @returns {{ commit: string | null, branch: string | null, dirty: boolean }} */
@@ -125,16 +127,83 @@ function format(report) {
   return out.join('\n');
 }
 
+/** @param {string} dir @returns {{ tests: any[] }[]} saved layer-4 runs, newest first */
+function readHistory(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((file) => /^scenarios-.*\.json$/.test(file)).sort().reverse().flatMap((file) => {
+    try {
+      const run = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      return Array.isArray(run.tests) ? [run] : [];
+    } catch (error) {
+      console.error(`Skipping ${file}: ${error.message}`);
+      return [];
+    }
+  });
+}
+
+function rates(history, limit = Infinity) {
+  const counts = new Map();
+  for (const { tests } of history) {
+    const ran = new Map();
+    for (const test of tests) {
+      if (!test.skipped) ran.set(test.name, !test.ok || ran.get(test.name));
+    }
+    for (const [name, failed] of ran) {
+      if (!counts.has(name)) counts.set(name, { failed: 0, total: 0 });
+      const count = counts.get(name);
+      if (count.total >= limit) continue;
+      count.total++;
+      if (failed) count.failed++;
+    }
+  }
+  return counts;
+}
+
+/**
+ * The label for a check that failed now, from its outcomes in `history` (newest run first, this run included): failing every
+ * recent run or the last three in a row is a regression; failures mixed with passes are flaky; one failure is neither.
+ * @returns {string | null}
+ */
+function failLabel(history, name, limit = 10) {
+  const failedRuns = [];
+  for (const { tests } of history) {
+    if (failedRuns.length >= limit) break;
+    const mine = tests.filter((test) => test.name === name && !test.skipped);
+    if (mine.length) failedRuns.push(mine.some((test) => !test.ok));
+  }
+  let streak = 0;
+  while (streak < failedRuns.length && failedRuns[streak]) streak++;
+  const failed = failedRuns.filter(Boolean).length;
+  if (streak >= 2 && (streak === failedRuns.length || streak >= 3)) return `regression (failed the last ${streak} of ${failedRuns.length} recent runs)`;
+  if (failed >= 2) return `flaky (${failed}/${failedRuns.length} recent runs)`;
+  return null;
+}
+
+function printReport(history) {
+  const rows = [...rates(history)].sort(([a, x], [b, y]) =>
+    y.failed / y.total - x.failed / x.total || y.total - x.total || a.localeCompare(b));
+  console.log(`Layer 3 fail rates over ${history.length} saved runs`);
+  for (const [name, { failed, total }] of rows) {
+    console.log(`${failed}/${total} (${(100 * failed / total).toFixed(1)}%) ${name}`);
+  }
+}
+
 /** @param {string[]} argv */
 function main(argv) {
   const dirs = [];
   let minRuns;
   let json = false;
+  let scenarios = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dir') dirs.push(path.resolve(argv[++i]));
     else if (argv[i] === '--min-runs') minRuns = Number(argv[++i]);
     else if (argv[i] === '--json') json = true;
+    else if (argv[i] === '--scenarios') scenarios = true;
     else { console.error(`unknown argument ${argv[i]}`); return 2; }
+  }
+  if (scenarios) {
+    printReport((dirs.length ? dirs : [SCENARIO_DIR]).flatMap(readHistory));
+    return 0;
   }
   const report = analyze(loadRuns(dirs.length ? dirs : DEFAULT_DIRS), { minRuns });
   console.log(json ? JSON.stringify(report, null, 1) : format(report));
@@ -142,4 +211,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { gitInfo, normalize, loadRuns, analyze, format };
+module.exports = { gitInfo, normalize, loadRuns, analyze, format, readHistory, failLabel, printReport };

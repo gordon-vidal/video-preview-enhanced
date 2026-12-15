@@ -19,13 +19,23 @@ const fakeRun = (failing, log = []) => async (task) => {
 };
 
 async function main() {
-  assert.deepStrictEqual(verifyTasks(ROOT, { includeUiTest: false }).map((task) => task.name).sort(), [
-    'build-engine --check', 'build-host --check', 'build-page --check', 'build-platform --check', 'build-playback --check',
-    'build-session --check', 'build-svelte --check', 'build-ui --check', 'check-comments', 'check-doc-refs','check-host-js', 'check-host-wire', 'check-links', 'check-no-new-js', 'check-personal-data',
-    'check-policy', 'check-syntax', 'check-vsix-assets', 'dependency-cruiser', 'eslint', 'format:check', 'knip', 'test:vitest', 'twin:ledger', 'typecheck', 'typecheck:engine', 'typecheck:host', 'typecheck:page',
-    'typecheck:platform', 'typecheck:playback', 'typecheck:session', 'typecheck:test-engine', 'typecheck:ui',
-    'ui:check',
-  ]);
+  const wired = verifyTasks(ROOT, { includeUiTest: false });
+  const names = wired.map((task) => task.name);
+  assert.deepStrictEqual(names.filter((name, i) => names.indexOf(name) !== i), [], 'task names are unique');
+  const scripts = wired.flatMap((task) => task.args.filter((arg) => /^(tools|test)[\\/].*\.js$/.test(arg)).map((arg) => arg.replace(/\\/g, '/')));
+  assert.deepStrictEqual(scripts.filter((script, i) => scripts.indexOf(script) !== i && script !== 'tools/build.js'), [], 'no script is wired twice');
+  assert.deepStrictEqual(scripts.filter((script) => !fs.existsSync(path.join(ROOT, script))), [], 'every wired script exists');
+  const NOT_IN_VERIFY_FAST = ['check-ruleset.js', 'check-stack-limits.js'];
+  const checks = fs.readdirSync(path.join(ROOT, 'tools')).filter((file) => /^check-.*\.js$/.test(file));
+  assert.deepStrictEqual(NOT_IN_VERIFY_FAST.filter((file) => !checks.includes(file) || scripts.includes(`tools/${file}`)), [], 'the exemptions are real files that are not wired');
+  assert.deepStrictEqual(checks.filter((file) => !scripts.includes(`tools/${file}`) && !NOT_IN_VERIFY_FAST.includes(file)), [], 'every tools/check-*.js runs in verify:fast');
+  for (const name of ['format:check', 'knip', 'eslint', 'typecheck', 'dependency-cruiser', 'test:vitest', 'twin:ledger', 'ui:check', 'build-host --check', 'build-ui --check', 'build-svelte --check',
+    ...['engine', 'page', 'platform', 'playback', 'session'].map((bundle) => `build-${bundle} --check`),
+    ...['engine', 'host', 'page', 'platform', 'playback', 'session', 'test-engine', 'ui'].map((project) => `typecheck:${project}`)]) {
+    assert.ok(names.includes(name), `${name} runs in verify:fast`);
+  }
+  const configs = wired.flatMap((task) => task.args.filter((arg) => /^config\/.*\.(json|cjs|mts)$/.test(arg)));
+  assert.deepStrictEqual(configs.filter((config) => !fs.existsSync(path.join(ROOT, config))), [], 'every wired config exists');
   assert.ok(verifyTasks(ROOT, { includeUiTest: true }).some((task) => task.name === 'ui:test'));
   const format = verifyTasks(ROOT, { includeUiTest: false }).find((task) => task.name === 'format:check');
   assert.deepStrictEqual(format && format.args.slice(1), ['format'], 'format:check runs biome format without --write');

@@ -161,8 +161,8 @@ function ceilingLoosening(before, after) {
 const textEntries = (text) => new Set(String(text).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
 
 /**
- * How a change to a frozen-file allowlist loosens it: an entry added. A .txt list holds one path per line
- * (tools/host-js-allowlist.txt); any other is JSON {kind: [path, ...]} (tools/legacy-js-allowlist.json). Removing entries
+ * How a change to a frozen-file allowlist loosens it: an entry added. A .txt list holds one path per line; any other
+ * is JSON {kind: [path, ...]} (tools/legacy-js-allowlist.json). Removing entries
  * is the ratchet working and is not gated.
  * @param {string|undefined} before @param {string|undefined} after @param {string} [file] @returns {string[]}
  */

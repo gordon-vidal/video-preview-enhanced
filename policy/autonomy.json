@@ -68,7 +68,7 @@
     ],
     "dependencyNames": true,
     "ceilingFiles": ["config/eslint-suppressions.json"],
-    "allowlistFiles": ["tools/legacy-js-allowlist.json", "tools/host-js-allowlist.txt"],
+    "allowlistFiles": ["tools/legacy-js-allowlist.json"],
     "contentRules": [
       {
         "id": "ci-scripts",

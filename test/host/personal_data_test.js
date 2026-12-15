@@ -55,6 +55,22 @@ try {
   assert.equal(found.filter((p) => p.includes('in the file name')).length, 1, 'a codename in a path is caught');
   assert.ok(!found.join('\n').toLowerCase().includes(oldName), 'the report never prints the codename');
 
+  const at = (user, host) => [user, host].join('@');
+  const mail = at('jane.doe', 'corp-mail.net');
+  write('urls.md', [
+    `ssh://${at('deploy', 'build.host.net')}/srv/clips`,
+    `open https://${at('viewer:secret', 'media.host.org')}:8443/v.mp4 in the player`,
+    `write to ${mail}`,
+    `https://site.org/share?to=${mail}`,
+    `see https://site.org/a and ${mail}`,
+  ].join('\n'));
+  git('add', 'urls.md');
+  assert.deepEqual(findProblems(tmp).problems.filter((p) => p.startsWith('urls.md:')), [
+    `urls.md:3: e-mail address "${mail}"`,
+    `urls.md:4: e-mail address "${mail}"`,
+    `urls.md:5: e-mail address "${mail}"`,
+  ], 'URL userinfo (scheme://user@host) is not an e-mail address; an address anywhere else still is');
+
   assert.deepEqual(loadLocalPatterns(tmp), none, 'no local file, no extras');
   write('.private-context/personal-patterns.json', JSON.stringify({ words: ['Zebracorn'], patterns: ['proj-\\d{3}'] }));
   const local = loadLocalPatterns(tmp);

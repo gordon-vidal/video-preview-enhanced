@@ -139,14 +139,15 @@ for (const p of ['docs/DESIGN.md', 'test/host/verify_fast_test.js', 'test/host/c
 }
 
 // a growing text allowlist (one entry per line, # comments) needs a human; shrinking it is the ratchet working
-const txt = (before, after) => pc.classifyDiff([{ path: 'tools/host-js-allowlist.txt', status: 'M', before, after }], {}, policy);
+const txtPolicy = { ...policy, humanGate: { ...policy.humanGate, allowlistFiles: [...policy.humanGate.allowlistFiles, 'tools/x.txt'] } };
+const txt = (before, after) => pc.classifyDiff([{ path: 'tools/x.txt', status: 'M', before, after }], {}, txtPolicy);
 const hostList = '# header\nsrc/a.js\nsrc/b.js\n';
 assert.equal(txt(hostList, '# header\nsrc/a.js\n').tier, 'auto', 'removing a line is the ratchet working');
 assert.equal(txt(hostList, '# new header\n\nsrc/b.js\r\nsrc/a.js\n').tier, 'auto', 'comments, blank lines, order and line endings do not count');
 const grownTxt = txt(hostList, `${hostList}  src/c.js  \n`);
 assert.deepEqual(grownTxt.gates.map((g) => [g.rule, g.detail]), [['frozen-allowlist', 'frozen-file allowlist loosened (port the file to TypeScript instead): src/c.js added']]);
-assert.equal(pc.classifyDiff([f('tools/host-js-allowlist.txt')], {}, policy).tier, 'humanGate', 'no before/after: fail closed');
-assert.equal(pc.classifyDiff([f('tools/host-js-allowlist.txt', 'D')], {}, policy).tier, 'humanGate', 'deleting the allowlist is gated');
+assert.equal(pc.classifyDiff([f('tools/x.txt')], {}, txtPolicy).tier, 'humanGate', 'no before/after: fail closed');
+assert.equal(pc.classifyDiff([f('tools/x.txt', 'D')], {}, txtPolicy).tier, 'humanGate', 'deleting the allowlist is gated');
 assert.deepEqual(pc.allowlistGrowth('a\n', 'a\nb\n', 'tools/x.txt'), ['b added']);
 assert.deepEqual(pc.allowlistGrowth('{"js":[]}', '{"js":["x"]}', 'tools/x.json'), ['js: x added']);
 const auto = pc.classifyDiff([f('src/a.js')], stat([['src/a.js', 20]]), policy);
