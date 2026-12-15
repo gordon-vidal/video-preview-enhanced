@@ -35,8 +35,7 @@
 
   /** The host's numbers (cfg.mem) over the 32 GB values, else sized from the browser's deviceMemory (media/membudget.js). */
   function memFor(cfg) {
-    // @ts-ignore The webview has no CommonJS require; its page loads membudget.js first (media/page-manifest.json).
-    const MB = page.MemBudget || require('./membudget.js');
+    const MB = page.MemBudget || commonJs?.require?.('./membudget.js');
     if (cfg.mem) return { ...MB.budgets(null), ...cfg.mem };
     return MB.fromDeviceMemory(page.navigator?.deviceMemory);
   }
@@ -135,7 +134,7 @@
   }
 
   const api = { create, pictureArea, memFor, startupTimeline, mark };
-  const commonJs = /** @type {{ exports?: typeof api } | undefined} */ (
+  const commonJs = /** @type {{ exports?: typeof api; require?: (id: string) => any } | undefined} */ (
     // @ts-ignore The webview has no CommonJS globals.
     typeof module === 'undefined' ? undefined : module
   );

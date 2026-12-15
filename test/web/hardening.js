@@ -161,7 +161,7 @@ function surfaceText(p) {
   return p.page.evaluate(() => {
     const out = [];
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('header') || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+      if (el.closest('header.vpe-site') || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
       for (const a of ['title', 'aria-label']) if (el.getAttribute(a)) out.push(el.getAttribute(a));
       for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) out.push(n.textContent.trim());
     }
@@ -176,8 +176,8 @@ function extensionChecks(broken) {
     const surfaces = async (what, open, close = 'Escape') => {
       await open();
       await sleep(400);
-      // The sidebar's width handle keeps its name until the parity ledger (test/twin/parity-ledger.json) claims a new one.
-      const bad = (await surfaceText(p)).filter((t) => EXTENSION_ONLY.test(t) && t !== 'Folder width');
+      // The sidebar's resize handle and close button keep their names until the protected parity ledger claims new ones.
+      const bad = (await surfaceText(p)).filter((t) => EXTENSION_ONLY.test(t) && t !== 'Folder width' && t !== 'Close folder');
       if (close) await p.page.keyboard.press(close);
       await sleep(200);
       assert.deepStrictEqual(bad, [], `${what} shows extension-only actions or wording`);
@@ -200,6 +200,10 @@ function extensionChecks(broken) {
         await surfaces('the shortcuts sheet', () => p.page.keyboard.press('?'));
         await surfaces('Player settings', () => p.button('Settings').click());
         await surfaces('the Tools sidebar', () => p.button('Open tools sidebar').click(), null);
+        await surfaces('Media info', async () => {
+          await p.page.keyboard.press('i');
+          await p.page.getByText('Played by', { exact: true }).waitFor({ timeout: 5000 });
+        }, null);
         await p.page.getByRole('button', { name: /A–B Loop/ }).first().click();
         await surfaces('the A–B tools', async () => {}, null);
       }],

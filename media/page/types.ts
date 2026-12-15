@@ -132,6 +132,7 @@ export interface EngineAdapterApi {
     streamInfo(id: string): unknown;
     clock: Clock;
     grabExact(id: string, p: PageDecoder): unknown;
+    hostCommands?: boolean;
   }): PageAdapter;
   sharedFrameAt?(frame: number, fps: number, clockFps: number, offset: TileOffset): number;
 }
