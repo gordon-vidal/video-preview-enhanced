@@ -86,6 +86,10 @@ the browser. Videos never leave the browser.
   reads pixels itself. [`test/web/tools-inspection.js`](../../test/web/tools-inspection.js) checks the read-out's
   pixel and colour against ffmpeg's upright frame at Fit, zoomed and panned, and for a file turned 90°, and that
   turning the inspector off or replacing the file leaves no stale overlay, read-out or stage listener.
+- **A–B loop:** the marks are the session's (A and B keys, Backspace, the seek bar and picture menus); the clock's
+  decoder repeats the range itself, B for its whole frame and never a picture after it. [`test/web/ab-loop.js`](../../test/web/ab-loop.js)
+  reads every frame the screen paints over three or more passes on both decoders, hears the 440 Hz tone in each, then
+  clears the range while playing and replaces the file under a set range.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.

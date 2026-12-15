@@ -128,6 +128,11 @@ export interface CanServeResult {
 export type ServeTarget = { frame: number } | { pts: number };
 export type OutputSizeWhen = 'now' | 'next-seek';
 
+export interface DecoderLoopRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface DecoderPort {
   /** A newer snapshot supersedes a queued one. The follower clock yields tile-local absolute PTS in seconds. */
   setWant(want: Want, followerClock?: FollowerClock): void;
@@ -140,7 +145,7 @@ export interface DecoderPort {
   setHidden(hidden: boolean): void;
   /** idempotent */
   close(): void;
-  tick(now: number): void;
+  tick(now: number, range?: DecoderLoopRange | null): void;
   play(): void;
   pause(): void;
   seekFrame(frame: number, stepping?: boolean, land?: number): void;

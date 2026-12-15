@@ -216,11 +216,8 @@ export class WorkspaceBridge {
   decoderFrame(frame: number): void {
     if (this.disposed || !Number.isFinite(frame)) return;
     const t = this.tab();
-    const wrap = this.d.transport.abWrap(this.d.ab, frame / this.fps(), t.playing);
-    // Reaching B wraps to A: the decoder hears that seek as a restart.
-    this.inSession(
-      () => this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
-      wrap !== null ? { as: 'restart' } : {},
+    this.inSession(() =>
+      this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
     );
   }
 

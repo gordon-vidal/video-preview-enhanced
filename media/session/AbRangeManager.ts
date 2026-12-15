@@ -43,11 +43,6 @@ export class AbRangeManager {
     return b !== null && b.frame > (a ? a.frame : 0);
   }
 
-  wrapTarget(frame: number, playing: boolean): number | null {
-    const { a, b } = this.marks.peek();
-    return this.loops() && b && playing && frame >= b.frame ? (a ? a.frame : 0) : null;
-  }
-
   endTarget(maxFrame: number): number | null {
     const { a, b } = this.marks.peek();
     if (this.loops()) return a ? a.frame : 0;

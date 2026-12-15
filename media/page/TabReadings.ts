@@ -87,19 +87,28 @@ export class TabReadings {
     return this.deps.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !abSet);
   }
 
-  loopRangeOf(t: TabIntent | null) {
+  /** The A–B range the clock repeats, or null when the marks set none (no B after A). */
+  abRangeOf(t: TabIntent | null) {
     const { timeline } = this.deps.api;
-    const pr = this.prefsNow();
-    const fps = fpsOr(t?.fps);
-    const dur = t && t.maxFrame > 0 ? t.maxFrame / fps : 0;
-    const abRange = this.sessionAbRange() ?? pr?.abRange;
-    if (abRange) {
-      const start = abRange.a ?? 0;
-      const end = abRange.b ?? dur;
-      if (end > start) return { start: timeline.timelineSec(start), end: timeline.timelineSec(end) };
-    }
-    if (this.loopPref(pr) && dur > 0) return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };
+    const abRange = this.sessionAbRange() ?? this.prefsNow()?.abRange;
+    if (!abRange) return null;
+    const start = abRange.a ?? 0;
+    const end = abRange.b ?? this.durationOf(t);
+    return end > start ? { start: timeline.timelineSec(start), end: timeline.timelineSec(end) } : null;
+  }
+
+  loopRangeOf(t: TabIntent | null) {
+    const ab = this.abRangeOf(t);
+    if (ab) return ab;
+    const { timeline } = this.deps.api;
+    const dur = this.durationOf(t);
+    if (this.loopPref(this.prefsNow()) && dur > 0)
+      return { start: timeline.timelineSec(0), end: timeline.timelineSec(dur) };
     return null;
+  }
+
+  private durationOf(t: TabIntent | null): number {
+    return t && t.maxFrame > 0 ? t.maxFrame / fpsOr(t.fps) : 0;
   }
 
   offsetOf(t: TabIntent, id: string): TileOffset {

@@ -664,8 +664,6 @@ export class SessionController implements ISessionController {
       case 'frame': {
         if (e.clipId !== clockId) return;
         this.clock.onClockFrame(e.frame);
-        const wrap = this.ab.wrapTarget(this.clock.frame.peek(), this.clock.playing.peek());
-        if (wrap !== null) this.afterSeek(this.clock.seekFrame(wrap));
         return;
       }
       case 'ended':

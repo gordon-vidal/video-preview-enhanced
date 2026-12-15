@@ -179,6 +179,21 @@ async function testTickShowsFrameAndEnds() {
   assert.equal(q.gen, 1);
 }
 
+async function testAbRangeShowsBThenA() {
+  const { FramePlayer } = setup();
+  const p = new FramePlayer(meta(10, 10), null);
+  const range = { start: 0.2, end: 0.5 };
+  p.playing = true;
+  p.t = 0.45;
+  p.last = 0;
+  p.tick(80, range);
+  assert.equal(p.currentFrame(), 5, 'B shows for its whole frame');
+  p.tick(160, range);
+  assert.equal(p.currentFrame(), 2, 'then A, never the frame after B');
+  assert.ok(p.isPlaying());
+  assert.equal(p.gen, 1);
+}
+
 async function testDecodeFailureAndDispose() {
   const { FramePlayer, messages } = setup();
   const p = new FramePlayer(meta(10, 10), null);
@@ -232,6 +247,7 @@ function testWavAndDispose() {
   testFrameAtMath();
   testSeekAndPlayback();
   await testTickShowsFrameAndEnds();
+  await testAbRangeShowsBThenA();
   await testDecodeFailureAndDispose();
   testWavAndDispose();
   finish('ok  frame player');

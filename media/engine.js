@@ -1613,7 +1613,7 @@ function createEngine(env) {
       let now = this.now();
       this.syncAudioClock(now);
       const { limit, wrap } = transport.decoderRange({
-        range: loopRange, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
+        range: loopRange, origin: this.startT || 0, playing: this.playing, follower: !!this.followerClock, pending: this.seekTarget !== null,
         now, next: this.queue[0]?.t, eof: !!this.eof, lastPicture: this.lastT, fps: this.fps || FALLBACK_FPS,
       });
       if (wrap !== null) { this.seekAbs(wrap, true); return; }

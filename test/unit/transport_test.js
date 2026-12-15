@@ -3,7 +3,6 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { transport: T } = require('../../media/dist/playback-core');
-const { create } = require('../../media/abloop');
 
 assert.equal(T.decodedEnd(5, 25, 7.96, 9), 9);
 assert.equal(T.decodedEnd(5, 25, 7.96), 8);
@@ -79,19 +78,14 @@ assert.equal(progress(1, false), true);
 assert.equal(progress(1, false), false);
 assert.equal(progress(1, true), true);
 
-const ab = create();
-ab.set('b', 3, 90);
-assert.equal(T.abWrap(ab, 3, true), 0);
-ab.set('a', 1, 30);
-assert.equal(T.abWrap(ab, 3, false), null);
-assert.equal(T.abWrap(ab, 2.99, true), null);
-assert.equal(T.abWrap(ab, 3, true), 1);
 
 const decoderRange = { playing: true, follower: false, pending: false, eof: false, fps: 25,
   range: { start: 1, end: 2 }, now: 2.002, next: 2.004 };
 assert.deepEqual(T.decoderRange(decoderRange), { limit: 2 + 1e-6, wrap: null });
 assert.equal(T.decoderRange({ ...decoderRange, now: 2.004 }).wrap, 1);
 assert.equal(T.decoderRange({ ...decoderRange, now: 2.004, pending: true }).wrap, null);
+// The range is in the clip's own seconds: a first picture at 0.5 s moves both ends onto the decoder's times.
+assert.deepEqual(T.decoderRange({ ...decoderRange, origin: 0.5, now: 2.505, next: 2.505 }), { limit: 2.5 + 1e-6, wrap: 1.5 });
 
 const rangeEOF = { ...decoderRange, eof: true, lastPicture: 2, next: undefined };
 assert.equal(T.decoderRange({ ...rangeEOF, now: 2.039 }).wrap, null);

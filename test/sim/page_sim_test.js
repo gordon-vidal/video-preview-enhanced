@@ -719,7 +719,7 @@ test('end matrix: Compare Loop wraps through the clock\'s end, every decoder\'s 
   });
 });
 
-test('end matrix: A-B wraps from B to A while playing, never more than one frame outside [A, B]', () => {
+test('end matrix: A-B wraps from B to A while playing, never a frame outside [A, B]', () => {
   withPage('ab', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();
     page.act('setMarkAt', 'a', 40);
@@ -727,18 +727,19 @@ test('end matrix: A-B wraps from B to A while playing, never more than one frame
     page.act('seek', 40);
     page.settle();
     page.act('playPause');
-    let outside = 0;
-    let worst = 0;
+    const outside = new Set();
+    let last = 40;
+    let wraps = 0;
     always(page, () => {
       const f = page.tab().frame;
-      if (f < 40 || f > 70) outside++; else outside = 0;
-      worst = Math.max(worst, outside);
+      if (f < 40 || f > 70) outside.add(f);
+      if (f < last && last === 70 && f === 40) wraps++;
+      last = f;
     });
     page.advance(4000);
     assert.ok(page.tab().playing);
-    assert.ok(worst <= 1, `outside [A, B] for ${worst} frames in a row`);
-    const seeks = seeksOf(page.player()).filter((s) => s.frame === 40);
-    assert.ok(seeks.length >= 3, `wrapped about 4 times: ${seeks.length}`);
+    assert.deepStrictEqual([...outside], [], 'frames outside [A, B]');
+    assert.ok(wraps >= 3, `wrapped from B to A about 4 times: ${wraps}`);
   });
 });
 

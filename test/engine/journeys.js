@@ -84,8 +84,8 @@ async function eof(P, last) {
 }
 
 /**
- * A-B loop: marks at frames 30 and 60, the
- * loop plays only A..B and wraps at least twice; clearing both ends it.
+ * A-B loop: marks at frames 30 and 60, the decoder shows only pictures 30..60 and wraps at least twice; clearing both
+ * ends it.
  */
 async function abloop(P) {
   const { ab } = P;
@@ -97,7 +97,8 @@ async function abloop(P) {
   const r = ab.exportRange(P.fps, P.n);
   assert(r && r.fa === 30 && r.fb === 60, `export range ${JSON.stringify(r)}`);
   const ts = [];
-  P.onTick = () => ts.push(P.time());
+  const shown = [];
+  P.onTick = () => { ts.push(P.time()); shown.push(P.frame()); };
   P.seek(1.5);
   P.play();
   let wraps = 0;
@@ -109,11 +110,9 @@ async function abloop(P) {
   P.onTick = null;
   P.pause();
   assert(ok, `expected >= 2 wraps back to A, saw ${wraps}`);
-  const played = ts.filter((x) => typeof x === 'number');
-  const hi = Math.max(...played); const lo = Math.min(...played.slice(5));
-  // One frame loop late at most (the wrap is checked each frame).
-  assert(hi < 60.5 / P.fps + 2 / P.fps + 0.05, `played past B: max ${hi.toFixed(3)} s`);
-  assert(lo > 30 / P.fps - 0.1, `went before A: min ${lo.toFixed(3)} s`);
+  const outside = [...new Set(shown.slice(5).filter((f) => f < 30 || f > 60))];
+  assert(outside.length === 0, `pictures outside 30..60: ${outside.join(', ')}`);
+  assert(shown.includes(60), 'B was never shown');
   ab.set('a', P.time(), P.frame()); ab.set('b', P.time(), P.frame());
   assert(!ab.isRange() && ab.a === null && ab.b === null, 'pressing A and B again clears the loop');
 }

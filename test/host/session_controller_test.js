@@ -372,7 +372,7 @@ test('timers with handle 0: the loading timer and the toast timer are cancelled 
 
 // ---- A-B loop ----------------------------------------------------------------------------------------------------
 
-test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
+test('A-B: set, swap when B is before A, B shown while playing (the decoder wraps), clear', () => {
   const { s, engine, run } = setup();
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.000 (B sets the end)');
@@ -383,8 +383,8 @@ test('A-B: set, swap when B is before A, wrap while playing, clear', () => {
 
   run({ type: 'seekFrame', frame: 60 }, { type: 'play' });
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 100 });
-  assert.strictEqual(s.transport.value.frame, 50);
-  assert.strictEqual(engine.last('setPlayback')[0].frame, 50);
+  assert.strictEqual(s.transport.value.frame, 100, 'B stays on screen for its whole frame');
+  assert.strictEqual(engine.last('setPlayback')[0].frame, 60, 'no seek of its own at B');
 
   run({ type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.transport.value.ab.a, null);
@@ -1119,11 +1119,6 @@ test('A-B: switching to a clock at another frame rate keeps the marks at their m
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'b' }, { type: 'setClock', clipId: 'b' });
   const ab = s.transport.value.ab;
   assert.deepStrictEqual([ab.a.frame, ab.a.time, ab.b.frame, ab.b.time], [100, 2, 200, 4]);
-  run({ type: 'play' });
-  s.handlePlaybackEvent({ type: 'frame', clipId: 'b', frame: 150 });
-  assert.strictEqual(s.transport.value.frame, 150, 'no wrap at the old B frame');
-  s.handlePlaybackEvent({ type: 'frame', clipId: 'b', frame: 200 });
-  assert.strictEqual(s.transport.value.frame, 100, 'wraps at B, back to A');
 });
 
 test('A-B: a shorter clock pulls the marks inside it', () => {
@@ -1131,10 +1126,7 @@ test('A-B: a shorter clock pulls the marks inside it', () => {
   run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'a' });
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'b' }, { type: 'setClock', clipId: 'short' });
   const ab = s.transport.value.ab;
-  assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.b.time], [50, 74, 74 / 25]);
-  run({ type: 'play' });
-  s.handlePlaybackEvent({ type: 'frame', clipId: 'short', frame: 74 });
-  assert.strictEqual(s.transport.value.frame, 50, 'B is reachable');
+  assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.b.time, ab.isRange], [50, 74, 74 / 25, true], 'B is reachable');
 });
 
 /** An engine that reports the plan's frame back at once, as a decoder with the frame cached may. */

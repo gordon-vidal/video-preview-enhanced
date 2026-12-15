@@ -288,6 +288,7 @@ export class UnifiedPage implements UnifiedApp {
       rateNow: () => read.rateNow(),
       effectiveLoop: (t) => read.effectiveLoop(t),
       loopRangeOf: (t) => read.loopRangeOf(t),
+      abRangeOf: (t) => read.abRangeOf(t),
       scheduleTick: () => this.scheduleTick(),
       log: (line) => scope.log(line),
       offsetOf: (t, id) => read.offsetOf(t, id),

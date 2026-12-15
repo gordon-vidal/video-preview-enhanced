@@ -1,5 +1,5 @@
 import { fpsOr } from './frameRate';
-import type { Decoder } from './decoder-port';
+import type { Decoder, DecoderLoopRange } from './decoder-port';
 import type { Options, TabIntent } from './player-model';
 import * as timeline from './timeline';
 
@@ -24,6 +24,14 @@ export class TabTime {
     return this.options.effectiveLoop(t) && t.maxFrame > 0
       ? { start: timeline.timelineSec(0), end: this.durationSecOf(t) }
       : null;
+  }
+
+  /** The A–B range on a tile's own seconds (its offset applied). */
+  abRangeOf(t: TabIntent, id: string, p: Decoder): DecoderLoopRange | null {
+    const r = this.options.abRangeOf?.(t);
+    if (!r) return null;
+    const off = this.offsetSecOf(t, id, this.tileFpsOf(t, p));
+    return { start: Math.max(0, r.start + off), end: r.end + off };
   }
 
   offsetSecOf(t: TabIntent, id: string, fps: number): number {

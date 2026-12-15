@@ -9,12 +9,6 @@ export type EndReport = {
   ran: number;
 };
 
-type Range = {
-  a: number | null;
-  b: number | null;
-  wrapTarget(time: number, playing: boolean): number | null;
-};
-
 export function playbackPhase(s: {
   scrubbing: boolean;
   playing: boolean;
@@ -143,12 +137,10 @@ export function createLoopProgress() {
   };
 }
 
-export function abWrap(range: Range, time: number, playing: boolean): number | null {
-  return range.wrapTarget(time, playing);
-}
-
+/** `range` in the clip's own seconds, from its first picture at `origin`; B shows for its whole frame, then A. */
 export function decoderRange(s: {
-  range?: { start: number; end: number };
+  range?: { start: number; end: number } | null;
+  origin?: number;
   playing: boolean;
   follower: boolean;
   pending: boolean;
@@ -159,9 +151,10 @@ export function decoderRange(s: {
   fps: number;
 }) {
   if (!s.range || !s.playing || s.follower || s.pending) return { limit: Infinity, wrap: null };
-  const limit = s.range.end + 1e-6;
+  const origin = s.origin ?? 0;
+  const limit = origin + s.range.end + 1e-6;
   const next = s.next ?? (s.eof && s.lastPicture !== undefined ? Math.max(limit, s.lastPicture + 1 / s.fps) : Infinity);
-  return { limit, wrap: (s.next === undefined || s.next > limit) && s.now >= next ? s.range.start : null };
+  return { limit, wrap: (s.next === undefined || s.next > limit) && s.now >= next ? origin + s.range.start : null };
 }
 
 export function initialAutoplay(goto: boolean, fromNext: boolean, autoplay: boolean): boolean {

@@ -44,7 +44,6 @@
       },
       isSet() { return s.a !== null || s.b !== null; },
       isRange() { return s.af !== null && s.bf !== null; },
-      wrapTarget(/** @type {number} */ t, /** @type {boolean} */ playing) { return s.b !== null && playing && t >= s.b ? (s.a === null ? 0 : s.a) : null; },
       exportRange(/** @type {number} */ fps, /** @type {number} */ n) {
         if (s.af === null || s.bf === null) return null;
         return { fa: Math.min(s.af, s.bf), fb: Math.max(s.af, s.bf), fps, n: n || 0, a: s.a, b: s.b };

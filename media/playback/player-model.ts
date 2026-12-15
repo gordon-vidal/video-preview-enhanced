@@ -34,6 +34,7 @@ export interface Options {
   rateNow(): number;
   effectiveLoop(tab: TabIntent): boolean;
   loopRangeOf?(tab: TabIntent): timeline.TimelineLoop | null;
+  abRangeOf?(tab: TabIntent): timeline.TimelineLoop | null;
   soundIdNow(): string | null;
   scheduleTick(): void;
   log(message: string): void;

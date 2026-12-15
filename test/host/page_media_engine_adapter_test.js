@@ -49,14 +49,13 @@ test('nothing the decoders do not play from becomes a commit', () => {
   assert.strictEqual(run({ type: 'setClock', clipId: 'b' }), 'change', 'another clock re-times every tile');
 });
 
-test('decoder frames feed the session without a command back; reaching B is one seek to A', () => {
+test('decoder frames feed the session without a command back, B and the decoder\'s own wrap to A included', () => {
   const { s, run, kinds, wakes } = setup();
   run({ type: 'seekFrame', frame: 10 }, { type: 'setAbMark', end: 'a' }, { type: 'seekFrame', frame: 20 }, { type: 'setAbMark', end: 'b' });
   run({ type: 'seekFrame', frame: 10 }, { type: 'play' });
   const before = wakes();
-  for (let f = 11; f < 20; f++) assert.strictEqual(kinds(() => s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: f })), null);
+  for (const f of [11, 12, 19, 20, 10]) assert.strictEqual(kinds(() => s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: f })), null);
   assert.strictEqual(wakes(), before, 'no plan changed while the decoder played on');
-  assert.strictEqual(kinds(() => s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 20 })), 'change');
   assert.strictEqual(s.transport.value.frame, 10, 'back at A');
   assert.strictEqual(kinds(() => s.handlePlaybackEvent({ type: 'waiting', clipIds: ['a'] })), null, 'a wait is no command');
 });
