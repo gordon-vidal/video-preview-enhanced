@@ -1,11 +1,11 @@
 ---
 name: show-me
-description: Explain architectures, data flows, state transitions, or proposed changes visually using concise diagrams and focused HTML artifacts instead of walls of text. Use when explaining how a subsystem works, before implementing changes touching more than 2 files or a new UI surface, or when the user asks to visualize something.
+description: Explain architectures, data flows, state transitions, or proposed changes visually using concise diagrams and focused HTML artifacts instead of walls of text. Use when explaining how a subsystem works, when a `scope-contract` needs its diagram, or when the user asks to visualize something.
 metadata:
   internal: true
 ---
 
-# Show Me — Visual Architecture & Design Checks
+# Show Me — Visual Architecture Diagrams
 
 Replace long prose explanations with a scannable visual artifact plus 3–5 short bullets. Humans spot structural smells (duplicated helpers, broken boundaries, extra state stores) in seconds on a diagram and miss them in long diffs.
 
@@ -13,10 +13,10 @@ Replace long prose explanations with a scannable visual artifact plus 3–5 shor
 
 | Context | Output |
 |---|---|
-| **Chat** (architecture, data flow, state machine, design gate) | Mermaid in markdown. When it needs more, one self-contained HTML file outside the repo (no external assets, fluid width, light and dark themes); give its path, never open it. |
+| **Chat** (architecture, data flow, state machine, the `scope-contract` diagram) | Mermaid in markdown. When it needs more, one self-contained HTML file outside the repo (no external assets, fluid width, light and dark themes); give its path, never open it. |
 | **Interactive UI / UX proposal** (player bar, panels, overlays, Compare) | Use the **`ui-mockup`** skill (`node tools/mockup/render-svelte.js`) so the preview is the real Svelte 5 workbench (`ui/src/workbench/`) with the real CSS — never hand-craft fake player UI HTML. |
 | **Repo docs** (`docs/adr/`, PR descriptions) | Standard Mermaid (`flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`). |
-| **Quick structural check** (dependency graph of real imports) | `npx dependency-cruiser --config config/dependency-cruiser.cjs --output-type mermaid src media` (or scoped to one folder). |
+| **Quick structural check** (dependency graph of real imports) | `node --require ./tools/svelte-from-ui.cjs node_modules/dependency-cruiser/bin/dependency-cruiser.mjs --config config/dependency-cruiser.cjs --output-type mermaid <dirs>`. Keep the `--require` preload: without it every import made from a `.svelte` file drops out of the graph. |
 
 ## 2. Anchor diagrams to this repo's layers
 
@@ -32,15 +32,9 @@ Svelte 5 UI (ui/src/features/, ui/src/primitives/, media/*.css)
 Decoders (WebCodecs / WASM / Native FFmpeg)  OR  fakes (tools/mockup/fake-*.js, test/twin/)
 ```
 
-## 3. Pre-implementation Design Gate (for changes >2 files or new UI)
+## 3. Keep it tight
 
-Before writing code, in the same message as the `scope-contract`, show:
-
-1. **Diagram:** How the change plugs into existing layers/seams (highlight **new** vs. **modified** vs. **untouched** nodes).
-2. **Reuses vs. Introduces table:** Explicitly list what existing primitives/contracts are reused and what new state, messages, helpers, or overlays are introduced.
-3. **Pushback / constraint check:** Flag if you are about to write a 2nd/3rd copy of a helper, add imperative DOM/CSS syncing, or work around an `AGENTS.md` constraint that should be revisited.
-
-## 4. Keep it tight
-
+- A diagram of a proposed change marks **new**, **modified** and **untouched** nodes. The pre-code brief it belongs to
+  (fence, out-of-scope list, Reuses vs. Introduces) is the `scope-contract` skill, not this one.
 - One diagram per concept; split if it exceeds ~12 nodes.
 - Never repeat in prose what the diagram already shows — use text only for open decisions, trade-offs, and file links.

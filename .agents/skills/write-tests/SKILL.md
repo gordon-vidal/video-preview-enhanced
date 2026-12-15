@@ -20,6 +20,13 @@ boundary values, repeat calls, dispose mid-operation (`test/lib/teardown.js`). F
 and list every check it makes; the new file must cover the whole list. Each line becomes one `it()`; inputs that
 differ only in data become an `it.each` row.
 
+For a state machine, a queue or a protocol whose rule is about ordering ("never grows past its bound", "a reply
+never overtakes its request"), one hand-written trace pins a single interleaving. Add a `fast-check` property
+(already a dev dependency): generate the operation sequence with `fc.array` of ops, or `fc.commands` with
+`fc.modelRun` against a small model, and assert the invariant after every step, as the `ProbeCache` property in
+[test/vitest/ffmpeg.test.ts](../../../test/vitest/ffmpeg.test.ts) does. Fix the `seed` so a failure replays, and
+keep each shrunk counterexample as its own plain `it()`.
+
 ## 2. Watch it fail for the right reason
 
 Run the new test against the unfixed (or deliberately broken) code before you touch the fix:

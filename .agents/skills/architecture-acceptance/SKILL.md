@@ -24,7 +24,8 @@ ADR in [docs/adr/](../../../docs/adr/README.md); this skill only accepts or reje
 
 ## 1. Brief (before code)
 
-The implementer writes it in the thread or PR description, never as a new tracked file:
+The file fence, out-of-scope list and verification commands are the `scope-contract`; do not repeat them. The
+implementer adds these ownership fields to it, in the thread or PR description, never as a new tracked file:
 
 ```text
 Action:     <the real user action, e.g. "press I to see media info">
@@ -33,7 +34,6 @@ From scratch: <the simplest design if nothing existed>
 Options:    keep as is | extract a function | add an interface  -> chosen, and the observed difference that needs it
 Migration:  <smallest safe steps; existing behaviour tests first>
 Deletes:    <paths, branches and wrappers that disappear, and the test or git grep proving the old decision cannot fire>
-Excludes:   <what it does not touch>
 Evidence:   <one observable result at the affected boundary>
 ```
 
