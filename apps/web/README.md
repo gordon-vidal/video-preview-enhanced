@@ -73,6 +73,10 @@ the browser. Videos never leave the browser.
   volume slider, scales, pans and fits the picture on screen, checks that Ctrl/Cmd + = - 0 and Ctrl/Cmd+wheel over
   the picture, speed and volume stay the browser's, and that each keyboard change is announced (live region,
   `aria-pressed`, `aria-valuetext`).
+- **Inspection:** the Tools sidebar's Pixel inspector, Scopes and Media info are the shared page's; nothing here
+  reads pixels itself. [`test/web/tools-inspection.js`](../../test/web/tools-inspection.js) checks the read-out's
+  pixel and colour against ffmpeg's upright frame at Fit, zoomed and panned, and for a file turned 90°, and that
+  turning the inspector off or replacing the file leaves no stale overlay, read-out or stage listener.
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.

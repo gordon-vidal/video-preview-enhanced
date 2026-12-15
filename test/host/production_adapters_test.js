@@ -607,6 +607,12 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(engine2.pixelAt('W', 1, 1).text, 'x=1 y=1 rgb=(9,8,7) #090807', 'a source with no 2D context: via a 1×1 canvas');
     assert.deepStrictEqual(drawn, [[1, 1, 1, 1, 0, 0, 1, 1]]);
     assert.strictEqual(engine.pixelAt('W', 0, 0), null, 'no player picture: null');
+    // A replacement's fresh canvas before its first frame is blank: no pixel, never black.
+    let presented = false;
+    players.A = { canvas, portFacts: () => ({ presented }) };
+    assert.strictEqual(engine.pixelAt('A', 1, 0), null, 'nothing presented yet: null');
+    presented = true;
+    assert.strictEqual(engine.pixelAt('A', 1, 0).text, 'x=1 y=0 rgb=(10,0,7) #0a0007', 'once presented: the picture');
   }
 
   // ---- markOf: an A-B mark's picture times (media/engine.js shownMarkTime, nativeTimestamp, remoteStream) ----

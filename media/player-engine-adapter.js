@@ -465,11 +465,17 @@
       const p = playerOf(clipId);
       if (!p) return null;
       try {
+        if (!hasPicture(clipId)) return null;
         if (typeof p.pixelAt === 'function') return formatPixel(p.pixelAt(x, y), x, y);
         if (typeof p.readPixels === 'function') return formatPixel(p.readPixels(x, y), x, y);
         return formatPixel(samplePresented(p, Math.floor(Number(x)), Math.floor(Number(y))), x, y);
       } catch {}
       return null;
+    }
+
+    function hasPicture(clipId) {
+      const p = playerOf(clipId);
+      return !!p && (typeof p.portFacts !== 'function' || p.portFacts().presented !== false);
     }
 
     /** @param {any} p @param {number} x @param {number} y */
@@ -652,6 +658,7 @@
       snapshot,
       showFrame,
       pixelAt,
+      hasPicture,
       registerClip,
       unregisterClip,
       pictureInfo,

@@ -169,7 +169,8 @@
       const n = (Ui && Number(Ui.LOUPE_PX)) || 15;
       const p = clockPlayerNow();
       const cv = p && (p.cv || p.canvas);
-      if (!p || !cv) return null;
+      const clipId = clockIdOf(S.getTab(getUi().getState()));
+      if (!p || !cv || !getAdapter().hasPicture(clipId)) return null;
       const ex = exactHost.of(p);
       if (ex) {
         try { return { block: exactHost.ctxOf(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch {}
@@ -179,7 +180,7 @@
       /** @type {number[] | null} */
       let rgb = null;
       if (!block) {
-        const px = /** @type {any} */ (getAdapter()).pixelAt(clockIdOf(S.getTab(getUi().getState())), x, y);
+        const px = /** @type {any} */ (getAdapter()).pixelAt(clipId, x, y);
         if (px && Number.isFinite(px.r)) rgb = [px.r, px.g, px.b];
       }
       const rot = p.gl ? Number(p.gl.rot) || 0 : 0;
