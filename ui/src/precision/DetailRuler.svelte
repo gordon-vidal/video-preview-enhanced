@@ -5,10 +5,12 @@
   import type { Attachment } from 'svelte/attachments';
   import { formatClock, type PlaybackClockSnapshot } from '../lib/clock';
   import * as R from '../lib/detailRuler';
+  import * as N from '../lib/precisionNav';
   import type { ISessionController } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
   import IconButton from '../primitives/IconButton.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
+  import PrecisionNav from './PrecisionNav.svelte';
 
   interface Props {
     session: ISessionController;
@@ -42,6 +44,8 @@
   let resize = $state.raw<Resize | null>(null);
   let hoverX = $state<number | null>(null);
   let trackH = $state(0);
+  let jump = $state<N.JumpSize>(N.DEFAULT_JUMP);
+  let history = $state.raw<N.SeekHistory>(N.EMPTY_HISTORY);
 
   const bounds = $derived(R.scaleBounds(timing, width));
   const px = $derived(zoom?.clip === clipKey ? R.zoomScale(zoom.px, 1, bounds) : R.startScale(timing, width));
@@ -70,6 +74,22 @@
 
   function seek(frame: number): void {
     session.execute({ type: 'seekFrame', frame });
+  }
+
+  function remember(from: number, to: number): void {
+    if (t.clockId !== null) history = N.recordSeek(history, t.clockId, from, to);
+  }
+
+  function deliberateSeek(frame: number): void {
+    remember(shownFrame, frame);
+    seek(frame);
+  }
+
+  function undoSeek(): void {
+    if (t.clockId === null) return;
+    const undone = N.undoSeek(history, t.clockId);
+    history = undone.history;
+    if (undone.frame !== null) seek(undone.frame);
   }
 
   function hold(event: PointerEvent): Hold {
@@ -110,6 +130,7 @@
       ? R.nearestFrame(R.dragPosition(d.anchor, event.clientX, d.px, t.maxFrame), t.maxFrame)
       : R.frameAt({ position: d.anchor.frame, pxPerFrame: d.px, width }, event.offsetX, t.maxFrame);
     endDrag();
+    remember(R.nearestFrame(d.anchor.frame, t.maxFrame), frame);
     if (frame !== d.sent || !d.moved) seek(frame);
   }
 
@@ -121,11 +142,16 @@
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey || !known) return;
-    const action = R.rulerKey(event.key, event.shiftKey, t.frame, t.maxFrame);
+    const action = R.rulerKey(event.key, event.shiftKey, {
+      frame: t.frame,
+      maxFrame: t.maxFrame,
+      jump: N.jumpFrames(jump, timing) ?? R.SHIFT_FRAMES,
+    });
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
-    if (action.kind === 'seek') seek(action.frame);
+    if (action.kind === 'seek' && action.deliberate) deliberateSeek(action.frame);
+    else if (action.kind === 'seek') seek(action.frame);
     else setZoom(action.factor);
   }
 
@@ -224,4 +250,10 @@
       <Plus />
     </IconButton>
   </div>
+{/if}
+{#if t.clockId !== null}
+  <PrecisionNav
+    {timing} frame={shownFrame} {unit} {jump} canUndo={N.canUndoSeek(history, t.clockId)}
+    onJump={(size) => { jump = size; }} onSeek={deliberateSeek} onUndo={undoSeek}
+  />
 {/if}

@@ -141,7 +141,7 @@ describe('drag', () => {
 
 describe('keys', () => {
   it('steps a frame, ten with Shift, to the ends with Home and End, and zooms with + and -', () => {
-    const at = (key: string, shift: boolean, frame: number) => rulerKey(key, shift, frame, 119);
+    const at = (key: string, shift: boolean, frame: number) => rulerKey(key, shift, { frame, maxFrame: 119 });
     const seeks = [at('ArrowRight', false, 40), at('ArrowLeft', true, 40), at('ArrowLeft', true, 4)];
     seeks.push(at('ArrowRight', true, 115), at('Home', false, 40), at('End', false, 40));
     expect(seeks.map((a) => (a?.kind === 'seek' ? a.frame : null))).toEqual([41, 30, 0, 119, 0, 119]);
