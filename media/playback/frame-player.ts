@@ -257,11 +257,12 @@ export function createFramePlayer(deps: FramePlayerDeps) {
 
     /** Moves playing time on to `now`: false when the end's listener closed or hid it. */
     private advance(now: number, range: DecoderLoopRange | null | undefined): boolean {
+      const prev = this.t;
       this.t = this.followerClock?.() ?? this.t + (Math.min(250, now - this.last) / 1000) * this.speed();
       const span = this.loopSpan(range);
       if (span && this.t >= span.end) {
         this.gen++;
-        this.t = transport.loopTime(this.t, span.start, span.end);
+        this.t = prev >= span.end ? span.start : transport.loopTime(this.t, span.start, span.end);
         this.syncAudio(true);
       } else if (this.t >= this.duration) {
         const report = transport.endReport('natural', this.duration, this.runFrom, true, false);

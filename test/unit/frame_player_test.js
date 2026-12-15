@@ -192,6 +192,10 @@ async function testAbRangeShowsBThenA() {
   assert.equal(p.currentFrame(), 2, 'then A, never the frame after B');
   assert.ok(p.isPlaying());
   assert.equal(p.gen, 1);
+  p.t = 0.75;
+  p.last = 200;
+  p.tick(250, range);
+  assert.equal(p.currentFrame(), 2, 'playing from past B wraps directly to A');
 }
 
 async function testDecodeFailureAndDispose() {
