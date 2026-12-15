@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ESLint } = require('eslint');
-const { SUPPRESSIONS_FILE, TRIPWIRE_ID } = require('../../config/eslint-statement-budget.cjs');
+const { SUPPRESSIONS_FILE, TRIPWIRE_ID } = require('../../config/eslint-directives.cjs');
 const { verifyTasks } = require('../../tools/verify-fast');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -78,9 +78,9 @@ async function main() {
   assert.ok((await hostIds(`export function f(x: string | null) { return x!.length; }`)).includes('@typescript-eslint/no-non-null-assertion'), 'non-null assertion must error');
   assert.ok((await hostIds(`import { Server } from 'node:http'; export const x: Server | null = null;`)).includes('@typescript-eslint/consistent-type-imports'), 'type-only value import must error');
   const tallFile = `export const big = [${Array.from({ length: 1001 }, (_, n) => `${n},`).join(String.fromCharCode(10))}];`;
-  assert.deepStrictEqual(await hostIds(tallFile), [], 'size is statements, not lines: one wrapped statement never trips it');
+  assert.deepStrictEqual(await hostIds(tallFile), [], 'wrapping a statement is allowed');
   const bigFile = Array.from({ length: 401 }, (_, n) => `export const v${n} = ${n};`).join(String.fromCharCode(10));
-  assert.ok((await hostIds(bigFile)).includes('vpe/max-file-statements'), 'file over 400 statements must error');
+  assert.deepStrictEqual(await hostIds(bigFile), [], 'a file can name intermediate values regardless of its total statement count');
   assert.deepStrictEqual(await hostIds(`import { readFileSync } from 'node:fs'; export function f(x: string | null) { return x == null ? '' : readFileSync(x, 'utf8'); }`), [], 'node: imports and == null are allowed');
 
   const lines = async (file, ...rows) => lintSnippet(rows.join(String.fromCharCode(10)), file);

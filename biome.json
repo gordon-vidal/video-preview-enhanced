@@ -25,10 +25,7 @@
       "!.claude",
       "!.vscode",
       "!tools/hero-gif/lib/stage.css",
-      "!tools/loc-ratchet.json",
-      "!tools/comment-ratchet.json",
       "!tools/legacy-js-allowlist.json",
-      "!tools/statement-ratchet.json",
       "!config/eslint-suppressions.json",
       "!test/twin/parity-ledger.json"
     ]
