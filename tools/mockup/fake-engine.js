@@ -299,6 +299,10 @@
         fake.shown[c.id] = f;
         return f;
       },
+      /** @param {string} clipId */
+      hasPicture(clipId) {
+        return byId.has(clipId);
+      },
       /** @param {string} clipId @param {number} x @param {number} y */
       pixelAt(clipId, x, y) {
         const c = byId.get(clipId);

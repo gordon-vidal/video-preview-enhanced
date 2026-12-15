@@ -210,6 +210,8 @@ async function runEngineAdapterContract(label, createAdapter) {
     assert.ok(px === null || (typeof px === 'object' && typeof px.text === 'string' && px.text.length > 0), at('pixelAt is null or { text }'));
     if (engine.fake) assert.ok(px, at('the fake reads pixels'));
     assert.doesNotThrow(() => engine.pixelAt('no-such-clip', 0, 0), at('pixelAt of an unknown clip does not throw'));
+    assert.strictEqual(engine.hasPicture('no-such-clip'), false, at('an unknown clip has no picture'));
+    if (engine.fake) assert.strictEqual(engine.hasPicture(id), true, at('the fake\'s clip has a picture'));
   }
 
   // ---- registerClip / unregisterClip: clips opened after boot ----

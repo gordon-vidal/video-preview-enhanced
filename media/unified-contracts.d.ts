@@ -134,6 +134,8 @@ export interface EngineAdapter {
   /** Forget a closed clip; true when it was known. */
   unregisterClip(clipId: string): boolean;
   pixelAt(clipId: string, x: number, y: number): PixelSample | null;
+  /** False until the clip's decoder presents its first picture (a replacement's canvas is blank before it). */
+  hasPicture(clipId: string): boolean;
 
   readPixels?(clipId: string, ...args: any[]): any;
   statsText?(clipId: string): string;
