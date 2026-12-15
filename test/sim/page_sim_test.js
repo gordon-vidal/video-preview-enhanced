@@ -156,7 +156,8 @@ test('autoplay: blocked sound unlocks from the picture, pill, or M without pausi
       assert.strictEqual(transport().audioBlocked, false);
       assert.strictEqual(transport().muted, false);
       assert.strictEqual(page.ui.getPrefs().muted, false);
-      assert.strictEqual(page.app.playerSession.chrome.value.toast, null);
+      // Only the key says what it did, as the bar's button does: it turned the sound on, it did not mute.
+      assert.strictEqual(page.app.playerSession.chrome.value.toast?.text ?? null, gesture === 'm' ? 'Sound on [M]' : null);
       assert.strictEqual(page.tab().playing, true);
     });
   }

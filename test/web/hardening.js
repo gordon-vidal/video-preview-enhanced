@@ -400,6 +400,8 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
+module.exports = { audioTap, soundUntil, tone };
+
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web hardening: ${e && e.stack || e}`); process.exitCode = 1; });
 }

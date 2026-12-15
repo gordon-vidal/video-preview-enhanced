@@ -13,6 +13,11 @@ assert.strictEqual(C.clampRate(1 + 3 * 0.05), 1.15);
 assert.strictEqual(C.SPEED_STEP, 0.05);
 assert.strictEqual(C.speedText(1.5), '1.5×');
 assert.strictEqual(C.speedText(0.25), '0.25×');
+// Mute says what it did: a first press on sound the browser blocks only turns it on.
+assert.strictEqual(C.muteFeedback({ muted: false, audioBlocked: false }), 'Muted');
+assert.strictEqual(C.muteFeedback({ muted: true, audioBlocked: false }), 'Unmuted');
+assert.strictEqual(C.muteFeedback({ muted: false, audioBlocked: true }), 'Sound on');
+assert.strictEqual(C.muteFeedback({ muted: true, audioBlocked: true }), 'Unmuted');
 
 const row = (f, k) => (f.rows.find((r) => r[0] === k) || [])[1];
 

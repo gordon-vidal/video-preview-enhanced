@@ -58,6 +58,13 @@ the browser. Videos never leave the browser.
   The browser keeps Ctrl, Cmd, Shift and Alt wheels (page zoom, sideways scroll), the bars beside the picture, empty
   space, panels and the wheel while playing. The extension keeps its own bindings ([docs/keys.md](../../docs/keys.md)).
   `test/web/local-session.js` steps by the wheel over the picture and checks that the bars do not.
+- **Picture and playback controls:** speed, volume, mute, picture zoom and pan are the shared page's (the bar, the
+  keys in [docs/keys.md](../../docs/keys.md), Settings › Zoom and a drag on the zoomed picture); nothing here adds a
+  second copy. [`test/web/controls.js`](../../test/web/controls.js) measures the clock's rate at 0.5×, 1× and 2×
+  (also after a replaced file), hears the 440 Hz tone go and come back with M and the mute button and drop with the
+  volume slider, scales, pans and fits the picture on screen, checks that Ctrl/Cmd + = - 0 and Ctrl/Cmd+wheel over
+  the picture, speed and volume stay the browser's, and that each keyboard change is announced (live region,
+  `aria-pressed`, `aria-valuetext`).
 - **Headers:** [`public/_headers`](public/_headers) sets COOP/COEP (`same-origin` / `require-corp`). The current
   decoder does not need them; WebAssembly threads (`SharedArrayBuffer`) will. Under `require-corp`, any third-party
   script must be served from our own domain.

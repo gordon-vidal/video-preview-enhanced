@@ -6,6 +6,13 @@ export type NavSize = 'frame' | number;
 
 export const navName = (v: NavSize): string => (v === 'frame' ? '1 frame' : `${v} s`);
 
+/** What Mute says it did, read before it runs: a first click on blocked sound only enables it. */
+export const muteFeedback = (t: { readonly muted: boolean; readonly audioBlocked: boolean }): string =>
+  t.audioBlocked && !t.muted ? 'Sound on' : t.muted ? 'Unmuted' : 'Muted';
+
+export const zoomFeedback = (v: { readonly zoomed: boolean; readonly zoom: number }): string =>
+  v.zoomed ? `Zoom ${Math.round(v.zoom * 100)}%` : 'Zoom off';
+
 export const speedText = (v: number | string): string => `${+Number(v).toFixed(2)}×`;
 /** 0.25–4× in 0.05 steps: the range where timestretch.js keeps the pitch, so the sound never drops out. */
 export const clampRate = (r: number | string): number =>
