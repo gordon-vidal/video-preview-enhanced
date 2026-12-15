@@ -13,7 +13,7 @@
    * @typedef {import('./unified-contracts').OffsetSpec} Offset
    * @typedef {{ clips: ClipSpec[], getPlayer: (id: string) => any, compositor?: any, pictureApi?: any,
    *   factsApi?: { facts: (o: any) => { title: string, sub: string, rows: string[][] } }, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
-   *   grabExact?: (id: string, player: any) => any, clock?: any }} EngineAdapterOptions
+   *   grabExact?: (id: string, player: any) => any, clock?: any, hostCommands?: boolean }} EngineAdapterOptions
    */
 
   const FALLBACK = { fps: FALLBACK_FPS, frames: 240, width: 1920, height: 1080 };
@@ -190,7 +190,7 @@
           const f = factsApi.facts({
             name: c.name, size: c.size, duration: c.duration, width: c.width, height: c.height, fps: c.fps, info,
             vmode: p && p.vmode, amode: p && p.amode, native: !!(p && p.cfg && p.cfg.native),
-            remoteStream: !!(p && p.remoteStream), hasSound: c.hasAudio, stream,
+            remoteStream: !!(p && p.remoteStream), hasSound: c.hasAudio, hostCommands: opts.hostCommands, stream,
             tracks: { audio: tracks && tracks.audio ? tracks.audio.length : c.hasAudio ? 1 : 0, sub: tracks && tracks.sub ? tracks.sub.length : 0 },
           });
           const rows = f && Array.isArray(f.rows)

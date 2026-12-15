@@ -211,6 +211,7 @@ export class UnifiedPage implements UnifiedApp {
           streamInfo: (id) => this.catalog.streams.get(id) || null,
           clock,
           grabExact: (id, p) => exact.grab(id, p),
+          hostCommands: platform.capabilities.hostCommands,
         }),
       (line) => scope.log(line),
     );

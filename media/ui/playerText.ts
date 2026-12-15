@@ -197,6 +197,7 @@ export interface FactsInput {
   readonly remoteStream?: boolean;
   readonly frames?: boolean;
   readonly hasSound?: boolean;
+  readonly hostCommands?: boolean;
   readonly tracks?: { readonly audio?: number; readonly sub?: number };
   readonly subFiles?: number;
   readonly stream?: {
@@ -283,7 +284,8 @@ export function facts(o: FactsInput): Facts {
     by =
       info.method && info.method !== 'none' ? `your GPU (${info.method}), through ffmpeg` : 'ffmpeg, on the processor';
   else if (o.frames) by = 'the built-in image decoder';
-  else if (o.vmode === 'webcodecs') by = 'your GPU (built into VS Code)';
+  else if (o.vmode === 'webcodecs')
+    by = o.hostCommands === false ? 'your GPU (built into this browser)' : 'your GPU (built into VS Code)';
   else if (o.vmode === 'soft') by = 'the built-in decoder (WebAssembly, on the processor)';
   else if (o.amode === 'webcodecs' || o.amode === 'soft') by = 'the built-in decoder';
   if (by) rows.push(['Played by', by]);

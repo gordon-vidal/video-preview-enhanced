@@ -59,6 +59,8 @@ f = C.facts({ name: 'a.mp4', size: 1e6, duration: 5, width: 1280, height: 720, f
 assert.strictEqual(row(f, 'Sound'), 'none');
 assert.strictEqual(row(f, 'Tracks'), 'no sound · no subtitles');
 assert.strictEqual(row(f, 'Played by'), 'your GPU (built into VS Code)');
+f = C.facts({ name: 'a.mp4', size: 1e6, duration: 5, width: 1280, height: 720, fps: 30, vmode: 'webcodecs', amode: 'none', hostCommands: false, info: { video: { codec: 'h264', depth: 8 } }, tracks: { audio: 0, sub: 0 } });
+assert.strictEqual(row(f, 'Played by'), 'your GPU (built into this browser)');
 f = C.facts({ name: 'r.mkv', remoteStream: true, native: true, info: { video: { codec: 'hevc' } } });
 assert.match(row(f, 'Played by'), /remote machine/);
 
