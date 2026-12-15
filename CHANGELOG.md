@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local web player preview** — The page has a site header with its destinations and, below it, a file bar that shows the open file's name beside **Open video…**. With no file open, **Open video…** sits in the middle of the player. A file that cannot play leaves the previous video on screen and explains why in the file bar. The player fits the window on narrow and wide screens.
 - **Local web player preview** — Scroll over a paused picture to step by the amount shown in the player bar. Scroll outside the picture or hold a modifier key to use the browser's usual scrolling and zoom controls. Wheel shortcuts in VS Code are unchanged.
 
 ## 0.15.3 (2026-12-14)

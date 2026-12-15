@@ -13,9 +13,27 @@ const { requireHostModule } = require('./host-js');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'apps', 'web', 'dist');
+const MARKETPLACE = 'https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced';
+// Destinations only, the same in every player state: no file action, file name or setting, no link to a page not built yet.
+const SITE_HEADER = `<header class="vpe-site"><span class="vpe-site-brand">Video Preview Enhanced</span>
+<nav aria-label="Site"><a href="./" aria-current="page">Frame by frame</a><a href="${MARKETPLACE}" target="_blank" rel="noopener">VS Code</a></nav></header>
+`;
 
 /**
- * The page's document: the extension's own builder with site-root URLs and the web's engine config, then the start script.
+ * @param {string} page
+ * @param {string} find
+ * @param {string} replace
+ * @returns {string}
+ */
+function replaceOnce(page, find, replace) {
+  const at = page.indexOf(find);
+  if (at < 0 || page.indexOf(find, at + 1) >= 0) throw new Error(`unifiedHtml must contain ${find} exactly once`);
+  return page.slice(0, at) + replace + page.slice(at + find.length);
+}
+
+/**
+ * The page's document: the extension's own builder with site-root URLs, the web's engine config and theme, the site
+ * header above the player, the site's stylesheet, then the start script.
  * @param {string} root
  * @param {string} loader
  * @returns {string}
@@ -35,10 +53,13 @@ function indexHtml(root, loader) {
     nonce: crypto.randomBytes(16).toString('base64'),
     cfg: { engine, clips: [] },
     entryScript: ENTRY_SCRIPT,
+    bodyClass: 'vpe-web',
   });
-  const end = page.lastIndexOf('</body>');
-  if (end < 0) throw new Error('unifiedHtml returned no </body>');
-  return `${page.slice(0, end)}<script src="main.js"></script>\n${page.slice(end)}`;
+  // On <html>: player.css derives its :root tokens from --vpe-fg there, so the theme must be set where they resolve.
+  const themed = replaceOnce(page, '<html lang="en">', '<html lang="en" class="vpe-theme-web-dark">');
+  const styled = replaceOnce(themed, '</head>', '<link rel="stylesheet" href="site.css">\n</head>');
+  const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${SITE_HEADER}<div id="vpe-svelte"></div>`);
+  return replaceOnce(headed, '</body>', '<script src="main.js"></script>\n</body>');
 }
 
 /**
@@ -56,6 +77,7 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     fs.copyFileSync(path.join(root, f), path.join(out, f));
   }
   fs.copyFileSync(path.join(root, 'apps', 'web', 'public', '_headers'), path.join(out, '_headers'));
+  fs.copyFileSync(path.join(root, 'apps', 'web', 'src', 'site.css'), path.join(out, 'site.css'));
   fs.writeFileSync(path.join(out, 'index.html'), indexHtml(root, loader));
   await require('esbuild').build({
     entryPoints: [path.join(root, 'apps', 'web', 'src', 'start.ts')],
@@ -65,7 +87,7 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     target: 'es2022',
     logLevel: 'warning',
   });
-  return [...files, '_headers', 'index.html', 'main.js'];
+  return [...files, '_headers', 'index.html', 'main.js', 'site.css'];
 }
 
 if (require.main === module) {

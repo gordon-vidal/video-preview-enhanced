@@ -16,14 +16,22 @@ the browser. Videos never leave the browser.
   with `_headers` in headless Chromium and checks that start, the mounted page and that the head's four early decoder
   fetches finish with complete bodies, then turns each check red with a missing start script, page bundle or
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
+- **Page layout:** `tools/build-web.js` puts the site header above `#vpe-svelte` (destinations only: never a file
+  action, file name or setting, never a link to a page not built yet) and sets the web theme (`vpe-theme-web-dark` from
+  [`ui/src/styles/tokens-web.css`](../../ui/src/styles/tokens-web.css)) on `<html>`. [`src/file-bar.ts`](src/file-bar.ts)
+  is the player's file bar between them: empty, its one "Open video…" button sits centred over the stage; loaded, the
+  file's name sits beside it and is cut short before the button. [`src/site.css`](src/site.css), staged as is,
+  lays them out so the player fills the rest of the window. The transport is the shared page's.
+  [`test/web/precision-page.js`](../../test/web/precision-page.js) checks the header in every state, both widths, and
+  the bar's cancel, failure and pagehide.
 - **Opening a file:** [`src/local-file-host.ts`](src/local-file-host.ts) is the web host. The "Open video…" button
-  (keyboard-reachable, inside `#vpe-svelte` under its panels and scrims) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
+  (keyboard-reachable, in the file bar right after the header's links) opens the browser's file chooser and hands it a `File`, which it keeps in `WebClipFiles` under the clip's id, and once the page is ready it sends the
   session state the extension's host sends (one clip, its name and size). A later file, and the rollback after one that
   cannot play, is the same session state for that clip alone: the one tile takes it at frame 0, paused, with Compare's
   add mode off, so a Shift+D before the pick never makes it a second tile. The file that played before is
   kept until the new clip's decoder reports its first picture (`BlobEngineHost`'s `playing` report); if it reports
   `cannotPlay` instead, the previous clip comes back at its last `pos` (a `goto`, the only host message
-  `WebPagePlatform` takes) and a status beside the button says why (a live region that stays mounted, with a Dismiss button). Each decoder reads its file through
+  `WebPagePlatform` takes) and a status in the file bar says why (a live region that stays mounted, with a Dismiss button). Each decoder reads its file through
   `BlobEngineHost`; the file and its name never leave the tab. The page reads the classic scripts' modules through
   `VpeUnified.browserWidgets`, as the extension's page does. [`test/web/local-session.js`](../../test/web/local-session.js)
   (also run by `npm run test:web`, after the smoke test) opens through that button, by pointer and by Tab then Enter or

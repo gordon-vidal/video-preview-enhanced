@@ -10,6 +10,7 @@ interface LocalClip {
 
 export interface LocalFileHostEvents {
   onStatus(text: string): void;
+  onShow(name: string): void;
 }
 
 /**
@@ -29,7 +30,7 @@ export class LocalFileHost implements WebHost {
 
   constructor(
     private readonly files: WebClipFiles,
-    private readonly events: LocalFileHostEvents = { onStatus() {} },
+    private readonly events: LocalFileHostEvents = { onStatus() {}, onShow() {} },
   ) {}
 
   connect(post: (message: unknown) => void): void {
@@ -125,6 +126,7 @@ export class LocalFileHost implements WebHost {
       sourceKind: 'file',
     };
     this.post(state);
+    this.events.onShow(clip.file.name);
   }
 }
 

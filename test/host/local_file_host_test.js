@@ -2,7 +2,8 @@
 // node test/run.js unit --grep local_file_host: apps/web/src/local-file-host.ts keeps a picked file under its clip id
 // and shows it through the session state once the page is ready. A later file replaces it through the session state
 // too (one tile at frame 0, paused, capture off, even with Compare capture on) while the previous file stays held until the new clip's decoder shows a picture; if
-// it cannot play, the previous clip comes back at its reported place and the file action says so.
+// it cannot play, the previous clip comes back at its reported place and the file action says so. The file bar learns
+// the name of each file the session shows, the rollback's included, and nothing for a file sent before ready.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -24,12 +25,13 @@ function setup({ ready = false } = {}) {
   const add = files.add.bind(files);
   files.add = (id, blob) => { added.push(id); add(id, blob); };
   const statuses = [];
-  const host = new LocalFileHost(files, { onStatus: (text) => statuses.push(text) });
+  const shows = [];
+  const host = new LocalFileHost(files, { onStatus: (text) => statuses.push(text), onShow: (name) => shows.push(name) });
   const sent = [];
   host.connect((m) => sent.push(m));
   if (ready) host.pageReady();
   const has = (id) => { try { files.fileOf(id); return true; } catch { return false; } };
-  return { files, host, sent, added, statuses, has };
+  return { files, host, sent, added, statuses, shows, has };
 }
 const file = (name, size = 4) => new File([new Uint8Array(size)], name);
 const clipIds = (m) => m.clips.map((c) => c.clipId);
@@ -56,15 +58,17 @@ function withShownA(t = 1 / 3) {
 }
 
 {
-  const { files, host, sent, added } = setup();
+  const { files, host, sent, added, shows } = setup();
   const a = file('a.mp4', 7);
   host.open(a);
   assert.deepEqual(sent, [], 'a file opened before ready sends nothing');
+  assert.deepEqual(shows, [], 'and names no file to the bar');
   assert.equal(added.length, 1);
   const [id] = added;
   assert.equal(files.fileOf(id), a, 'its Blob is already readable by clip id');
   host.pageReady();
   assert.equal(sent.length, 1, 'ready sends the waiting file');
+  assert.deepEqual(shows, ['a.mp4'], 'the bar names the file the session now shows');
   assert.deepEqual(sent[0], {
     type: 'sessionState',
     clips: [{ clipId: id, label: 'a.mp4', name: 'a.mp4', size: 7, kind: 'file' }],
@@ -106,7 +110,7 @@ function withShownA(t = 1 / 3) {
 
 {
   // Failed replacement: the previous clip comes back, then returns to its reported place once it shows a picture.
-  const { host, sent, added, has, statuses, idA } = withShownA(10 / 30);
+  const { host, sent, added, has, statuses, shows, idA } = withShownA(10 / 30);
   host.open(file('broken.mp4'));
   const idB = added[1];
   host.onPageMessage({ type: 'pos', clipId: idB, t: 0, d: 0.1 });
@@ -115,6 +119,7 @@ function withShownA(t = 1 / 3) {
   assert.equal(has(idB), false, 'the failed file is released');
   assert.ok(has(idA), 'the previous file is kept');
   assert.deepEqual(statuses.slice(-1), ['“broken.mp4”: This file could not be opened. Still showing “a.mp4”.'], 'the file action says what happened');
+  assert.deepEqual(shows, ['a.mp4', 'broken.mp4', 'a.mp4'], 'the bar names the failed pick, then the clip back on screen');
   host.onEngineReport(idA, playing);
   assert.deepEqual(sent.slice(2), [{ type: 'goto', clipId: idA, t: 10 / 30 }], 'the previous clip returns to its place once it shows a picture');
   host.onEngineReport(idA, playing);
