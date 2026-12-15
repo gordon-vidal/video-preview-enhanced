@@ -2532,6 +2532,37 @@ test('remote Live transcode: pausing on a lossy playing frame asks for its sharp
   });
 });
 
+test('remote Live transcode: a late sharp still of the frame stepped back from from memory does not answer the step', () => {
+  const timers = fakeTimers();
+  try {
+    withStubDecoder((decoders) => {
+      const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', amode: 'none', vconf: {}, loop: false });
+      const acks = [];
+      p.wantPort = new ctx.VpePlayback.EnginePortAdapter(p, (a) => acks.push(a));
+      const want = (gen, pos) => ({ gen, playing: false, rate: 1, loop: false, hidden: false, follow: null, pos });
+      const position = (gen) => acks.find((a) => a.operation === 'position' && a.gen === gen);
+      for (let k = 50; k <= 62; k++) P.addFrame.call(p, yuvFrame(k / 30));
+      p.wantPort.setWant(want(1, { gen: 1, frame: 61 }));
+      p.wantPort.reconcile(true, true);
+      P.tick.call(p, 0);
+      P.tick.call(p, 0);
+      assert.strictEqual(position(1)?.frame, 61, 'paused on 61');
+      timers.run();
+      const asked = p.worker.msgs.find((m) => m.type === 'sharp');
+      assert.ok(asked, 'the lossy 61 asks for its sharp still');
+      P.onSharpFrame.call(p, { id: asked.id, t: asked.t, data: new Uint8Array(4), done: true });
+      p.setWant(want(2, { gen: 2, frame: 60, land: -1 }));
+      assert.ok(p.frames.has(60 / 30) || p.queue.some((x) => x.t === 60 / 30), '60 comes from memory, no seek');
+      decoders.at(-1).output({ timestamp: Math.round(asked.t * 1e6), displayWidth: 2, displayHeight: 2, close() {} });
+      assert.strictEqual(position(2), undefined, 'the still of 61 settles nothing for the step to 60');
+      P.tick.call(p, 0);
+      P.tick.call(p, 0);
+      assert.strictEqual(p.currentFrame(), 60);
+      assert.strictEqual(position(2)?.frame, 60, 'the step settles on 60');
+    });
+  } finally { timers.restore(); }
+});
+
 test('remote Live transcode: the sharp decoder takes the level of a still larger than the playing size', () => {
   withStubDecoder((decoders) => {
     const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', shownT: 2, shownCount: 1, pendingStep: () => false,
