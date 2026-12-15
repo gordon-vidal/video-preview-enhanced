@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { open, checks } = require('./harness');
+const { open, checks, installWebCodecs } = require('./harness');
 const { execFileSync } = require('child_process');
 const { ffTool, ncc } = require('../lib/frames');
 const { makeStepping, makeLarge } = require('../media/make_heavy_media');
@@ -454,6 +454,10 @@ async function vfrStepsAroundRestart(vfrShortGop) {
     // On picture 48, the second in slot 61: the new decoder reopens on 48 itself, not on the slot's first picture.
     { from: 48, seeks: [], acts: [1, 'restart'], to: 49 },
     { from: 48, seeks: [], acts: [-1, 'restart'], to: 47 },
+    // Back where it was (a step and its undo carried as the picture itself), or at rest: 47, never the slot's 48.
+    { from: 47, seeks: [], acts: [1, -1, 'restart'], to: 47 },
+    { from: 47, seeks: [], acts: ['restart'], to: 47 },
+    { from: 47, seeks: [], acts: ['roster'], to: 47 },
     // From 46, restarted the moment the first lands on 47, the second in flight.
     { from: 46, seeks: [], acts: [1, 1, 'landed', 'restart'], to: 48, on: 47 },
   ];
@@ -508,6 +512,50 @@ async function vfrStepsAroundRestart(vfrShortGop) {
       page?.dispose();
       for (const Q of Qs) Q.close();
       P.close();
+    }
+  }
+}
+
+/**
+ * WebCodecs: a paused seek to a slot two pictures share is acknowledged on the first and rests on the second, with
+ * no new frame number. A step then restarted goes from the picture on stage, not the one acknowledged.
+ */
+async function webCodecsSharedSlotRestart(vfrShortGop) {
+  const cases = [
+    { seek: 61, rest: 48, step: 1, to: 49 },
+    { seek: 165, rest: 181, step: 1, to: 182 },
+    { seek: 165, rest: 181, step: -1, to: 180 },
+  ];
+  for (const { seek, rest, step, to } of cases) {
+    const what = `seek ${seek}, ${step > 0 ? '+' : ''}${step}, restart`;
+    const fake = installWebCodecs();
+    let P = null;
+    let page = null;
+    let Q = null;
+    try {
+      P = await open(vfrShortGop, { virtualClock: true });
+      assert.equal(P.vmode, 'webcodecs', `${what}: on WebCodecs`);
+      const refs = await P.refs();
+      // A WebCodecs picture has no luma plane to compare with FFmpeg's: its time names it.
+      const of = pictureOf(P, refs);
+      page = pageCore(P);
+      // Acknowledged, not idle: the paused read-ahead keeps the decoder busy for seconds after.
+      const acked = (i) => page.state().landedGen?.A !== undefined && !page.state().loading.length && of(page.landed.at(-1)) === i;
+      page.seek(seek);
+      assert.ok(await P.until(() => acked(rest) && of(P.player.shownT) === rest, `on ${rest}`, 4000), `${what}: rests on ${rest}`);
+      Q = await open(vfrShortGop, { clock: P.clock });
+      const q = Q.player;
+      await P.until(() => q.eof || (q.fps > 0 && q.tsSeen?.length >= 40), "the new decoder's rate", 5000);
+      page.step(step);
+      page.restart(Q);
+      assert.ok(await P.until(() => acked(to), 'acknowledged', 4000), `${what}: acknowledged on ${to}`);
+      assert.equal(of(q.shownT), to, `${what}: one picture on from ${rest}`);
+      assert.deepEqual(page.problems(), [], `${what}: no playback error`);
+    } finally {
+      page?.dispose();
+      Q?.close();
+      P?.close();
+      fake.restore();
     }
   }
 }
@@ -620,6 +668,7 @@ async function largeSeek() {
   await c.run('VFR steps then Play: the step drawn and acknowledged first', () => vfrStepsThenPlay(vfrShortGop));
   await c.run('VFR steps that partly cancel, then Play: the net step', () => vfrNetStepsThenPlay(vfrShortGop));
   await c.run('VFR steps around a decoder restart', () => vfrStepsAroundRestart(vfrShortGop));
+  await c.run('WebCodecs: a step restarted after a seek that rests past its acknowledged picture', () => webCodecsSharedSlotRestart(vfrShortGop));
   await c.run('VFR steps before an opening decoder shows a picture', () => vfrStepsBeforeFirstPicture(vfrShortGop));
   await c.run('VFR steps and Play, then a speed change or hide and show: Play kept', () => vfrStepsPlayThenControl(vfrShortGop));
   await c.run('a step on a live source pauses, owes nothing', () => liveStep(vfrShortGop));

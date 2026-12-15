@@ -548,6 +548,38 @@ check('15. a move the decoder refuses as it is sent is not sent again: the reque
   assert.deepEqual([d.facts.playing, a.have().applied.controls], [true, 3], 'the want sent meanwhile stands');
 });
 
+// 16. A seek acknowledged on a slot's first picture (47, 2.0333 s) whose second (48, 2.05 s, the same slot 61) is drawn
+//     after it, no new frame number: a step goes from 48, and a restart under it carries that picture, not the acked one.
+check('16. a step carried across a restart goes from the picture it was sent from, not the one acknowledged', () => {
+  const { d, a, tick } = rig();
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g });
+  d.present(60, 'full', 1, 2.0);
+  d.cold();
+  const seek = q.enqueue({ ...controls, pos: { kind: 'seek', frame: 61 } }, 0);
+  a.setWant(seek);
+  d.facts.pendingSeek = false;
+  d.present(61, 'full', d.facts.gen, 2.033333);
+  tick();
+  assert.deepEqual(q.poll(a.have(), 10).ackedPos, { gen: seek.pos.gen, frame: 61, pts: 2.033333 }, 'acked on 47');
+  d.present(61, 'full', d.facts.gen, 2.05);
+  assert.deepEqual(a.have().stage, { frame: 61, pts: 2.05 }, 'the port names 48 on stage');
+  assert.equal(q.unresolved(a.have()), null, 'at rest: nothing owed');
+  d.onSeek = () => { d.facts.stale = true; };
+  const plus = q.enqueue({ ...controls, pos: { kind: 'step', delta: 1, frame: 62 } }, 20);
+  a.setWant(plus);
+  assert.deepEqual(d.steps, [[1, 2.05]], 'stepped from 48 on stage');
+  assert.deepEqual(a.have().stepFrom, { gen: plus.pos.gen, frame: 61, pts: 2.05 }, 'and says so');
+  assert.equal(a.have().stage, null, 'nothing settled on stage while the step decodes');
+  const carried = { kind: 'seek', frame: 61, pts: 2.05, then: { delta: 1, frame: 62 } };
+  assert.deepEqual(q.unresolved(a.have()), carried, 'carried from 48, never from 47 (2.033333 s)');
+  d.facts.stale = false;
+  d.present(62, 'full', d.facts.gen, 2.066667);
+  tick();
+  assert.equal(a.have().stepFrom, undefined, 'the step answered: no picture it is still sent from');
+  assert.equal(q.unresolved(a.have()), null, 'applied by the port before the queue polls: nothing owed');
+});
+
 (async () => {
   // 10. Disposal mid-request: the receipt subscription ends with the adapter and a late picture acknowledges nothing.
   const dom = createDom('<!doctype html><body></body>');

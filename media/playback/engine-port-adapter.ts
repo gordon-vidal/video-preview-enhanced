@@ -8,6 +8,7 @@ import {
   type Have,
   type PictureQuality,
   type Position,
+  type StagePicture,
   type Want,
 } from './decoder-port';
 
@@ -48,7 +49,7 @@ interface PendingPosition {
   readonly positionGen: Gen;
   /** The sink revision on stage when it was sent. */
   readonly revision: number;
-  readonly from?: number;
+  readonly from?: { readonly frame: number | null; readonly pts: number };
   readonly stays?: boolean;
 }
 
@@ -113,10 +114,23 @@ export class EnginePortAdapter {
   }
 
   have(): Have {
+    const facts = this.decoder.portFacts();
+    const step = this.position?.pos.kind === 'step' ? this.position : null;
+    const from = step?.from;
+    const stepFrom =
+      step && from && from.frame !== null ? { gen: step.pos.gen, frame: from.frame, pts: from.pts } : null;
     return {
-      facts: this.decoder.portFacts(),
+      facts,
       applied: { controls: this.controls, pos: this.appliedPos },
+      stage: this.settledStage(facts),
+      ...(stepFrom ? { stepFrom } : {}),
     };
+  }
+
+  private settledStage(facts: Have['facts']): StagePicture | null {
+    const s = this.stage;
+    if (!s || s.quality === 'quick' || s.frame === null || facts.pendingSeek || facts.stale) return null;
+    return { frame: s.frame, pts: s.pts };
   }
 
   reconcile(open: boolean): void {
@@ -187,8 +201,9 @@ export class EnginePortAdapter {
     const before = d.portFacts();
     const revision = this.stage?.revision ?? 0;
     if (before.playing && (!playing || pos.kind === 'step')) d.pause();
-    const from = pos.kind === 'step' ? (again ? again.from : this.stage?.pts) : undefined;
-    const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from);
+    const stage = this.stage && { frame: this.stage.frame, pts: this.stage.pts };
+    const from = pos.kind === 'step' ? (again ? again.from : (stage ?? undefined)) : undefined;
+    const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from?.pts);
     if (pos.kind === 'seek' && pos.pts !== undefined) d.seekTime(d.rel(pos.pts));
     else if (pos.kind === 'seek') d.seekFrame(pos.frame);
     if (playing && !before.playing && pos.kind !== 'step') d.play();

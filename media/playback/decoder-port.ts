@@ -116,9 +116,16 @@ export interface AppliedPosition {
   readonly pts?: number;
 }
 
+export interface StagePicture {
+  readonly frame: number;
+  readonly pts: number;
+}
+
 export interface Have {
   readonly facts: DecoderFacts;
   readonly applied: { readonly controls: Gen | null; readonly pos: AppliedPosition | null };
+  readonly stage?: StagePicture | null;
+  readonly stepFrom?: StagePicture & { readonly gen: Gen };
 }
 
 export type AckEvent = { operation: 'controls'; gen: Gen } | { operation: 'position'; gen: Gen; frame: number };
@@ -204,6 +211,14 @@ const UNKNOWN: DecoderFacts = Object.freeze({
   previewReady: false,
   loop: null,
 });
+
+export function haveOf(p: Decoder | null | undefined): Have | null {
+  try {
+    return p ? p.portHave() : null;
+  } catch {
+    return null;
+  }
+}
 
 /** A decoder that throws reads as one that knows nothing yet. */
 export function factsOf(p: Decoder | null | undefined): DecoderFacts {

@@ -97,6 +97,28 @@ export function positionAt(t: TabIntent, frame: number | null, steps?: number | 
   const step = steps && t.tiles.length < 2 && !t.playing && !now;
   return step ? ({ kind: 'step', delta: steps, frame } as const) : ({ kind: 'seek', frame, now } as const);
 }
+function inSlot(p: Decoder, frame: number, pts: number): boolean {
+  try {
+    const at = p.frameSeekTime(frame);
+    return Math.abs(p.rel(pts) - at) <= Math.abs(p.frameSeekTime(frame + 1) - at);
+  } catch {
+    return false;
+  }
+}
+/** A picture's time from another decoder only where it falls in its frame's slot here: time bases can differ. */
+export function fitPosition(pos: PositionRequest | null, p: Decoder): PositionRequest | null {
+  if (pos?.kind !== 'seek' || pos.pts === undefined || inSlot(p, pos.frame, pos.pts)) return pos;
+  const { pts: _, ...byFrame } = pos;
+  return byFrame;
+}
+/** A paused single video's frame: a decoder replacing its own reopens on the exact picture it shows there. */
+export function restingAt(
+  t: TabIntent | undefined,
+  id: string,
+  time: { decoderTarget(t: TabIntent, id: string, frame: number): number | null },
+): number | null {
+  return t && !t.playing && t.tiles.length < 2 && t.tiles.includes(id) ? time.decoderTarget(t, id, t.frame) : null;
+}
 export const openingAt = (t: TabIntent | null | undefined, target: (t: TabIntent) => number | null) =>
   t ? positionAt(t, target(t)) : null;
 export const frameOf = (p: Decoder) => factsOf(p).frame;

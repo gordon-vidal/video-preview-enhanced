@@ -1,4 +1,12 @@
-import { seekableOf, type Decoder, type DecoderKind, type FollowerClock, type Gen, type Want } from './decoder-port';
+import {
+  seekableOf,
+  type Decoder,
+  type DecoderKind,
+  type FollowerClock,
+  type Gen,
+  type Have,
+  type Want,
+} from './decoder-port';
 import {
   ACK_TIMEOUT_MS,
   composePosition,
@@ -143,18 +151,22 @@ export class TilePlayback {
     if (this.opening && pos) this.reopen = composePosition(this.reopen, pos);
   }
 
-  /** Where a decoder replacing this one reopens: its own opening position, else the position its queue still owes. */
-  carryOver(): PositionRequest | null {
-    return (this.opening ? this.reopen : null) ?? this.queue.unresolved();
+  /** Where a replacement reopens: the opening position, the queue's owed one, else at rest the exact picture shown. */
+  carryOver(have?: Have | null, resting: number | null = null): PositionRequest | null {
+    if (this.opening) return this.reopen ?? this.queue.unresolved(have);
+    const owed = this.queue.unresolved(have);
+    if (owed) return owed;
+    const stage = have?.stage;
+    return stage && stage.frame === resting ? { kind: 'seek', frame: stage.frame, pts: stage.pts } : null;
   }
 
-  /** The tile runs from here on a fresh queue; returns its opening position if steps were taken while it opened. */
+  /** The tile runs from here on a fresh queue; returns its opening position if it steps on or names its picture. */
   resume(): PositionRequest | null {
     const pos = this.opening ? this.reopen : null;
     this.reopen = null;
     this.lifecycle = { kind: 'running' };
     this.queue.cancel();
-    return pos?.kind === 'seek' && pos.then ? pos : null;
+    return pos?.kind === 'seek' && (pos.then || pos.pts !== undefined) ? pos : null;
   }
 
   ended(frame: number, reason: EndReason): void {

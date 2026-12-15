@@ -558,4 +558,48 @@ function controllablePort(opts = {}) {
   q.dispose();
 }
 
+// At rest on a picture that shares its slot (47, 2.0333 s, slot 61 with 48): a restarted decoder reopens on that
+// picture, not on the slot; Compare, Play, another frame and a new tile in the tile's place carry nothing.
+{
+  const vc = createVirtualClock();
+  const { player, tab } = makeCore(vc, { openingMs: 5000, ackMs: 5000 });
+  const onStage = (port, stage) => {
+    const have = port.portHave.bind(port);
+    port.portHave = () => ({ ...have(), stage });
+    return port;
+  };
+  const settle = (port) => { port.setPresented(61); for (let i = 0; i < 3; i++) { vc.advance(16); player.tick(vc.now()); } };
+  const a = onStage(controllablePort({ ackPos: true, ackControls: true }), { frame: 61, pts: 2.033333 });
+  player.setIntent(tab(61, false, ['A']), 1);
+  player.addTile({ id: 'A' }, a);
+  settle(a);
+  const exact = { kind: 'seek', frame: 61, pts: 2.033333 };
+  assert.deepEqual(player.carryOver('A'), exact, 'at rest: the picture on stage, its time with its frame');
+  player.setIntent(tab(61, true, ['A']), 2);
+  assert.equal(player.carryOver('A'), null, 'playing: no resting picture');
+  player.setIntent(tab(62, false, ['A']), 3);
+  assert.equal(player.carryOver('A'), null, 'the tile on another frame: not its picture');
+  player.setIntent(tab(61, false, ['A', 'B']), 4);
+  assert.equal(player.carryOver('A'), null, 'Compare: each tile seeks the shared frame');
+  player.setIntent(tab(61, false, ['A']), 5);
+  const b = controllablePort({ ackPos: true, ackControls: true });
+  player.restartTile('A', b);
+  settle(b);
+  assert.deepEqual(b.wants.filter((w) => w.pos).map((w) => w.pos), [{ ...exact, gen: b.wants.find((w) => w.pos).pos.gen }],
+    'the replacement opens on 47 by its time, never slot 61 alone');
+  // A replacement on another time base (its clip start 3600 s on): that time is not the picture there; by frame.
+  onStage(b, { frame: 61, pts: 2.033333 });
+  const shifted = Object.assign(controllablePort({ ackPos: true, ackControls: true }), { rel: (t) => t - 3600 });
+  player.restartTile('A', shifted);
+  settle(shifted);
+  assert.deepEqual(shifted.wants.filter((w) => w.pos).map((w) => w.pos.pts), [undefined], 'seeks slot 61, by frame');
+  const c = controllablePort({ ackPos: true, ackControls: true });
+  onStage(shifted, { frame: 61, pts: 2.033333 });
+  player.removeTile('A');
+  player.addTile({ id: 'A' }, c);
+  settle(c);
+  assert.deepEqual(c.wants.filter((w) => w.pos?.pts !== undefined), [], 'a tile removed and added: carries nothing');
+  player.dispose();
+}
+
 finish('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

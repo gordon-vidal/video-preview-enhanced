@@ -1,15 +1,17 @@
-import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
+import { factsOf, haveOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
 import { ACK_TIMEOUT_MS, type OpRequest, type PositionRequest } from './operation-queue';
 import {
   atEnd,
   decoderBusy,
+  fitPosition,
   frameOf,
   playingOf,
   openingAt,
   positionAt,
   presented,
+  restingAt,
   seekPending,
   shownPts,
   tabClockId,
@@ -163,7 +165,8 @@ export class PlaybackCore {
     this.syncCore.release(id);
   };
 
-  carryOver = (id: string): PositionRequest | null => this.tiles.get(id)?.carryOver() ?? null;
+  carryOver = (id: string): PositionRequest | null =>
+    this.tiles.get(id)?.carryOver(haveOf(this.tiles.portOf(id)), restingAt(this.tab, id, this.time)) ?? null;
 
   restartTile = (id: string, port: Decoder, carried = this.carryOver(id)): void => {
     this.removeTile(id);
@@ -541,7 +544,7 @@ export class PlaybackCore {
     if (!tab || !tile || !p || !tile.waiting || !tab.tiles.includes(id)) return;
     const fresh = tile.fresh;
     const joining = tile.joining || tile.behind;
-    const position = tile.resume();
+    const position = fitPosition(tile.resume(), p);
     const target = this.time.decoderTarget(tab, id, tab.frame);
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.

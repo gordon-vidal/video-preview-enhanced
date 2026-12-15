@@ -245,6 +245,8 @@ function walk(kind, seed, steps) {
         const frames = new Map(t.tiles.map((id) => [dec(id), want(id, t)]));
         page.act('playPause');
         if (tab().playing) flush = { at: page.clock.now(), frames };
+        // Play from a landed target (at the end: from 0) moves on; Pause before the restart lands is not its picture.
+        if (tab().playing && target?.landed) target = null;
         did();
       } else if (name === 'seek') { page.act('seek', pick(max + 1)); did(); aim(before); } else if (name === 'steps') {
         const key = r() < 0.5 ? 'nextFrame' : 'prevFrame';

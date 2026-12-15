@@ -858,6 +858,34 @@ test('a decoder restarted around a step after Play or on a fresh open: it reopen
   }, { createPlayer: steppingPlayer, raf: true });
 });
 
+test('a restart carries the tile\'s position to its own new decoder; a clip put in its place carries nothing', () => {
+  const moves = (p) => p.calls.filter((c) => ['seek', 'step', 'seekTime'].includes(c[0])).map((c) => c.join(' '));
+  /** Says when a move names its picture by time (a carried position), not by frame. */
+  const timed = (clip, host, hooks) => {
+    const p = steppingPlayer(clip, host, hooks);
+    p.seekTime = (t) => { p.calls.push(['seekTime', Math.round(t * 30)]); p.seekFrame(Math.round(t * 30)); };
+    return p;
+  };
+  const restart = (send) => send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 206);
+    frames(5);
+    restart(send);
+    frames(30);
+    assert.deepStrictEqual(moves(made.at(-1)), ['seekTime 206', 'seek 206'], 'at rest: its own picture, by time');
+    made.at(-1).settleTicks = 6;
+    pageAct(app, 'nextFrame');
+    pageAct(app, 'nextFrame');
+    send({ type: 'replaceTile', oldId: 'A', newId: 'C', label: 'c.mp4', clip: CLIPS[2] });
+    frames(30);
+    const c = made.find((p) => p.clip.id === 'C');
+    assert.ok(c, 'C has its own decoder');
+    assert.deepStrictEqual(moves(c).filter((m) => !m.startsWith('seek ')), [], `nothing of A's carried: ${moves(c)}`);
+  }, { createPlayer: timed, raf: true });
+});
+
 test('steps before an opening decoder shows its first picture: it opens where the tile is, then steps by pictures', () => {
   const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step').map((c) => c.join(' '));
   const cases = [

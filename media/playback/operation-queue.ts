@@ -123,26 +123,34 @@ export class OperationQueue {
     return this.requestedPos?.frame ?? null;
   }
 
-  unresolved(): PositionRequest | null {
-    const sent = this.ownPending ? (this.inFlight?.want.pos ?? null) : null;
+  unresolved(have?: Have | null): PositionRequest | null {
+    const pending = this.ownPending ? (this.inFlight?.want.pos ?? null) : null;
+    const sent = pending && have?.applied.pos?.gen === pending.gen ? null : pending;
     const held = this.queued?.req.pos ?? null;
     if (!sent && !held) return null;
-    const base = this.owedFrom(sent);
+    const base = sent ? this.owedFrom(sent, have?.stepFrom) : this.restingOn(pending, have);
     if (base === undefined) return null;
     const pos = held ? composePosition(base, held) : base;
     return pos?.kind === 'seek' ? pos : null;
   }
 
-  private owedFrom(sent: Position | null): PositionRequest | null | undefined {
-    if (sent?.kind === 'seek') return seekTo(sent);
-    const from = sent ? (this.inFlight?.stepFrom ?? null) : this.stage;
-    if (!from) return sent ? undefined : null;
-    if (!sent) return seekTo(from);
-    return composePosition(seekTo(from), {
-      kind: 'step',
-      delta: sent.delta,
-      frame: this.requestedPos?.frame ?? from.frame,
-    });
+  private restingOn(applied: Position | null, have?: Have | null): PositionRequest | null {
+    const landed = applied && have?.applied.pos;
+    const at = have?.stage ?? landed ?? this.stage;
+    return at ? seekTo(at) : null;
+  }
+
+  private owedFrom(sent: Position, stepFrom?: Picture & { readonly gen: Gen }): PositionRequest | undefined {
+    if (sent.kind === 'seek') return seekTo(sent);
+    const from = stepFrom?.gen === sent.gen ? stepFrom : this.inFlight?.stepFrom;
+    if (!from) return undefined;
+    return (
+      composePosition(seekTo(from), {
+        kind: 'step',
+        delta: sent.delta,
+        frame: this.requestedPos?.frame ?? from.frame,
+      }) ?? undefined
+    );
   }
 
   get controlsAcked(): boolean {
