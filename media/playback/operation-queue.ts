@@ -1,7 +1,7 @@
 import type { Gen, Have, Position, Want } from './decoder-port';
-import { HOLD_MAX_MS } from './seek-planner';
 
 export const ACK_TIMEOUT_MS = 10_000;
+const HOLD_MAX_MS = 8000;
 
 interface Step {
   readonly delta: number;
@@ -13,15 +13,15 @@ export type PositionRequest =
   | { readonly kind: 'seek'; readonly frame: number; readonly now?: boolean; readonly then?: Step }
   | ({ readonly kind: 'step' } & Step);
 
-/** `next` after `held`, both still unsent: a seek supersedes, steps add up, behind a held seek too. */
-function composePosition(held: PositionRequest | null | undefined, next: PositionRequest): PositionRequest {
+/** `next` after `held`, both unsent: a seek supersedes, steps add up (behind a held seek too) or cancel out. */
+export function composePosition(held: PositionRequest | null, next: PositionRequest): PositionRequest | null {
   if (!held || next.kind === 'seek') return next;
-  if (held.kind === 'step') return { ...next, delta: held.delta + next.delta };
-  return { ...held, then: { delta: (held.then?.delta ?? 0) + next.delta, frame: next.frame } };
+  const delta = (held.kind === 'step' ? held.delta : (held.then?.delta ?? 0)) + next.delta;
+  if (held.kind === 'step') return delta ? { ...next, delta } : null;
+  return delta ? { ...held, then: { delta, frame: next.frame } } : { kind: 'seek', frame: held.frame };
 }
 
-const stepAfter = (pos: PositionRequest): Step | null =>
-  pos.kind === 'step' ? (pos.delta ? pos : null) : pos.then?.delta ? pos.then : null;
+const stepAfter = (pos: PositionRequest): Step | null => (pos.kind === 'step' ? pos : (pos.then ?? null));
 
 const slotOf = (pos: PositionRequest): number => (pos.kind === 'seek' && pos.then ? pos.then.frame : pos.frame);
 
@@ -117,8 +117,9 @@ export class OperationQueue {
     return !!pos && this.acknowledgedPos?.gen !== pos.gen;
   }
 
-  get hasHeld(): boolean {
-    return this.queued !== null;
+  get heldSeek(): number | null {
+    const pos = this.queued?.req.pos;
+    return pos?.kind === 'seek' && !pos.then ? pos.frame : null;
   }
 
   get holdsStep(): boolean {
@@ -161,7 +162,9 @@ export class OperationQueue {
     if (controls !== undefined) return controls;
     if (pos && this.holds(pos, req.playing, decoderPending)) {
       const since = this.queued ? this.queued.since : now;
-      this.queued = { req: { ...req, pos: composePosition(this.queued?.req.pos, pos) }, since };
+      const held = composePosition(this.queued?.req.pos ?? null, pos);
+      this.queued = held && { req: { ...req, pos: held }, since };
+      if (!held) return this.controlsOnly(req, now, true) ?? null;
       if (this.inFlight?.want.playing) {
         // Pause the in-flight playing seek without superseding its position gen.
         const pauseWant: Want = { ...this.inFlight.want, gen: this.nextGen(), playing: false };
@@ -245,6 +248,13 @@ export class OperationQueue {
     this.lastControls = null;
   }
 
+  refuse(want: Want): void {
+    if (this.inFlight?.want !== want) return;
+    this.cancel();
+    this.requestedControlsGen = this.acknowledgedControlsGen;
+    this.requestedPos = this.acknowledgedPos;
+  }
+
   dispose(): void {
     this.cancel();
     this.requestedControlsGen = null;
@@ -270,10 +280,10 @@ export class OperationQueue {
   private dispatch(req: OpRequest, now: number, retries: number): Want {
     const gen = this.nextGen();
     const next = req.pos ?? null;
-    const then = next?.kind === 'seek' ? stepAfter(next) : null;
+    const then = next?.kind === 'seek' ? (next.then ?? null) : null;
     let pos: Position | null = null;
     if (next?.kind === 'seek') pos = { kind: 'seek', frame: next.frame, gen };
-    else if (next && next.delta !== 0) pos = { kind: 'step', delta: next.delta, gen };
+    else if (next) pos = { kind: 'step', delta: next.delta, gen };
     if (then) this.queued = { req: { ...req, pos: { kind: 'step', ...then } }, since: now };
     const want = this.send({ ...controlsOf(req), playing: req.playing && !then, gen, pos }, now, retries, next?.frame);
     this.lastControls = controlsOf(req);

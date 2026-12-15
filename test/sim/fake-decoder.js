@@ -168,8 +168,9 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       const frame = p.currentFrame();
       const pendingSeek = p.seekTarget !== null;
       return {
-        gen: p.gen, ready: p.vmode !== undefined && !p.disposed, presented, shown: presented ? frame : null,
-        shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
+        gen: p.gen, positionGen: p.gen, ready: p.vmode !== undefined && !p.disposed, presented,
+        shown: presented ? frame : null, shownCount: p.shownCount, frame, frames: p.n, playing: p.playing,
+        phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
         busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing, loop: p.loop,
@@ -178,7 +179,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     portInfo() {
       if (p.vmode === undefined) return null;
       return { kind: 'fake', startT: tm.startT, duration: tm.duration, fps: tm.fps, frames: tm.frames, width: 1280,
-        height: 720, hasAudio: !model.noAudio, lossy: !!model.quality, stepAdjacency: 'exact' };
+        height: 720, hasAudio: !model.noAudio, lossy: !!model.quality, seekable: true, stepAdjacency: 'exact' };
     },
     setWant(want, followerClock) { wantPort.setWant(want, followerClock); hooks.wake(); },
     portHave() { return wantPort.have(); },

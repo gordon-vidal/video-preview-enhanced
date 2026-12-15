@@ -36,7 +36,8 @@ const FILL = {
 function stubFacts(frame, ready = true, over = {}) {
   const playing = !!over.playing;
   return {
-    gen: 0, ready, presented: ready, shown: ready ? frame : null, shownCount: ready ? 1 : 0, frame, frames: 0,
+    gen: 0, positionGen: 0, ready, presented: ready, shown: ready ? frame : null, shownCount: ready ? 1 : 0, frame,
+    frames: 0,
     playing, phase: !ready ? 'loading' : playing ? 'playing' : 'paused', pendingSeek: false, stale: false,
     owesFrame: !ready, busy: !ready || playing, waitingPicture: false, previewReady: false, loop: null, ...over,
   };
@@ -77,6 +78,7 @@ function fieldFacts(p) {
   const shown = presented ? (p.bitmaps ? p.shown : frame) : null;
   return {
     gen: Number(p.gen) || 0,
+    positionGen: Number(p.gen) || 0,
     ready: !!p.ready,
     presented,
     shown: typeof shown === 'number' && Number.isFinite(shown) ? shown : null,

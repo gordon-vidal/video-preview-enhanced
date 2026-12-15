@@ -33,7 +33,6 @@ export interface PictureInfo {
 export interface DecoderInfo {
   kind: DecoderKind;
   startT: number;
-  /** null: live */
   duration: number | null;
   fps: number;
   frames: number;
@@ -42,11 +41,14 @@ export interface DecoderInfo {
   hasAudio: boolean;
   /** Shown pixels differ from the file's (Live transcode, scaled native): exact grabs go through the host. */
   lossy: boolean;
+  seekable: boolean;
   stepAdjacency: StepAdjacency;
 }
 
 export interface DecoderFacts {
   gen: Gen;
+  /** The gen of the position this decode serves: the decoder's own further seek for it (a step back) keeps it. */
+  positionGen: Gen;
   ready: boolean;
   presented: boolean;
   /** null before the first picture */
@@ -99,7 +101,7 @@ export type Position =
 export interface Want {
   /** Retries keep the same generation. */
   readonly gen: Gen;
-  /** Null leaves position alone, including for an unseekable source. */
+  /** Null leaves position alone; an unseekable (live) source takes none, an audio-only one does. */
   readonly pos: Position | null;
   readonly playing: boolean;
   readonly rate: number;
@@ -175,8 +177,11 @@ export function stepAdjacencyOf(kind: DecoderKind, o: { seekable: boolean; video
   return kind === 'native' || kind === 'remote' ? 'resampled' : 'exact';
 }
 
+export const seekableOf = (p: Pick<DecoderPort, 'portInfo'>): boolean => p.portInfo()?.seekable !== false;
+
 const UNKNOWN: DecoderFacts = Object.freeze({
   gen: 0,
+  positionGen: 0,
   ready: false,
   presented: false,
   shown: null,

@@ -9,14 +9,14 @@
 const assert = require('assert');
 
 const FACT_TYPES = {
-  gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
+  gen: 'number', positionGen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
   shownCount: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
   pendingSeek: 'boolean', stale: 'boolean', owesFrame: 'boolean', busy: 'boolean', waitingPicture: 'boolean',
   previewReady: 'boolean', loop: 'boolean|null',
 };
 const INFO_TYPES = {
   kind: 'string', startT: 'number', duration: 'number|null', fps: 'number', frames: 'number', width: 'number',
-  height: 'number', hasAudio: 'boolean', lossy: 'boolean', stepAdjacency: 'string',
+  height: 'number', hasAudio: 'boolean', lossy: 'boolean', seekable: 'boolean', stepAdjacency: 'string',
 };
 const SYNC_TYPES = {
   startT: 'number|null', shownT: 'number|null', pauseT: 'number', seekTarget: 'number|null',
@@ -95,6 +95,7 @@ async function runDecoderPortContract(label, makePort) {
     shape(info, INFO_TYPES, at('portInfo()'));
     assert.ok(info.fps > 0 && info.frames > 1 && info.width > 0 && info.height > 0, at(`portInfo() numbers: ${JSON.stringify(info)}`));
     assert.ok(info.duration === null || info.duration > 0, at('portInfo().duration'));
+    assert.equal(info.seekable, true, at('portInfo().seekable of a file'));
     assert.equal(info.stepAdjacency, ['native', 'remote'].includes(info.kind) ? 'resampled' : 'exact',
       at(`portInfo().stepAdjacency of a seekable ${info.kind} video`));
     shape(facts(), FACT_TYPES, at('portFacts()'));

@@ -433,6 +433,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       const waitingPicture = this.playing && !this.bitmaps.has(frame) && this.shown !== frame;
       return {
         gen: this.gen,
+        positionGen: this.gen,
         ready: !this.disposed,
         presented,
         shown: presented ? this.shown : null,
@@ -461,6 +462,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         height: this.meta.height || 0,
         hasAudio: !!this.audio,
         lossy: false,
+        seekable: true,
         stepAdjacency: 'exact',
       };
     }

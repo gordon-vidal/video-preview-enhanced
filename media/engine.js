@@ -6,7 +6,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
+const { timeline, seekLanding, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
   SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
@@ -763,6 +763,7 @@ function createEngine(env) {
           const t = it.t === null ? (this.lastT || 0) + 1 / (this.fps || FALLBACK_FPS) : it.t;
           this.trackTs(t);
           this.addFrame({ t, yuv: it, bytes: it.data.byteLength });
+          if (m.gen !== this.gen) return;
         }
       }
       for (const it of this.soundIn().take(m.gen, m.audio, this.audioId)) {
@@ -946,7 +947,7 @@ function createEngine(env) {
       }
       this.lastT = fr.t;
       if (this.seekTarget !== null) {
-        const d = seekPlanner.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
+        const d = seekLanding.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
           timing: { startT: this.startT, fps: this.frameNumberRate(), frames: this.n }, playbackFps: this.fps,
           after: this.seekAfter, before: this.seekBefore, backCount: this.seekBackCount, holding: !!this.hold }, fr);
         if (d.kind === 'drop') { this.release(fr); return; }
@@ -965,8 +966,8 @@ function createEngine(env) {
         }
         if (d.picture === 'back') {
           const run = this.holdRun;
-          const again = seekPlanner.backAgain({ origin: this.seekBefore, first: run?.[0]?.t ?? fr.t, have: run?.length ?? 0, want: this.seekBackCount || 1, startT: this.startT || 0, fps: this.fps, tried: this.backRetry });
-          if (again) { const { seekBefore, seekBackCount } = this; this.release(fr); this.seekAbs(again.t); Object.assign(this, { seekBefore, seekBackCount, backRetry: again }); return; }
+          const again = seekLanding.backAgain({ origin: this.seekBefore, first: run?.[0]?.t ?? fr.t, have: run?.length ?? 0, want: this.seekBackCount || 1, startT: this.startT || 0, fps: this.fps, tried: this.backRetry });
+          if (again) { const { seekBefore, seekBackCount } = this, from = this.epochs().positionGen; this.release(fr); this.seekAbs(again.t); this.epochs().keepPosition(from); Object.assign(this, { seekBefore, seekBackCount, backRetry: again }); return; }
           this.pauseT = run && run.length ? run[0].t : fr.t;
           this.insertHold();
           if (this.stepTo && this.stepTo.gen === this.gen && !this.stepTo.timer) this.stepTo.t = this.pauseT;
@@ -1250,12 +1251,12 @@ function createEngine(env) {
       const presented = this.firstShown === true || (this.shownCount || 0) > 0;
       const frame = Number(this.currentFrame());
       return {
-        gen: this.gen, ready: this.vmode !== undefined, presented,
+        gen: this.gen, positionGen: this.epochs().positionGen, ready: this.vmode !== undefined, presented,
         shown: presented && Number.isFinite(frame) ? frame : null, shownCount: this.shownCount || 0, frame,
         frames: this.n || 0, playing: !!this.playing, phase: this.playbackPhase(), pendingSeek,
         stale: !!this.shownStale && this.vmode !== 'none', loop: this.loop,
         owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
-        busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: seekPlanner.previewReady(this),
+        busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: seekLanding.previewReady(this),
       };
     }
 
@@ -1267,7 +1268,7 @@ function createEngine(env) {
       return {
         kind, startT: this.startT || 0, duration: this.meta.live || !(duration > 0) ? null : duration, fps: this.fps || 0,
         frames: this.n || 0, width: this.meta.width || v.width || 0, height: this.meta.height || v.height || 0,
-        hasAudio: !!(this.info && this.info.audio), lossy: !!this.nativeLossy,
+        hasAudio: !!(this.info && this.info.audio), lossy: !!this.nativeLossy, seekable: !this.meta.live,
         stepAdjacency: decoderPort.stepAdjacencyOf(kind, { seekable: !this.meta.live, video: this.vmode !== 'none' }),
       };
     }
@@ -1276,7 +1277,6 @@ function createEngine(env) {
      * @param {import('./playback/decoder-port').FollowerClock} [clock] */
     setWant(want, clock) {
       if (this.disposed) throw new Error('Decoder port is closed');
-      if (this.meta.live && want.pos) throw new Error('Live streams cannot seek');
       this.wantPort.setWant(want, clock);
       wake();
     }
@@ -1609,7 +1609,7 @@ function createEngine(env) {
     }
 
     tick(_wallTime, loopRange) {
-      this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live || this.vmode === 'none'), !this.meta.live);
+      this.wantPort?.reconcile(this.vmode !== undefined && (this.startT !== null || this.meta.live || this.vmode === 'none'));
       if (this.disposed) return;
       if (this.scrubHeldT !== undefined || this.vmode === undefined) return;
       this.updateAudioLive(this.now());
@@ -1961,7 +1961,7 @@ function createEngine(env) {
       this.audioKeepUntil = undefined;
       this.pipeline().restart();
       // No picture (vmode none): nothing would clear a seek target.
-      Object.assign(this, seekPlanner.seekStart(t, { picture: this.vmode !== 'none' }));
+      Object.assign(this, seekLanding.seekStart(t, { picture: this.vmode !== 'none' }));
       this.seekStartMs = clock.now();
       this.outCount = 0;
       this.ptsBase = undefined;
@@ -2407,7 +2407,7 @@ function createEngine(env) {
           origin = more ? st.origin : base;
           count = (more ? st.count : 0) - d;
           // A seek target half a frame before the picture lands before it; the decoder picks the exact one.
-          seek = this.rel(seekPlanner.backSeekT(origin, count, f, this.backRetry));
+          seek = this.rel(seekLanding.backSeekT(origin, count, f, this.backRetry));
         }
       }
       const now = clock.now();

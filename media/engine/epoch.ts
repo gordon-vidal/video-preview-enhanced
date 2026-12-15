@@ -104,6 +104,7 @@ export class EpochTracker {
   private readonly marks = new Map<EpochMark, number>();
   private readonly sequences = new Map<SideChannel, number>();
   private readonly slots = new Map<SideChannel, TimerSlot>();
+  private continued: { readonly gen: number; readonly from: number } | null = null;
 
   constructor(options: EpochTrackerOptions = {}) {
     this.root = new Lifetime(options.scheduler ?? (options.clock ? schedulerOf(options.clock) : undefined));
@@ -124,6 +125,14 @@ export class EpochTracker {
 
   get disposed(): boolean {
     return this.root.ended;
+  }
+
+  get positionGen(): number {
+    return this.continued?.gen === this.gen ? this.continued.from : this.gen;
+  }
+
+  keepPosition(from: number): void {
+    this.continued = { gen: this.gen, from };
   }
 
   /** A new picture sequence without a new backend request: the loop replay, for followers to resync on. */

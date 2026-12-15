@@ -20,8 +20,6 @@ const VERIFIER_EXPORTS: readonly string[] = [
 /** Test-only exports that predate this check: shrink it, never add to it. */
 const TEST_ONLY_BASELINE: readonly string[] = [
   'movesTo (media/session/TileMessagePolicy.ts)',
-  'createSeekPlanner (media/playback/seek-planner.ts)',
-  'onPicture (media/playback/seek-planner.ts)',
   'shownFrameAt (media/playback/timeline.ts)',
   'NullVideoSink (media/engine/video-sink.ts)',
   'describeUnknownWorkerMessage (media/engine/worker-protocol.ts)',

@@ -1,4 +1,14 @@
-import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PictureQuality, Position, Want } from './decoder-port';
+import {
+  seekableOf,
+  type AckEvent,
+  type DecoderPort,
+  type FollowerClock,
+  type Gen,
+  type Have,
+  type PictureQuality,
+  type Position,
+  type Want,
+} from './decoder-port';
 
 /** What the adapter reads of a VideoSink PresentationReceipt (media/engine/video-sink.ts): the picture now on stage. */
 export interface PresentedPicture {
@@ -24,6 +34,7 @@ interface Request {
 interface PendingPosition {
   readonly pos: Position;
   readonly decoderGen: Gen;
+  readonly positionGen: Gen;
   /** The sink revision on stage when it was sent. */
   readonly revision: number;
   readonly from?: number;
@@ -39,7 +50,6 @@ export class EnginePortAdapter {
   private stage: PresentedPicture | null = null;
   private opened = false;
   private resyncGen: Gen | null = null;
-  private seekable = true;
   private closed = false;
   private readonly unsubscribe: () => void;
 
@@ -65,8 +75,9 @@ export class EnginePortAdapter {
     if (pos?.kind === 'step' && !(Number.isSafeInteger(pos.delta) && pos.delta !== 0)) {
       throw new RangeError('Invalid frame step');
     }
+    if (pos && !seekableOf(this.decoder)) throw new Error('Decoder position is unavailable for this source');
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
-    if (this.opened) this.reconcile(true, this.seekable);
+    if (this.opened) this.reconcile(true);
   }
 
   have(): Have {
@@ -76,16 +87,12 @@ export class EnginePortAdapter {
     };
   }
 
-  reconcile(open: boolean, seekable = true): void {
-    if (open) {
-      this.opened = true;
-      this.seekable = seekable;
-    }
+  reconcile(open: boolean): void {
+    if (open) this.opened = true;
     const request = this.request;
     if (!request || !open) return;
     const { want, clock } = request;
     const d = this.decoder;
-    if (want.pos && !seekable) throw new Error('Decoder position is unavailable for this source');
 
     const previous = this.configured;
     if (previous?.want.gen !== want.gen) {
@@ -100,15 +107,14 @@ export class EnginePortAdapter {
     const resyncing = this.resyncing(facts);
 
     let landed = false;
-    const pos = want.pos;
+    const pos = seekableOf(d) ? want.pos : null;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const again = this.position?.pos.gen === pos.gen ? this.position : null;
       if (resyncing && !again) return;
-      const gen = facts.gen;
       const resyncIsTheSeek = resyncing && again?.pos.kind === 'seek';
       const sentAgain = pos.kind === 'step' && again?.pos.kind === 'step' && pos.attempt !== again.pos.attempt;
-      const kept =
-        again && !sentAgain && (again.decoderGen === gen || resyncIsTheSeek) ? { ...again, decoderGen: gen } : null;
+      const same = again && (again.positionGen === facts.positionGen || resyncIsTheSeek);
+      const kept = same && !sentAgain ? { ...again, decoderGen: facts.gen, positionGen: facts.positionGen } : null;
       const pending = (this.position = kept ?? this.issue(want.playing, pos, again));
       if (!want.playing && d.portFacts().playing) d.pause();
       const frame = this.answer(pending);
@@ -143,17 +149,18 @@ export class EnginePortAdapter {
     return this.resyncGen !== null;
   }
 
-  /** A step sent again steps from the picture it first stepped from: never twice. */
+  /** A step sent again steps from the picture it first stepped from, never twice; it plays once its picture answers. */
   private issue(playing: boolean, pos: Position, again: PendingPosition | null): PendingPosition {
     const d = this.decoder;
     const before = d.portFacts();
     const revision = this.stage?.revision ?? 0;
-    if (before.playing && !playing) d.pause();
+    if (before.playing && (!playing || pos.kind === 'step')) d.pause();
     const from = pos.kind === 'step' ? (again ? again.from : this.stage?.pts) : undefined;
     const stays = pos.kind === 'step' && !d.stepFrame(pos.delta, from);
     if (pos.kind !== 'step') d.seekFrame(pos.frame);
-    if (playing && !before.playing) d.play();
-    return { pos, decoderGen: d.portFacts().gen, revision, ...(from === undefined ? {} : { from }), stays };
+    if (playing && !before.playing && pos.kind !== 'step') d.play();
+    const { gen, positionGen } = d.portFacts();
+    return { pos, decoderGen: gen, positionGen, revision, ...(from === undefined ? {} : { from }), stays };
   }
 
   /**

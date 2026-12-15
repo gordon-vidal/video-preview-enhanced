@@ -754,6 +754,90 @@ test('steps behind a seek held behind another: Play and speed keep them; it land
   }
 });
 
+test('steps that cancel out behind a step under way: Play neither seeks nor starts before that step lands', () => {
+  const moves = (p) => p.calls.filter((c) => ['seek', 'step', 'play'].includes(c[0])).map((c) => c.join(' '));
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 206);
+    frames(5);
+    const p = made[0];
+    p.settleTicks = 6;
+    p.calls.length = 0;
+    pageAct(app, 'nextFrame');
+    pageAct(app, 'nextFrame');
+    pageAct(app, 'prevFrame');
+    pageAct(app, 'playPause');
+    assert.deepStrictEqual(moves(p), ['step 1'], 'the second +1 and the -1 cancel: nothing held, no seek to 207');
+    assert.strictEqual(p.playing, false, 'play waits for the step');
+    frames(20);
+    assert.deepStrictEqual(moves(p), ['step 1', 'play'], 'the step lands, then play');
+  }, { createPlayer: steppingPlayer, raf: true });
+});
+
+test('a decoder restarted before its first picture: steps taken meanwhile go after the position it reopens at', () => {
+  const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step').map((c) => c.join(' '));
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 206);
+    frames(5);
+    send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+    const replacement = made[1];
+    assert.strictEqual(replacement.firstShown, false, 'still opening');
+    pageAct(app, 'nextFrame');
+    pageAct(app, 'nextFrame');
+    frames(20);
+    assert.deepStrictEqual(moves(replacement), ['seek 206', 'step 2'], 'where it was, two pictures on: no seek 208');
+    const seekAt = (to) => { pageAct(app, 'seek', to); frames(1); };
+    send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+    pageAct(app, 'nextFrame');
+    seekAt(100);
+    frames(20);
+    assert.deepStrictEqual(moves(made[2]), ['seek 100'], 'a seek while it opens supersedes the steps');
+  }, { createPlayer: steppingPlayer, raf: true });
+});
+
+test('a live source (unseekable): a step only pauses, paused or playing; nothing owed, no retry, no failure', () => {
+  const livePlayer = (clip, host, hooks) => {
+    const p = enginePlayer(clip, host, hooks);
+    p.portInfo = () => (p.firstShown ? { kind: 'wasm', startT: 0, duration: null, fps: 25, frames: 0, width: 1280,
+      height: 720, hasAudio: true, lossy: false, seekable: false, stepAdjacency: 'unavailable' } : null);
+    const refuse = (move) => (x) => { p.calls.push([move, x]); throw new Error('Live streams cannot seek'); };
+    p.seekFrame = refuse('seek');
+    p.stepFrame = refuse('step');
+    return p;
+  };
+  for (const playing of [false, true]) {
+    let now = 1000;
+    const queued = [];
+    const clock = {
+      now: () => now, setTimer: () => 0, clearTimer() {},
+      requestFrame: (fn) => { queued.push(fn); return queued.length; }, cancelFrame() {},
+    };
+    const run = (ms) => { for (const end = now + ms; now < end && queued.length;) { now += 40; queued.shift()(now); } };
+    withPage(({ app, send, made }) => {
+      send({ type: 'open' });
+      run(400);
+      const p = made[0];
+      if (playing) {
+        pageAct(app, 'playPause');
+        run(400);
+        assert.strictEqual(p.playing, true);
+      }
+      p.calls.length = 0;
+      pageAct(app, 'nextFrame');
+      run(25_000);
+      const what = playing ? 'playing' : 'paused';
+      const positions = p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step');
+      assert.deepStrictEqual(positions, [], `${what}: no position sent`);
+      assert.strictEqual(p.playing, false, `${what}: paused`);
+      assert.deepStrictEqual(loadingOf(app), [], `${what}: nothing owed`);
+      assert.strictEqual(overlayError(app), null, `${what}: the tile never fails`);
+    }, { createPlayer: livePlayer, clock });
+  }
+});
+
 test('a page closed while a step decodes leaves nothing running', () => {
   let watch = null;
   withPage(({ win, app, send, made, frames }) => {

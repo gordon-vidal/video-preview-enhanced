@@ -66,11 +66,15 @@ const haveOf = (pos, controls, shown = 0) => ({
   assert.equal(q.poll(haveOf(null, s100.gen, 0), 500).dispatch, null, 'a held step never expires into a guess');
   const after = q.poll(haveOf(s100.pos.gen, s100.gen, 100), 600);
   assert.deepEqual(after.dispatch.pos, { kind: 'step', delta: 2, gen: after.dispatch.gen }, 'two pictures from 100');
-  // Reversal: +2 -2 while that step is under way adds up to no move at all.
+  // Reversal: +2 -2 while that step is under way adds up to no move at all: nothing held, nothing sent after it, and
+  // the step under way is never replaced by an empty position.
   q.enqueue(step(2, 104), 610);
-  q.enqueue(step(-2, 102), 620);
+  assert.equal(q.enqueue(step(-2, 102), 620), null, '+2 -2: nothing to send');
+  assert.equal(q.holdsStep, false);
+  assert.equal(q.poll(haveOf(null, after.dispatch.gen, 100), 625).dispatch, null, 'the step under way stays');
+  assert.equal(q.lastRequestedFrame, 102, 'its slot');
   const none = q.poll(haveOf(after.dispatch.pos.gen, after.dispatch.gen, 102), 630);
-  assert.equal(none.dispatch.pos, null, '+2 -2: nothing to step');
+  assert.equal(none.dispatch, null, 'it lands, nothing after it');
   // A seek supersedes held steps; steps after a held seek wait for its landing too.
   const s10 = q.enqueue({ ...seek(10), pos: { kind: 'seek', frame: 10, now: true } }, 700);
   q.enqueue(step(1, 11), 710);
@@ -96,9 +100,60 @@ const haveOf = (pos, controls, shown = 0) => ({
   q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 41 } }, 10);
   q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 40 } }, 20);
   assert.equal(q.holdsStep, false, 'a step of no pictures is no held step');
+  assert.equal(q.heldSeek, null, 'nor a held seek');
   const play = q.enqueue({ ...baseControls, playing: true }, 30);
   assert.equal(play && play.playing, true, 'Play plays now');
   assert.equal(play.pos && play.pos.gen, s.pos.gen, 'over the same seek');
+  assert.equal(q.poll(haveOf(null, play.gen, 0), 40).dispatch, null, 'nothing replaces it while it decodes');
+  q.dispose();
+}
+
+// A step under way, then +1 -1 and Play: Play goes over that step (its generation), never a seek to its slot.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -5, frame: 201 } }, 0);
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 202 } }, 10), null);
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 201 } }, 20), null);
+  assert.deepEqual([q.heldSeek, q.holdsStep, q.lastRequestedFrame], [null, false, 201], 'nothing held; its slot');
+  const play = q.enqueue({ ...baseControls, playing: true }, 30);
+  assert.deepEqual(play.pos, s.pos, 'Play over the step under way');
+  assert.equal(q.poll(haveOf(null, play.gen, 206), 40).dispatch, null, 'no empty position after it');
+  assert.equal(q.poll(haveOf(s.pos.gen, play.gen, 201), 50).dispatch, null, 'it lands; nothing more');
+  q.dispose();
+}
+
+// A seek held behind another, +1 -1 behind it: the held seek alone, which Play sends at once.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s140 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 140 } }, 0);
+  q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 206 } }, 10);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 207 } }, 20);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: -1, frame: 206 } }, 30);
+  assert.deepEqual([q.heldSeek, q.holdsStep, q.lastRequestedFrame], [206, false, 206], 'the held seek, no step');
+  const s206 = q.poll(haveOf(s140.pos.gen, s140.gen, 140), 40).dispatch;
+  assert.deepEqual(s206.pos, { kind: 'seek', frame: 206, gen: s206.gen });
+  assert.equal(q.poll(haveOf(s206.pos.gen, s206.gen, 206), 50).dispatch, null, 'no step after it');
+  q.dispose();
+}
+
+// A want the decoder refuses as it is sent (a live source asked for a position) is owed no more: no retry, no timeout,
+// and the next request goes out in full.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const refused = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 1 } }, 0);
+  q.refuse(refused);
+  assert.deepEqual([q.hasPendingPos, q.controlsAcked, q.lastRequestedFrame], [false, true, null], 'nothing owed');
+  for (const at of [6000, 12000]) {
+    const r = q.poll(haveOf(null, null, 0), at);
+    assert.deepEqual([r.dispatch, r.retried, r.timedOut], [null, false, false], `nothing to retry at ${at} ms`);
+  }
+  const pause = q.enqueue({ ...baseControls }, 12010);
+  assert.ok(pause && pause.pos === null && pause.playing === false, 'the same controls are sent again');
+  q.refuse({ ...pause });
+  assert.equal(q.controlsAcked, false, 'another want than the one in flight refuses nothing');
   q.dispose();
 }
 
@@ -232,7 +287,7 @@ function controllablePort(opts = {}) {
         pendingSeek: false, stale: false, owesFrame: !presented, busy: !presented, waitingPicture: false, previewReady: false, loop: false,
       };
     },
-    portInfo() { return { kind: 'fake', startT: 0, duration: 10, fps: 30, frames: 300, width: 320, height: 180, hasAudio: false, lossy: false, stepAdjacency: 'exact' }; },
+    portInfo() { return { kind: 'fake', startT: 0, duration: 10, fps: 30, frames: 300, width: 320, height: 180, hasAudio: false, lossy: false, seekable: true, stepAdjacency: 'exact' }; },
     onPort() { return () => {}; },
     canServe() { return { cost: 'decode' }; },
     setOutputSize() { return false; },

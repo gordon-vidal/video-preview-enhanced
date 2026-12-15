@@ -4,6 +4,7 @@ import { clockIdOf } from './sync';
 import type { TilePlayback } from './tile-playback';
 import type * as timeline from './timeline';
 import type * as transport from './transport';
+import type { PositionRequest } from './operation-queue';
 
 export interface TabIntent {
   readonly tiles: readonly string[];
@@ -25,6 +26,8 @@ export type Reconcile = {
   seek?: boolean;
   /** Pictures a paused single video steps from the one it shows, instead of seeking to `frame`. */
   steps?: number | null;
+  /** A restored decoder's position (where it was, then the steps taken while it opened) instead of `frame`'s. */
+  position?: PositionRequest | null;
   ids?: readonly string[];
 };
 
@@ -82,6 +85,12 @@ export const presented = (p: Decoder | undefined) => factsOf(p).presented;
 export const seekPending = (p: Decoder) => factsOf(p).pendingSeek;
 export const decoderBusy = (p: Decoder) => factsOf(p).busy;
 export const playingOf = (p: Decoder) => factsOf(p).playing;
+/** A paused single video steps by pictures from the one it shows; anything else (`now`: a failed tile) seeks. */
+export function positionAt(t: TabIntent, frame: number | null, steps?: number | null, now = false) {
+  if (frame === null) return null;
+  const step = steps && t.tiles.length < 2 && !t.playing && !now;
+  return step ? ({ kind: 'step', delta: steps, frame } as const) : ({ kind: 'seek', frame, now } as const);
+}
 export const frameOf = (p: Decoder) => factsOf(p).frame;
 export const atEnd = (p: Decoder) => {
   const f = factsOf(p);

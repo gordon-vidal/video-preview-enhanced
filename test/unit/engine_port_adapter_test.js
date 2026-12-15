@@ -23,13 +23,14 @@ function handDecoder() {
     facts: { gen: 1, ready: true, presented: false, shown: null, shownCount: 0, frame: 0, frames: 120, playing: false,
       phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, waitingPicture: false,
       previewReady: false, loop: false },
-    info: { stepAdjacency: 'exact' },
+    info: { seekable: true, stepAdjacency: 'exact' },
     seeks: [],
     steps: [],
     onSeek: (_frame) => {},
     /** Whether a step finds a picture that way. */
     stepsTo: true,
-    portFacts: () => ({ ...d.facts }),
+    /** The position gen follows the decoder's gen unless the test sets it (the decoder's own further seek). */
+    portFacts: () => ({ positionGen: d.facts.gen, ...d.facts }),
     portInfo: () => d.info,
     seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
     stepFrame(delta, from) { d.steps.push([delta, from]); d.onSeek(); return d.stepsTo; },
@@ -229,13 +230,28 @@ check('7b. stalled step retry', () => {
   assert.equal(q.poll(a.have(), 400).timedOut, false, 'and never times out');
 });
 
-// 8. Unsupported: an unseekable source refuses a position; a hidden want seeks nothing; invalid frames are refused;
-//    a source without pictures (audio only) settles on the decoder's facts.
+// 8. Unsupported: an unseekable (live) source refuses a position as it is sent and still takes controls; one found
+//    live after the want was sent never applies it; a hidden want seeks nothing; invalid frames are refused; a source
+//    without pictures (audio only, seekable) settles on the decoder's facts.
 check('8. unseekable and invalid positions', () => {
+  const live = handDecoder();
+  live.info = { seekable: false, stepAdjacency: 'unavailable' };
+  const opened = new EnginePortAdapter(live, () => {});
+  opened.reconcile(true);
+  assert.throws(() => opened.setWant(want(1, 5)), /unavailable/, 'an unseekable source refuses a seek');
+  assert.throws(() => opened.setWant(step(1, 1)), /unavailable/, 'and a step');
+  opened.setWant({ ...controls, gen: 2, pos: null, playing: true });
+  assert.equal(live.facts.playing, true, 'its controls still apply');
+  assert.equal(opened.have().applied.controls, 2);
+  const later = handDecoder();
+  const unopened = new EnginePortAdapter(later, () => {});
+  unopened.setWant(step(1, 1));
+  later.info = { seekable: false, stepAdjacency: 'unavailable' };
+  unopened.reconcile(true);
+  assert.deepEqual([later.seeks, later.steps, unopened.have().applied], [[], [], { controls: 1, pos: null }],
+    'found live after it was sent: no position applied, the controls are');
   const d = handDecoder();
   const a = new EnginePortAdapter(d, () => {});
-  a.setWant(want(1, 5));
-  assert.throws(() => a.reconcile(true, false), /unavailable/, 'an unseekable source refuses a position');
   assert.throws(() => a.setWant(want(2, -1)), RangeError);
   assert.throws(() => a.setWant(want(2, 1.5)), RangeError);
   assert.throws(() => a.setWant(step(2, 0)), RangeError, 'a step of no pictures');
@@ -280,6 +296,45 @@ check('11. a step sent again steps from the same picture, never twice', () => {
   d.land(5, 'full', d.facts.gen, 0.5);
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 5 }]);
+});
+// 11b. A step asked while playing (Play right behind it): the decoder holds it paused until its own picture answers,
+//      then plays: playing on first would draw past it and answer with a later picture.
+check('11b. a step asked playing plays once its picture answers', () => {
+  for (const was of [false, true]) {
+    const { d, a, acks, tick } = rig();
+    d.present(46, 'full', d.facts.gen, 1.5);
+    d.facts.playing = was;
+    d.onSeek = () => { d.facts.stale = true; };
+    a.setWant({ ...step(1, 2), playing: true });
+    assert.deepEqual([d.steps, d.facts.playing], [[[2, 1.5]], false], `${was ? 'playing' : 'paused'}: stepped, paused`);
+    tick();
+    assert.equal(d.facts.playing, false, 'still paused while its picture is owed');
+    d.facts.stale = false;
+    d.present(48, 'full', d.facts.gen, 1.5 + 2 / 60);
+    tick();
+    assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 48 }], 'its own picture answers it');
+    assert.equal(d.facts.playing, true, 'then it plays');
+  }
+});
+// 11c. A step back the decoder reads again from further back (its own seek: a new decoder gen, the same position gen)
+//      is that step going on, never stepped again; only its further picture answers it.
+check('11c. the decoder\'s own further seek for a step is not stepped again', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(223, 'full', d.facts.gen, 7.4);
+  d.cold();
+  a.setWant(step(1, -5));
+  const issued = d.facts.gen;
+  d.facts.gen++;
+  d.facts.positionGen = issued;
+  tick();
+  assert.deepEqual(d.steps, [[-5, 7.4]], 'one step');
+  d.land(218, 'full', issued);
+  tick();
+  assert.deepEqual(acks, [], 'a picture of the shallow decode answers nothing');
+  d.land(218);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 218 }], 'the further decode\'s picture does');
+  assert.deepEqual(d.steps, [[-5, 7.4]], 'still one step');
 });
 // 12. Hidden and shown before a step is drawn: the decoder re-seeks on show to the picture it had (its own resync),
 //     which is not the step. The step goes again from the picture it first stepped from, cached or cold; a seek's
@@ -357,14 +412,14 @@ check('8. hidden want', () => {
 });
 check('8. no pictures (audio only)', () => {
   const { d, a, acks } = rig();
-  d.info = { stepAdjacency: 'unavailable' };
+  d.info = { seekable: true, stepAdjacency: 'unavailable' };
   d.onSeek = (frame) => { d.facts.frame = frame; };
   a.setWant(want(1, 8));
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 8 }], 'no pictures: the settled position answers');
 });
 check('8. a step with no pictures (audio only)', () => {
   const { d, a, acks } = rig();
-  d.info = { stepAdjacency: 'unavailable' };
+  d.info = { seekable: true, stepAdjacency: 'unavailable' };
   d.facts.frame = 9;
   a.setWant(step(1, 1));
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 9 }], 'its settled position answers');

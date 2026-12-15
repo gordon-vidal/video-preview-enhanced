@@ -1,5 +1,11 @@
-import type { Decoder, DecoderKind, Gen } from './decoder-port';
-import { ACK_TIMEOUT_MS, OperationQueue } from './operation-queue';
+import { seekableOf, type Decoder, type DecoderKind, type FollowerClock, type Gen, type Want } from './decoder-port';
+import {
+  ACK_TIMEOUT_MS,
+  composePosition,
+  OperationQueue,
+  type OpRequest,
+  type PositionRequest,
+} from './operation-queue';
 import { JOIN_LATENCY_MS, JoinTiming } from './sync';
 import type { TileFrame, TimelineSec } from './timeline';
 import type { EndReason } from './transport';
@@ -51,6 +57,8 @@ export interface TileOptions {
 export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
+  /** A restarted decoder's position while it opens: where the tile was, then the positions asked meanwhile. */
+  private reopen: PositionRequest | null = null;
 
   constructor(
     readonly id: string,
@@ -105,6 +113,36 @@ export class TilePlayback {
 
   get end(): { readonly frame: number; readonly reason: EndReason } | null {
     return this.lifecycle.kind === 'ended' ? this.lifecycle : null;
+  }
+
+  /** What to send the decoder now, if anything; a live source is asked no position: it would be owed and retried. */
+  request(req: OpRequest, now: number, decoderPending?: boolean): Want | null {
+    const pos = this.port && !seekableOf(this.port) ? null : req.pos;
+    return this.queue.enqueue({ ...req, pos }, now, decoderPending);
+  }
+
+  /** Hands `want` to the decoder: one it refuses as it is sent is owed no more. */
+  apply(want: Want, clock?: FollowerClock): void {
+    try {
+      this.port?.setWant(want, clock);
+    } catch (error) {
+      this.queue.refuse(want);
+      throw error;
+    }
+  }
+
+  /** A position asked while a restarted decoder opens, taken onto the one it reopens at. */
+  reopenAt(pos?: PositionRequest | null): void {
+    if (this.restarting && pos) this.reopen = composePosition(this.reopen, pos);
+  }
+
+  /** The tile runs from here on a fresh queue; returns its reopen position if steps were taken while it opened. */
+  resume(): PositionRequest | null {
+    const pos = this.opening ? this.reopen : null;
+    this.reopen = null;
+    this.lifecycle = { kind: 'running' };
+    this.queue.cancel();
+    return pos?.kind === 'seek' && pos.then ? pos : null;
   }
 
   ended(frame: number, reason: EndReason): void {

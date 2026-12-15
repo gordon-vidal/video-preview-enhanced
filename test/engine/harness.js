@@ -14,7 +14,6 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const frames = require('../lib/frames');
-const S = require('../../media/dist/page-entry').WorkspaceModel;
 const AB = require('../../media/abloop');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -121,6 +120,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * o: { ffmpeg, pool = true, loop = false, timeout = 30000, waitRate = true, log, virtualClock = false, onRead, videoSink }
  * virtualClock: after the open, performance.now(), the AudioContext clock and player.tick() follow P.clock only
  * (P.clock.advance(ms)), so playback runs on deterministic time instead of the wall clock (continuity_fuzz.js).
+ * clock: another player's virtual clock, shared: whoever drives that player (a playback core) ticks this one too, and
+ * open resolves as soon as the decoder exists, before its first picture (a replacement decoder still opening).
  */
 async function open(file, o = {}) {
   file = path.resolve(file);
@@ -128,6 +129,7 @@ async function open(file, o = {}) {
   const fd = fs.openSync(file, 'r');
   const logs = [];
   const messages = [];
+  let queue = null;
   const P = { file, name: path.basename(file), logs, messages, hostMessages: [], shown: null, uploads: 0, ab: AB.create() };
   // The page's A–B range for the clock decoder (media/playback/tab-time.ts abRangeOf): the decoder wraps itself.
   P.range = () => { const { a, b } = P.ab; return b !== null && b > (a ?? 0) ? { start: a ?? 0, end: b } : null; };
@@ -162,7 +164,7 @@ async function open(file, o = {}) {
     onReady: () => { ready = true; },
     onMeta: () => {},
     onTracks: () => {},
-    onEnded: (p, info) => { if (P.onEnded) P.onEnded(info); },
+    onEnded: (p, info) => { queue?.noteStopped(); if (P.onEnded) P.onEnded(info); },
   });
   P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem || globalThis.MemBudget.budgets(32) },
     o.videoSink ? { videoSink: o.videoSink } : undefined);
@@ -173,15 +175,15 @@ async function open(file, o = {}) {
     P.afterTick?.();
     P.onTick?.();
   }, 8);
-  P.close = () => { if (P.closed) return; P.closed = true; clearInterval(tick); if (P.clock) P.clock.release(); try { P.player.dispose(); } catch { /* gone */ } host.dispose(); fs.closeSync(fd); };
+  P.close = () => { if (P.closed) return; P.closed = true; clearInterval(tick); if (P.clock && !o.clock) P.clock.release(); try { P.player.dispose(); } catch { /* gone */ } host.dispose(); fs.closeSync(fd); };
 
   const fail = () => {
     const m = messages.find((x) => /could not|failed|damaged|incomplete|cannot|unsupported/i.test(x));
     const e = logs.find((x) => /tick error|engine start failed|worker error/.test(x));
     return m || e || null;
   };
-  /** Polls cond() every few ms; throws at once on a page error (message or engine failure), else after timeout. */
-  P.until = async (cond, what, timeout = 20000) => {
+  /** Polls cond() every few ms (virtual: `stepMs` apart); throws at once on a page error, else after timeout. */
+  P.until = async (cond, what, timeout = 20000, stepMs = 16) => {
     const start = Date.now();
     for (;;) {
       const v = cond();
@@ -189,13 +191,16 @@ async function open(file, o = {}) {
       const f = fail();
       if (f) throw new Error(`${P.name}: ${what}: the player failed: ${f}`);
       if (Date.now() - start > timeout) return null;
-      if (P.clock) await P.clock.advance(16, 16); else await sleep(10); // virtual time: waiting = ticking
+      if (P.clock) await P.clock.advance(stepMs, stepMs); else await sleep(10); // virtual time: waiting = ticking
     }
   };
   const p = P.player;
   const timeout = o.timeout || 30000;
-  try {
-    o.onCreate?.(p);
+  o.onCreate?.(p);
+  if (o.clock) {
+    clearInterval(tick);
+    P.clock = o.clock;
+  } else try {
     if (!(await P.until(() => ready, 'open', timeout))) {
       throw new Error(`${P.name}: not ready in ${timeout / 1000} s`);
     }
@@ -218,17 +223,15 @@ async function open(file, o = {}) {
   Object.defineProperty(P, 'duration', { get: () => p.meta.duration });
   Object.defineProperty(P, 'vmode', { get: () => p.vmode });
 
-  if (o.virtualClock) P.clock = virtualClock(P, tick, logs, o.realMs);
+  if (o.virtualClock && !o.clock) P.clock = virtualClock(P, tick, logs, o.realMs);
 
   const seekPending = () => p.seekTarget != null;
-  let stepState = S.createWorkspaceState({ frame: 0 });
-  let timelineTarget = null;
   let lastFrame = p.currentFrame();
 
-  // The page's positions (media/playback/tile-playback.ts): seeks and steps through the production queue and port.
+  // The page's positions and controls (media/playback/tile-playback.ts): every move through the queue and the port.
   const VP = globalThis.VpePlayback;
   let gen = 0;
-  const queue = new VP.OperationQueue({ nextGen: () => ++gen });
+  queue = new VP.OperationQueue({ nextGen: () => ++gen });
   const send = (want) => { if (want) p.setWant(want); };
   let page = { hidden: false };
   const controls = (playing) => ({
@@ -240,7 +243,6 @@ async function open(file, o = {}) {
   // The page's decoderFrame/restartAt (media/page/WorkspaceBridge.ts).
   P.afterTick = () => {
     if (!seekPending() && !held()) {
-      if (!p.shownStale && !p.catchUp && !p.skipping) timelineTarget = null;
       const frame = p.currentFrame();
       if (frame !== lastFrame) {
         if (p.isPlaying() && frame < lastFrame) P.onWrap?.();
@@ -256,27 +258,19 @@ async function open(file, o = {}) {
   P.seek = (t) => {
     queue.cancel();
     send({ ...controls(p.isPlaying()), gen: ++gen, pos: null });
-    timelineTarget = null;
     p.seekTime(t);
   };
-  P.seekFrame = (k) => {
-    timelineTarget = k;
-    ask({ kind: 'seek', frame: k, now: true });
-  };
+  P.seekFrame = (k) => ask({ kind: 'seek', frame: k, now: true });
+  /** As the page steps (media/session/TransportCoordinator.ts step): paused, from the slot still asked for. */
   P.step = (steps) => {
     const d = Math.trunc(steps);
-    stepState = S.syncClockMeta(stepState, { frames: P.n, frame: timelineTarget ?? p.currentFrame() });
-    const frame = S.getTab(stepState).frame;
-    stepState = S.seekFrame(stepState, frame + d);
-    if (p.isPlaying()) p.pause();
-    if (!d) return;
-    timelineTarget = S.getTab(stepState).frame;
-    ask({ kind: 'step', delta: d, frame: timelineTarget }, false);
+    const frame = Math.max(0, Math.min(P.n - 1, (queue.maskedTarget() ?? p.currentFrame()) + d));
+    ask(d ? { kind: 'step', delta: d, frame } : null, false);
   };
   P.home = () => P.seekFrame(0);
-  P.end = () => { p.pause(); P.seekFrame(p.n - 1); };
-  P.play = () => { ask(null, true); p.play(); };
-  P.pause = () => { ask(null, false); p.pause(); };
+  P.end = () => { P.pause(); P.seekFrame(p.n - 1); };
+  P.play = () => ask(null, true);
+  P.pause = () => ask(null, false);
   P.playing = () => p.isPlaying();
   /** A control the page changes alone (Play, speed, hide and show): only a want through the queue and the port. */
   P.control = ({ playing, ...change }) => {

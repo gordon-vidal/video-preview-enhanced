@@ -7,6 +7,7 @@ import {
   decoderBusy,
   frameOf,
   playingOf,
+  positionAt,
   presented,
   seekPending,
   tabClockId,
@@ -128,6 +129,7 @@ export class PlaybackCore {
         const tile = this.tiles.get(id);
         if (!tile) continue;
         if (tile.opening) {
+          tile.reopenAt(kind === 'change' ? positionAt(t, this.time.decoderTarget(t, id, t.frame), steps) : null);
           this.join.positionTile(t, tile, now);
         } else if (kind === 'change' && tile.behind) {
           if (!t.playing) this.restoreTile(id);
@@ -164,7 +166,9 @@ export class PlaybackCore {
 
   restartTile = (id: string, port: Decoder): void => {
     this.removeTile(id);
-    this.newTile(id, port, true);
+    this.newTile(id, port, true).reopenAt(
+      this.tab && positionAt(this.tab, this.time.decoderTarget(this.tab, id, this.tab.frame)),
+    );
     this.syncCore.invalidate();
     this.positionOpening(id);
     this.options.scheduleTick();
@@ -266,10 +270,7 @@ export class PlaybackCore {
             tile.queue.clearPosition();
           } else if (o.force || o.steps || before !== target) {
             tile.clearEnd();
-            seekTarget =
-              o.steps && t.tiles.length < 2 && !playing && !failed
-                ? { kind: 'step', delta: o.steps, frame: target }
-                : { kind: 'seek', frame: target, now: failed };
+            seekTarget = o.position ?? positionAt({ ...t, playing }, target, o.steps, failed);
           }
         }
 
@@ -287,16 +288,16 @@ export class PlaybackCore {
           ) {
             seekTarget = { kind: 'seek', frame: target };
           }
-          const want = tile.queue.enqueue({ ...this.controlsOf(t, id, false), pos: seekTarget }, now, seekPending(p));
+          const want = tile.request({ ...this.controlsOf(t, id, false), pos: seekTarget }, now, seekPending(p));
           if (want) this.dispatchWant(tile, want);
           continue;
         }
 
         this.syncCore.release(id);
         let wantPlaying = true;
-        if (!seekTarget && tile.queue.hasHeld && !tile.queue.holdsStep && tile.queue.lastRequestedFrame !== null) {
+        if (!seekTarget && tile.queue.heldSeek !== null) {
           tile.clearEnd();
-          seekTarget = { kind: 'seek', frame: tile.queue.lastRequestedFrame, now: true };
+          seekTarget = { kind: 'seek', frame: tile.queue.heldSeek, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
           const ended = tile.end?.frame ?? (atEnd(p) ? frameOf(p) : null);
           if (!failed && ended !== null && target >= ended) {
@@ -307,7 +308,7 @@ export class PlaybackCore {
           }
         }
         if (failed && wantPlaying) tile.clearEnd();
-        const want = tile.queue.enqueue({ ...this.controlsOf(t, id, wantPlaying), pos: seekTarget }, now);
+        const want = tile.request({ ...this.controlsOf(t, id, wantPlaying), pos: seekTarget }, now);
         if (want) this.dispatchWant(tile, want);
       } catch (err) {
         this.options.log(`decoder ${id}: ${String(err)}`);
@@ -404,7 +405,7 @@ export class PlaybackCore {
 
   private sendWant(tile: TilePlayback, want: Want): void {
     const p = tile.port!;
-    p.setWant(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
+    tile.apply(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
     this.syncCore.follow(p, want.follow);
     // A decoder may apply a want before setWant returns: its acknowledgement is read now, not a frame later.
     this.pollTile(tile, this.options.clock.now());
@@ -470,7 +471,7 @@ export class PlaybackCore {
     if (restart === null) return false;
     tile.clearEnd();
     const now = this.options.clock.now();
-    const want = tile.queue.enqueue(
+    const want = tile.request(
       { ...this.controlsOf(t, cid, true), pos: { kind: 'seek', frame: restart, now: true } },
       now,
     );
@@ -529,8 +530,7 @@ export class PlaybackCore {
     if (!tab || !tile || !p || !tile.waiting || !tab.tiles.includes(id)) return;
     const fresh = tile.opening && !tile.restarting && tile.queue.lastRequestedFrame === null;
     const joining = tile.joining || tile.behind;
-    tile.lifecycle = { kind: 'running' };
-    tile.queue.cancel();
+    const position = tile.resume();
     const target = this.time.decoderTarget(tab, id, tab.frame);
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.
@@ -544,7 +544,7 @@ export class PlaybackCore {
         this.options.log(`decoder ${id}: ${String(err)}`);
       }
     }
-    this.reconcile(tab, { force: !onTarget, ids: [id] });
+    this.reconcile(tab, { force: !onTarget, ids: [id], position });
     this.options.onRestored?.(id, tab);
   }
 }
