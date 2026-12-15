@@ -480,4 +480,34 @@ function controllablePort(opts = {}) {
   assert.equal(player.state().phase, 'error');
 }
 
+// A step under way is owed from the picture it steps from: where playback left the tile, not the last seek's landing.
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const s206 = q.enqueue({ ...baseControls, pos: { kind: 'seek', frame: 206 } }, 0);
+  q.poll(haveOf(s206.pos.gen, s206.gen, 206), 10);
+  assert.equal(q.landedFrame, 206);
+  q.notePosition(400); // Play on to 400, then Pause
+  const step = q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 401 } }, 20);
+  assert.deepEqual(step.pos, { kind: 'step', delta: 1, gen: step.gen });
+  const owed = { kind: 'seek', frame: 400, then: { delta: 1, frame: 401 } };
+  assert.deepEqual(q.unresolved(), owed, 'from 400, where Play left it, not the seek to 206');
+  const retry = q.poll(haveOf(s206.pos.gen, step.gen, 400), 5020);
+  assert.equal(retry.retried, true);
+  assert.deepEqual(q.unresolved(), owed, 'the step sent again still steps from 400, not from its own slot');
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 402 } }, 5030), null, 'held');
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 400, then: { delta: 2, frame: 402 } }, 'and the held one after');
+  q.dispose();
+}
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  q.notePosition(0); // a fresh decoder whose first picture is the tile's frame: nothing sought, nothing acked
+  assert.equal(q.landedFrame, null);
+  q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 1 } }, 0);
+  assert.equal(q.enqueue({ ...baseControls, pos: { kind: 'step', delta: 1, frame: 2 } }, 10), null, 'held');
+  assert.deepEqual(q.unresolved(), { kind: 'seek', frame: 0, then: { delta: 2, frame: 2 } }, 'two pictures from 0');
+  q.dispose();
+}
+
 finish('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

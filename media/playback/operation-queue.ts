@@ -54,6 +54,7 @@ interface InFlight {
   readonly want: Want;
   readonly sentAt: number;
   readonly retries: number;
+  readonly stepFrom: number | null;
 }
 
 interface QueuedOp {
@@ -111,9 +112,12 @@ export class OperationQueue {
     const landed = this.landedFrame;
     let pos: PositionRequest | null = landed === null ? null : { kind: 'seek', frame: landed };
     if (sent?.kind === 'seek') pos = { kind: 'seek', frame: sent.frame };
-    else if (sent && pos)
-      pos = composePosition(pos, { kind: 'step', delta: sent.delta, frame: this.requestedPos?.frame ?? pos.frame });
-    else if (sent) return null;
+    else if (sent) {
+      const from = this.inFlight?.stepFrom ?? null;
+      if (from === null) return null;
+      const step = { kind: 'step', delta: sent.delta, frame: this.requestedPos?.frame ?? from } as const;
+      pos = composePosition({ kind: 'seek', frame: from }, step);
+    }
     if (held) pos = composePosition(pos, held);
     return pos?.kind === 'seek' ? pos : null;
   }
@@ -302,16 +306,19 @@ export class OperationQueue {
     if (next?.kind === 'seek') pos = { kind: 'seek', frame: next.frame, gen };
     else if (next) pos = { kind: 'step', delta: next.delta, gen };
     if (then) this.queued = { req: { ...req, pos: { kind: 'step', ...then } }, since: now };
+    const from = next?.kind === 'step' ? (this.requestedPos?.frame ?? this.acknowledgedPos?.frame ?? null) : null;
     const want = this.send({ ...controlsOf(req), playing: req.playing && !then, gen, pos }, now, retries, next?.frame);
+    if (this.inFlight) this.inFlight = { ...this.inFlight, stepFrom: from };
     this.lastControls = controlsOf(req);
     return want;
   }
 
   private send(want: Want, now: number, retries: number, frame = this.requestedPos?.frame): Want {
+    const stepFrom = want.pos?.kind === 'step' ? (this.inFlight?.stepFrom ?? null) : null;
     this.requestedControlsGen = want.gen;
     if (want.pos && frame !== undefined) this.requestedPos = { frame, gen: want.pos.gen };
     this.lastControls = controlsOf(want);
-    this.inFlight = { want, sentAt: now, retries };
+    this.inFlight = { want, sentAt: now, retries, stepFrom };
     return want;
   }
 

@@ -826,6 +826,38 @@ test('a decoder restarted around steps still under way: the new one reopens wher
   }
 });
 
+test('a decoder restarted around a step after Play or on a fresh open: it reopens at the picture the step left', () => {
+  const moves = (p) => p.calls.filter((c) => c[0] === 'seek' || c[0] === 'step').map((c) => c.join(' '));
+  const restart = (send) => send({ type: 'libav', clipId: 'A', meta: { size: 123, duration: 10, label: 'a.mp4' } });
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 206);
+    frames(5);
+    pageAct(app, 'playPause');
+    frames(20);
+    pageAct(app, 'playPause');
+    frames(5);
+    const at = S.getTab(app.ui.getState()).frame;
+    assert.ok(at > 215, `Play moved on from 206 (${at})`);
+    made[0].settleTicks = 6;
+    pageAct(app, 'nextFrame');
+    restart(send);
+    frames(30);
+    assert.deepStrictEqual(moves(made.at(-1)), [`seek ${at}`, 'step 1'], 'Seek 206, Play, Pause, +1, Restart');
+  }, { createPlayer: steppingPlayer, raf: true });
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    made[0].settleTicks = 6;
+    pageAct(app, 'nextFrame');
+    pageAct(app, 'nextFrame');
+    restart(send);
+    frames(30);
+    assert.deepStrictEqual(moves(made.at(-1)), ['seek 0', 'step 2'], 'fresh open, +1, +1, Restart');
+  }, { createPlayer: steppingPlayer, raf: true });
+});
+
 test('a held step its decoder refuses as it is released: the tick goes on, logged, and Play still works', () => {
   withPage(({ app, send, made, frames, posted, rafQueue }) => {
     send({ type: 'open' });
