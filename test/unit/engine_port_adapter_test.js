@@ -294,6 +294,32 @@ check('12. hide and show under a seek: the decoder\'s resync is that seek', () =
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 40 }]);
 });
+// 13. A show's resync ends with its own decoder generation: a later seek the decoder starts itself (an A–B wrap while
+//     playing) is no resync, and a step under it pauses and steps at once.
+check('13. a show resync while idle does not hold a later step behind an unrelated seek', () => {
+  const { d, a, acks } = rig();
+  d.present(50, 'full', d.facts.gen, 50 / 30);
+  const idle = (gen, extra = {}) => ({ ...controls, gen, pos: null, ...extra });
+  a.setWant(idle(1));
+  a.setWant(idle(2, { hidden: true }));
+  d.setHidden = (h) => { if (!h) { d.facts.gen++; d.facts.pendingSeek = true; } };
+  a.setWant(idle(3));
+  d.land(50);
+  a.reconcile(true);
+  a.setWant(idle(4, { playing: true }));
+  assert.equal(d.facts.playing, true, 'playing');
+  d.facts.gen++;
+  d.facts.pendingSeek = true;
+  d.onSeek = () => { d.facts.stale = true; };
+  a.setWant(step(5, -1));
+  assert.equal(d.facts.playing, false, 'paused at once');
+  assert.deepEqual(d.steps, [[-1, 50 / 30]], 'stepped at once from the picture on stage');
+  d.facts.pendingSeek = false;
+  d.facts.stale = false;
+  d.present(49, 'full', d.facts.gen, 49 / 30);
+  a.reconcile(true);
+  assert.deepEqual(acks, [{ operation: 'position', gen: 5, frame: 49 }]);
+});
 check('8. hidden want', () => {
   const { d, a, acks, tick } = rig();
   a.setWant({ ...want(1, 5), hidden: true });

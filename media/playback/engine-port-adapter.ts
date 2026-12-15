@@ -38,7 +38,7 @@ export class EnginePortAdapter {
   private appliedPos: Gen | null = null;
   private stage: PresentedPicture | null = null;
   private opened = false;
-  private shown = false;
+  private resyncGen: Gen | null = null;
   private seekable = true;
   private closed = false;
   private readonly unsubscribe: () => void;
@@ -89,22 +89,23 @@ export class EnginePortAdapter {
 
     const previous = this.configured;
     if (previous?.want.gen !== want.gen) {
-      if (previous ? previous.want.hidden !== want.hidden : want.hidden) d.setHidden(want.hidden);
-      if (previous?.want.hidden && !want.hidden) this.shown = true;
+      if (previous ? previous.want.hidden !== want.hidden : want.hidden) this.setHidden(want.hidden);
       if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
       if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
       if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
       this.configured = request;
     }
 
+    const facts = d.portFacts();
+    const resyncing = this.resyncing(facts);
+
     let landed = false;
     const pos = want.pos;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const again = this.position?.pos.gen === pos.gen ? this.position : null;
-      this.shown &&= d.portFacts().pendingSeek;
-      if (this.shown && !again) return;
-      const gen = d.portFacts().gen;
-      const resyncIsTheSeek = this.shown && again?.pos.kind === 'seek';
+      if (resyncing && !again) return;
+      const gen = facts.gen;
+      const resyncIsTheSeek = resyncing && again?.pos.kind === 'seek';
       const kept = again && (again.decoderGen === gen || resyncIsTheSeek) ? { ...again, decoderGen: gen } : null;
       const pending = (this.position = kept ?? this.issue(want.playing, pos, again));
       if (!want.playing && d.portFacts().playing) d.pause();
@@ -125,6 +126,19 @@ export class EnginePortAdapter {
       this.controls = want.gen;
       this.ack({ operation: 'controls', gen: want.gen });
     }
+  }
+
+  private setHidden(hidden: boolean): void {
+    const d = this.decoder;
+    const before = d.portFacts().gen;
+    d.setHidden(hidden);
+    const after = d.portFacts();
+    this.resyncGen = !hidden && after.pendingSeek && after.gen !== before ? after.gen : null;
+  }
+
+  private resyncing(facts: Have['facts']): boolean {
+    if (!facts.pendingSeek || facts.gen !== this.resyncGen) this.resyncGen = null;
+    return this.resyncGen !== null;
   }
 
   /** A step sent again steps from the picture it first stepped from: never twice. */
@@ -166,5 +180,6 @@ export class EnginePortAdapter {
     this.controls = null;
     this.position = null;
     this.stage = null;
+    this.resyncGen = null;
   }
 }
