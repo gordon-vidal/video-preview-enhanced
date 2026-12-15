@@ -6,6 +6,7 @@ import type {
   DecoderEvents,
   DecoderFacts,
   DecoderInfo,
+  DecoderLoopRange,
   DecoderPhase,
   DecoderPort,
   FollowerClock,
@@ -247,7 +248,34 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       );
     }
 
-    tick(now: number) {
+    /** What playing repeats: the A–B range through B's whole frame, else the clip with Loop on. */
+    private loopSpan(range: DecoderLoopRange | null | undefined): DecoderLoopRange | null {
+      if (range && !this.followerClock)
+        return { start: range.start, end: Math.min(this.duration, range.end + 1 / this.fps) };
+      return this.loopOn() ? { start: 0, end: this.duration } : null;
+    }
+
+    /** Moves playing time on to `now`: false when the end's listener closed or hid it. */
+    private advance(now: number, range: DecoderLoopRange | null | undefined): boolean {
+      this.t = this.followerClock?.() ?? this.t + (Math.min(250, now - this.last) / 1000) * this.speed();
+      const span = this.loopSpan(range);
+      if (span && this.t >= span.end) {
+        this.gen++;
+        this.t = transport.loopTime(this.t, span.start, span.end);
+        this.syncAudio(true);
+      } else if (this.t >= this.duration) {
+        const report = transport.endReport('natural', this.duration, this.runFrom, true, false);
+        this.t = (this.n - 0.5) / this.fps;
+        this.pause();
+        this.events.emit('end', { gen: this.gen, reason: report.reason, terminal: true, lastPts: this.duration });
+        onEnded(this, report);
+        if (this.disposed || this.hidden) return false;
+      }
+      this.syncAudio(false);
+      return true;
+    }
+
+    tick(now: number, range?: DecoderLoopRange | null) {
       this.wantPort.reconcile(true);
       if (this.scrubbing || this.disposed) return;
       if (this.hidden) {
@@ -258,24 +286,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.landSeek(false);
       // A listener may have closed or hidden it.
       if (this.disposed || this.hidden) return;
-      if (this.playing) {
-        this.t = this.followerClock?.() ?? this.t + (Math.min(250, now - this.last) / 1000) * this.speed();
-        if (this.t >= this.duration) {
-          if (this.loopOn()) {
-            this.gen++;
-            this.t = transport.loopTime(this.t, 0, this.duration);
-            this.syncAudio(true);
-          } else {
-            const report = transport.endReport('natural', this.duration, this.runFrom, true, false);
-            this.t = (this.n - 0.5) / this.fps;
-            this.pause();
-            this.events.emit('end', { gen: this.gen, reason: report.reason, terminal: true, lastPts: this.duration });
-            onEnded(this, report);
-            if (this.disposed || this.hidden) return;
-          }
-        }
-        this.syncAudio(false);
-      }
+      if (this.playing && !this.advance(now, range)) return;
       this.last = now;
       const target = this.frameAt(this.t);
       this.request(target);

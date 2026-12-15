@@ -129,6 +129,8 @@ async function open(file, o = {}) {
   const logs = [];
   const messages = [];
   const P = { file, name: path.basename(file), logs, messages, hostMessages: [], shown: null, uploads: 0, ab: AB.create() };
+  // The page's A–B range for the clock decoder (media/playback/tab-time.ts abRangeOf): the decoder wraps itself.
+  P.range = () => { const { a, b } = P.ab; return b !== null && b > (a ?? 0) ? { start: a ?? 0, end: b } : null; };
   const gl = fakeGl((y, w, h, deep) => { P.shown = { y, w, h, deep }; P.uploads++; });
   const canvas = { getContext: () => gl, width: 0, height: 0, hidden: false, style: {}, getBoundingClientRect: () => ({ width: 640, height: 360 }) };
   if (o.pool === false) delete globalThis.DecoderPool; // eslint-disable-line no-param-reassign
@@ -167,7 +169,7 @@ async function open(file, o = {}) {
   P.player.setLoop && P.player.setLoop(!!o.loop);
   if ('loop' in P.player) P.player.loop = !!o.loop;
   const tick = setInterval(() => {
-    try { P.player.tick(performance.now() / 1000); } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
+    try { P.player.tick(performance.now() / 1000, P.range()); } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
     P.afterTick?.();
     P.onTick?.();
   }, 8);
@@ -235,17 +237,8 @@ async function open(file, o = {}) {
       if (!p.shownStale && !p.catchUp && !p.skipping) timelineTarget = null;
       const frame = p.currentFrame();
       if (frame !== lastFrame) {
+        if (p.isPlaying() && frame < lastFrame) P.onWrap?.();
         lastFrame = frame;
-        const wrap = globalThis.VpePlayback.transport.abWrap(P.ab, frame / P.fps, p.isPlaying());
-        if (wrap !== null) {
-          lastFrame = S.getTab(S.syncClockMeta(stepState, {
-            frames: P.n,
-            frame: Math.round(wrap * P.fps),
-          })).frame;
-          p.seekFrame(lastFrame);
-          p.play();
-          P.onWrap?.();
-        }
       }
     }
     send(planner.poll(view()));
@@ -366,7 +359,7 @@ function virtualClock(P, wallTick, logs, realMs = 2) {
       const end = now + ms;
       while (now < end && !P.closed) {
         now = Math.min(end, now + stepMs);
-        try { P.player.tick(now / 1000); } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
+        try { P.player.tick(now / 1000, P.range()); } catch (e) { logs.push(`tick error: ${e && e.stack || e}`); }
         P.afterTick?.();
         if (P.onTick) P.onTick();
         await new Promise((r) => setImmediate(r));

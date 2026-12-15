@@ -46,7 +46,6 @@ test('clip export records the shown PTS independently of the playback clock', ()
   ab.set('a', 2.1, 50, 2.02);
   ab.set('b', 1.4, 34, 1.37);
   assert.deepStrictEqual(ab.presentationRange(), { a: 1.37, b: 2.02, early: 0 });
-  assert.strictEqual(ab.wrapTarget(2.11, true), 1.4);
   ab.reset('b', 1.4, 34, 1.37);
   assert.deepStrictEqual(ab.presentationRange(), { a: 1.37, b: 1.37, early: 0 });
   ab.clear();
@@ -62,17 +61,6 @@ test('native frame labels survive swapped markers and clear when replaced', () =
   assert.deepStrictEqual(ab.presentationRange(), { a: 1, b: 2, early: 0, native: true });
   ab.reset('b', 2, 50, 2);
   assert.deepStrictEqual(ab.presentationRange(), { a: 1, b: 2, early: 0 });
-});
-
-test('wrap: only while playing, at or after B, to A (or the start without A)', () => {
-  const ab = AB.create();
-  assert.strictEqual(ab.wrapTarget(10, true), null);
-  ab.set('b', 2, 60);
-  assert.strictEqual(ab.wrapTarget(1.99, true), null);
-  assert.strictEqual(ab.wrapTarget(2, false), null);
-  assert.strictEqual(ab.wrapTarget(2, true), 0);
-  ab.set('a', 1, 30);
-  assert.strictEqual(ab.wrapTarget(2.01, true), 1);
 });
 
 test('context menu "Set" always sets; the panel row cycles start, end, off', () => {

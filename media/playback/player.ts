@@ -338,7 +338,7 @@ export class PlaybackCore {
     const tickTile = ([id, p]: readonly [string, Decoder]) => {
       if (this.tiles.portOf(id) !== p) return;
       try {
-        p.tick(now);
+        p.tick(now, id === clockId ? this.time.abRangeOf(tab, id, p) : null);
       } catch (error) {
         if (this.tiles.portOf(id) === p) {
           this.failTile(id, p, error);

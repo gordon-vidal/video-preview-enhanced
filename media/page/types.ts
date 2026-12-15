@@ -352,7 +352,6 @@ export interface AbLoop {
   reset(end: 'a' | 'b', time: number, frame: number, pts?: number, native?: boolean): void;
   clear(): void;
   isSet(): boolean;
-  wrapTarget(time: number, playing: boolean): number | null;
   exportRange(fps: number, n: number): { readonly [k: string]: number | boolean | null } | null;
   presentationRange(): {
     readonly a: number;

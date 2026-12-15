@@ -72,11 +72,6 @@
       "count": 1
     }
   },
-  "media/playback/frame-player.ts": {
-    "max-statements": {
-      "count": 1
-    }
-  },
   "media/playback/group-join.ts": {
     "complexity": {
       "count": 1

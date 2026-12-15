@@ -7,7 +7,7 @@
 // picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
 
 const { createFakeTimeSource } = require('../lib/virtual-clock');
-const { decoderPort, EnginePortAdapter, sync: syncPolicy } = require('../../media/dist/playback-core');
+const { decoderPort, EnginePortAdapter, sync: syncPolicy, transport } = require('../../media/dist/playback-core');
 const { NullVideoSink } = require('../../media/dist/engine-core');
 
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
@@ -296,10 +296,19 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       aheadTimer = sharpTimer = null;
       p.requesting = false;
     },
-    tick(now) {
+    tick(now, range) {
       wantPort.reconcile(p.vmode !== undefined);
       if (p.disposed || p.vmode === undefined) return;
       void now;
+      // media/engine.js tick: the A–B range in the clip's own seconds; B shows for its whole frame, then A.
+      const next = nextDecoded();
+      const { limit, wrap } = transport.decoderRange({
+        range, origin: tm.startT, playing: p.playing,
+        follower: !!p.followerClock, pending: p.seekTarget !== null, now: p.now(), next: next ? next.t : undefined,
+        eof: !!p.eof, lastPicture: pics[lastPic]?.t, fps: tm.fps,
+      });
+      if (wrap !== null) { seekAbs(wrap, landingOf(tm, wrap, 1), true); return; }
+      rangeLimit = limit;
       if (pending && clock.now() >= pending.readyAt) deliver(pending.reply, 'reply');
       if (p.seekTarget !== null || drawing) return;
       if (p.hidden) return;
@@ -320,6 +329,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
 
   const wantPort = new EnginePortAdapter(p, (ack) => events.emit('ack', ack));
   const pacer = new syncPolicy.FollowerPacer();
+  let rangeLimit = Infinity;
   const timers = new Set();
   function later(fn, ms) {
     const id = clock.setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));
@@ -504,7 +514,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     if (k > run.hi) { k = run.hi; p.catchUp = true; } else p.catchUp = false;
     // media/engine.js followerWindow: a follower never shows a picture from a gap, and catches up at a bounded rate.
     const lim = pacer.limit({ active: !!p.followerClock, clockT: mt, shownT: p.shownT, ms: clock.now(), rate: p.rate, fps: tm.fps });
-    while (k > p.shownK && pics[k].t > lim) k--;
+    while (k > p.shownK && pics[k].t > Math.min(lim, rangeLimit)) k--;
     if (k > p.shownK) show(k, 'full');
     if (pics.length && run.hi >= lastPic && p.shownK === lastPic) p.eof = true;
     mt = p.now();
