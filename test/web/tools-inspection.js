@@ -181,8 +181,8 @@ function samplingChecks(clip) {
       const { width, height } = await truth(p, clip, 0, 0);
       for (const [x, y] of spots(width, height)) await sample(p, clip, x, y, `Fit ${x},${y}`);
     }],
-    [`${clip.name}: zoomed past 300 % and panned, the pixel under the pointer is still exact`, async () => {
-      await zoomTo(p, 300);
+    [`${clip.name}: zoomed past 350 % and panned, the pixel under the pointer is still exact`, async () => {
+      await zoomTo(p, 350);
       await pan(p, 90, -40);
       const { width, height } = await truth(p, clip, 0, 0);
       const box = await pictureBox(p);
