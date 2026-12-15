@@ -2094,7 +2094,7 @@ function createEngine(env) {
 
     sharpStill(r) {
       return this.sharpWanted() && this.seekTarget === null && this.gen === r.gen && (this.shownCount || 0) === r.shown
-        && this.shownT === r.t && !this.pendingStep();
+        && this.shownT === r.t && !this.shownStale && !this.pendingStep();
     }
 
     requestSharp(r) {
@@ -2660,7 +2660,9 @@ function createEngine(env) {
       this.lookAt(moved[0].t, -1);
       log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${store.stats().frames} kept)`);
       this.scheduleFill();
+      this.cancelSharp();
       this.endState = undefined;
+      this.shownStale = true;
       this.pauseT = moved[0].t;
       this.jumpTo(this.pauseT);
       return moved[0].t;
