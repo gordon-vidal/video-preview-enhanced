@@ -4,8 +4,8 @@
 //  - the GPU encoder probe (fake ffmpeg) and its per-host cache;
 //  - with ffmpeg on PATH: picture and sound stay in sync over 200 s clips whose sound track starts
 //    late, whose picture starts late, or whose sound has a gap (flashes and beeps every 10 s, read
-//    back from the H.264 and the PCM sent); seeks served from memory; a burst of seeks starts
-//    ffmpeg only a few times; nothing runs after dispose; a failing GPU encoder falls back to libx264;
+//    back from the H.264 and the PCM sent); seeks served from memory; after a burst of seeks the
+//    last target's frame comes; nothing runs after dispose; a failing GPU encoder falls back to libx264;
 //    the GPU encoder this machine's ffmpeg has (if any) streams in sync too.
 // The clips are decoded again with the ffmpeg on PATH; VPE_RS_FFMPEG=<ffmpeg> streams with another one.
 const { finish } = require('../lib/finish');
@@ -543,27 +543,22 @@ async function withFfmpeg(tools) {
       st.rs.dispose();
     }
   }
-  // 3. Scrubbing: 25 seeks 25 ms apart start ffmpeg only a few times; the last target is what comes.
+  // 3. Scrubbing: after a burst of seeks the last target's frame comes from real ffmpeg. How few starts a burst
+  // makes is timing, pinned on a fake clock in test/vitest/encoded-stream.test.ts ("seek bursts").
   {
     const st = driver(tools, file, pr);
     await st.rs.handle({ type: 'open' });
-    st.rs.handle({ type: 'more', gen: 0, limit: 1 << 20 });
-    await sleep(300);
+    st.more();
+    await until(() => st.video.length, 'playing before the scrub');
     const s0 = st.rs.spawns;
-    for (let i = 0; i < 25; i++) { st.seek(20 + i * 5.3); await sleep(25); }
+    for (let i = 0; i < 25; i++) st.seek(20 + i * 5.3);
     const target = Math.floor((20 + 24 * 5.3) * 25 + 1e-6) / 25;
     const t0 = Date.now();
-    while (!st.video.length && Date.now() - t0 < 5000) await sleep(10);
-    const n = st.rs.spawns - s0;
-    assert.ok(n <= 5, `${n} ffmpeg starts for 25 seeks`);
+    await until(() => st.video.length, 'the stream for the last target');
     assert.strictEqual(st.seeked.length, 25, 'every seek answered');
-    // The stream for the last target either starts there or, when an earlier seek's ffmpeg had already read past it
-    // (a busy machine runs the 25 ms sleeps late), comes from memory from the keyframe before it (2 s GOP, or a
-    // scene-cut keyframe). Either way the webview gets the target frame.
-    assert.ok(st.video[0].key && st.video[0].t <= target + 1e-9 && target - st.video[0].t <= 2 + 1e-9,
-      `the last target: from ${st.video[0].t} for ${target}`);
+    assert.ok(st.video[0].key && st.video[0].t <= target + 1e-9, `the last target: from ${st.video[0].t} for ${target}`);
     await until(() => st.video.some((p) => Math.abs(p.t - target) < 1e-9), `the frame at the last target ${target}`);
-    out.scrub = { seeks: 25, starts: n, lastFrameMs: Date.now() - t0 };
+    out.scrub = { seeks: 25, starts: st.rs.spawns - s0, lastFrameMs: Date.now() - t0 };
     // 4. Nothing after dispose: no seek, more or start runs ffmpeg again.
     st.rs.dispose();
     const s1 = st.rs.spawns;

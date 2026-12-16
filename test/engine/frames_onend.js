@@ -58,10 +58,11 @@ async function earlyEnd(P, mode) {
 async function playsOnFromMemory(P, frame) {
   P.player.setLoop(false);
   const ends = [];
-  P.onEnded = (info) => { ends.push(info); P.player.seekFrame(frame); P.player.play(); };
+  // Counted in the end's own tick: once P.until sees the end, a busy machine has already shown the first pictures after it.
+  let shownAtEnd = 0;
+  P.onEnded = (info) => { ends.push(info); shownAtEnd = P.player.shownCount; P.player.seekFrame(frame); P.player.play(); };
   P.play();
   J.assert(await P.until(() => ends.length, 'the end', 20000), 'never reached the end');
-  const shownAtEnd = P.player.shownCount;
   J.assert(P.logs.some((l) => /step back from memory/.test(l)), `not played on from memory: ${P.logs.slice(-5).join(' | ')}`);
   const refs = await P.refs();
   const until = P.n - 5; // short of the last picture, where a frozen replay stays

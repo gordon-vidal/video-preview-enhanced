@@ -44,7 +44,23 @@ ctx.VpePlayback = require('../../media/dist/playback-core');
 vm.createContext(ctx);
 vm.runInContext(`${src}\nthis.ThumbService = ThumbService;`, ctx);
 const { ThumbService } = ctx;
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+/**
+ * The services' timers and the fake requests' delays on one virtual clock: nothing waits for real time, so a busy
+ * machine cannot reorder them. settle(ms) moves it 1 ms at a time and lets promises (JPEG encodes, replies) run.
+ */
+function virtualTime() {
+  const vc = createVirtualClock();
+  const clock = ctx.VpePlayback.clock.createSystemClock({
+    performance: { now: () => vc.now() }, setTimeout: (fn, ms) => vc.setTimeout(fn, ms), clearTimeout: (id) => vc.clearTimeout(id),
+  });
+  const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
+  const settle = async (ms) => {
+    await flush();
+    for (let left = ms; left > 0; left -= 1) { vc.advance(1); await flush(); }
+  };
+  const sleep = (ms) => new Promise((r) => { vc.setTimeout(r, ms); });
+  return { vc, clock, flush, settle, sleep };
+}
 
 (async () => {
   // Coarse to fine: every index once; the first ones spread over the range.
@@ -73,13 +89,14 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   // Frames the player showed (offer): one per slot, kept as JPEG, served on hover without a request.
   {
     ctx.OffscreenCanvas = FakeOffscreen;
+    const vt = virtualTime();
     const reqs = [];
     const floor = require('../../media/membudget.js').budgets(1).thumbs; // the smallest mem.thumbs
     const mkCap = (duration, cap, extra) => new ThumbService({
-      duration, startT: 10, size: 1e9, fps: 30, cap, log: () => {}, idleMs: 50,
+      duration, startT: 10, size: 1e9, fps: 30, cap, log: () => {}, idleMs: 50, clock: vt.clock,
       request: async (t, w, h) => {
         reqs.push(t);
-        await tick(2);
+        await vt.sleep(2);
         return { kt: t, covered: true, w, h, data: new Uint8Array(w * h * 4) };
       },
       ...extra,
@@ -96,7 +113,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const extra = bmp();
     assert.strictEqual(c.offer(10.5, extra), false, 'a slot with a picture takes no second one');
     assert.ok(extra.closed, 'a refused bitmap is closed');
-    await tick(5);
+    await vt.settle(5);
     let st = c.stats0();
     assert.strictEqual(st.frames, 20);
     assert.strictEqual(st.jpegs, 20, 'every capture is stored as JPEG');
@@ -107,15 +124,15 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(got.length, 1, 'the captured picture is drawn at once');
     assert.ok(Math.abs(got[0].t - 10 - 7.5) <= st.X, `its time is within X of the pointer (${got[0].t - 10})`);
     assert.strictEqual(c.stats0().shown.kind, 'frame');
-    await tick(60);
+    await vt.settle(60);
     assert.strictEqual(reqs.length, 0, 'every slot near the pointer has a captured picture: no request');
     c.leave(true);
     c.dispose();
 
     // A 2 h file under the smallest budget: all 240 slots fit as JPEG, at most 32 hot bitmaps.
     const long = mkCap(7200, floor);
-    for (let i = 0; i < 240; i++) { long.offer(10 + (i + 0.5) * 30, bmp()); await tick(); } // one per X of playback
-    await tick(5);
+    for (let i = 0; i < 240; i++) { long.offer(10 + (i + 0.5) * 30, bmp()); await vt.flush(); } // one per X of playback
+    await vt.settle(5);
     st = long.stats0();
     assert.strictEqual(st.cached, 240, `all 240 pictures kept (${st.cached})`);
     assert.ok(st.hot <= 32, `at most 32 ready bitmaps (${st.hot})`);
@@ -124,7 +141,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     const cold = [];
     const d0 = ctx.decodes;
     long.hover(15, (p) => cold.push(p));
-    await tick(5);
+    await vt.settle(5);
     const last = cold[cold.length - 1];
     assert.ok(ctx.decodes > d0 && last && Math.abs(last.t - 25) < 1e-6, 'a JPEG-only picture is decoded and shown');
     long.leave(true);
@@ -132,8 +149,8 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
     // A Compare tile's share of the floor (16 tiles): still within it.
     const tile = mkCap(7200, floor / 16);
-    for (let i = 0; i < 240; i++) { tile.offer(10 + (i + 0.5) * 30, bmp()); await tick(); }
-    await tick(5);
+    for (let i = 0; i < 240; i++) { tile.offer(10 + (i + 0.5) * 30, bmp()); await vt.flush(); }
+    await vt.settle(5);
     assert.ok(tile.stats0().bytes <= floor / 16, `a 16-tile share holds (${tile.stats0().bytes} B of ${floor / 16})`);
     assert.ok(tile.stats0().cached >= 100, `and keeps most pictures (${tile.stats0().cached})`);
     tile.dispose();
@@ -146,7 +163,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     assert.strictEqual(ng.length, 1, 'the nearest picture is drawn at once');
     assert.ok(Math.abs(ng[0].t - 12.2) < 1e-6, 'the nearest is the captured one');
     assert.strictEqual(ng[0].exact, false, 'a stand-in from elsewhere in the cache, not an answer for the hovered place');
-    await tick(80);
+    await vt.settle(80);
     assert.ok(ng.length >= 2 && Math.abs(ng[ng.length - 1].t - 311.25) < 1e-6, "then the slot's own keyframe");
     assert.strictEqual(ng[ng.length - 1].exact, true, 'the answer for the hovered place');
     near.dispose();
@@ -154,24 +171,25 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   }
 
   // Lazy: nothing is requested until the first hover; one request at a time (request path = native backend).
+  const vt = virtualTime();
   let busy = false;
   let active = 0;
   let maxActive = 0;
   const asked = [];
   const mk = (extra) => new ThumbService({
     duration: 600, startT: 10, size: 1e9, fps: 30, cap: 30e6, log: () => {},
-    busy: () => busy, idleMs: 120,
+    busy: () => busy, idleMs: 120, clock: vt.clock,
     request: async (t, w, h) => {
       active++; maxActive = Math.max(maxActive, active);
       asked.push(t);
-      await tick(5);
+      await vt.sleep(5);
       active--;
       return { kt: t, w, h, data: new Uint8Array(w * h * 4) };
     },
     ...extra,
   });
   const s = mk();
-  await tick(150);
+  await vt.settle(150);
   assert.strictEqual(asked.length, 0, 'nothing decoded before the first hover');
   assert.strictEqual(s.stats0().requests, 0);
   assert.strictEqual(typeof s.strip, 'undefined', 'no strip');
@@ -179,7 +197,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   // Hover: the picture under the pointer first, then neighbours while the pointer stays.
   const got = [];
   s.hover(126, (p) => got.push(p));
-  await tick(300);
+  await vt.settle(300);
   assert.ok(asked.length >= 1 && Math.abs(asked[0] - (10 + 126)) < 3, `first request is the pointer's place (${asked[0]})`);
   assert.ok(got.length >= 1, 'exact picture delivered');
   assert.ok(asked.length === 9, `hover place plus 4 neighbours each side (${asked.length})`);
@@ -195,10 +213,10 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   asked.length = 0;
   s.hover(400, () => {});
   s.hover(450, () => {});
-  await tick(10);
+  await vt.settle(10);
   s.leave();
   const n0 = asked.length;
-  await tick(200);
+  await vt.settle(200);
   assert.ok(asked.length - n0 <= 1, 'after leaving at most the running request finishes');
   assert.strictEqual(s.stats0().hovering, false);
   assert.ok(s.stats0().state === 'off', 'worker/service closed after the idle time');
@@ -208,7 +226,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   asked.length = 0;
   const g3 = [];
   s.hover(126, (p) => g3.push(p));
-  await tick(100);
+  await vt.settle(100);
   assert.strictEqual(g3.length, 1);
   assert.strictEqual(asked.length, 0, 'cached place and neighbours: no request');
   s.leave();
@@ -219,7 +237,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   busy = true;
   const b = mk();
   b.hover(300, () => {});
-  await tick(200);
+  await vt.settle(200);
   assert.strictEqual(asked.length, 1, 'busy playback: only the hovered place');
   b.dispose();
   busy = false;
@@ -227,7 +245,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   // Small thumbnail budget (membudget): never over the cap.
   const small = mk({ cap: 3 * 160 * 120 * 4 });
   small.hover(300, () => {});
-  await tick(300);
+  await vt.settle(300);
   assert.ok(small.stats0().bytes <= 3 * 160 * 120 * 4, 'within the budget');
   small.dispose();
 
@@ -235,7 +253,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   asked.length = 0;
   const remote = mk({ remote: true });
   remote.hover(300, () => {});
-  await tick(200);
+  await vt.settle(200);
   assert.strictEqual(asked.length, 1, 'remote: no neighbour filling');
   remote.dispose();
 
@@ -253,10 +271,10 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   preview(210);
   assert.deepStrictEqual(requests.map((r) => r.t), [136.25], 'one active request during a sweep');
   requests[0].complete(130);
-  await tick();
+  await vt.flush();
   assert.deepStrictEqual(requests.map((r) => r.t), [136.25, 221.25], 'only the latest pending target dispatches');
   requests[1].complete(190);
-  await tick();
+  await vt.flush();
   assert.ok(pictures.length, 'latest picture publishes');
   scrub.leave(true);
   const revisited = [];
@@ -270,7 +288,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
   assert.ok(requests[2].signal.aborted, 'release cancels the active native job');
   const beforeLateReply = pictures.length;
   requests[2].complete(280);
-  await tick(70);
+  await vt.settle(70);
   assert.strictEqual(pictures.length, beforeLateReply, 'a stale reply cannot publish');
   assert.strictEqual(requests.length, 3, 'release drops the pending target');
   scrub.dispose();
@@ -361,16 +379,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
   // The nearer keyframe on either side, and refining while the pointer rests (fake host with the three modes).
   {
-    // Rest, debounce and request delays all run on one virtual clock: nothing here waits for real time, so load cannot reorder them.
-    const vc = createVirtualClock();
-    const clock = ctx.VpePlayback.clock.createSystemClock({
-      performance: { now: () => vc.now() }, setTimeout: (fn, ms) => vc.setTimeout(fn, ms), clearTimeout: (id) => vc.clearTimeout(id),
-    });
-    const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
-    const settle = async (ms) => {
-      await flush();
-      for (let left = ms; left > 0; left -= 1) { vc.advance(1); await flush(); }
-    };
+    const { vc, clock, settle } = virtualTime();
     const calls = [];
     let playing = false;
     let busyNow = false;
@@ -526,12 +535,13 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
       lt.dispose();
       // The page-side cache then answers the whole visited range without another host request.
       let asks = 0;
+      const vt = virtualTime();
       const svc = new ThumbService({
-        duration: 20, startT: 0, size: 1e6, fps: 30, cap: 30e6, log: () => {}, busy: () => false, idleMs: 50,
+        duration: 20, startT: 0, size: 1e6, fps: 30, cap: 30e6, log: () => {}, busy: () => false, idleMs: 50, clock: vt.clock,
         request: async (t, w, h) => { asks++; return { ...r, fmt: undefined, kt: r.kt, covered: true, w, h, data: new Uint8Array(w * h * 4) }; },
       });
       svc.hover(7.5, () => {}, true);
-      await tick(30);
+      await vt.settle(30);
       svc.leave(true);
       const n = asks;
       const again = [];

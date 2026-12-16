@@ -53,6 +53,16 @@ parameter. Never:
 - add a test-only method, flag or export to a production class (`resetForTests`, `_state`, `if (process.env.VITEST)`).
   If the test cannot reach a behaviour, the seam is missing: add the constructor parameter instead.
 
+Three patterns pass alone and flake under parallel CI load:
+
+- **A wall-clock `sleep()` to space, throttle, coalesce or order calls.** Drive the unit's clock seam (`hostClock`,
+  `test/lib/virtual-clock.js`) and assert the exact outcome.
+- **A load-sensitive proxy instead of the product invariant.** Assert that the target frame arrives, not how far
+  before it the stream starts; take a baseline inside the event's own callback, not after a polling wait; order
+  captures by their own timestamps, not by arrival.
+- **Timing checks on real ffmpeg.** A real-process test checks the media that comes out; the start, retry and
+  coalescing rules go on a fake process host and clock (`test/vitest/encoded-stream.test.ts`).
+
 ## 4. Fakes behave like the real thing
 
 - **Implement the real interface** (`class FakeBytes implements ByteSource`, from `media/platform/byte-source.ts`), so the compiler catches drift.
