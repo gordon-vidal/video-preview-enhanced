@@ -15,16 +15,14 @@ const script = path.join(root, 'tools', 'review.js');
 const review = require(script);
 const tmp = os.tmpdir().toLowerCase();
 
-const TEST_ENV = { ...process.env, VPE_REVIEW_CONFIG: 'off' };
-
-function node(...args) {
-  return spawnSync(process.execPath, [script, ...args],
-    { encoding: 'utf8', cwd: os.tmpdir(), env: TEST_ENV, windowsHide: true });
-}
+// A line per run: about 50 runs of half a second each would otherwise stay silent past test/run.js's stall limit
+// on a busy machine, and a run that does hang is named by the STALLED line.
 function nodeWithEnv(extraEnv, ...args) {
+  console.log(`review.js ${args.join(' ')}`);
   return spawnSync(process.execPath, [script, ...args],
     { encoding: 'utf8', cwd: os.tmpdir(), env: { ...process.env, ...extraEnv }, windowsHide: true });
 }
+const node = (...args) => nodeWithEnv({ VPE_REVIEW_CONFIG: 'off' }, ...args);
 function dry(...args) {
   const r = node('--dry-run', ...args);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);

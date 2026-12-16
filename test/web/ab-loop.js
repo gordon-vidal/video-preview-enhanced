@@ -81,7 +81,8 @@ async function screenFrames(p, decoder, during) {
     await cdp.detach();
   }
   const out = [];
-  for (const f of raw) {
+  // Under load CDP delivers screencast frames out of capture order: read them in the order they were painted.
+  for (const f of raw.sort((x, y) => x.ms - y.ms)) {
     const n = await decoder.evaluate(async ({ b64, box }) => {
       const img = new Image();
       img.src = `data:image/png;base64,${b64}`;

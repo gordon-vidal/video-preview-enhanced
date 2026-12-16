@@ -400,6 +400,37 @@ describe('EncodedStream late callbacks', () => {
   });
 });
 
+describe('EncodedStream seek bursts', () => {
+  it('starts ffmpeg three times for 25 seeks 25 ms apart, the last start at the last target', async () => {
+    const r = rig();
+    await r.s.handle({ type: 'open' });
+    r.clock.advance(300);
+    const targets = Array.from({ length: 25 }, (_, i) => 20 + i * 5.3);
+    for (const [i, t] of targets.entries()) {
+      await r.s.handle({ type: 'seek', gen: i + 1, t });
+      r.clock.advance(25);
+    }
+    r.clock.advance(400);
+    // The first seek after a quiet spell starts at once, the others wait for a quiet spell, at most 400 ms.
+    expect(r.host.procs).toHaveLength(1 + 3);
+    expect(r.clock.pending()).toBe(0);
+    expect(r.s.proc).toBe(r.host.last());
+    for (const p of r.host.procs.slice(0, -1)) expect(p.kills).toContain('SIGKILL');
+    const seeked = r.posted.filter((m) => m.type === 'seeked');
+    expect(seeked.map((m) => m.gen)).toEqual(targets.map((_, i) => i + 1));
+    const last = Math.floor((targets.at(-1) ?? NaN) * 30 + 1e-6) / 30;
+    await r.s.handle({ type: 'more', gen: targets.length });
+    r.host.last().stdout.emit('data', units(keyUnit(), deltaUnit()));
+    expect(batches(r)).toEqual([
+      expect.objectContaining({
+        gen: targets.length,
+        video: [expect.objectContaining({ key: true, t: last }), expect.anything()],
+      }),
+    ]);
+    expect(r.fails).toEqual([]);
+  });
+});
+
 describe('EncodedStream overlap', () => {
   async function playingWithOverlap(): Promise<Rig & { live: FakeProcess; overlap: FakeProcess }> {
     const r = rig();
