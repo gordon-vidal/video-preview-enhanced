@@ -18,7 +18,7 @@ const PLAY_AHEAD = 8; // pictures decoded ahead while playing (the engine's queu
  * The pictures of a clip. Frame numbers are the nominal rate's (media/engine.js frameAt), pictures may be missing
  * (gaps, a slower VFR segment) or end early (dataEndsAt).
  * @param {any} m { fps, ntsc, frames, startT, msRound, gaps: [[from, to]], vfr: [{ from, to, every }], gop, audioExtraS,
- *   dataEndsAt, noAudio }
+ *   dataEndsAt, noAudio, dense: [[from, to]] (a second picture 3/4 of a frame after each: two pictures, one number) }
  */
 function buildTiming(m) {
   const fps = m.ntsc ? (m.ntsc === true ? 30 : m.ntsc) * 1000 / 1001 : m.fps || 30;
@@ -27,6 +27,7 @@ function buildTiming(m) {
   const gop = m.gop || 12;
   const gaps = m.gaps || [];
   const vfr = m.vfr || [];
+  const dense = m.dense || [];
   const dataEnd = Number.isFinite(m.dataEndsAt) ? m.dataEndsAt : frames;
   /** @type {{ t: number, i: number, key: boolean }[]} */
   const pics = [];
@@ -37,6 +38,7 @@ function buildTiming(m) {
     let t = startT + i / fps;
     if (m.msRound) t = Math.round(t * 1000) / 1000;
     pics.push({ t, i, key: i % gop === 0 || !pics.length });
+    if (dense.some(([a, b]) => i >= a && i <= b)) pics.push({ t: t + 0.75 / fps, i, key: false });
   }
   const duration = frames / fps;
   // Data that ends early ends the sound there too.
@@ -51,12 +53,14 @@ function frameAtOf(tm, t) {
 }
 
 /**
- * The picture a paused seek to absolute time t shows (media/engine.js addFrame): the one whose frame is t's, else
+ * The picture a paused seek to absolute time t shows (media/engine.js addFrame): the one at t, else the one whose frame is t's, else
  * across a gap the one before it, or with land > 0 the next one.
  */
 function landingOf(tm, t, land = 0) {
   const want = frameAtOf(tm, t);
   const pics = tm.pics;
+  const exact = pics.findIndex((p) => Math.abs(p.t - t) < 1e-9);
+  if (exact >= 0) return exact;
   let k = pics.findIndex((p) => frameAtOf(tm, p.t) >= want);
   if (k < 0) return pics.length - 1;
   if (frameAtOf(tm, pics[k].t) === want || land > 0) return k;
@@ -120,7 +124,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     shownT: /** @type {number | null} */ (null), shownK: -1, shownCount: 0, firstShown: false,
     seekTarget: /** @type {number | null} */ (null), shownStale: true,
     pauseT: tm.startT, playing: false, eof: false, requesting: false, catchUp: false, skipping: false, waitPic: false,
-    gen: 0, loop: false, rate: 1, hidden: false, disposed: false, followerClock: /** @type {any} */ (null),
+    gen: 0, op: 0, loop: false, rate: 1, hidden: false, disposed: false, followerClock: /** @type {any} */ (null),
     runFromT: NaN, restartsByPlay: 0, quality: /** @type {string | null} */ (null),
     // ---- numbering (media/engine.js) ----
     rel: (t) => t - (p.startT || 0),
@@ -169,7 +173,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       const pendingSeek = p.seekTarget !== null;
       return {
         gen: p.gen, ready: p.vmode !== undefined && !p.disposed, presented, shown: presented ? frame : null,
-        shownCount: p.shownCount, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
+        shownCount: p.shownCount, op: p.op, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
         busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing, loop: p.loop,
@@ -203,12 +207,13 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     // ---- transport ----
     seekFrame(i, force = false, land = 0) {
       note({ op: 'seekFrame', frame: i, land, ...callState() });
-      p.seekTime(p.frameSeekTime(i), false, force, land, true);
+      p.seekTime(Math.min(p.frameSeekTime(i), tm.duration - 0.5 / tm.fps), false, force, land, true);
     },
     seekTime(rel, stepping = false, force = false, land = 0, viaFrame = false) {
       if (!viaFrame) note({ op: 'seekTime', t: rel, stepping: !!stepping, land, ...callState() });
       if (p.vmode === undefined || p.disposed) return;
-      const r = Math.max(0, Math.min(rel, tm.duration - 0.5 / tm.fps));
+      if (!stepping) p.op++;
+      const r = Math.max(0, Math.min(rel, tm.duration));
       const t = tm.startT + r;
       // Playing, the decoder runs on from the keyframe: a target in a gap shows the next picture.
       const k = landingOf(tm, t, p.playing ? 1 : land);
@@ -224,6 +229,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
     stepFrame(d) {
       note({ op: 'stepFrame', steps: d, ...callState() });
+      p.op++;
       p.pause();
       const from = p.seekTarget !== null && pending ? pending.k : p.shownK;
       const k = Math.max(0, Math.min(lastPic, from + d));
@@ -272,7 +278,9 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (h) { stopAhead(); run = { lo: p.shownK, hi: p.shownK }; return; }
       // Shown again: media/engine.js re-seeks to the picture it showed (or the one it still owed).
       const due = !p.playing && (p.seekTarget !== null || p.shownStale);
+      const op = p.op;
       p.seekTime(p.rel(due || p.shownT === null ? p.pauseT : p.shownT), due, false, 0, true);
+      p.op = op;
     },
     setFollowerMode(fn) {
       if (fn === p.followerClock) return;

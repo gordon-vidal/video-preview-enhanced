@@ -171,8 +171,8 @@ export class OperationQueue {
     }
 
     // While a seek is in flight (including a decoder-internal re-seek after show), hold newer paused seeks; play waits
-    // for a step in flight.
-    if (pos ? !pos.now && !req.playing && posPending : req.playing && !!inFlightPos?.step) {
+    // for a step in flight and for steps held behind a seek.
+    if (pos ? !pos.now && !req.playing && posPending : req.playing && (!!inFlightPos?.step || !!this.steps)) {
       const since = this.queued ? this.queued.since : now;
       this.queued = { req, since };
       if (this.inFlight?.want.playing) {
@@ -281,6 +281,8 @@ export class OperationQueue {
     const receipt = have.landed ?? null;
     const frame = receipt?.frame ?? have.facts.shown ?? pos.frame;
     this.acknowledgedPos = { gen: pos.gen, request: pos.request ?? null, frame, receipt };
+    // A step's frame was only its guess: two pictures can share a frame number.
+    if (pos.step && this.requestedPos?.gen === pos.gen) this.requestedPos = { frame, gen: pos.gen };
     if (this.steps) this.steps = { ...this.steps, from: receipt };
     return this.acknowledgedPos;
   }

@@ -140,11 +140,15 @@ describe('drag', () => {
 });
 
 describe('keys', () => {
-  it('steps a frame, ten with Shift, to the ends with Home and End, and zooms with + and -', () => {
+  it('steps a picture, seeks ten frames with Shift, to the ends with Home and End, and zooms with + and -', () => {
     const at = (key: string, shift: boolean, frame: number) => rulerKey(key, shift, { frame, maxFrame: 119 });
-    const seeks = [at('ArrowRight', false, 40), at('ArrowLeft', true, 40), at('ArrowLeft', true, 4)];
+    expect([at('ArrowRight', false, 40), at('ArrowLeft', false, 40)]).toEqual([
+      { kind: 'step', by: 1 },
+      { kind: 'step', by: -1 },
+    ]);
+    const seeks = [at('ArrowLeft', true, 40), at('ArrowLeft', true, 4)];
     seeks.push(at('ArrowRight', true, 115), at('Home', false, 40), at('End', false, 40));
-    expect(seeks.map((a) => (a?.kind === 'seek' ? a.frame : null))).toEqual([41, 30, 0, 119, 0, 119]);
+    expect(seeks.map((a) => (a?.kind === 'seek' ? a.frame : null))).toEqual([30, 0, 119, 0, 119]);
     expect([at('+', false, 1), at('-', false, 1), at('a', false, 1)]).toEqual([
       { kind: 'zoom', factor: ZOOM_STEP },
       { kind: 'zoom', factor: 1 / ZOOM_STEP },

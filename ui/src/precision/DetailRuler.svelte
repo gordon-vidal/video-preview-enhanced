@@ -150,8 +150,8 @@
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
-    if (action.kind === 'seek' && action.deliberate) deliberateSeek(action.frame);
-    else if (action.kind === 'seek') seek(action.frame);
+    if (action.kind === 'seek') deliberateSeek(action.frame);
+    else if (action.kind === 'step') session.execute({ type: 'step', frames: action.by });
     else setZoom(action.factor);
   }
 

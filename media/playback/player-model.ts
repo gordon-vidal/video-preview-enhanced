@@ -14,16 +14,19 @@ export interface TabIntent {
   readonly fps: number;
 }
 
-export type CommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
+/** `retime`: the clock clip's rate or length was learnt; its frame numbers changed, not the picture. */
+export type CommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs' | 'retime';
 export type Reconcile = {
   frame?: number;
   playing?: boolean;
   tick?: boolean;
   now?: number;
   record?: boolean;
+  /** Recorded frames renumber the same pictures: the committed one stays. */
+  renumbered?: boolean;
   force?: boolean;
   seek?: boolean;
-  /** The commit kept the position: a tile's steps on their way are not undone by a seek to its stale frame. */
+  /** Not a seek, and the position kept: a tile's steps on their way are not undone by a seek to its stale frame. */
   kept?: boolean;
   ids?: readonly string[];
 };

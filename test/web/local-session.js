@@ -10,7 +10,8 @@
 // plays on the GPU through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which).
 // Two variable-rate clips (15, then 30, then 60 fps; H.264 and MPEG-4 Part 2) step by the file's own pictures: one at
 // a time across each rate change, eight quick clicks eight pictures, steps pressed while a seek waits to be drawn count
-// from the picture it lands on, and a seek from far away then +1, -1, -1, +1 lands on the neighbours of where it landed.
+// from the picture it lands on, a speed change after a step between two pictures of one frame number leaves the
+// picture alone, and a seek from far away then +1, -1, -1, +1 lands on the neighbours of where it landed.
 // After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
 // site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
 // every request: none may leave the site, carry the file's name or carry a body, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
@@ -276,6 +277,11 @@ function vfrChecksOf(p, file) {
       await p.stays(104, 'End');
       await p.walk('Previous frame', [103], 'from the end');
       await p.walk('Next frame', [104], 'two pictures in the last nominal slot');
+      // A speed change then must not seek back to the frame number 103 and 104 share.
+      for (const key of [']', '[']) {
+        await p.page.keyboard.press(key);
+        await p.stays(104, `${key} after a step within one frame number`, 400);
+      }
       const n = await p.seekKey('8', 'the 80 % seek');
       assert.ok(n > 46 && n < 103, `the 80 % seek lands in the 60 fps stretch, not on ${n}`);
       await p.walk('Next frame', [n + 1], 'cold');

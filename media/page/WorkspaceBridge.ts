@@ -59,7 +59,7 @@ export interface WorkspaceBridgeDeps {
   endFacts(clipId: string): { readonly hidden: boolean; readonly inFolder: boolean };
 }
 
-type RunOptions = { readonly as?: CommitKind; readonly kind?: CommitKind };
+type RunOptions = { readonly as?: Exclude<CommitKind, 'retime'>; readonly kind?: CommitKind };
 
 const pos = (v: unknown): number => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
@@ -196,7 +196,7 @@ export class WorkspaceBridge {
         for (const id of this.tab().tiles)
           this.d.session.handlePlaybackEvent({ type: 'clipInfo', clip: this.clipInput(id) });
       },
-      this.ws !== before ? { kind: 'change' } : {},
+      this.ws !== before ? { kind: 'retime' } : {},
     );
   }
 

@@ -90,23 +90,12 @@ describe('jumps', () => {
     for (const t of UNKNOWN) expect([jumpFrames('1s', t), jumpTarget(5, 1, '10f', t)]).toEqual([null, null]);
   });
 
-  it('Shift+arrows on the ruler use the chosen jump; single frame steps stay single and are not deliberate', () => {
-    expect(rulerKey('ArrowRight', true, { frame: 40, maxFrame: 119, jump: 30 })).toEqual({
-      kind: 'seek',
-      frame: 70,
-      deliberate: true,
-    });
-    expect(rulerKey('ArrowLeft', true, { frame: 40, maxFrame: 119, jump: 150 })).toEqual({
-      kind: 'seek',
-      frame: 0,
-      deliberate: true,
-    });
-    expect(rulerKey('ArrowRight', false, { frame: 40, maxFrame: 119, jump: 150 })).toEqual({
-      kind: 'seek',
-      frame: 41,
-      deliberate: false,
-    });
-    expect(rulerKey('Home', false, { frame: 40, maxFrame: 119 })).toEqual({ kind: 'seek', frame: 0, deliberate: true });
+  it('Shift+arrows on the ruler jump by the chosen size; a plain arrow steps one picture, never a frame number', () => {
+    expect(rulerKey('ArrowRight', true, { frame: 40, maxFrame: 119, jump: 30 })).toEqual({ kind: 'seek', frame: 70 });
+    expect(rulerKey('ArrowLeft', true, { frame: 40, maxFrame: 119, jump: 150 })).toEqual({ kind: 'seek', frame: 0 });
+    expect(rulerKey('ArrowRight', false, { frame: 40, maxFrame: 119, jump: 150 })).toEqual({ kind: 'step', by: 1 });
+    expect(rulerKey('ArrowLeft', false, { frame: 0, maxFrame: 119 })).toEqual({ kind: 'step', by: -1 });
+    expect(rulerKey('Home', false, { frame: 40, maxFrame: 119 })).toEqual({ kind: 'seek', frame: 0 });
   });
 });
 

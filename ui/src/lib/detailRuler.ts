@@ -51,7 +51,8 @@ export interface DragAnchor {
 }
 
 export type RulerKeyAction =
-  | { readonly kind: 'seek'; readonly frame: number; readonly deliberate: boolean }
+  | { readonly kind: 'seek'; readonly frame: number }
+  | { readonly kind: 'step'; readonly by: -1 | 1 }
   | { readonly kind: 'zoom'; readonly factor: number };
 
 export const START_PX_PER_FRAME = 10;
@@ -169,21 +170,15 @@ export interface KeyPosition {
   readonly jump?: number;
 }
 
-/** Home, End and Shift+arrows are deliberate seeks; a single-frame step is not. */
+/** Home, End and Shift+arrows are deliberate seeks; a plain arrow steps one picture, as Next and Previous frame do. */
 export function rulerKey(key: string, shift: boolean, at: KeyPosition): RulerKeyAction | null {
   const { frame, maxFrame, jump = SHIFT_FRAMES } = at;
   if (key === '+' || key === '=') return { kind: 'zoom', factor: ZOOM_STEP };
   if (key === '-' || key === '_') return { kind: 'zoom', factor: 1 / ZOOM_STEP };
-  const by = shift ? jump : 1;
-  const keys: Partial<Record<string, number>> = {
-    ArrowLeft: frame - by,
-    ArrowRight: frame + by,
-    Home: 0,
-    End: maxFrame,
-  };
-  const to = keys[key];
-  if (to === undefined) return null;
-  return { kind: 'seek', frame: nearestFrame(to, maxFrame), deliberate: shift || key === 'Home' || key === 'End' };
+  const dir = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
+  if (dir !== 0 && !shift) return { kind: 'step', by: dir };
+  const to = dir !== 0 ? frame + dir * jump : key === 'Home' ? 0 : key === 'End' ? maxFrame : null;
+  return to === null ? null : { kind: 'seek', frame: nearestFrame(to, maxFrame) };
 }
 
 export const clampHeight = (h: number): number => clamp(Math.round(h), HEIGHT.min, HEIGHT.max);

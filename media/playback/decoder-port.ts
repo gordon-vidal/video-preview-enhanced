@@ -53,6 +53,8 @@ export interface DecoderFacts {
   /** null before the first picture */
   shown: number | null;
   shownCount: number;
+  /** Rises with every seek or step asked of the decoder, by anyone; the decodes it makes for a step keep it. */
+  op: number;
   /** NaN when the decoder has no position */
   frame: number;
   frames: number;
@@ -216,6 +218,7 @@ const UNKNOWN: DecoderFacts = Object.freeze({
   presented: false,
   shown: null,
   shownCount: 0,
+  op: 0,
   frame: NaN,
   frames: 0,
   playing: null,
