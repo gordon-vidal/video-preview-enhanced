@@ -185,22 +185,58 @@ pl.dispose();
   c.pl.dispose();
 }
 
-// Play pressed behind steps held behind a seek: the seek lands, the steps go from there, then it plays.
+// An explicit seek supersedes the steps before it, even onto the frame the tab names or a step on its way predicts.
 {
   const c = rig();
-  const G = c.decoder();
+  const H = c.decoder();
+  c.pl.addTile({ id: 'A' }, H);
+  c.run(300);
+  c.commit({ frame: 10 }, 'seek');
+  c.run(600);
+  c.commit({ frame: 0 }, 'seek');
+  c.run(600);
+  c.pl.step(1);
+  c.commit({}, 'seek');
+  c.run(600);
+  assert.deepEqual([H.shownK, c.tab.frame], [0, 0], 'seek 10, Home, +1, Home: back on 0');
+  c.pl.step(1);
+  c.pl.step(1);
+  c.commit({ frame: 1 }, 'seek');
+  c.run(600);
+  assert.deepEqual([H.shownK, c.tab.frame], [1, 1], '+2, seek 1: on 1, not on the steps\' 2');
+  const R = c.decoder();
+  c.commit({ frame: 0 }, 'seek');
+  c.run(600);
+  c.pl.restartTile('A', R);
+  c.pl.step(1);
+  c.commit({}, 'seek');
+  c.run(600);
+  assert.deepEqual([R.shownK, c.tab.frame], [0, 0], 'reopening at 0, +1, Home: the retained step is superseded');
+  c.pl.dispose();
+}
+
+// Play pressed behind steps held behind a seek: the seek lands, the steps go from there, then it plays; also behind a
+// seek held behind another and while a restarted decoder opens.
+for (const [label, before] of [
+  ['seek 100', null],
+  ['seek 50, seek 100', (c) => c.commit({ frame: 50 }, 'seek')],
+  ['reopening, seek 100', (c) => c.pl.restartTile('A', c.G = c.decoder())],
+]) {
+  const c = rig();
+  let G = c.decoder();
   const atPlay = [];
-  const play = G.play;
-  G.play = () => { atPlay.push(G.shownK); play(); };
   c.pl.addTile({ id: 'A' }, G);
   c.run(300);
-  atPlay.length = 0;
-  c.commit({ frame: 100 });
+  before?.(c);
+  G = c.G ?? G;
+  const play = G.play;
+  G.play = () => { atPlay.push(G.shownK); play(); };
+  c.commit({ frame: 100 }, 'seek');
   c.pl.step(1);
   c.pl.step(1);
   c.commit({ playing: true }, 'play');
   c.run(400);
-  assert.equal(atPlay[0], 102, 'seek 100, +1, +1, Play: plays from 102');
+  assert.equal(atPlay[0], 102, `${label}, +1, +1, Play: plays from 102`);
   assert.ok(G.isPlaying() && G.shownK > 102, `and plays on (${G.shownK})`);
   c.pl.dispose();
 }

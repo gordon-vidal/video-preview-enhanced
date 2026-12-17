@@ -1242,6 +1242,70 @@ test('restore: a step made while a restarted decoder reopens survives the restor
   });
 });
 
+// ---- an explicit seek supersedes every step before it; steps before Play still land first ----
+
+/** Where the page rests: the bar and the clock decoder's picture. */
+const restsOn = (page) => [page.tab().frame, page.player().currentFrame()];
+/** Boots a 300-frame clip with slow seeks; `reopen` swaps in a new decoder still opening. */
+const stepPage = (name, fn, reopen = false) => withPage(name, { clips: [clip('A', 30, 300)], model: () => ({ seekBaseMs: 200 }) }, (page) => {
+  page.open().settle();
+  if (reopen) {
+    page.send({ type: 'libav', clipId: 'A', meta: { native: false } });
+    page.advance(40);
+    assert.strictEqual(page.player().firstShown, false, 'the new decoder is still opening');
+  }
+  fn(page);
+});
+
+test('Home after a step on the Home frame: seek 10, Home, step, Home rests on 0', () => {
+  stepPage('home-after-step', (page) => {
+    page.act('seek', 10);
+    page.settle();
+    page.act('home');
+    page.settle();
+    page.act('nextFrame');
+    page.act('home');
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [0, 0]);
+  });
+});
+
+test('Home while a decoder reopens at 0: the step before it is superseded', () => {
+  stepPage('reopen-home', (page) => {
+    page.act('nextFrame');
+    page.act('home');
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [0, 0]);
+  }, true);
+});
+
+test('a seek onto the frame a step on its way predicts: +2, seek 1 rests on 1', () => {
+  stepPage('seek-onto-step', (page) => {
+    page.act('nextFrame');
+    page.act('nextFrame');
+    page.act('seek', 1);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [1, 1]);
+  });
+});
+
+for (const reopen of [false, true]) {
+  test(`seek, +1, +1, Play${reopen ? ' while a decoder reopens' : ' behind a held seek'}: plays from 102`, () => {
+    stepPage(`seek-steps-play-${reopen}`, (page) => {
+      if (!reopen) page.act('seek', 50);
+      page.act('seek', 100);
+      page.act('nextFrame');
+      page.act('nextFrame');
+      page.act('playPause');
+      const p = page.player();
+      page.runUntil(() => p.isPlaying(), 3000);
+      const play = p.edge.filter((e) => e.op === 'play').pop();
+      const pics = p.edge.filter((e) => e.ev === 'picture' && e.seq < play.seq).map((e) => e.frame);
+      assert.strictEqual(pics.at(-1), 102, `plays from 102: ${pics.slice(-4).join(' ')}`);
+    }, reopen);
+  });
+}
+
 test('restore: a pause made while a restarted decoder reopens survives the restore', () => {
   withPage('known-restore-pause', { clips: [clip('A', 30, 300)], model: () => ({ seekBaseMs: 200 }) }, (page) => {
     page.open().settle();

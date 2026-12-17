@@ -173,6 +173,8 @@ export class OperationQueue {
     // While a seek is in flight (including a decoder-internal re-seek after show), hold newer paused seeks; play waits
     // for a step in flight and for steps held behind a seek.
     if (pos ? !pos.now && !req.playing && posPending : req.playing && (!!inFlightPos?.step || !!this.steps)) {
+      // Play never replaces a held seek that steps wait for: the caller asks again once they are sent.
+      if (!pos && this.steps && this.queued?.req.pos) return null;
       const since = this.queued ? this.queued.since : now;
       this.queued = { req, since };
       if (this.inFlight?.want.playing) {

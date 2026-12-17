@@ -32,14 +32,14 @@ const test = (name, fn) => cases.push({ name, fn });
 test('each transport change is one commit of its kind', () => {
   const { run, engine, intent } = setup();
   assert.strictEqual(run({ type: 'play' }), 'play');
-  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'change', 'a seek while playing');
+  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'seek', 'a seek while playing');
   assert.strictEqual(run({ type: 'setRate', rate: 2 }), 'prefs');
   assert.strictEqual(run({ type: 'toggleLoop' }), 'prefs', 'the decoder loops by itself now');
   assert.deepStrictEqual([intent({ type: 'step', frames: 1 })].map((i) => [i.kind, i.steps]), [['play', 1]],
     'a step pauses, then steps a picture from where the decoder lands');
   assert.strictEqual(engine.take(), null, 'taken once');
   // The step may still be landing: Home onto the frame the session shows must supersede it.
-  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'change', 'a seek after a step, onto the frame shown');
+  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'seek', 'a seek after a step, onto the frame shown');
   assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), null, 'already there: nothing to tell');
 });
 
@@ -54,7 +54,7 @@ test('paused steps: each reaches the page, a repeated frame never hides one, a n
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 60 });
   assert.strictEqual(intent({ type: 'step', frames: 1 }).steps, 1);
   const last = intent({ type: 'step', frames: -3 }, { type: 'seekFrame', frame: 10 }, { type: 'step', frames: 1 });
-  assert.deepStrictEqual([last.kind, last.plan.frame, last.steps], ['change', 10, 1], 'the seek drops the step before it');
+  assert.deepStrictEqual([last.kind, last.plan.frame, last.steps], ['seek', 10, 1], 'the seek drops the step before it');
   assert.strictEqual(engine.take(), null);
 });
 
@@ -65,7 +65,7 @@ test('nothing the decoders do not play from becomes a commit', () => {
   assert.strictEqual(run({ type: 'openPanel', panel: 'speed' }), null);
   assert.strictEqual(run({ type: 'setViewport', size: { w: 640, h: 360 } }, { type: 'zoomBy', factor: 2 }), null);
   assert.strictEqual(s.layout.value.picture.zoom, 2);
-  assert.strictEqual(run({ type: 'setClock', clipId: 'b' }), 'change', 'another clock re-times every tile');
+  assert.strictEqual(run({ type: 'setClock', clipId: 'b' }), 'seek', 'another clock re-times every tile: a new seek');
 });
 
 test('decoder frames feed the session without a command back, B and the decoder\'s own wrap to A included', () => {
