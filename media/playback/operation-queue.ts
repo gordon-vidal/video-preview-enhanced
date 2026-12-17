@@ -244,7 +244,7 @@ export class OperationQueue {
     }
 
     // A hidden port applies no position: the wait starts once it is shown again.
-    if (this.inFlight?.want.hidden) this.inFlight = { ...this.inFlight, sentAt: now };
+    if (this.inFlight?.want.hidden && this.inFlight.want.pos) this.inFlight = { ...this.inFlight, sentAt: now };
     else if (this.inFlight && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
       if (this.inFlight.retries < 1) {
         // A retry is the same request (a step keeps its base) under a new generation.

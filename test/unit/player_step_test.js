@@ -153,4 +153,22 @@ pl.dispose();
   c.pl.dispose();
 }
 
+// Direct decoder seek + presentation commit clears stale committed picture before restart (e.g. frame export).
+{
+  const c = rig();
+  c.commit({ frame: 100 });
+  const P = c.decoder();
+  c.pl.addTile({ id: 'A' }, P);
+  c.run(600);
+  assert.equal(P.shownK, 100, 'settled on 100');
+  P.seekFrame(200);
+  c.run(400);
+  c.commit({ frame: 200 }, 'presentation');
+  const Q = c.decoder();
+  c.pl.restartTile('A', Q);
+  c.run(600);
+  assert.deepEqual([c.tab.frame, Q.shownK], [200, 200], 'restart follows presentation commit, not stale committed 100');
+  c.pl.dispose();
+}
+
 finish('player steps: relative single-clip steps, restart lifetime, cold open, Compare timeline');
