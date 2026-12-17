@@ -21,6 +21,10 @@ export type PtsVerdict =
   | { readonly kind: 'show'; readonly picture: 'held' | 'back' }
   | { readonly kind: 'extend'; readonly to: number };
 
+/** A demuxer may resolve a seek just before a keyframe to that keyframe: the next seek then backs off this far, doubling. */
+const BACK_OFF_S = 0.25;
+const MAX_STALLS = 16;
+
 interface TimedPicture {
   readonly t: number;
 }
@@ -44,12 +48,15 @@ export class PtsLanding {
   private seen = 0;
   private held = false;
   private extending = false;
+  private nextStalls = 0;
 
   private constructor(
     readonly goal: PtsGoal,
-    /** The time the decoder was asked to seek to; it starts at the last keyframe at or before it. */
+    /** The time the decoder was asked to seek to; it usually starts at the last keyframe at or before it. */
     readonly seekAt: number,
     private readonly clipStart: number,
+    /** Decodes of this step that did not start before the seek before them: the back-off keeps growing. */
+    private readonly stalls = 0,
   ) {
     this.keep = goal.kind === 'step' && goal.steps < 0 ? -goal.steps : 1;
   }
@@ -67,7 +74,7 @@ export class PtsLanding {
 
   /** The same goal, decoded again from an earlier keyframe. */
   extended(to: number): PtsLanding {
-    return new PtsLanding(this.goal, to, this.clipStart);
+    return new PtsLanding(this.goal, to, this.clipStart, this.nextStalls);
   }
 
   offer(t: number): PtsVerdict {
@@ -97,25 +104,22 @@ export class PtsLanding {
 
   private backDone(t: number): PtsVerdict {
     const first = this.run[0];
-    if (first === undefined) {
-      const to = t - PTS_SLACK_S;
-      return t > this.clipStart + PTS_SLACK_S && this.earlier(to)
-        ? this.extend(to)
-        : { kind: 'show', picture: 'this', clockTo: t };
-    }
-    if (this.run.length >= this.keep || first <= this.clipStart + PTS_SLACK_S) return { kind: 'show', picture: 'back' };
+    const short: PtsVerdict =
+      first === undefined ? { kind: 'show', picture: 'this', clockTo: t } : { kind: 'show', picture: 'back' };
+    if (this.run.length >= this.keep) return short;
     // Fewer pictures before `from` than steps: the run starts at this decode's keyframe, so decode from the one before.
-    const to = first - PTS_SLACK_S;
-    return this.earlier(to) ? this.extend(to) : { kind: 'show', picture: 'back' };
+    const start = first ?? t;
+    const floor = this.clipStart + PTS_SLACK_S;
+    if (start <= floor) return short;
+    const to = start - PTS_SLACK_S;
+    if (to < this.seekAt - PTS_SLACK_S) return this.extend(to, this.stalls);
+    if (this.seekAt <= floor || this.stalls >= MAX_STALLS) return short;
+    return this.extend(Math.max(this.clipStart, this.seekAt - BACK_OFF_S * 2 ** this.stalls), this.stalls + 1);
   }
 
-  /** Only a seek strictly before this one can reach further back: a decoder that cannot go earlier lands. */
-  private earlier(to: number): boolean {
-    return to < this.seekAt - PTS_SLACK_S;
-  }
-
-  private extend(to: number): PtsVerdict {
+  private extend(to: number, stalls: number): PtsVerdict {
     this.extending = true;
+    this.nextStalls = stalls;
     return { kind: 'extend', to };
   }
 }

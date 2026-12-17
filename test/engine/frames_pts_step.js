@@ -67,6 +67,17 @@ async function stepJourney(file) {
   }
 }
 
+/** The AVI demuxer resolves a seek just before keyframe 60 to keyframe 60 itself: a cold step back still leaves it. */
+async function coldBackFromKeyframe(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    for (const from of [60, 61]) for (const d of [-1, -5, -70]) await steps(P, refs, from, [d], true);
+  } finally {
+    P.close();
+  }
+}
+
 /** A paused seek to a picture's own time, also rounded to milliseconds or off by an ulp, shows that picture. */
 async function anchoredLanding(file) {
   const P = await open(file, { virtualClock: true });
@@ -96,5 +107,6 @@ async function anchoredLanding(file) {
     await c.run(`exact steps: ${name}`, () => stepJourney(file));
     await c.run(`anchored paused landing: ${name}`, () => anchoredLanding(file));
   }
+  await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.done();
 })();

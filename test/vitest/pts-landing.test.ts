@@ -10,15 +10,35 @@ const VFR = [
 ];
 const KEYS = new Set([0, 15, 45, 75]);
 
+type Resolve = (pts: readonly number[], keys: Set<number>, t: number) => number;
+
+/** A seek starts at the last keyframe at or before the time. */
+const exact: Resolve = (pts, keys, t) => {
+  let start = 0;
+  for (let i = 0; i < pts.length; i++) if (keys.has(i) && (pts[i] ?? 0) <= t) start = i;
+  return start;
+};
+
+/** A seek starts at the keyframe nearest the time, as the AVI index does: just before a keyframe is that keyframe. */
+const nearest: Resolve = (pts, keys, t) => {
+  let start = 0;
+  for (const k of keys) if (Math.abs((pts[k] ?? 0) - t) < Math.abs((pts[start] ?? 0) - t)) start = k;
+  return start;
+};
+
 /**
- * A decoder over `pts` (presentation order) with keyframes at the `keys` indexes: a seek starts at the last keyframe at
- * or before the time, every picture is offered until the landing shows one, extends (a new seek) or the file ends.
+ * A decoder over `pts` (presentation order) with keyframes at the `keys` indexes: a seek starts where `resolve` puts
+ * it, every picture is offered until the landing shows one, extends (a new seek) or the file ends.
  */
-function land(pts: readonly number[], keys: Set<number>, first: PtsLanding): { index: number; seeks: number } {
+function land(
+  pts: readonly number[],
+  keys: Set<number>,
+  first: PtsLanding,
+  resolve = exact,
+): { index: number; seeks: number } {
   let landing = first;
-  for (let seeks = 1; seeks < 10; seeks++) {
-    let start = 0;
-    for (let i = 0; i < pts.length; i++) if (keys.has(i) && (pts[i] ?? 0) <= landing.seekAt) start = i;
+  for (let seeks = 1; seeks < 20; seeks++) {
+    const start = resolve(pts, keys, landing.seekAt);
     const run: number[] = [];
     let held = -1;
     let extended: number | null = null;
@@ -35,7 +55,7 @@ function land(pts: readonly number[], keys: Set<number>, first: PtsLanding): { i
     if (extended === null) return { index: run[0] ?? held, seeks };
     landing = landing.extended(extended);
   }
-  throw new Error('no landing after 10 seeks');
+  throw new Error('no landing after 20 seeks');
 }
 
 describe('PTS landing (media/playback/pts-landing.ts)', () => {
@@ -56,6 +76,21 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     expect(land(VFR, KEYS, PtsLanding.step(VFR[45] ?? 0, -1, 0))).toEqual({ index: 44, seeks: 1 });
     expect(land(VFR, KEYS, PtsLanding.step(VFR[16] ?? 0, -5, 0))).toEqual({ index: 11, seeks: 2 });
     expect(land(VFR, KEYS, PtsLanding.step(VFR[2] ?? 0, -5, 0))).toEqual({ index: 0, seeks: 1 });
+  });
+
+  it('a step back leaves a keyframe the demuxer resolves a seek just before it to, and stops at the clip start', () => {
+    const pts = Array.from({ length: 90 }, (_, i) => (i + 1) / 30);
+    const keys = new Set([0, 30, 60]);
+    const clipStart = pts[0] ?? 0;
+    const step = (from: number, k: number) => land(pts, keys, PtsLanding.step(pts[from] ?? 0, k, clipStart), nearest);
+    const got: string[] = [];
+    for (const from of [30, 31, 60, 61, 62])
+      for (const k of [-1, -5, -70]) {
+        const { index, seeks } = step(from, k);
+        if (index !== Math.max(0, from + k) || seeks > 6) got.push(`${from}${k} -> ${index} in ${seeks} seeks`);
+      }
+    expect(got).toEqual([]);
+    expect(step(0, -1)).toEqual({ index: 0, seeks: 1 });
   });
 
   it('covers a time with the last picture at or before it, never by a frame-rate slot', () => {
@@ -102,12 +137,27 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     ]);
   });
 
-  it('lands rather than seeking again when a decoder cannot start any earlier', () => {
-    const l = PtsLanding.step(2, -3, 0).extended(1.5);
-    expect(l.offer(1.5)).toEqual({ kind: 'wait', back: true });
-    expect(l.offer(2)).toEqual({ kind: 'show', picture: 'back' });
-    const none = PtsLanding.step(2, -1, 0);
-    expect(none.offer(2)).toEqual({ kind: 'show', picture: 'this', clockTo: 2 });
+  it('backs off further each time a decode does not start before the last seek, down to the clip start', () => {
+    const tos: number[] = [];
+    let l = PtsLanding.step(2, -1, 0);
+    let v = l.offer(2);
+    while (v.kind === 'extend' && tos.length < 40) {
+      tos.push(v.to);
+      l = l.extended(v.to);
+      v = l.offer(2);
+    }
+    expect(v).toEqual({ kind: 'show', picture: 'this', clockTo: 2 });
+    expect(tos.at(-1)).toBe(0);
+    expect(tos.every((t, i) => t < (i === 0 ? 2 : (tos[i - 1] ?? 0)))).toBe(true);
+  });
+
+  it('lands short only once a seek reached the clip start', () => {
+    const short = PtsLanding.step(2, -3, 0).extended(1.5);
+    expect(short.offer(1.5)).toEqual({ kind: 'wait', back: true });
+    expect(short.offer(2).kind).toBe('extend');
+    const atStart = PtsLanding.step(2, -3, 0.5).extended(0.5);
+    expect(atStart.offer(1.5)).toEqual({ kind: 'wait', back: true });
+    expect(atStart.offer(2)).toEqual({ kind: 'show', picture: 'back' });
     const after = PtsLanding.step(2, -1, 0);
     expect(after.offer(1.995)).toEqual({ kind: 'wait', back: true });
     expect(after.offer(2.01)).toEqual({ kind: 'show', picture: 'back' });

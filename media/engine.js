@@ -2435,7 +2435,7 @@ function createEngine(env) {
     }
 
     extendStep(goal, to) {
-      if (this.seekGoal !== goal || this.seekTarget === null || this.playing) return;
+      if (this.disposed || this.seekGoal !== goal || this.seekTarget === null || this.playing) return;
       const st = this.stepTo?.gen === this.gen ? this.stepTo : null;
       this.seekTime(this.rel(to), true, true);
       this.seekGoal = goal.extended(to);
