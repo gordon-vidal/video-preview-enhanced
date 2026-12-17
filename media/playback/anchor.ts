@@ -30,7 +30,7 @@ export interface TileTarget {
 }
 
 /** Both the start PTS and the picture PTS can be rounded to milliseconds. */
-const PICTURE_PTS_SLACK_S = 1e-3;
+export const PICTURE_PTS_SLACK_S = 1e-3;
 
 export function clipInstance(n: number): ClipInstance {
   if (!(Number.isSafeInteger(n) && n >= 0)) throw new RangeError('Invalid clip instance');

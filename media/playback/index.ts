@@ -9,6 +9,7 @@ export * as timeline from './timeline';
 export * as transport from './transport';
 export { FALLBACK_FPS } from './frameRate';
 export { createPlayer, PlaybackCore, presented } from './player';
+export { PtsLanding, pictureAfter } from './pts-landing';
 export type { CommitKind, Player, PlayerState, TabIntent } from './player';
 export { OperationQueue, ACK_TIMEOUT_MS } from './operation-queue';
 export type { OpPollResult, OpRequest } from './operation-queue';

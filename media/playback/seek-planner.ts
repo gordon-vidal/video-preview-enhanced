@@ -136,21 +136,16 @@ export interface LandingContext {
   timing: Timing;
   playbackFps?: number;
   land?: number;
-  before?: number | null;
-  backCount?: number;
   holding: boolean;
 }
 
 export type LandingDecision =
   | { kind: 'drop' }
-  | { kind: 'wait'; back?: boolean }
-  | { kind: 'show'; picture: 'this' | 'held' | 'back'; clockTo?: number };
+  | { kind: 'wait' }
+  | { kind: 'show'; picture: 'this' | 'held'; clockTo?: number };
 
 export function landingDecision(ctx: LandingContext, p: PictureInfo): LandingDecision {
   if (p.gen !== undefined && p.gen !== ctx.gen) return { kind: 'drop' };
-  if (typeof ctx.before === 'number') {
-    return p.t < ctx.before - 1e-4 ? { kind: 'wait', back: true } : { kind: 'show', picture: 'back' };
-  }
   const relation = landingRelation(ctx.target, p.t, ctx.timing, { playing: ctx.playing, playbackFps: ctx.playbackFps });
   if (relation < 0) return { kind: 'wait' };
   if (ctx.holding && relation > 0 && !((ctx.land || 0) > 0 && !ctx.playing)) return { kind: 'show', picture: 'held' };
@@ -189,5 +184,5 @@ export function previewReady(s: PreviewState): boolean {
 }
 
 export function seekStart(t: number, { picture }: { picture: boolean }) {
-  return { seekTarget: picture ? t : null, seekLand: 0, seekBefore: null, shownStale: true, pauseT: t, runFromT: t };
+  return { seekTarget: picture ? t : null, seekLand: 0, seekGoal: null, shownStale: true, pauseT: t, runFromT: t };
 }
