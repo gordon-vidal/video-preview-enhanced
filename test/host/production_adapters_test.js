@@ -345,105 +345,10 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.doesNotThrow(() => b.host.dispose(), 'dispose twice');
   }
 
-  // ---- engine: showFrame waits for a slow decoder to present, and each frame is its own picture ----
+  // ---- engine: an exact export frame lands through the playback core: the adapter seeks no decoder of its own ----
   {
-    const specs = [{ id: 'S', fps: 25, frames: 100, width: 640, height: 360, audio: false, delayMs: 30 }];
-    const players = { S: stubPlayer(specs[0]) };
-    const engine = VpeEngineAdapter.create({ clips: [{ id: 'S' }], getPlayer: (id) => /** @type {any} */ (players)[id] || null });
-    const p = players.S;
-    const picture = () => engine.snapshot('S').data;
-    const s5 = engine.showFrame('S', 5);
-    assert.strictEqual(p.shown, 0, 'nothing presented yet: showFrame did not answer before the decoder');
-    assert.strictEqual(await s5, 5, 'showFrame resolves once frame 5 is presented');
-    assert.ok(p.paused > 0, 'showFrame pauses the player');
-    const pic5 = picture();
-    assert.strictEqual(pic5[pic5.length - 1], 5, 'the snapshot is frame 5\'s picture');
-    assert.strictEqual(await engine.showFrame('S', 6), 6);
-    const pic6 = picture();
-    assert.strictEqual(pic6[pic6.length - 1], 6, 'the snapshot is frame 6\'s picture');
-    assert.notDeepStrictEqual(pic5, pic6, 'successive frames give distinct pictures');
-    // A still taken before the decoder has presented is still the old frame: showFrame is what makes it exact.
-    const s7 = engine.showFrame('S', 7);
-    assert.strictEqual(picture()[pic6.length - 1], 6, 'before presentation the picture is the previous frame');
-    assert.strictEqual(await s7, 7);
-    assert.strictEqual(picture()[pic6.length - 1], 7);
-    const seeks = p.seeks.length;
-    assert.strictEqual(await engine.showFrame('S', 7), 7, 'the frame already on screen answers at once');
-    assert.strictEqual(p.seeks.length, seeks, '... without a seek');
-
-    const ac = new AbortController();
-    const aborted = engine.showFrame('S', 40, { signal: ac.signal });
-    setTimeout(() => ac.abort(), 5);
-    assert.strictEqual(await aborted, null, 'aborted mid-presentation: null');
-    const pre = new AbortController();
-    pre.abort();
-    const before = p.seeks.length;
-    assert.strictEqual(await engine.showFrame('S', 50, { signal: pre.signal }), null, 'aborted before: null');
-    assert.strictEqual(p.seeks.length, before, 'an aborted request never seeks');
-    await new Promise((r) => setTimeout(r, 50)); // let the aborted seek's presentation land
-
-    // The decoder lands on a neighbour (VFR or a gap): the frame actually shown is returned, not the one asked.
-    p.seekFrame = (/** @type {number} */ k) => {
-      p.seekTarget = k;
-      setTimeout(() => { p.shown = k - 1; p.shownT = (k - 1) / 25; p.seekTarget = null; p.shownCount++; }, 10);
-    };
-    assert.strictEqual(await engine.showFrame('S', 20), 19, 'the frame presented, not the frame asked');
-
-    // A player with its own showFrame(frame, opts) is awaited and its answer passed on.
-    /** @type {any[]} */
-    const asked = [];
-    /** @type {any} */ (p).showFrame = async (/** @type {number} */ k, /** @type {any} */ o) => {
-      asked.push([k, !!(o && o.signal)]);
-      await new Promise((r) => setTimeout(r, 10));
-      return k + 1;
-    };
-    const ac2 = new AbortController();
-    assert.strictEqual(await engine.showFrame('S', 30, { signal: ac2.signal }), 31, 'the player\'s own showFrame answer');
-    assert.deepStrictEqual(asked, [[30, true]], 'the signal is passed to the player');
-    const ac3 = new AbortController();
-    const cut = engine.showFrame('S', 31, { signal: ac3.signal });
-    ac3.abort();
-    assert.strictEqual(await cut, null, 'aborted while the player\'s showFrame runs: null');
-    assert.strictEqual(await engine.showFrame('nope', 1), null, 'an unknown clip: null');
-  }
-
-  // ---- engine: showFrame needs a fresh picture: a stale or uncounted one times out to null, never the old frame ----
-  {
-    const spec = { id: 'S', fps: 25, frames: 100, width: 640, height: 360, audio: false };
-    const p = stubPlayer(spec);
-    const engine = VpeEngineAdapter.create({ clips: [{ id: 'S' }], getPlayer: () => p, showFrameTimeoutMs: 120 });
-    // The seek clears but the decoder never presents: shownCount stays, the old frame 0 is still on screen.
-    p.seekFrame = (/** @type {number} */ k) => { p.seeks.push(k); p.seekTarget = null; };
-    assert.strictEqual(await engine.showFrame('S', 10), null, 'no new picture: null, not the previous frame');
-    // A stale picture of the asked frame is not settled, even with nothing pending.
-    /** @type {any} */ (p).shownStale = true;
-    p.shown = 10;
-    const seeks = p.seeks.length;
-    assert.strictEqual(await engine.showFrame('S', 10), null, 'stale on the asked frame: null after the timeout');
-    assert.strictEqual(p.seeks.length, seeks + 1, 'a stale picture is sought again, not taken as shown');
-    // A presentation that counts but stays stale (skipped-over frames) is no evidence either.
-    p.seekFrame = (/** @type {number} */ k) => {
-      p.seekTarget = k / 25;
-      setTimeout(() => { p.shown = k; p.shownT = k / 25; p.seekTarget = null; p.shownCount++; }, 5);
-    };
-    assert.strictEqual(await engine.showFrame('S', 12), null, 'counted but stale: null');
-    // A fresh picture: shownCount moves, shownStale clears.
-    p.seekFrame = (/** @type {number} */ k) => {
-      p.seekTarget = k / 25;
-      setTimeout(() => {
-        p.shown = k; p.shownT = k / 25; p.seekTarget = null; p.shownCount++;
-        /** @type {any} */ (p).shownStale = false;
-      }, 5);
-    };
-    assert.strictEqual(await engine.showFrame('S', 14), 14, 'a fresh presentation resolves with the frame shown');
-    const n = p.seekTarget;
-    p.seekFrame = () => { throw new Error('must not seek'); };
-    assert.strictEqual(await engine.showFrame('S', 14), 14, 'already cleanly on screen: at once, no seek');
-    assert.strictEqual(n, null);
-    // A seek still pending on the asked frame is not "already shown".
-    p.seekTarget = 3;
-    p.seekFrame = (/** @type {number} */ k) => { p.seeks.push(k); };
-    assert.strictEqual(await engine.showFrame('S', 14), null, 'a pending seek never counts as shown');
+    const engine = VpeEngineAdapter.create({ clips: [{ id: 'S' }], getPlayer: () => null });
+    assert.strictEqual(/** @type {any} */ (engine).showFrame, undefined, 'no seek behind the playback core');
   }
 
   // ---- engine: mixed-fps Compare: a 24 fps clock on a 60 fps tile ----
@@ -540,7 +445,6 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(engine.sound().soundSource, 'D', 'closing other tiles keeps D heard');
     engine.setVolume(0.7, false);
     assert.deepStrictEqual(players.D.volume, { v: 0.7, m: false });
-    assert.strictEqual(await engine.showFrame('D', 12), 12, 'showFrame on the registered clip');
     await runEngineAdapterContract('production EngineAdapter (registered after boot)', () => engine);
     engine.unregisterClip('D');
     assert.strictEqual(players.D.volume.m, true, 'an unregistered player is muted');

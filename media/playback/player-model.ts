@@ -81,7 +81,10 @@ export interface Events {
   state: PlayerState;
   discontinuity: { id: string; target: number };
   ended: { id: string; info?: EndInfo };
-  landed: { id: string; gen: number };
+  /** `settled`: nothing more is pending for the tile, so `frame` is where its requests ended. */
+  landed: { id: string; gen: number; frame: number; settled: boolean };
+  /** The tile's decoder left the core: removed, restarted, failed or disposed. */
+  dropped: { id: string };
   intent: { frame: number; id: string };
   error: { id: string; error: unknown };
 }

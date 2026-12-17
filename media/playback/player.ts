@@ -35,6 +35,8 @@ import * as transport from './transport';
 export { presented } from './player-model';
 export type { CommitKind, Options, PlayerState, TabIntent } from './player-model';
 
+export type FrameRequest = { readonly kind: 'landed'; readonly frame: number } | { readonly kind: 'sent' | 'waiting' };
+
 /** The tab's frame follows the decoders (a landing) or is renumbered (a retime): nothing to seek, nothing superseded. */
 const projected = (kind: CommitKind): boolean => kind === 'presentation' || kind === 'retime';
 /** A new position the page asked for: a tile opening, joining or behind is put there. */
@@ -61,6 +63,7 @@ export class PlaybackCore {
     discontinuity: new Set(),
     ended: new Set(),
     landed: new Set(),
+    dropped: new Set(),
     intent: new Set(),
     error: new Set(),
   };
@@ -225,6 +228,36 @@ export class PlaybackCore {
       this.options.log(`decoder ${id}: ${String(err)}`);
     }
     this.options.scheduleTick();
+  };
+
+  /**
+   * Paused, puts one tile on its own `frame` through its operation queue, as any seek: a 'landed' of the tile that
+   * leaves nothing pending answers it. 'landed' here: the tile already shows that landing; 'waiting': ask again once
+   * the tile runs paused; null: no live tile.
+   */
+  requestFrame = (id: string, frame: number): FrameRequest | null => {
+    const t = this.tab;
+    const tile = this.tiles.get(id);
+    const p = tile?.port;
+    if (!t || !tile || !p || tile.failed || !t.tiles.includes(id)) return null;
+    if (t.playing || tile.waiting) return { kind: 'waiting' };
+    const k = Math.max(0, Math.round(frame));
+    if (tile.committed?.frame === k && !tile.queue.hasPendingPos && !seekPending(p))
+      return { kind: 'landed', frame: k };
+    try {
+      tile.clearEnd();
+      const want = tile.queue.enqueue(
+        { ...this.controlsOf(t, id, false), pos: { frame: k } },
+        this.options.clock.now(),
+        seekPending(p),
+      );
+      if (want) this.dispatchWant(tile, want);
+    } catch (err) {
+      this.options.log(`decoder ${id}: ${String(err)}`);
+      return null;
+    }
+    this.options.scheduleTick();
+    return { kind: 'sent' };
   };
 
   /** The picture the tile's last landed position showed, relative to its clip's first one. */
@@ -442,8 +475,7 @@ export class PlaybackCore {
   };
 
   dispose = (): void => {
-    for (const tile of this.tiles.values()) tile.dispose();
-    this.tiles.clear();
+    for (const id of [...this.tiles.keys()]) this.dropTile(id);
     this.syncCore.reset();
     for (const group of Object.values(this.listeners)) group.clear();
   };
@@ -487,7 +519,8 @@ export class PlaybackCore {
     const res = tile.queue.poll(p.portHave(), now);
     if (res.ackedPos) {
       tile.land(res.ackedPos, p.portInfo()?.startT ?? 0);
-      this.emit('landed', { id: tile.id, gen: res.ackedPos.gen });
+      const { gen, frame } = res.ackedPos;
+      this.emit('landed', { id: tile.id, gen, frame, settled: !tile.queue.hasPendingPos });
       if (this.tiles.get(tile.id) !== tile) return;
     }
     if (res.dispatch) {
@@ -500,9 +533,11 @@ export class PlaybackCore {
   }
 
   private dropTile(id: string): void {
-    this.tiles.get(id)?.dispose();
+    const tile = this.tiles.get(id);
+    tile?.dispose();
     this.tiles.delete(id);
     this.syncCore.release(id);
+    if (tile?.port) this.emit('dropped', { id });
   }
 
   private failTile(id: string, p: Decoder, error: unknown): void {
