@@ -14,7 +14,6 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const frames = require('../lib/frames');
-const S = require('../../media/dist/page-entry').WorkspaceModel;
 const AB = require('../../media/abloop');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -221,51 +220,48 @@ async function open(file, o = {}) {
   if (o.virtualClock) P.clock = virtualClock(P, tick, logs, o.realMs);
 
   const seekPending = () => p.seekTarget != null;
-  let stepState = S.createWorkspaceState({ frame: 0 });
-  let timelineTarget = null;
   let lastFrame = p.currentFrame();
+  // Frame seeks and paused steps go as PlaybackCore sends them (media/playback/player.ts): through its operation queue,
+  // steps held behind a seek on its way, to the decoder port, which steps the engine by pictures from where it lands.
+  let gen = 0;
+  const queue = new globalThis.VpePlayback.OperationQueue({ nextGen: () => ++gen });
+  let used = false;
+  const send = (req) => {
+    used = true;
+    queue.noteStopped();
+    const controls = { playing: p.isPlaying(), rate: p.rate || 1, loop: !!p.loopEnabled, follow: null, hidden: !!p.hidden };
+    const w = queue.enqueue({ ...controls, ...req }, performance.now(), seekPending());
+    if (w) p.setWant(w);
+  };
 
-  // The page's seeks (media/page/ seekTo / sendDeferred) through the production planner.
-  const planner = globalThis.VpePlayback.seekPlanner.createSeekPlanner({ clock: globalThis.VpePlayback.clock.createSystemClock() });
-  const view = () => ({ pending: seekPending(), playing: p.isPlaying(), presented: !seekPending() && (!p.shownStale || p.vmode === 'none') });
-  const send = (s) => { if (s) p.seekFrame(s.target, false, s.land); };
-  const held = () => planner.held() !== null;
-
-  // The page's decoderFrame/restartAt (media/page/WorkspaceBridge.ts).
+  // The page's decoderFrame (media/page/WorkspaceBridge.ts): a frame before the last while playing is a wrap.
   P.afterTick = () => {
-    if (!seekPending() && !held()) {
-      if (!p.shownStale && !p.catchUp && !p.skipping) timelineTarget = null;
-      const frame = p.currentFrame();
-      if (frame !== lastFrame) {
-        if (p.isPlaying() && frame < lastFrame) P.onWrap?.();
-        lastFrame = frame;
-      }
+    const w = used ? queue.poll(p.portHave(), performance.now()).dispatch : null;
+    if (w) p.setWant(w);
+    if (seekPending()) return;
+    const frame = p.currentFrame();
+    if (frame !== lastFrame) {
+      if (p.isPlaying() && frame < lastFrame) P.onWrap?.();
+      lastFrame = frame;
     }
-    send(planner.poll(view()));
   };
 
   P.frame = () => p.currentFrame();
   P.time = () => p.currentTime();
-  P.seek = (t) => { planner.clear(); timelineTarget = null; p.seekTime(t); };
-  P.seekFrame = (k) => {
-    timelineTarget = k;
-    send(planner.seek(k, view(), { now: true }));
+  // A time seek straight to the engine: the port is told first, so a step it has not answered yet is not sent again.
+  P.seek = (t) => {
+    if (used) { queue.cancel(); send({}); }
+    p.seekTime(t);
   };
-  P.step = (d) => {
-    stepState = S.syncClockMeta(stepState, { frames: P.n, frame: timelineTarget ?? p.currentFrame() });
-    const frame = S.getTab(stepState).frame;
-    stepState = S.seekFrame(stepState, frame + Math.trunc(d));
-    const target = S.getTab(stepState).frame;
-    if (p.isPlaying()) p.pause();
-    if (target === frame) return;
-    timelineTarget = target;
-    send(planner.seek(target, view(), { land: Math.sign(target - frame), reason: 'step' }));
-  };
+  P.seekFrame = (k) => send({ pos: { frame: k, now: true } });
+  P.step = (d) => send({ playing: false, step: Math.trunc(d) });
   P.home = () => P.seekFrame(0);
   P.end = () => { p.pause(); P.seekFrame(p.n - 1); };
-  P.play = () => { send(planner.play()); p.play(); };
+  // Play waits for the steps on their way, then plays from where they land.
+  P.play = () => send({ playing: true });
   P.pause = () => p.pause();
   P.playing = () => p.isPlaying();
+  P.stepping = () => queue.hasPendingPos;
   // player.js: the mute button and the speed menu call setVolume(volume, muted) and setRate(rate).
   P.setMuted = (m) => p.setVolume(p.volume === undefined ? 1 : p.volume, !!m);
   P.setRate = (r) => p.setRate(r);
@@ -328,7 +324,7 @@ async function open(file, o = {}) {
     const refs = await P.refs();
     let last = '';
     const got = await P.until(() => {
-      if (seekPending() || held()) return null;
+      if (seekPending() || P.stepping()) return null;
       if (!P.shown) return null;
       const m = frames.match(P.shown.y, refs, k, P.fps);
       last = `engine says ${p.currentFrame()}, picture matches ${m.slot} (ncc ${m.score.toFixed(4)})`;

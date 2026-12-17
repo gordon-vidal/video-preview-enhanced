@@ -122,4 +122,29 @@ for (const [tileFps, clockFps] of [[25, 25], [24, 60], [60, 24], [30, 25], [25, 
   assert.ok(Math.abs(timeline.tileFrameToSec(mapped.frame, 120, { unit: 'frames', v: 10 }) - 2) < 1e-9);
 }
 
-finish('Timeline numbering, presentation, landing, cadence and Compare mapping agree');
+{
+  // Landing: stale pictures are dropped by gen; a paused seek waits for its slot, then shows it.
+  const timing = { startT: 0, fps: 25, frames: 250 };
+  const ctx = { target: timeline.seekStart(1.02, { picture: true }).seekTarget, gen: 3, playing: false, timing, holding: false };
+  assert.deepEqual(timeline.landingDecision(ctx, { t: 1.0, gen: 2 }), { kind: 'drop' }, 'an older generation is stale');
+  assert.equal(timeline.landingDecision(ctx, { t: 0.96, gen: 3 }).kind, 'wait');
+  assert.deepEqual(timeline.landingDecision({ ...ctx, holding: true }, { t: 1.0 }), { kind: 'show', picture: 'this' });
+  // A gap: the next picture after the target is past its slot. Paused, the earlier held one shows ...
+  assert.deepEqual(timeline.landingDecision({ ...ctx, holding: true }, { t: 1.2 }), { kind: 'show', picture: 'held' });
+  // ... but a paused step forward goes on to the next actual picture and the clock moves there.
+  assert.deepEqual(timeline.landingDecision({ ...ctx, holding: true, land: 1 }, { t: 1.2 }),
+    { kind: 'show', picture: 'this', clockTo: 1.2 });
+  // Nothing held (the target is the first picture after a gap): this one, and the clock follows it.
+  assert.deepEqual(timeline.landingDecision(ctx, { t: 1.2 }), { kind: 'show', picture: 'this', clockTo: 1.2 });
+  // Playing: the period rule, no clock move.
+  assert.deepEqual(timeline.landingDecision({ ...ctx, playing: true }, { t: 1.03 }), { kind: 'show', picture: 'this' });
+  assert.equal(timeline.landingDecision({ ...ctx, playing: true }, { t: 0.98 }).kind, 'wait');
+}
+
+{
+  assert.deepEqual(timeline.seekStart(2, { picture: true }),
+    { seekTarget: 2, seekLand: 0, seekGoal: null, shownStale: true, pauseT: 2, runFromT: 2 });
+  assert.equal(timeline.seekStart(2, { picture: false }).seekTarget, null, 'no picture: nothing would clear a target');
+}
+
+finish('Timeline numbering, presentation, landing decisions, seek start, cadence and Compare mapping agree');

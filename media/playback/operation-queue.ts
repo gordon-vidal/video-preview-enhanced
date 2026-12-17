@@ -1,8 +1,8 @@
 import type { PictureAnchor } from './anchor';
 import type { Gen, Have, PortReceipt, Want, WantPosition } from './decoder-port';
-import { HOLD_MAX_MS } from './seek-planner';
 
 export const ACK_TIMEOUT_MS = 10_000;
+export const HOLD_MAX_MS = 8000;
 
 interface Controls {
   readonly playing: boolean;
@@ -173,22 +173,24 @@ export class OperationQueue {
     // While a seek is in flight (including a decoder-internal re-seek after show), hold newer paused seeks; play waits
     // for a step in flight and for steps held behind a seek.
     if (pos ? !pos.now && !req.playing && posPending : req.playing && (!!inFlightPos?.step || !!this.steps)) {
-      // Play never replaces a held seek that steps wait for: the caller asks again once they are sent.
-      if (!pos && this.steps && this.queued?.req.pos) return null;
-      const since = this.queued ? this.queued.since : now;
-      this.queued = { req, since };
-      if (this.inFlight?.want.playing) {
-        // Pause the in-flight playing seek without superseding its position gen.
-        const pauseWant: Want = { ...this.inFlight.want, gen: this.nextGen(), playing: false };
-        this.requestedControlsGen = pauseWant.gen;
-        this.lastControls = { playing: false, rate: req.rate, loop: req.loop, follow: req.follow, hidden: req.hidden };
-        this.inFlight = { ...this.inFlight, want: pauseWant };
-        return pauseWant;
-      }
-      return null;
+      return this.hold(req, now);
     }
     this.queued = null;
     return this.dispatch(req, now, 0, pos ? this.seekTo(pos) : this.carried(req, inFlightPos));
+  }
+
+  /** Holds a paused seek behind the one in flight, or Play behind steps; a playing seek in flight is paused. */
+  private hold(req: OpRequest, now: number): Want | null {
+    // Play never replaces a held seek that steps wait for: the caller asks again once they are sent.
+    if (!req.pos && this.steps && this.queued?.req.pos) return null;
+    this.queued = { req, since: this.queued ? this.queued.since : now };
+    if (!this.inFlight?.want.playing) return null;
+    // Pause the in-flight playing seek without superseding its position gen.
+    const pauseWant: Want = { ...this.inFlight.want, gen: this.nextGen(), playing: false };
+    this.requestedControlsGen = pauseWant.gen;
+    this.lastControls = { playing: false, rate: req.rate, loop: req.loop, follow: req.follow, hidden: req.hidden };
+    this.inFlight = { ...this.inFlight, want: pauseWant };
+    return pauseWant;
   }
 
   /** rate, loop and hidden keep a step in flight, and the seek that steps wait for, under its own generation. */
