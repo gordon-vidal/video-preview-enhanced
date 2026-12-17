@@ -90,7 +90,7 @@ function controllablePort(opts = {}) {
       if (opts.ackControls) appliedControls = w.gen;
     },
     portHave() {
-      return { facts: this.portFacts(), applied: { controls: appliedControls, pos: appliedPos } };
+      return { facts: this.portFacts(), applied: { controls: appliedControls, pos: appliedPos }, landed: null };
     },
     portFacts() {
       return {
