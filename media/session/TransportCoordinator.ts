@@ -91,9 +91,10 @@ export class TransportCoordinator {
     return this.seekFrame(seconds * this.fps());
   }
 
-  step(frames: number): number | null {
+  /** Pauses and returns the whole pictures to step (0 without a clock); the frame follows the picture the engine lands on. */
+  step(frames: number): number {
     this.pause();
-    return this.seekFrame(this.frameState.peek() + Math.trunc(frames));
+    return this.clock.peek() && Number.isFinite(frames) ? Math.trunc(frames) : 0;
   }
 
   skip(seconds: number): number | null {

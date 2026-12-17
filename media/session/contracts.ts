@@ -474,6 +474,8 @@ export interface PlaybackPlan {
   readonly seekId: number;
   /** The clock frame of the last seek (or of the plan's start); the engine's own playback runs on from it. */
   readonly frame: number;
+  /** Pictures stepped so far, signed: the engine steps the difference from the picture it shows, after any new seek. */
+  readonly steps: number;
   readonly tiles: readonly { readonly clipId: ClipId; readonly offset: TileOffset }[];
 }
 
@@ -538,8 +540,6 @@ export interface IMediaEngine {
   clips(): readonly ClipInfo[];
   openClip(clip: ClipInfo): void;
   closeClip(clipId: ClipId): void;
-  /** Resolves with the frame actually shown, or null when superseded. */
-  showFrame(clipId: ClipId, frame: number, signal?: AbortSignalLike): Promise<number | null>;
   setPlayback(plan: PlaybackPlan): void;
   setAudioRouting(routing: AudioRouting): void;
   renderTile(surface: RenderSurface, clipId: ClipId, spec: TileRenderSpec): void;

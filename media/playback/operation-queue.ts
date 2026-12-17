@@ -124,8 +124,9 @@ export class OperationQueue {
     return (this.unlanded()?.step?.steps ?? 0) + (this.steps?.by ?? 0);
   }
 
-  get hasHeld(): boolean {
-    return this.queued !== null;
+  /** The newest position held behind one in flight (a play held behind a step has none). */
+  get heldFrame(): number | null {
+    return this.queued?.req.pos?.frame ?? null;
   }
 
   get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
@@ -229,7 +230,8 @@ export class OperationQueue {
     }
 
     const unlanded = this.unlanded();
-    if (this.queued) {
+    // Play pressed behind held steps plays from where they land.
+    if (this.queued && !(this.steps && this.queued.req.playing)) {
       const posPending = !!unlanded || have.facts.pendingSeek;
       const expired = now - this.queued.since > this.holdMaxMs;
       if (!posPending || (this.queued.req.playing && !unlanded?.step) || expired) {

@@ -103,6 +103,7 @@ function assertOneActionEach(page, label) {
   page.settle();
   const f = page.tab().frame;
   page.doc.body.fire('keydown', { key: '.' });
+  page.settle();
   assert.strictEqual(page.tab().frame, f + 1, `${label}: one . steps one frame`);
   const n = sent('neighbour');
   page.doc.body.fire('keydown', { key: 'P', shiftKey: true });

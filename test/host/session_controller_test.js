@@ -48,16 +48,19 @@ test('play / pause reach the engine as a plan', () => {
   assert.strictEqual(engine.last('setPlayback')[0].playing, false);
 });
 
-test('seek and step clamp to the clip, step pauses, paused seeks show the exact frame', () => {
+test('seeks clamp to the clip; a step pauses and asks the engine for pictures, never a frame of its own', () => {
   const { s, engine, run } = setup();
   run({ type: 'seekFrame', frame: 9999 });
   assert.strictEqual(s.transport.value.frame, 249);
   run({ type: 'seekTime', seconds: -3 });
   assert.strictEqual(s.transport.value.frame, 0);
   run({ type: 'play' }, { type: 'step', frames: 5 });
-  assert.strictEqual(s.transport.value.playing, false);
-  assert.strictEqual(s.transport.value.frame, 5);
-  assert.deepStrictEqual(engine.last('showFrame'), ['a', 5]);
+  assert.deepStrictEqual(now(s), [0, false], 'the frame follows the picture the engine lands on');
+  assert.strictEqual(engine.last('setPlayback')[0].steps, 5);
+  // Two pictures of one nominal frame (dense variable rate): the landing repeats the frame, the next step still goes.
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 5 });
+  run({ type: 'step', frames: 1 });
+  assert.deepStrictEqual([s.transport.value.frame, engine.last('setPlayback')[0].steps], [5, 6]);
   run({ type: 'skip', seconds: 2 });
   assert.strictEqual(s.transport.value.frame, 55);
   assert.ok(Math.abs(s.transport.value.time - 2.2) < 1e-9);
@@ -76,10 +79,12 @@ const at = (frame, playing = false) => {
 
 test('transport baseline: a frame step pauses and truncates signed half and fractional deltas at 29.97 fps', () => {
   for (const playing of [false, true]) {
-    for (const [frames, frame] of [[0.5, 100], [-0.5, 100], [1.5, 101], [-1.5, 99], [5, 105], [-5, 95]]) {
-      const { s, run } = at(100, playing);
+    for (const [frames, steps] of [[0.5, 0], [-0.5, 0], [1.5, 1], [-1.5, -1], [5, 5], [-5, -5]]) {
+      const { s, run, engine } = at(100, playing);
+      const before = engine.last('setPlayback')[0].steps;
       run({ type: 'step', frames });
-      assert.deepStrictEqual(now(s), [frame, false], `step ${frames} from 100, ${playing ? 'playing' : 'paused'}`);
+      assert.deepStrictEqual([...now(s), engine.last('setPlayback')[0].steps - before], [100, false, steps],
+        `step ${frames} from 100, ${playing ? 'playing' : 'paused'}`);
     }
   }
 });
@@ -129,7 +134,6 @@ test('a seek while playing sends a new plan with the new frame', () => {
   engine.clear();
   run({ type: 'seekFrame', frame: 100 });
   assert.strictEqual(engine.last('setPlayback')[0].frame, 100);
-  assert.strictEqual(engine.callsOf('showFrame').length, 0);
 });
 
 test('the clock follows the frames the decoder shows', () => {
@@ -513,9 +517,10 @@ test('Compare: offsets map each tile to its own frame; the clock and sound can m
   const { s, engine, host, run } = setup({ clips: [clip('a'), clip('b', { fps: 50, frames: 500 })] });
   run({ type: 'nudgeOffset', clipId: 'b', direction: 1 }, { type: 'nudgeOffset', clipId: 'b', direction: 1 });
   assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'frames', value: 2 });
-  engine.clear();
   run({ type: 'seekFrame', frame: 25 });
-  assert.deepStrictEqual(engine.callsOf('showFrame'), [['a', 25], ['b', 52]]);
+  const plan = engine.last('setPlayback')[0];
+  assert.deepStrictEqual([plan.frame, plan.tiles[1]], [25, { clipId: 'b', offset: { unit: 'frames', value: 2 } }],
+    'the engine maps each tile from the clock frame and its offset');
 
   run({ type: 'setOffset', clipId: 'b', offset: { unit: 'ms', value: -40.00049 } });
   assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'ms', value: -40 });
@@ -841,16 +846,14 @@ test('Spotlight: a drag of the main tile size never reaches the engine', () => {
 
 test('offsets: frames <-> ms keeps the moment and is lossless at 23.976 / 29.97', () => {
   for (const fps of [23.976, 29.97, 25, 50]) {
-    const { s, engine, run } = setup({ clips: [clip('a'), clip('b', { fps })] });
+    const { s, run } = setup({ clips: [clip('a'), clip('b', { fps })] });
     run({ type: 'setOffset', clipId: 'b', offset: { unit: 'frames', value: 3 } });
-    engine.clear();
     run({ type: 'setOffsetUnit', clipId: 'b', unit: 'ms' });
     const ms = s.layout.value.tiles[1].offset;
     assert.strictEqual(ms.unit, 'ms');
     assert.strictEqual(ms.value, Math.round((3 / fps) * 1e6) / 1000, `${fps} fps in ms`);
     run({ type: 'setOffsetUnit', clipId: 'b', unit: 'frames' });
     assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'frames', value: 3 }, `${fps} fps round trip`);
-    assert.deepStrictEqual(engine.callsOf('showFrame'), [], 'the same moment: nothing to redraw');
   }
 });
 
@@ -1377,19 +1380,6 @@ test('partial clipInfo with duration only preserves an explicit frame count and 
   assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.frame], [249, 40]);
   s.handlePlaybackEvent({ type: 'clipInfo', clip: { id: 'a', duration: 10 } });
   assert.deepStrictEqual([s.transport.value.maxFrame, s.transport.value.frame], [249, 40]);
-});
-
-test('setOffsetUnit keeps the exact same displayed frame when follower fps is pending', () => {
-  const { engine, run } = setup({
-    clips: [clip('a', { fps: 25, frames: 250 }), { id: 'b', name: 'b.mp4', frames: 250, fps: 0, duration: 0 }],
-  });
-  run({ type: 'setOffset', clipId: 'b', offset: { unit: 'frames', value: 5 } }, { type: 'seekFrame', frame: 20 });
-  const before = engine.callsOf('showFrame').filter(([id]) => id === 'b').at(-1)[1];
-  engine.clear();
-  run({ type: 'setOffsetUnit', clipId: 'b', unit: 'ms' }, { type: 'seekFrame', frame: 21 }, { type: 'seekFrame', frame: 20 });
-  const after = engine.callsOf('showFrame').filter(([id]) => id === 'b').at(-1)[1];
-  assert.strictEqual(before, 25);
-  assert.strictEqual(after, before);
 });
 
 test('UI-only Compare updates do not resend setAudioRouting', () => {

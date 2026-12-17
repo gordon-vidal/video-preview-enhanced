@@ -15,9 +15,11 @@ import type {
 
 export type PageCommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
 
+/** What the page's playback must hear: the commit of `kind` first (null: none), then `steps` pictures from where it lands. */
 export interface PagePlaybackIntent {
-  readonly kind: PageCommitKind;
+  readonly kind: PageCommitKind | null;
   readonly plan: PlaybackPlan;
+  readonly steps: number;
 }
 
 /** The host transcodes, the page's decoders play its stream; without a source no clip reports one. */
@@ -73,6 +75,7 @@ export class PageMediaEngineAdapter implements IMediaEngine {
   private readonly open = new Map<ClipId, ClipInfo>();
   private last: PlaybackPlan | null = null;
   private pending: PageCommitKind | null = null;
+  private steps = 0;
   private override: PageCommitKind | null = null;
   private audioKey = '';
 
@@ -100,19 +103,17 @@ export class PageMediaEngineAdapter implements IMediaEngine {
     this.open.delete(clipId);
   }
 
-  showFrame(_clipId: ClipId, frame: number): Promise<number | null> {
-    return Promise.resolve(frame);
-  }
-
   setPlayback(plan: PlaybackPlan): void {
     const prev = this.last;
     this.last = plan;
     // The first plan is where the page already is: its boot commits that itself.
     if (prev === null) return;
+    // A seek supersedes the steps before it; the steps after it count from where it lands.
+    if (plan.seekId !== prev.seekId) this.steps = 0;
+    this.steps += plan.steps - prev.steps;
     const kind = kindOf(prev, plan);
-    if (kind === null) return;
-    this.pending = stronger(this.pending, kind);
-    this.sink.planChanged();
+    if (kind !== null) this.pending = stronger(this.pending, kind);
+    if (kind !== null || plan.steps !== prev.steps) this.sink.planChanged();
   }
 
   setAudioRouting(routing: AudioRouting): void {
@@ -131,8 +132,10 @@ export class PageMediaEngineAdapter implements IMediaEngine {
 
   take(): PagePlaybackIntent | null {
     const kind = this.pending === null ? null : (this.override ?? this.pending);
+    const { steps } = this;
     this.pending = null;
     this.override = null;
-    return kind !== null && this.last !== null ? { kind, plan: this.last } : null;
+    this.steps = 0;
+    return (kind !== null || steps !== 0) && this.last !== null ? { kind, plan: this.last, steps } : null;
   }
 }

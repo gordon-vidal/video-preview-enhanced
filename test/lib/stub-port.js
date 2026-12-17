@@ -97,20 +97,27 @@ function asPort(stub) {
   const p = /** @type {any} */ (stub);
   if (typeof p.portFacts !== 'function') p.portFacts = () => fieldFacts(p);
   for (const [k, fn] of Object.entries(FILL)) if (typeof p[k] !== 'function') p[k] = fn;
+  // One picture per frame: a stub without its own stepFrame seeks `steps` frames from the one it is on.
+  if (typeof p.stepFrame !== 'function') p.stepFrame = (steps) => {
+    const from = p.portFacts().frame;
+    const to = Math.max(0, Math.min(Math.max(0, (Number(p.clip?.frames) || Infinity) - 1), from + steps));
+    if (to !== from) p.seekFrame(to);
+    return to !== from;
+  };
   const events = decoderPort.createPortEvents();
   const sink = new NullVideoSink((e) => { throw e; });
   let seen = null;
-  /** The stub's facts, with a receipt for each picture they report that the sink has not had yet. */
+  /** The stub's facts, with a receipt (at its shownPts() if it has one) for each picture the sink has not had yet. */
   const facts = () => {
     const f = p.portFacts();
     if (f.shown !== null && (!seen || seen.shown !== f.shown || seen.shownCount !== f.shownCount)) {
       seen = f;
-      sink.presentYuv(null, { pts: f.shown / 30, srcPts: null, frame: f.shown, width: 0, height: 0, sourceWidth: 0,
+      sink.presentYuv(null, { pts: typeof p.shownPts === 'function' ? p.shownPts() : f.shown / 30, srcPts: null, frame: f.shown, width: 0, height: 0, sourceWidth: 0,
         sourceHeight: 0, rotation: 0, quality: 'full', gen: f.gen });
     }
     return f;
   };
-  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'seekTime', 'setFollowerMode']
+  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'seekTime', 'stepFrame', 'setFollowerMode']
     .map((k) => [k, (...args) => p[k](...args)]));
   const adapter = new EnginePortAdapter({ ...moves, portFacts: facts, onPresented: (fn) => sink.onPresented(fn) },
     (ack) => events.emit('ack', ack));

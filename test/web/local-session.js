@@ -8,6 +8,9 @@
 // wheel over the paused picture, while it does nothing over the bars beside it; Play moves the picture
 // on and Pause holds it; End and Home show the last and first frame and stepping past them stays there. An H.264 clip
 // plays on the GPU through WebCodecs and an MPEG-4 Part 2 clip through the WebAssembly decoder (the info panel says which).
+// Two variable-rate clips (15, then 30, then 60 fps; H.264 and MPEG-4 Part 2) step by the file's own pictures: one at
+// a time across each rate change, eight quick clicks eight pictures, steps pressed while a seek waits to be drawn count
+// from the picture it lands on, and a seek from far away then +1, -1, -1, +1 lands on the neighbours of where it landed.
 // After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
 // site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
 // every request: none may leave the site, carry the file's name or carry a body, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
@@ -35,15 +38,22 @@ const CPU_SLOWDOWN = 6;
 
 /** Frame N: rows 15-85 % hold N in binary, bit k in the k-th eighth from the left (white = 1); grey bands above and below. */
 const NUMBERED = `geq=lum='if(gt(Y\\,H*0.15)*lt(Y\\,H*0.85)\\,if(mod(floor(N/pow(2\\,floor(X*${BITS}/W)))\\,2)\\,235\\,16)\\,128)':cb=128:cr=128`;
+const H264 = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '0', '-crf', '10'];
+const MPEG4 = ['-c:v', 'mpeg4', '-q:v', '2', '-g', '30'];
 const CLIPS = [
-  { name: 'numbered_h264.mp4', codec: ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '0', '-crf', '10'] },
-  { name: 'numbered_mpeg4.mp4', codec: ['-c:v', 'mpeg4', '-q:v', '2', '-g', '30'], software: true },
+  { name: 'numbered_h264.mp4', codec: H264 },
+  { name: 'numbered_mpeg4.mp4', codec: MPEG4, software: true },
 ];
+/** 105 numbered pictures at 15, then 30, then 60 fps (pictures 0-14, 15-44, 45-104): a step must reach every one. */
+const VFR = ['-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=60', '-frames:v', '105', '-vf',
+  `${NUMBERED},setpts='if(lt(N\\,15)\\,4*N\\,if(lt(N\\,45)\\,60+2*(N-15)\\,120+(N-45)))'`, '-fps_mode', 'passthrough', '-enc_time_base', '1/60'];
+const VFR_CLIPS = [{ name: 'vfr_h264.mp4', codec: H264, vfr: true }, { name: 'vfr_mpeg4.mp4', codec: MPEG4, vfr: true }];
 
 function makeClip(dir, clip) {
   const file = path.join(dir, clip.name);
   const ff = process.env.VPE_FFMPEG || 'ffmpeg';
-  const r = spawnSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', clip.vf || NUMBERED, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
+  const input = clip.vfr ? VFR : ['-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', clip.vf || NUMBERED];
+  const r = spawnSync(ff, ['-v', 'error', '-y', ...input, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
   if (r.error || r.status !== 0) throw new Error(`${ff} could not make ${clip.name}: ${r.error ? r.error.message : r.stderr}`);
   return file;
 }
@@ -72,6 +82,17 @@ function readGate() {
     waiting++;
     return held.then(() => { waiting--; return read.call(this); });
   };
+  // `__vpeFrames.hold()` keeps the page's animation frames, so no picture is drawn (or confirmed), until `release()`.
+  const raf = window.requestAnimationFrame.bind(window);
+  let frames = null;
+  window.requestAnimationFrame = (cb) => (frames ? frames.push(cb) : raf(cb));
+  Object.defineProperty(window, '__vpeFrames', {
+    value: {
+      hold() { frames = frames || []; },
+      release() { const q = frames || []; frames = null; for (const cb of q) raf(cb); },
+      get held() { return frames ? frames.length : 0; },
+    },
+  });
 }
 
 /** "1:02.50", "0:00.00 / 0:04.00" -> seconds. */
@@ -170,12 +191,98 @@ class Player {
 
   /** Waits for picture `n`, then checks it stays and the clock agrees: a paused, settled frame. */
   async settledAt(n, what) {
-    await this.until((x) => x === n, `${what}: frame ${n}`);
-    await new Promise((r) => setTimeout(r, 300));
-    assert.strictEqual(await this.shown(), n, `${what}: frame ${n} did not stay`);
+    await this.stays(n, what);
     const { now, text } = await this.clock();
     assert.strictEqual(Math.round(now * FPS), n, `${what}: the clock says ${text}, the picture ${n}`);
   }
+
+  /** Waits for picture `n` and checks it stays (the clock of a variable-rate clip is not its picture number). */
+  async stays(n, what, ms = 300) {
+    await this.until((x) => x === n, `${what}: picture ${n}`);
+    await new Promise((r) => setTimeout(r, ms));
+    assert.strictEqual(await this.shown(), n, `${what}: picture ${n} did not stay`);
+  }
+
+  /** Clicks a frame button once per expected picture, each time waiting for that picture alone. */
+  async walk(button, pictures, what) {
+    for (const n of pictures) {
+      await this.button(button).click();
+      await this.stays(n, `${what}, ${button}`, 150);
+    }
+  }
+
+  /** The picture a digit key (0-90 %) seeks to. */
+  async seekKey(digit, what) {
+    await this.page.keyboard.press(digit);
+    return this.settle(what);
+  }
+
+  /** The picture once it stops changing. */
+  async settle(what) {
+    let a = await this.until(() => true, what);
+    for (let b = null; b !== a; a = b ?? a) {
+      await new Promise((r) => setTimeout(r, 300));
+      b = await this.shown();
+      if (b === a) break;
+    }
+    return a;
+  }
+}
+
+const range = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + Math.sign(to - from) * i);
+
+/** Variable rate: Next and Previous frame reach every source picture, cold or warm, one at a time or in a burst. */
+function vfrChecksOf(p, file) {
+  return [
+    ['opens on picture 0', async () => {
+      await chooseFile(p, file);
+      await p.stays(0, 'after open');
+    }],
+    ['Next frame walks the 15 fps stretch into 30 fps one picture at a time', async () => {
+      await p.walk('Next frame', range(1, 17), 'from 0');
+    }],
+    ['steps while a seek waits to be drawn count from the picture it lands on', async () => {
+      await p.page.keyboard.press('Home');
+      await p.stays(0, 'Home');
+      await p.page.evaluate(() => window.__vpeFrames.hold());
+      try {
+        await p.page.keyboard.press('9');
+        await p.button('Next frame').click();
+        await p.button('Next frame').click();
+        assert.ok(await p.page.evaluate(() => window.__vpeFrames.held) > 0, 'the seek asked for no frame');
+        assert.strictEqual(await p.shown(), 0, 'the seek was drawn before the steps: nothing waited');
+      } finally {
+        await p.page.evaluate(() => window.__vpeFrames.release());
+      }
+      const stepped = await p.settle('seek then two steps');
+      await p.page.keyboard.press('Home');
+      await p.stays(0, 'Home again');
+      const landed = await p.seekKey('9', 'the seek alone');
+      assert.ok(landed > 45, `the 90 % seek lands in the 60 fps stretch, not on ${landed}`);
+      assert.strictEqual(stepped, landed + 2, 'two steps from the picture the seek lands on');
+    }],
+    ['Next frame across 30 to 60 fps shows 43 to 50, Previous frame 50 back to 43', async () => {
+      const from = await p.seekKey('5', 'the 50 % seek');
+      assert.ok(from >= 15 && from < 43, `the 50 % seek lands in the 30 fps stretch, not on ${from}`);
+      await p.walk('Next frame', range(from + 1, 50), `from ${from}`);
+      await p.walk('Previous frame', range(49, 38), 'from 50');
+    }],
+    ['eight rapid Next frame clicks from 38 show 46', async () => {
+      for (let i = 0; i < 8; i++) await p.button('Next frame').click();
+      await p.stays(46, 'eight clicks from 38');
+    }],
+    ['a cold seek into 60 fps, then +1, -1, -1, +1', async () => {
+      await p.page.keyboard.press('End');
+      await p.stays(104, 'End');
+      await p.walk('Previous frame', [103], 'from the end');
+      await p.walk('Next frame', [104], 'two pictures in the last nominal slot');
+      const n = await p.seekKey('8', 'the 80 % seek');
+      assert.ok(n > 46 && n < 103, `the 80 % seek lands in the 60 fps stretch, not on ${n}`);
+      await p.walk('Next frame', [n + 1], 'cold');
+      await p.walk('Previous frame', [n, n - 1], 'cold');
+      await p.walk('Next frame', [n], 'cold');
+    }],
+  ];
 }
 
 /** One page, one file, every check in order; each throws on failure. */
@@ -421,6 +528,11 @@ async function main() {
       clip.file = makeClip(dir, clip);
       problems.push(...(await runCase(browser, clip, clip.file)).map((n) => `${clip.name}: ${n}`));
     }
+    for (const clip of VFR_CLIPS) {
+      console.log(clip.name);
+      const file = makeClip(dir, clip);
+      problems.push(...(await runCase(browser, clip, file, (p) => vfrChecksOf(p, file))).map((n) => `${clip.name}: ${n}`));
+    }
     console.log('reload, then an unrelated file');
     const [a, b] = CLIPS;
     problems.push(...(await runCase(browser, a, a.file, (p) => resumeChecksOf(p, a.file, b.file))).map((n) => `reload: ${n}`));
@@ -432,7 +544,7 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
-module.exports = { CLIPS, NUMBERED, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase };
+module.exports = { CLIPS, NUMBERED, VFR_CLIPS, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase, vfrChecksOf };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });

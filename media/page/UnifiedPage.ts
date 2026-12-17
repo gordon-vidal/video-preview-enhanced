@@ -303,7 +303,8 @@ export class UnifiedPage implements UnifiedApp {
       const ui = scope.view$();
       const playing = scope.tab().playing;
       ui.onDecoderFrame(frame);
-      if (playing) this.report.reportPos(false);
+      // Paused, the frame landed on is the place to resume at (a step's is known only now).
+      this.report.reportPos(!playing);
       this.report.feedClock();
     });
     this.playback.on('ended', ({ info }) => this.onEnded(info));
@@ -558,6 +559,7 @@ export class UnifiedPage implements UnifiedApp {
       signal: lifetime.signal,
       onChange: (ws) => this.onChange(ws),
       onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
+      step: (k) => this.playback.step(k),
       shownFrame: (id) => this.read.shownFrame(id),
       presented: (id) => this.roster.isReady(this.players.get(id)),
     });

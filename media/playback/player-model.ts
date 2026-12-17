@@ -23,6 +23,8 @@ export type Reconcile = {
   record?: boolean;
   force?: boolean;
   seek?: boolean;
+  /** The commit kept the position: a tile's steps on their way are not undone by a seek to its stale frame. */
+  kept?: boolean;
   ids?: readonly string[];
 };
 
