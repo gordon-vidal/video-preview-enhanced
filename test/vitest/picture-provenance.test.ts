@@ -180,6 +180,18 @@ describe('FrameCapture through the boundary', () => {
     expect(c.files.saved).toEqual([0]);
   });
 
+  it('a same-frame sharp still bumping revision mid-grab does not cancel save', async () => {
+    const slot = new Slot();
+    slot.present({ frame: 12, quality: 'full' });
+    const late = deferred<Picture | null>();
+    const c = capture(slot, () => late.promise);
+    const save = c.x.saveFrame();
+    slot.present({ frame: 12, quality: 'sharp' });
+    late.resolve(new Uint8Array([1]));
+    expect(await save).toBe(true);
+    expect(c.toasts).toEqual([]);
+  });
+
   it('an export grab whose picture is replaced before its snapshot answers errors instead of sending it', async () => {
     const slot = new Slot();
     slot.present();

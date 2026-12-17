@@ -58,6 +58,12 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
 export const sameCommit = (a: PictureProvenance, b: PictureProvenance): boolean =>
   a.clip === b.clip && a.sink === b.sink && a.revision === b.revision;
 
+/** Same sink and displayed frame: a same-frame quality upgrade (sharp still) bumps revision without changing frame. */
+export const samePictureFrame = (
+  a: Pick<CommittedPicture, 'sink' | 'revision' | 'frame'>,
+  b: Pick<CommittedPicture, 'sink' | 'revision' | 'frame'>,
+): boolean => a.sink === b.sink && (a.frame !== null ? a.frame === b.frame : a.revision === b.revision);
+
 /** The same clip and sink: a later picture of it, not a replacement. */
 export const sameSource = (a: PictureProvenance, b: PictureProvenance): boolean =>
   a.clip === b.clip && a.sink === b.sink;
