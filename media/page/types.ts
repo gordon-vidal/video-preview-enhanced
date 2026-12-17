@@ -9,6 +9,7 @@ import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { EngineReport } from '../platform/engine-host';
 import type { CommittedPicture } from '../ui/PictureProvenance';
 import type { InspectMath } from '../ui/PixelProbe';
+import type { InspectionToolHosts } from './InspectionSurface';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
 import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
@@ -181,6 +182,8 @@ export interface PageDecoder extends Decoder {
   engineHost?: EngineHostLink | null;
   meta?: { readonly [k: string]: unknown } | null;
   info?: DecoderInfoShape | null;
+  /** A lossy Live transcode or native-ffmpeg picture (media/engine.js). */
+  nativeLossy?: boolean;
   fps?: number;
   onSubCue?: (cue: unknown) => void;
   currentTime?(): number;
@@ -255,21 +258,27 @@ export interface ToolHost {
 }
 
 /** media/player-tool-hosts.js create(): its members are also handed to the probe. */
-export interface ToolHosts {
-  readonly exactHost: ToolHost & { tick(now: number): void; waiting(): boolean };
-  readonly pixelHost: ToolHost & {
-    setMode(mode: string | null): void;
-    refresh(): void;
-    useExternal(o: { active(): boolean; changed(): void }): void;
-  };
-  readonly xrayHost: ToolHost & {
-    show(): void;
-    hide(): void;
-    tick(): void;
-    packetIndex(id: string): unknown;
-    indexKeys(id: string, dir: number): Promise<boolean>;
-  };
-  readonly scopesHost: ToolHost & { setMode(mode: string | null): void; tick(now: number): void; active(): boolean };
+export interface ToolHosts extends InspectionToolHosts {
+  readonly exactHost: ToolHost & InspectionToolHosts['exactHost'] & { tick(now: number): void; waiting(): boolean };
+  readonly pixelHost: ToolHost &
+    InspectionToolHosts['pixelHost'] & {
+      setMode(mode: string | null): void;
+      refresh(): void;
+    };
+  readonly xrayHost: ToolHost &
+    InspectionToolHosts['xrayHost'] & {
+      show(): void;
+      hide(): void;
+      tick(): void;
+      packetIndex(id: string): unknown;
+      indexKeys(id: string, dir: number): Promise<boolean>;
+    };
+  readonly scopesHost: ToolHost &
+    InspectionToolHosts['scopesHost'] & {
+      setMode(mode: string | null): void;
+      tick(now: number): void;
+      active(): boolean;
+    };
   chaptersOf(id: string): unknown;
   pictureClientRect(): unknown;
   readonly [member: string]: unknown;

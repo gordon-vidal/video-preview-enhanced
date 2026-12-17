@@ -15,7 +15,8 @@ function hosts(html) {
   const api = ToolHosts.create({
     G: {}, S: { getTab: () => state.tab }, W: () => null, cfg: {}, doc: dom.doc, win: dom.win, players: new Map(),
     clockIdOf: (t) => t.clockId, toast: () => {}, log: () => {}, getUi: () => ({ getState: () => ({}) }), getAdapter: () => adapter,
-    isDisposed: () => false, scheduleTick: () => {}, grabExact: () => null, exactKeyOf: () => '', exactUsable: () => false,
+    isDisposed: () => false, scheduleTick: () => {}, grabExact: () => null, pictureKeyOf: () => '', exactUsable: () => false,
+    pictures: { stamp: () => null, sameSource: () => false },
   });
   return { dom, api };
 }

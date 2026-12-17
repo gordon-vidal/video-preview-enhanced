@@ -17,6 +17,8 @@ export interface CommittedPicture {
   readonly sourceWidth?: number;
   readonly sourceHeight?: number;
   readonly rotation?: number;
+  /** A lossy Live transcode or native picture: its planes are the decoder's, never the file's own values. */
+  readonly lossy?: boolean;
 }
 
 export type Rotation = 0 | 90 | 180 | 270;
@@ -29,7 +31,7 @@ export interface PictureProvenance {
   readonly frame: number | null;
   readonly rotation: Rotation;
   readonly kind: PictureKind;
-  /** The file's own values: a host-original picture, or full-quality decoded planes at the source's own size. */
+  /** The file's own values: a host-original picture, or lossless full-quality decoded planes at the source's size. */
   readonly original: boolean;
   /** `sink:revision`: equal keys name the same committed picture. */
   readonly key: string;
@@ -41,7 +43,8 @@ const scaled = (c: CommittedPicture): boolean =>
   !!(c.width && c.height && c.sourceWidth && c.sourceHeight) && c.width * c.height !== c.sourceWidth * c.sourceHeight;
 
 export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKind): PictureProvenance {
-  const original = kind === 'host-original' || (kind === 'decoded-planes' && c.quality === 'full' && !scaled(c));
+  const original =
+    kind === 'host-original' || (kind === 'decoded-planes' && c.quality === 'full' && !c.lossy && !scaled(c));
   return Object.freeze({
     clip,
     sink: c.sink,

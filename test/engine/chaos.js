@@ -8,11 +8,6 @@ const { makeStepping, makeLarge } = require('../media/make_heavy_media');
 
 const SEED = Number(process.env.VPE_FUZZ_SEED) || 20261124;
 const c = checks(`engine chaos (seed ${SEED})`);
-class DenseVfrSkip extends Error {}
-const denseVfr = {
-  reason: 'nominal-frame seek skips an adjacent picture in the 60 fps segment',
-  matches: (error) => error instanceof DenseVfrSkip,
-};
 
 function checkBudget(P) {
   const p = P.player;
@@ -24,21 +19,12 @@ function checkBudget(P) {
   assert.ok(bytes + kept.bytes <= 2 * p.budget(), `frame buffers exceeded the batch allowance: ${bytes + kept.bytes}`);
 }
 
-async function expectPicture(P, refs, index, action, adjacency = false) {
+async function expectPicture(P, refs, index, action) {
   const p = P.player;
   assert.ok(index >= 0, action + ': shown PTS missing from FFmpeg reference');
   const t = refs[index].t + (p.startT || 0);
   const settled = await P.until(() => p.seekTarget === null && Math.abs(p.shownT - t) < 0.00025, action, 4000);
-  const mismatch = `${action}: frame ${index}, expected PTS ${t}, shown ${p.shownT}`;
-  if (!settled && adjacency && refs[index].t === 2.016667 && p.seekTarget === null) {
-    const skippedTo = refs.find((ref) => ref.t === 2.05);
-    if (skippedTo && Math.abs(p.shownT - ((p.startT || 0) + skippedTo.t)) < 0.00025) {
-      assert.ok(ncc(P.shown.y, skippedTo) > 0.98, `${action}: picture disagrees with FFmpeg at ${p.shownT}`);
-      checkBudget(P);
-      throw new DenseVfrSkip(mismatch);
-    }
-  }
-  assert.ok(settled, mismatch);
+  assert.ok(settled, `${action}: frame ${index}, expected PTS ${t}, shown ${p.shownT}`);
   assert.ok(ncc(P.shown.y, refs[index]) > 0.98, `${action}: picture disagrees with FFmpeg at ${t}`);
   checkBudget(P);
 }
@@ -82,7 +68,7 @@ async function fuzz(file, vfr, { step = true, loop = true } = {}) {
           const previous = P.player.shownT;
           P.step(direction);
           index += direction;
-          await expectPicture(P, refs, index, `burst ${burst} step ${direction} #${i}`, vfr && direction === 1);
+          await expectPicture(P, refs, index, `burst ${burst} step ${direction} #${i}`);
           assert.ok(direction * (P.player.shownT - previous) > 0, 'step went in the wrong direction');
         }
       }
@@ -128,10 +114,10 @@ async function exactVfrSteps(file, direction) {
     await expectPicture(P, refs, start, 'seek into 60 fps section');
     for (let i = start + 1; i <= index; i++) {
       P.step(1);
-      await expectPicture(P, refs, i, 'warm the dense VFR back cache', true);
+      await expectPicture(P, refs, i, 'warm the dense VFR back cache');
     }
     P.step(direction);
-    await expectPicture(P, refs, index + direction, 'one VFR picture', direction === 1);
+    await expectPicture(P, refs, index + direction, 'one VFR picture');
   } finally {
     P.close();
   }
@@ -165,10 +151,10 @@ async function largeSeek() {
 
 (async () => {
   const { vfr, longGop } = makeStepping();
-  await c.run('VFR stepping fuzz', () => fuzz(vfr, true, { loop: false }), denseVfr);
+  await c.run('VFR stepping fuzz', () => fuzz(vfr, true, { loop: false }));
   await c.run('VFR seeks, speed and A-B loop', () => fuzz(vfr, true, { step: false }));
-  await c.run('exact forward step in dense VFR', () => exactVfrSteps(vfr, 1), denseVfr);
-  await c.run('exact backward step in dense VFR', () => exactVfrSteps(vfr, -1), denseVfr);
+  await c.run('exact forward step in dense VFR', () => exactVfrSteps(vfr, 1));
+  await c.run('exact backward step in dense VFR', () => exactVfrSteps(vfr, -1));
   await c.run('10-second GOP stepping, seeks, speed and A-B loop', () => fuzz(longGop, false));
   if (process.env.VPE_HEAVY_MEDIA === '1') await c.run('multi-GiB random access', largeSeek);
   await c.done();

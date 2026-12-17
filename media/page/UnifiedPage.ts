@@ -13,7 +13,7 @@ import { DecoderFactory } from './DecoderFactory';
 import { DecoderRoster } from './DecoderRoster';
 import { committedOf, ExactFrames } from './ExactFrames';
 import { HostRouter, type SessionSnapshot } from './HostRouter';
-import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
+import { InspectionSurface } from './InspectionSurface';
 import type {
   AudioTracks,
   BootEnv,
@@ -574,7 +574,7 @@ export class UnifiedPage implements UnifiedApp {
     const inspection = sources.inspection
       ? new InspectionSurface({
           controls: sources.inspection,
-          tools: this.tools as unknown as InspectionToolHosts,
+          tools: this.tools,
           pictures: this.pictures,
           engine: {
             hasPicture: (id) => !!this.catalog.adapter.hasPicture?.(id),
