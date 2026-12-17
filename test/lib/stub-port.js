@@ -123,6 +123,7 @@ function asPort(stub) {
     (ack) => events.emit('ack', ack));
   p.setWant = (want, clock) => { adapter.setWant(want, clock); adapter.reconcile(true); };
   p.portHave = () => adapter.have();
+  if (typeof p.committedPicture !== 'function') p.committedPicture = () => { facts(); return sink.committed(); };
   p.onPort = (event, cb) => events.on(event, cb);
   // A stub that sets its own tick() or close() later still gets the port's part around it.
   wrap(p, 'tick', (inner) => function (now) { inner.call(this, now); adapter.reconcile(true); });

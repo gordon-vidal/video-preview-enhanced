@@ -1,4 +1,5 @@
 import { baseSize, type FitMode } from '../playback/picture-geometry';
+import { displayToSource, type PictureProvenance } from './PictureProvenance';
 
 /** Odd: the centre pixel is the cursor. Same values as media/inspect.js. */
 export const LOUPE_PX = 15;
@@ -32,6 +33,10 @@ export interface PixelRead {
   readonly rgb?: readonly number[] | null;
   readonly yuv?: Yuv | Promise<Yuv | null> | null;
   readonly rot?: number;
+  /** The committed picture the colour was read from: the canvas as drawn, or the host's exact picture. */
+  readonly provenance?: PictureProvenance | null;
+  /** The committed picture the YUV comes from: `original` only for full-quality planes at the source's size. */
+  readonly planes?: PictureProvenance | null;
 }
 
 /** What one probe shows: the lines are final but for the YUV line, which `yuv` may still bring. */
@@ -210,7 +215,6 @@ interface ProbeFrame {
 
 /** media/inspect.js, as the probe reads YUV. */
 export interface InspectMath {
-  displayToSource?(x: number, y: number, w: number, h: number, rot: number, sw: number, sh: number): [number, number];
   yuvAt?(yuv: unknown, x: number, y: number): Yuv | null;
   vfSample?(format: string, buf: Uint8Array, layouts: unknown, x: number, y: number): Yuv | null;
 }
@@ -247,7 +251,7 @@ export function readBlock(
     return out;
   }
   if (p.ctx && typeof p.ctx.getImageData === 'function') return p.ctx.getImageData(x - h, y - h, n, n).data;
-  const src = typeof p.snapshotSource === 'function' ? p.snapshotSource() : (cv as unknown as CanvasImageSource);
+  const src = typeof p.snapshotSource === 'function' ? p.snapshotSource() : null;
   if (!src || !doc || typeof doc.createElement !== 'function') return null;
   const scratch = doc.createElement('canvas');
   scratch.width = n;
@@ -268,17 +272,17 @@ export function yuvOf(
   rot: number,
 ): Yuv | Promise<Yuv | null> | null {
   const shown = p.lastShown;
-  if (!I || !shown || typeof I.displayToSource !== 'function') return null;
+  if (!I || !shown) return null;
   try {
     if (shown.yuv && typeof I.yuvAt === 'function') {
       const yuv = shown.yuv as { width: number; height: number };
-      const [sx, sy] = I.displayToSource(x, y, cv.width, cv.height, rot, yuv.width, yuv.height);
+      const [sx, sy] = displayToSource(x, y, { width: cv.width, height: cv.height, rot }, yuv);
       return I.yuvAt(shown.yuv, sx, sy) || null;
     }
     const vf = shown.vf;
     if (!vf || typeof I.vfSample !== 'function' || !vf.format || /^(RGBA|BGRA|RGBX|BGRX)$/.test(vf.format)) return null;
     const vr = vf.visibleRect || { x: 0, y: 0, width: vf.codedWidth, height: vf.codedHeight };
-    const [sx, sy] = I.displayToSource(x, y, cv.width, cv.height, rot, vr.width, vr.height);
+    const [sx, sy] = displayToSource(x, y, { width: cv.width, height: cv.height, rot }, vr);
     const ax = vr.x + (sx & ~1);
     const ay = vr.y + (sy & ~1);
     const rect = { x: ax, y: ay, width: Math.min(2, vf.codedWidth - ax), height: Math.min(2, vf.codedHeight - ay) };

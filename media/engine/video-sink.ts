@@ -17,11 +17,25 @@ export interface PresentationReceipt {
   readonly rotation: number;
   readonly quality: PictureQuality;
   readonly gen: number;
+  /** This sink's lifetime: unique in the page, so a recreated sink's revision 1 never matches an earlier one's. */
+  readonly sink: number;
   /** Rises by one with every presentation of this sink. */
   readonly revision: number;
 }
 
-export type PresentationMeta = Omit<PresentationReceipt, 'revision'>;
+export type PresentationMeta = Omit<PresentationReceipt, 'revision' | 'sink'>;
+
+const LIFETIMES = Symbol.for('vpe.sinkLifetimes');
+
+/**
+ * The next sink lifetime of this page. The frame player (media/playback/frame-player.ts) counts on the same global:
+ * the engine and the playback core ship in separate bundles, so a module counter would repeat across them.
+ */
+export function nextSinkLifetime(): number {
+  const next = Number(Reflect.get(globalThis, LIFETIMES) ?? 0) + 1;
+  Reflect.set(globalThis, LIFETIMES, next);
+  return next;
+}
 
 export type PresentedListener = (receipt: PresentationReceipt) => void;
 
@@ -38,6 +52,8 @@ export interface VideoSink {
   setRotation?(deg: number): void;
   setHdrPeak?(nits: number): void;
   onPresented(listener: PresentedListener): () => void;
+  /** The picture on screen now: the last receipt, or null before the first. */
+  committed(): PresentationReceipt | null;
   dispose(): void;
 }
 
@@ -50,7 +66,9 @@ interface Entry {
 export class PresentedEmitter {
   private entries: Entry[] = [];
   private revision = 0;
+  private last: PresentationReceipt | null = null;
   private disposed = false;
+  readonly lifetime = nextSinkLifetime();
 
   /** onError: where a listener's throw goes (default: an unhandled rejection, so it is never silent). */
   constructor(
@@ -67,6 +85,10 @@ export class PresentedEmitter {
     return this.entries.length;
   }
 
+  get committed(): PresentationReceipt | null {
+    return this.last;
+  }
+
   on(fn: PresentedListener): () => void {
     if (this.disposed) return () => {};
     const entry: Entry = { fn, live: true };
@@ -81,7 +103,8 @@ export class PresentedEmitter {
 
   emit(meta: PresentationMeta): PresentationReceipt {
     this.revision += 1;
-    const receipt: PresentationReceipt = Object.freeze({ ...meta, revision: this.revision });
+    const receipt: PresentationReceipt = Object.freeze({ ...meta, sink: this.lifetime, revision: this.revision });
+    this.last = receipt;
     for (const entry of this.entries) {
       // A listener removed by an earlier one in this emit is not called.
       if (!entry.live) continue;
@@ -96,6 +119,7 @@ export class PresentedEmitter {
 
   dispose(): void {
     this.disposed = true;
+    this.last = null;
     for (const e of this.entries) e.live = false;
     this.entries = [];
   }
@@ -129,6 +153,10 @@ export class NullVideoSink implements VideoSink {
 
   onPresented(listener: PresentedListener): () => void {
     return this.emitter.on(listener);
+  }
+
+  committed(): PresentationReceipt | null {
+    return this.emitter.committed;
   }
 
   get listenerCount(): number {
@@ -182,6 +210,10 @@ export class RendererVideoSink implements VideoSink {
 
   onPresented(listener: PresentedListener): () => void {
     return this.emitter.on(listener);
+  }
+
+  committed(): PresentationReceipt | null {
+    return this.emitter.committed;
   }
 
   get listenerCount(): number {

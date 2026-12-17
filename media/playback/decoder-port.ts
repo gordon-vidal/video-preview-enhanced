@@ -106,8 +106,19 @@ export interface PortReceipt {
   readonly quality: PictureQuality;
   /** The decoder generation that drew it. */
   readonly gen: Gen;
+  /** The sink's lifetime, unique in the page (nextSinkLifetime). */
+  readonly sink: number;
   /** Rises by one with every presentation of the port's sink. */
   readonly revision: number;
+}
+
+const LIFETIMES = Symbol.for('vpe.sinkLifetimes');
+
+/** Shares its global with media/engine/video-sink.ts nextSinkLifetime: the two ship in separate bundles. */
+export function nextSinkLifetime(): number {
+  const next = Number(Reflect.get(globalThis, LIFETIMES) ?? 0) + 1;
+  Reflect.set(globalThis, LIFETIMES, next);
+  return next;
 }
 
 /** `steps` pictures from `from`, the receipt the step counts from (null: the picture on stage when first sent). */

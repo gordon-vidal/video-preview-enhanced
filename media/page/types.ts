@@ -7,6 +7,8 @@ import type { IPagePlatform } from '../session/contracts';
 import type { TimerPort } from '../session/PageStateStore';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { EngineReport } from '../platform/engine-host';
+import type { CommittedPicture } from '../ui/PictureProvenance';
+import type { InspectMath } from '../ui/PixelProbe';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
 import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
@@ -190,6 +192,8 @@ export interface PageDecoder extends Decoder {
   onExactFrame?(message: unknown): void;
   onStream?(message: unknown): void;
   onFrame?(index: unknown, data: unknown, req: unknown): void;
+  /** The receipt of the picture on screen now (media/engine/video-sink.ts), null before the first. */
+  committedPicture?(): CommittedPicture | null;
 }
 
 export interface PlayerHooks {
@@ -242,7 +246,7 @@ export interface ExactModule {
   available(p: PageDecoder, cfg: PageConfig): boolean;
 }
 
-export interface InspectModule {
+export interface InspectModule extends InspectMath {
   formatStats?(p: PageDecoder, now: number, canvas: unknown, mark: unknown): { text: string; mark: unknown };
 }
 

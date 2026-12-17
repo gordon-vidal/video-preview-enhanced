@@ -24,7 +24,7 @@ const BUNDLE = path.join(ROOT, 'media', 'dist', 'webview-ui.js');
   const ui = context.VpeWebviewUi;
   assert.ok(ui, 'VpeWebviewUi is a global');
   assert.strictEqual(ui.ready, true);
-  for (const name of ['createSubtitleOverlay', 'DesktopInputAdapter', 'MountLifetime', 'clampRate', 'speedText', 'muteFeedback', 'readBlock', 'yuvOf']) {
+  for (const name of ['createSubtitleOverlay', 'DesktopInputAdapter', 'MountLifetime', 'clampRate', 'speedText', 'muteFeedback', 'FrameCapture', 'PictureReads']) {
     assert.strictEqual(typeof ui[name], 'function', `${name} is exported`);
   }
   assert.ok(!/\brequire\(|node:/.test(fs.readFileSync(BUNDLE, 'utf8')), 'no Node module references');

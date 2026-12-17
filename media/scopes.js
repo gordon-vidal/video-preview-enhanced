@@ -84,11 +84,14 @@ const VpeScopes = (() => {
 
   /**
    * `view`: draw into this canvas instead of a new one; `panel: null`: no #scopes card (its owner draws the frame).
+   * `picture(kind)`: the committed picture each sample is stamped with; `sameSource`: false once its clip or sink is gone.
    * @param {{stage?: HTMLElement, canvas: HTMLCanvasElement, getPlayer: () => any, toast?: Function, log: Function,
-   *   returnFocus?: () => void, getExact?: () => any, view?: HTMLCanvasElement, panel?: null}} env
+   *   returnFocus?: () => void, getExact?: () => any, view?: HTMLCanvasElement, panel?: null,
+   *   picture: (kind: import('./ui/PictureProvenance').PictureKind) => import('./ui/PictureProvenance').PictureProvenance | null,
+   *   sameSource: (p: import('./ui/PictureProvenance').PictureProvenance) => boolean}} env
    */
   function create(env) {
-    const { canvas, getPlayer, log } = env;
+    const { canvas, getPlayer, log, picture, sameSource } = env;
     const toast = env.toast || (() => {});
     const getExact = env.getExact || (() => null);
     const view = env.view || document.createElement('canvas');
@@ -206,7 +209,8 @@ const VpeScopes = (() => {
       const gl = p.gl && p.gl.gl;
       const ex = getExact();
       // The exact picture is the file's own: its matrix, not the transcoded stream's.
-      const job = { mode: MODES[mode], matrix: ex && ex.matrix ? ex.matrix : p.shownMatrix ? p.shownMatrix(true) : matrixBySize(canvas.width, canvas.height), sw, sh };
+      const job = { mode: MODES[mode], matrix: ex && ex.matrix ? ex.matrix : p.shownMatrix ? p.shownMatrix(true) : matrixBySize(canvas.width, canvas.height), sw, sh,
+        picture: picture(ex ? 'host-original' : 'display-rgb') };
       try {
         if (gl && gl.fenceSync && !ex) {
           pending = Object.assign(gpuStart(gl, sw, sh), job, { ms: performance.now() - t0 });
@@ -225,12 +229,13 @@ const VpeScopes = (() => {
       if (px === null) return;
       const job = pending;
       pending = null;
-      if (px) finish(px, job, job.ms + performance.now() - t0);
+      // A read that lands after its clip was replaced is dropped; a newer picture of the same sink keeps its own label.
+      if (px && (!job.picture || sameSource(job.picture))) finish(px, job, job.ms + performance.now() - t0);
     }
 
     function finish(px, job, sampleMs) {
       const t1 = performance.now();
-      last = analyse(px, job.sw, job.sh, job.matrix, [job.mode]);
+      last = Object.assign(analyse(px, job.sw, job.sh, job.matrix, [job.mode]), { picture: job.picture });
       const t2 = performance.now();
       if (mode >= 0 && MODES[mode] === job.mode) draw(last);
       const t3 = performance.now();
@@ -422,7 +427,8 @@ const VpeScopes = (() => {
       if (mode < 0) return;
       const p = getPlayer();
       if (!p) return;
-      const key = `${p.currentFrame()}|${p.shownCount || p.shown}|${canvas.width}x${canvas.height}${getExact() ? '|exact' : ''}`;
+      const pv = picture(getExact() ? 'host-original' : 'display-rgb');
+      const key = `${pv ? `${pv.kind}|${pv.key}` : ''}|${canvas.width}x${canvas.height}`;
       if (p.isPlaying()) {
         if (now - lastAt < 100) return;
       } else if (key === lastKey) return;

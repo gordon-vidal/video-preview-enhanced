@@ -552,9 +552,19 @@ function exportSetup(opts = {}) {
   const range = { exportRange: { a: 1, b: 5 }, clipRange: { a: 0.1, b: 2 }, ffmpegRange: null };
   let tiles = ['clipA', 'clipB'];
   const life = new AbortController();
+  const context = opts.context || (() => ({ ...ctx }));
+  // Each clip's sink: a new frame on screen is a new revision of it, a replaced clip a new sink.
+  const sinks = new Map();
+  let nextSink = 1;
+  const sinkOf = (id) => sinks.get(id) || (sinks.set(id, nextSink++), sinks.get(id));
+  const committed = (id) => {
+    const c = context(id);
+    return c && c.clipId === id ? { sink: sinkOf(id), revision: c.frame + 1, frame: c.frame, quality: 'full' } : null;
+  };
   const x = new Ui.FrameCapture({
     engine, files: platform.files, clipboard: platform.clipboard, events: platform, signal: life.signal, timers: dom.win,
-    context: () => ({ ...ctx }),
+    pictures: new Ui.PictureReads(committed),
+    context,
     tiles: () => tiles,
     toast: (s) => log.toasts.push(s), pause: () => { log.pauses++; }, beforeSnapshot: (w) => log.before.push(w),
     range: (k) => range[k], refuse: (r) => log.refused.push(r),
@@ -563,6 +573,7 @@ function exportSetup(opts = {}) {
   return {
     ...dom, x, log, ctx, engine, png, range, platform, life, clipWin, posts: platform.log,
     setTiles: (t) => { tiles = t; },
+    newSink: (id) => { sinks.set(id, nextSink++); },
   };
 }
 
@@ -668,7 +679,7 @@ function lateBytes(bytes) {
   const arrived = new Promise((r) => { release = () => r(bytes.buffer.slice(0)); });
   return { pic: { arrayBuffer: () => arrived }, release: () => release() };
 }
-const replaceClipA = (s) => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); s.x.syncClips(); };
+const replaceClipA = (s) => { s.setTiles(['clipB']); s.x.syncClips(); s.newSink('clipA'); s.setTiles(['clipA', 'clipB']); s.x.syncClips(); };
 
 test('capture ticket: a clip replaced while the bytes convert cancels the save; the export answers one error', async () => {
   const s = exportSetup();

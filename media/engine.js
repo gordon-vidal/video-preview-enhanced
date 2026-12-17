@@ -2510,6 +2510,9 @@ function createEngine(env) {
     /** Every picture put on screen, as a receipt: scopes, the inspector and annotations each subscribe. */
     onPresented(listener) { return this.videoSink().onPresented(listener); }
 
+    /** The receipt of the picture on screen now (scopes, the inspector and frame capture stamp their reads with it). */
+    committedPicture() { return this.sink ? this.sink.committed() : null; }
+
     setHdrPeak(nits) {
       this.gl.hdrPeak = nits;
       if (this.sinkInjected) this.sink.setHdrPeak?.(nits);
