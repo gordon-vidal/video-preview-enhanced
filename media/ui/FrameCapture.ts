@@ -9,6 +9,7 @@ import type {
 } from '../session/contracts';
 import { fireAndLog } from '../session/release';
 import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
+import type { PictureBoundary, PictureProvenance } from './PictureProvenance';
 
 export const EXPORT_FRAME_TIMEOUT_MS = 20000;
 /** The answer for a grab whose clip was replaced or closed while it waited: never another clip's picture. */
@@ -47,6 +48,8 @@ export interface CaptureEngine {
 
 export interface FrameCaptureOptions {
   readonly engine: CaptureEngine;
+  /** Every grab is stamped with the committed picture it reads and dropped when that picture is gone. */
+  readonly pictures: PictureBoundary;
   readonly files: IPageFiles;
   readonly clipboard: IImageClipboard | null;
   /** The page platform's events: the host's exportGrab and abQuery. */
@@ -218,33 +221,50 @@ export class FrameCapture {
     return state === 'live';
   }
 
+  /**
+   * Stamps the committed picture and starts its snapshot in one turn: nothing can show in between. Before the clip's
+   * first picture there is no stamp and the canvas is taken as it is (the clip ticket still guards a replacement).
+   */
+  private take(clipId: ClipId): { stamp: PictureProvenance | null; pic: Promise<Picture | null> } | null {
+    const snapshot = this.o.engine.snapshot;
+    const stamp = this.o.pictures.stamp(clipId, 'display-rgb');
+    if (!snapshot) return null;
+    let pic: Promise<Picture | null>;
+    try {
+      pic = Promise.resolve(snapshot(clipId));
+    } catch (e) {
+      pic = Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+    return { stamp, pic };
+  }
+
+  private holds(stamp: PictureProvenance | null): boolean {
+    return stamp === null || this.o.pictures.holds(stamp);
+  }
+
   /** The frame number is taken before any await: stepping meanwhile must not relabel this frame's pixels. */
   private async grab(clipId: ClipId | undefined, what: string): Promise<Grabbed | null> {
     const ctx = this.o.context(clipId);
     if (!ctx || this.o.signal.aborted) return null;
-    const snapshot = this.o.engine.snapshot;
-    if (!snapshot) {
+    if (!this.o.engine.snapshot) {
       this.o.toast('Frames cannot be saved from this video');
       return null;
     }
     const ticket = this.clips.ticket(ctx.clipId, [this.o.signal]);
-    if (!ticket) return null;
-    const { frame } = ctx;
-    const pic = await Promise.resolve()
-      .then(() => snapshot(ctx.clipId))
-      .catch((e: unknown) => {
-        this.o.log?.(`snapshot failed: ${errText(e)}`);
-        return null;
-      });
+    const taken = ticket && this.take(ctx.clipId);
+    if (!ticket || !taken) return null;
+    const pic = await taken.pic.catch((e: unknown) => {
+      this.o.log?.(`snapshot failed: ${errText(e)}`);
+      return null;
+    });
     if (!this.proceed(ticket, what) || !pic) return null;
-    const now = this.o.context(clipId);
-    if (!now || now.clipId !== ctx.clipId || now.frame !== frame) {
+    if (!this.holds(taken.stamp)) {
       this.o.toast(`${what} cancelled: the frame changed`, 2000);
       return null;
     }
     const data = await bytesOf(pic).catch(() => null);
     if (!this.proceed(ticket, what) || !data) return null;
-    return { frame, data, ctx, ticket };
+    return { frame: ctx.frame, data, ctx, ticket };
   }
 
   private async grabForExport(
@@ -266,11 +286,12 @@ export class FrameCapture {
       const shown = await this.landFrame(ticket.clipId, k, signal);
       if (!go(ticket)) return;
       if (shown === null) throw new Error(`frame ${k + 1} did not show`);
-      const snapshot = this.o.engine.snapshot;
-      if (!snapshot) throw new Error('no picture');
-      const pic = await snapshot(ticket.clipId);
+      const taken = this.take(ticket.clipId);
+      if (!taken) throw new Error('no picture');
+      const pic = await taken.pic;
       if (!go(ticket)) return;
       if (!pic) throw new Error('no picture');
+      if (!this.holds(taken.stamp)) throw new Error(STALE_GRAB);
       const data = await bytesOf(pic);
       if (!go(ticket)) return;
       this.o.files.answerFrame({ id, frame: shown, data });

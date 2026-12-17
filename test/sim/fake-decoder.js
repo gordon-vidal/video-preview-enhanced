@@ -188,6 +188,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     portHave() { return wantPort.have(); },
     onPort: events.on,
     onPresented: (listener) => sink.onPresented(listener),
+    committedPicture: () => sink.committed(),
     canServe(target) {
       const t = 'pts' in target ? target.pts : tm.startT + p.frameSeekTime(target.frame);
       const k = landingOf(tm, t);

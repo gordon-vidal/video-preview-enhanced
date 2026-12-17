@@ -4,13 +4,14 @@ import type { IPagePlatform, PageEvent } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
 import type { StartLanding, StartTarget } from '../session/StartTarget';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
+import { PictureReads } from '../ui/PictureProvenance';
 import { MountLifetime } from '../ui/ViewShell';
 import { ClipCatalog } from './ClipCatalog';
 import { ClipSurfaces, PlaybackClockFeed } from './ClipSurfaces';
 import { ClockReport } from './ClockReport';
 import { DecoderFactory } from './DecoderFactory';
 import { DecoderRoster } from './DecoderRoster';
-import { ExactFrames } from './ExactFrames';
+import { committedOf, ExactFrames } from './ExactFrames';
 import { HostRouter, type SessionSnapshot } from './HostRouter';
 import { InspectionSurface, type InspectionToolHosts } from './InspectionSurface';
 import type {
@@ -133,6 +134,8 @@ export class UnifiedPage implements UnifiedApp {
   private readonly behindNotified = new Set<string>();
   private readonly loopStats = { frames: 0, rests: 0 };
   private readonly tools: ToolHosts;
+  /** The one read boundary of frame capture, the pixel inspector and the scopes. */
+  private readonly pictures = new PictureReads((id) => committedOf(this.players.get(id)));
   private readonly audioTracks: AudioTracks;
   private readonly probes: PageProbes;
   private readonly start: StartTarget;
@@ -359,8 +362,9 @@ export class UnifiedPage implements UnifiedApp {
       isDisposed,
       scheduleTick,
       grabExact: (id: string, p: PageDecoder, opts?: { notify?: boolean }) => exact.grab(id, p, opts),
-      exactKeyOf: (p: PageDecoder) => exact.keyOf(p),
+      pictureKeyOf: (p: PageDecoder) => exact.keyOf(p),
       exactUsable: (p: PageDecoder | null | undefined) => exact.usable(p),
+      pictures: this.pictures,
     });
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
@@ -562,6 +566,7 @@ export class UnifiedPage implements UnifiedApp {
       landFrame: (id, k, signal) => this.api.landFrame(this.playback, id, k, signal),
       shownFrame: (id) => this.read.shownFrame(id),
       presented: (id) => this.roster.isReady(this.players.get(id)),
+      pictures: this.pictures,
     });
     const handle: PageViewApiHandle = { api: view, dispose: () => view.dispose() };
     this.undo.add(() => handle.dispose());
@@ -570,6 +575,13 @@ export class UnifiedPage implements UnifiedApp {
       ? new InspectionSurface({
           controls: sources.inspection,
           tools: this.tools as unknown as InspectionToolHosts,
+          pictures: this.pictures,
+          engine: {
+            hasPicture: (id) => !!this.catalog.adapter.hasPicture?.(id),
+            pixelAt: (id, x, y) => this.catalog.adapter.pixelAt?.(id, x, y) ?? null,
+          },
+          inspect: parts.widgets.get('VpeInspect') ?? null,
+          doc,
           canvasOf: (id) => surfaces.canvasOf(id),
           clockId: () => session.layout.peek().clockId,
           win: win || globalThis,

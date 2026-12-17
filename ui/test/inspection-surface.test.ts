@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 import { InspectionSurface, type InspectionToolHosts } from '../../media/page';
+import { PictureReads } from '../../media/ui';
 import type { InspectionControls, InspectionView } from '../../media/session';
 
 type Lent = { active(): boolean; changed(): void };
@@ -25,10 +26,20 @@ function make(view: Partial<InspectionView>) {
         lent = o;
       },
     },
-    pixelRead: () => null,
-    pixelSize: () => null,
+    exactHost: { of: () => null, ctxOf: () => null },
+    clockPlayer: () => null,
   } as unknown as InspectionToolHosts;
-  const surface = new InspectionSurface({ controls, tools, canvasOf: () => null, clockId: () => null, win: window });
+  const surface = new InspectionSurface({
+    controls,
+    tools,
+    pictures: new PictureReads(() => null),
+    engine: { hasPicture: () => false, pixelAt: () => null },
+    inspect: null,
+    doc: document,
+    canvasOf: () => null,
+    clockId: () => null,
+    win: window,
+  });
   return { surface, state, host: () => lent! };
 }
 

@@ -26,7 +26,9 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     const sharp = sink.presentVideoFrame(frame(2 / 30), meta(2 / 30, { quality: 'sharp', width: 1920, height: 1080, srcPts: 2.5 }));
     assert.deepEqual([a, b, quick, sharp].map((r) => r.revision), [1, 2, 3, 4]);
     assert.deepEqual(seen, [a, b, quick, sharp], 'listeners get the receipts present() returns');
-    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, frame: 2, width: 1920, height: 1080, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'sharp', revision: 4 });
+    assert.ok(a.sink > 0 && [b, quick, sharp].every((r) => r.sink === a.sink), 'one sink lifetime on every receipt');
+    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, frame: 2, width: 1920, height: 1080, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'sharp', sink: a.sink, revision: 4 });
+    assert.strictEqual(sink.committed(), sharp, 'the committed picture is the last receipt');
     assert.ok(Object.isFrozen(sharp), 'a receipt cannot be changed by one listener under another');
     assert.equal(quick.pts, sharp.pts, 'the sharp picture names the same time');
   });

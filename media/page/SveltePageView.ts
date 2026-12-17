@@ -21,6 +21,7 @@ import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import { formatClock, formatTimecode } from '../session/timeText';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
 import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
+import type { PictureBoundary } from '../ui/PictureProvenance';
 import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
 import type { basicFacts, clampRate, muteFeedback, NavSize, speedText, zoomFeedback } from '../ui/playerText';
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
@@ -93,6 +94,8 @@ export interface SveltePageViewDeps {
   shownFrame(clipId: string): number;
   /** True once the clip's decoder showed a picture. */
   presented(clipId: string): boolean;
+  /** The read boundary every frame grab is stamped through. */
+  readonly pictures: PictureBoundary;
 }
 
 /** The saved step size when it is one of the five choices; anything else follows the `stepButtons` setting. */
@@ -367,6 +370,7 @@ export class SveltePageView implements PageViewApi {
     };
     this.frames = new UI.FrameCapture({
       engine: captureEngine,
+      pictures: d.pictures,
       files: platform.files,
       clipboard: platform.clipboard,
       events: platform,

@@ -17,16 +17,6 @@ t('parseFragment', () => {
   assert.deepStrictEqual(I.parseFragment('t=%E0%A4%A&frame=3'), { frame: 3 });
 });
 
-t('displayToSource matches the shader rotation', () => {
-  // 4x2 source shown turned 90 degrees clockwise is 2x4. Display top-left shows source bottom-left.
-  assert.deepStrictEqual(I.displayToSource(0, 0, 2, 4, 90, 4, 2), [0, 1]);
-  assert.deepStrictEqual(I.displayToSource(1, 0, 2, 4, 90, 4, 2), [0, 0]);
-  assert.deepStrictEqual(I.displayToSource(0, 3, 2, 4, 90, 4, 2), [3, 1]);
-  assert.deepStrictEqual(I.displayToSource(0, 0, 4, 2, 180, 4, 2), [3, 1]);
-  assert.deepStrictEqual(I.displayToSource(0, 0, 2, 4, 270, 4, 2), [3, 0]);
-  assert.deepStrictEqual(I.displayToSource(3, 1, 4, 2, 0, 4, 2), [3, 1]);
-});
-
 t('yuvAt 8-bit 4:2:0 and 10-bit 4:2:2', () => {
   // 4x2 yuv420p: Y stride 4, U/V 2x1.
   const data = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 100, 101, 200, 201]);

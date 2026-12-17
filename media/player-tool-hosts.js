@@ -41,7 +41,7 @@
   function create(env) {
     const {
       G, S, W, cfg, doc, win, players, clockIdOf, toast, log,
-      getUi, getAdapter, isDisposed, scheduleTick, grabExact, exactKeyOf, exactUsable,
+      getUi, getAdapter, isDisposed, scheduleTick, grabExact, pictureKeyOf, exactUsable, pictures,
     } = env;
 
     function svelteElOf(/** @type {string} */ id) {
@@ -100,25 +100,13 @@
       return { left: base.left + r.x, top: base.top + r.y, width: r.w, height: r.h };
     }
 
-    /** media/ui/PixelProbe.ts, as the webview UI bundle publishes it. */
-    const probeApi = () => /** @type {any} */ (W('VpeWebviewUi'));
-    /** @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} n */
-    function readBlock(p, cv, x, y, n) {
-      const P = probeApi();
-      return P && typeof P.readBlock === 'function' ? P.readBlock(p, cv, x, y, n, doc) : null;
-    }
-    /** @param {any} p @param {any} cv @param {number} x @param {number} y @param {number} rot */
-    function yuvOf(p, cv, x, y, rot) {
-      const P = probeApi();
-      return P && typeof P.yuvOf === 'function' ? P.yuvOf(W('VpeInspect'), p, cv, x, y, rot) : null;
-    }
     const exactHost = (() => {
       /** @type {any} */
       let exact = null;
       let settle = { key: '', at: 0 };
       let asked = '';
       /** @param {any} p */
-      const of = (p) => (exact && p && exact.key === exactKeyOf(p) ? exact : null);
+      const of = (p) => (exact && p && exact.key === pictureKeyOf(p) ? exact : null);
       /** @param {any} e */
       const ctxOf = (e) => {
         if (!e.ctx) {
@@ -134,13 +122,13 @@
         if (!getUi() || S.getTab(getUi().getState()).playing || !(pixelHost.inspecting() || scopesHost.active())) return null;
         const p = clockPlayerNow();
         if (!exactUsable(p) || (p.seekTarget !== null && p.seekTarget !== undefined)) return null;
-        return of(p) || asked === exactKeyOf(p) ? null : p;
+        return of(p) || asked === pictureKeyOf(p) ? null : p;
       }
       /** @param {number} now */
       function tick(now) {
         const p = wanting();
         if (!p) { settle = { key: '', at: 0 }; return; }
-        const key = exactKeyOf(p);
+        const key = pictureKeyOf(p);
         if (settle.key !== key) { settle = { key, at: now }; return; }
         if (now - settle.at < 150) return;
         asked = key;
@@ -160,40 +148,6 @@
         waiting: () => !!wanting(),
       };
     })();
-    /**
-     * The clock tile's pixels around (x, y): the exact frame's when one is held, else the decoder's own.
-     * @param {number} x @param {number} y
-     */
-    function pixelRead(x, y) {
-      const Ui = W('VpeWebviewUi');
-      const n = (Ui && Number(Ui.LOUPE_PX)) || 15;
-      const p = clockPlayerNow();
-      const cv = p && (p.cv || p.canvas);
-      const clipId = clockIdOf(S.getTab(getUi().getState()));
-      if (!p || !cv || !getAdapter().hasPicture(clipId)) return null;
-      const ex = exactHost.of(p);
-      if (ex) {
-        try { return { block: exactHost.ctxOf(ex).getImageData(x - (n >> 1), y - (n >> 1), n, n).data, rgb: null, rot: 0, yuv: null }; } catch {}
-      }
-      let block = null;
-      try { block = readBlock(p, cv, x, y, n); } catch { block = null; }
-      /** @type {number[] | null} */
-      let rgb = null;
-      if (!block) {
-        const px = /** @type {any} */ (getAdapter()).pixelAt(clipId, x, y);
-        if (px && Number.isFinite(px.r)) rgb = [px.r, px.g, px.b];
-      }
-      const rot = p.gl ? Number(p.gl.rot) || 0 : 0;
-      return { block, rgb, rot, yuv: yuvOf(p, cv, x, y, rot) };
-    }
-    /** The exact frame's size when one is held for the clock tile, else its canvas size. */
-    function pixelSize() {
-      const p = clockPlayerNow();
-      const cv = p && (p.cv || p.canvas);
-      const ex = exactHost.of(p);
-      if (ex) return { width: ex.w, height: ex.h };
-      return cv && cv.width > 0 && cv.height > 0 ? { width: cv.width, height: cv.height } : null;
-    }
     const pixelHost = (() => {
       /** The Svelte player's own pixel overlay: it says when it inspects and hears when the exact frame lands. @type {{ active(): boolean, changed(): void } | null} */
       let external = null;
@@ -345,6 +299,11 @@
       const p = getUi() ? players.get(clockIdOf(S.getTab(getUi().getState()))) : null;
       return (p && (p.cv || p.canvas)) || (doc && typeof doc.getElementById === 'function' ? doc.getElementById('canvas') : null) || null;
     }
+    /** The scopes stamp each sample with the clock tile's committed picture (media/ui/PictureProvenance.ts). */
+    const stamps = {
+      picture: (/** @type {string} */ kind) => (getUi() ? pictures.stamp(clockIdOf(S.getTab(getUi().getState())), kind) : null),
+      sameSource: (/** @type {object} */ pv) => pictures.sameSource(pv),
+    };
     // media/scopes.js samples one real canvas: rebuild the panel when the clock tile's decoder canvas changes.
     const scopesHost = (() => {
       /** @type {any} */
@@ -376,7 +335,7 @@
         try {
           inst = VS.create({
             stage, canvas: cv, getPlayer: () => (realCanvas() === cv ? clockPlayerNow() : null),
-            getExact: () => (realCanvas() === cv ? exactHost.of(clockPlayerNow()) : null),
+            getExact: () => (realCanvas() === cv ? exactHost.of(clockPlayerNow()) : null), ...stamps,
             toast: () => {}, log, returnFocus: () => { const b = doc.getElementById('play'); if (b && b.focus) b.focus(); },
           });
           instCanvas = cv;
@@ -425,7 +384,7 @@
           let sc = null;
           try {
             sc = VS.create({
-              canvas: source, view, panel: null, getPlayer: playerOf, getExact: () => exactHost.of(playerOf()), log,
+              canvas: source, view, panel: null, getPlayer: playerOf, getExact: () => exactHost.of(playerOf()), log, ...stamps,
             });
           } catch (err) {
             log(`scopes: ${err && /** @type {any} */ (err).message || err}`);
@@ -449,7 +408,7 @@
 
     return {
       elOf, visibleCellCanvas, pictureClientRect, exactHost, pixelHost, xrayHost, chaptersOf, realCanvas, scopesHost,
-      pixelRead, pixelSize, clockPlayer: clockPlayerNow,
+      clockPlayer: clockPlayerNow,
     };
   }
 

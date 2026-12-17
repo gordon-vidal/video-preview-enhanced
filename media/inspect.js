@@ -22,14 +22,6 @@ const VpeInspect = (() => {
     return out;
   }
 
-  /** Must match GLRenderer's vertex-shader rotation. */
-  function displayToSource(x, y, dw, dh, rot, sw, sh) {
-    const dx = (x + 0.5) / dw;
-    const dy = (y + 0.5) / dh;
-    const [u, v] = rot === 90 ? [dy, 1 - dx] : rot === 180 ? [1 - dx, 1 - dy] : rot === 270 ? [1 - dy, dx] : [dx, dy];
-    return [Math.min(sw - 1, Math.floor(u * sw)), Math.min(sh - 1, Math.floor(v * sh))];
-  }
-
   /**
    * Null when the frame data is gone (transferred back to a worker).
    */
@@ -135,7 +127,7 @@ const VpeInspect = (() => {
     return { text: L.join('\n'), mark: nextMark };
   }
 
-  return { formatStats, exactPixel, parseFragment, displayToSource, yuvAt, softFormat, vfSample };
+  return { formatStats, exactPixel, parseFragment, yuvAt, softFormat, vfSample };
 })();
 
 if (typeof module !== 'undefined') module.exports = VpeInspect;

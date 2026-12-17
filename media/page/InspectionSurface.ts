@@ -2,7 +2,38 @@ import { signal, type ReadonlySignal } from '@preact/signals-core';
 import type { ClipId } from '../session/contracts';
 import type { ChapterMark, InspectionControls, InspectionView, InspectorMode, ScopeMode } from '../session/HostPorts';
 import type { InspectionPort, ScopesHandle, XrayHandle, XrayParts } from '../ui/inspectionPort';
-import { objectFitRect, type PixelRead, type PixelTarget } from '../ui/PixelProbe';
+import type { PictureBoundary } from '../ui/PictureProvenance';
+import {
+  type InspectMath,
+  LOUPE_PX,
+  objectFitRect,
+  type PixelRead,
+  type PixelTarget,
+  type ProbeDecoder,
+  readBlock,
+  yuvOf,
+} from '../ui/PixelProbe';
+
+/** null when `read` throws: a canvas the browser will not read back. */
+function attempt<T>(read: () => T | null): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
+/** The clock tile's decoder, as the tool hosts hold it. */
+export interface ProbePlayer extends ProbeDecoder {
+  readonly cv?: { readonly width: number; readonly height: number } | null;
+  readonly canvas?: { readonly width: number; readonly height: number } | null;
+}
+
+/** The host's exact picture of the shown frame (media/exactframe.js), held while it is the committed one. */
+export interface ExactPicture {
+  readonly w: number;
+  readonly h: number;
+}
 
 /** media/player-tool-hosts.js, as the Svelte player's inspection borrows it. */
 export interface InspectionToolHosts {
@@ -17,17 +48,32 @@ export interface InspectionToolHosts {
   readonly pixelHost: {
     useExternal(o: { active(): boolean; changed(): void }): void;
   };
-  pixelRead(x: number, y: number): PixelRead | null;
-  pixelSize(): { readonly width: number; readonly height: number } | null;
+  readonly exactHost: {
+    of(p: ProbePlayer | null): ExactPicture | null;
+    ctxOf(e: ExactPicture): { getImageData(x: number, y: number, w: number, h: number): ImageData };
+  };
+  clockPlayer(): ProbePlayer | null;
 }
 
 export interface InspectionSurfaceOptions {
   readonly controls: InspectionControls;
   readonly tools: InspectionToolHosts;
+  readonly pictures: PictureBoundary;
+  /** The engine adapter's pixel reads: a decoder without a readable canvas answers the centre pixel only. */
+  readonly engine: {
+    hasPicture(clipId: ClipId): boolean;
+    pixelAt(
+      clipId: ClipId,
+      x: number,
+      y: number,
+    ): { readonly r: number; readonly g: number; readonly b: number } | null;
+  };
+  readonly inspect: InspectMath | null;
+  readonly doc: Document | null;
   /** The Svelte stage's canvases (ClipSurfacePort.canvasOf): the only stage the page has. */
   readonly canvasOf: (clipId: ClipId) => HTMLCanvasElement | null;
   readonly clockId: () => ClipId | null;
-  readonly win: Pick<Window, 'getComputedStyle'>;
+  readonly win: { getComputedStyle(el: Element): { readonly objectFit: string } };
 }
 
 /**
@@ -108,16 +154,44 @@ export class InspectionSurface implements InspectionPort {
     if (!canvas || !canvas.isConnected || !(canvas.width > 0 && canvas.height > 0)) return null;
     const fit = this.o.win.getComputedStyle(canvas).objectFit || 'fill';
     const rect = objectFitRect(canvas.getBoundingClientRect(), canvas.width, canvas.height, fit);
-    const size = this.o.tools.pixelSize() ?? { width: canvas.width, height: canvas.height };
-    return rect ? { rect, width: size.width, height: size.height } : null;
+    const ex = this.o.tools.exactHost.of(this.o.tools.clockPlayer());
+    const size = ex ? { width: ex.w, height: ex.h } : { width: canvas.width, height: canvas.height };
+    return rect ? { rect, ...size } : null;
   }
 
+  /**
+   * The clock tile's pixels around (x, y), the exact frame's when one is held, stamped in the turn they are read: a
+   * WebCodecs YUV copy that lands after the picture changed answers null, never its values.
+   */
   probe(x: number, y: number): PixelRead | null {
-    try {
-      return this.o.tools.pixelRead(x, y);
-    } catch {
-      return null;
-    }
+    const id = this.o.clockId();
+    const { tools, pictures } = this.o;
+    const p = id === null ? null : tools.clockPlayer();
+    const cv = p && (p.cv || p.canvas);
+    if (id === null || !p || !cv || !this.o.engine.hasPicture(id)) return null;
+    const exact = this.exactRead(id, p, x, y);
+    if (exact) return exact;
+    const provenance = pictures.stamp(id, 'display-rgb');
+    if (!provenance) return null;
+    const block = attempt(() => readBlock(p, cv, x, y, LOUPE_PX, this.o.doc));
+    const px = block ? null : this.o.engine.pixelAt(id, x, y);
+    const rgb = px && Number.isFinite(px.r) ? [px.r, px.g, px.b] : null;
+    const rot = provenance.rotation;
+    const planes = pictures.stamp(id, 'decoded-planes');
+    const read = planes && yuvOf(this.o.inspect, p, cv, x, y, rot);
+    const yuv = planes && read && 'then' in read ? pictures.guard(planes, read) : read || null;
+    return { block, rgb, rot, yuv, provenance, planes };
+  }
+
+  /** The held exact frame's pixels: the host's original picture of the committed one. */
+  private exactRead(id: ClipId, p: ProbePlayer, x: number, y: number): PixelRead | null {
+    const { exactHost } = this.o.tools;
+    const ex = exactHost.of(p);
+    const provenance = ex && this.o.pictures.stamp(id, 'host-original');
+    if (!ex || !provenance) return null;
+    const h = LOUPE_PX >> 1;
+    const block = attempt(() => exactHost.ctxOf(ex).getImageData(x - h, y - h, LOUPE_PX, LOUPE_PX).data);
+    return block ? { block, rgb: null, rot: 0, yuv: null, provenance } : null;
   }
 
   gridAllowed(): boolean {

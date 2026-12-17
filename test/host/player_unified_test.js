@@ -1146,7 +1146,8 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
     app.engine.exactFrame('A');
     const req = posted.find((m) => m.type === 'grabExactFrame');
     assert.ok(req && req.clipId === 'A' && req.page === 7 && req.t === 1.5, `exact request ${JSON.stringify(req)}`);
-    assert.deepStrictEqual(posts, ['1|2|0|0']);
+    const shown = p.committedPicture();
+    assert.deepStrictEqual(posts, [`${shown.sink}:${shown.revision}`], 'the request names the committed picture');
     send({ type: 'exactFrame', clipId: 'A', reqId: 1, png: 'x' });
     assert.ok(replies.length === 1 && replies[0].page === 7 && replies[0].png === 'x', 'the reply, with the page id');
   }, { createPlayer: noExact, extraWidgets: { VpeExact } });
@@ -1674,7 +1675,9 @@ testAsync('Live transcode: Save Frame as PNG and Copy Frame take the exact full-
     assert.ok(save, 'S saves a frame');
     assert.strictEqual(save.frame, 12);
     assert.deepStrictEqual([...save.data], [...fx.PNG], 'the exact PNG, not the transcoded picture');
-    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), ['1|1|12|0'], 'asked for the shown frame');
+    const shown = p.committedPicture();
+    assert.strictEqual(shown.frame, 12);
+    assert.deepStrictEqual(fx.grabs.map((g) => g[0]), [`${shown.sink}:${shown.revision}`], 'asked for the shown frame');
     assert.strictEqual(!noticeOf(app) || !/reduced|full resolution/i.test(noticeOf(app).text), true,
       'no "Use full resolution" offer: the still is exact already');
     pageAct(app, 'copyFrame');

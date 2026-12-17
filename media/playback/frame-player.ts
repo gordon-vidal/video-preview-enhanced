@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { createSystemClock } from './clock';
-import { createPortEvents } from './decoder-port';
+import { createPortEvents, nextSinkLifetime } from './decoder-port';
 import type {
   CanServeResult,
   DecoderEvents,
@@ -54,6 +54,8 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     });
     private readonly presented = new Set<(receipt: PortReceipt) => void>();
     private revision = 0;
+    private readonly sink = nextSinkLifetime();
+    private committed: (PortReceipt & { readonly width: number; readonly height: number }) | null = null;
     private readonly wantPort = new EnginePortAdapter(this, (ack) => this.events.emit('ack', ack));
     private readonly bitmaps = new Map<number, ImageBitmap>();
     private readonly inflight = new Set<number>();
@@ -325,8 +327,10 @@ export function createFramePlayer(deps: FramePlayerDeps) {
             frame: target,
             quality: 'full',
             gen: this.gen,
+            sink: this.sink,
             revision: ++this.revision,
           };
+          this.committed = { ...receipt, width: bmp.width, height: bmp.height };
           for (const listener of [...this.presented]) listener(receipt);
           this.events.emit('picture', {
             pts: target / this.fps,
@@ -509,6 +513,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     dispose() {
       if (this.disposed) return;
       this.wantPort.dispose();
+      this.committed = null;
       this.presented.clear();
       this.events.clear();
       this.disposed = true;
@@ -528,6 +533,10 @@ export function createFramePlayer(deps: FramePlayerDeps) {
 
     snapshotSource() {
       return canvas;
+    }
+    /** The picture on the canvas now, as its receipt: drawn at the source's own size. */
+    committedPicture() {
+      return this.committed;
     }
     bufferedRanges() {
       return [];

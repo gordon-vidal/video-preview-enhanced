@@ -1,0 +1,117 @@
+import type { ClipId } from '../session/contracts';
+
+/**
+ * display-rgb: the canvas as drawn (scaled, colour-converted, possibly a transcode); decoded-planes: the decoder's own
+ * YUV; host-original: the host's exact picture decoded from the file.
+ */
+export type PictureKind = 'display-rgb' | 'decoded-planes' | 'host-original';
+
+/** A sink's receipt of the picture on screen (media/engine/video-sink.ts PresentationReceipt, or the frame player's). */
+export interface CommittedPicture {
+  readonly sink: number;
+  readonly revision: number;
+  readonly frame: number | null;
+  readonly quality: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly sourceWidth?: number;
+  readonly sourceHeight?: number;
+  readonly rotation?: number;
+}
+
+export type Rotation = 0 | 90 | 180 | 270;
+
+/** Which committed picture a read came from, and what its values are. */
+export interface PictureProvenance {
+  readonly clip: ClipId;
+  readonly sink: number;
+  readonly revision: number;
+  readonly frame: number | null;
+  readonly rotation: Rotation;
+  readonly kind: PictureKind;
+  /** The file's own values: a host-original picture, or full-quality decoded planes at the source's own size. */
+  readonly original: boolean;
+  /** `sink:revision`: equal keys name the same committed picture. */
+  readonly key: string;
+}
+
+export const rotationOf = (deg: number | undefined): Rotation => (deg === 90 || deg === 180 || deg === 270 ? deg : 0);
+
+const scaled = (c: CommittedPicture): boolean =>
+  !!(c.width && c.height && c.sourceWidth && c.sourceHeight) && c.width * c.height !== c.sourceWidth * c.sourceHeight;
+
+export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKind): PictureProvenance {
+  const original = kind === 'host-original' || (kind === 'decoded-planes' && c.quality === 'full' && !scaled(c));
+  return Object.freeze({
+    clip,
+    sink: c.sink,
+    revision: c.revision,
+    frame: c.frame,
+    rotation: rotationOf(c.rotation),
+    kind,
+    original,
+    key: `${c.sink}:${c.revision}`,
+  });
+}
+
+/** The same committed picture: clip, sink lifetime and revision (frame numbers repeat across clips and sinks). */
+export const sameCommit = (a: PictureProvenance, b: PictureProvenance): boolean =>
+  a.clip === b.clip && a.sink === b.sink && a.revision === b.revision;
+
+/** The same clip and sink: a later picture of it, not a replacement. */
+export const sameSource = (a: PictureProvenance, b: PictureProvenance): boolean =>
+  a.clip === b.clip && a.sink === b.sink;
+
+export interface PictureBoundary {
+  /** The committed picture of `clip` now, stamped for a read of `kind`; null before its first picture. */
+  stamp(clip: ClipId, kind: PictureKind): PictureProvenance | null;
+  /** True while `p`'s picture is still the one on screen: a late answer checks this before it is shown or sent. */
+  holds(p: PictureProvenance): boolean;
+  /** True while `p`'s clip still shows from the same sink (a newer picture of it is fine). */
+  sameSource(p: PictureProvenance): boolean;
+  /** `later`'s answer while `p` holds, else null: an async read never lands on a newer or replaced picture. */
+  guard<T>(p: PictureProvenance, later: Promise<T | null>): Promise<T | null>;
+}
+
+/** The one read boundary of FrameCapture, the pixel inspector and the scopes: every read is stamped and checked here. */
+export class PictureReads implements PictureBoundary {
+  constructor(private readonly committed: (clip: ClipId) => CommittedPicture | null) {}
+
+  stamp(clip: ClipId, kind: PictureKind): PictureProvenance | null {
+    const c = this.committed(clip);
+    return c ? provenanceOf(clip, c, kind) : null;
+  }
+
+  holds(p: PictureProvenance): boolean {
+    const now = this.stamp(p.clip, p.kind);
+    return !!now && sameCommit(now, p);
+  }
+
+  sameSource(p: PictureProvenance): boolean {
+    const now = this.stamp(p.clip, p.kind);
+    return !!now && sameSource(now, p);
+  }
+
+  guard<T>(p: PictureProvenance, later: Promise<T | null>): Promise<T | null> {
+    return later.then(
+      (v) => (this.holds(p) ? v : null),
+      () => null,
+    );
+  }
+}
+
+/** The source pixel under display pixel (x, y) of a picture turned `display.rot`: GLRenderer's shader rotation. */
+export function displayToSource(
+  x: number,
+  y: number,
+  display: { readonly width: number; readonly height: number; readonly rot: number },
+  source: { readonly width: number; readonly height: number },
+): [number, number] {
+  const dx = (x + 0.5) / display.width;
+  const dy = (y + 0.5) / display.height;
+  const r = rotationOf(display.rot);
+  const [u, v] = r === 90 ? [dy, 1 - dx] : r === 180 ? [1 - dx, 1 - dy] : r === 270 ? [1 - dy, dx] : [dx, dy];
+  const sw = source.width;
+  const sh = source.height;
+  return [Math.min(sw - 1, Math.floor(u * sw)), Math.min(sh - 1, Math.floor(v * sh))];
+}

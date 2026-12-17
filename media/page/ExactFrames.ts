@@ -1,5 +1,5 @@
 import { bestEffort } from '../playback/best-effort';
-import { factsOf } from '../playback/decoder-port';
+import type { CommittedPicture } from '../ui/PictureProvenance';
 import type { ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
@@ -16,11 +16,13 @@ export interface ExactFramesDeps {
   disposed(): boolean;
 }
 
+/** The receipt of the picture `p` shows now; null before its first. */
+export const committedOf = (p: PageDecoder | null | undefined): CommittedPicture | null =>
+  p?.committedPicture?.() ?? null;
+
 /** The host's exact pictures of shown frames (media/exactframe.js), one requester per clip. */
 export class ExactFrames {
   private readonly requesters = new Map<string, ExactRequester>();
-  private readonly instances = new WeakMap<object, number>();
-  private nextInstance = 1;
   private nextRequest = 0;
 
   constructor(private readonly deps: ExactFramesDeps) {}
@@ -33,14 +35,15 @@ export class ExactFrames {
     return !(info.transcode && info.transcode.hdrTonemap) && !(info.video && HDR_TRC.has(info.video.colorTrc));
   }
 
+  /** The committed picture's `sink:revision` (PictureProvenance key): sink lifetimes never repeat in the page. */
   keyOf(p: PageDecoder): string {
-    const f = factsOf(p);
-    return `${this.instanceOf(p)}|${f.gen}|${f.frame}|${f.shownCount}`;
+    const c = committedOf(p);
+    return c ? `${c.sink}:${c.revision}` : '';
   }
 
   grab(id: string, p: PageDecoder | null | undefined, opts?: { notify?: boolean }): unknown {
     const X = this.deps.widgets.get('VpeExact');
-    if (!X || this.deps.disposed() || !this.usable(p)) return null;
+    if (!X || this.deps.disposed() || !this.usable(p) || !this.keyOf(p)) return null;
     let ex = this.requesters.get(id);
     if (!ex) {
       const { deps } = this;
@@ -72,15 +75,5 @@ export class ExactFrames {
     if (!ex) return;
     this.requesters.delete(id);
     bestEffort(() => ex.invalidate());
-  }
-
-  // Two paused tiles, or a decoder restarted under the same id, can share gen, frame and shown count.
-  private instanceOf(p: PageDecoder): number {
-    let n = this.instances.get(p);
-    if (n === undefined) {
-      n = this.nextInstance++;
-      this.instances.set(p, n);
-    }
-    return n;
   }
 }

@@ -18,7 +18,7 @@ export {
   speedText,
   zoomFeedback,
 } from './playerText';
-export { LOUPE_PX, readBlock, yuvOf } from './PixelProbe';
+export { PictureReads } from './PictureProvenance';
 export { InspectionTools, STATS_MS } from './InspectionTools';
 export { EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, fmtStamp } from './FrameCapture';
 export { SubtitleView } from './SubtitleView';
