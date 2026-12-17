@@ -7,6 +7,7 @@ import { signal } from '@preact/signals-core';
 import { describe, expect, it, vi } from 'vitest';
 import { NullVideoSink, type PresentationMeta } from '../../media/engine/video-sink';
 import { nextSinkLifetime } from '../../media/playback/decoder-port';
+import { committedOf } from '../../media/page/ExactFrames';
 import { InspectionSurface, type ExactPicture, type ProbePlayer } from '../../media/page/InspectionSurface';
 import type { ClipId, ExportFrameAnswer, IPageFiles, PageEvent } from '../../media/session/contracts';
 import type { InspectionControls, InspectionView } from '../../media/session/HostPorts';
@@ -94,6 +95,14 @@ describe('picture kinds', () => {
     expect(provenanceOf('a', full, 'display-rgb').original).toBe(false);
     expect(provenanceOf('a', { ...full, width: 960, height: 540 }, 'decoded-planes').original).toBe(false);
     expect(provenanceOf('a', { ...full, quality: 'quick' }, 'decoded-planes').original).toBe(false);
+  });
+
+  it('lossy Live transcode or native planes at the source size never claim the file’s own values', () => {
+    const lossy = { ...full, lossy: true };
+    expect(provenanceOf('a', lossy, 'decoded-planes').original).toBe(false);
+    expect(provenanceOf('a', lossy, 'host-original').original).toBe(true);
+    expect(committedOf({ committedPicture: () => full, nativeLossy: true })?.lossy).toBe(true);
+    expect(committedOf({ committedPicture: () => full })?.lossy).toBeUndefined();
   });
 
   it('maps display pixels of a turned picture to the source (GLRenderer’s shader rotation)', () => {

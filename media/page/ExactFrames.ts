@@ -16,9 +16,13 @@ export interface ExactFramesDeps {
   disposed(): boolean;
 }
 
-/** The receipt of the picture `p` shows now; null before its first. */
-export const committedOf = (p: PageDecoder | null | undefined): CommittedPicture | null =>
-  p?.committedPicture?.() ?? null;
+/** The receipt of the picture `p` shows now, marked lossy for a lossy Live transcode or native picture; null before its first. */
+export const committedOf = (
+  p: Pick<PageDecoder, 'committedPicture' | 'nativeLossy'> | null | undefined,
+): CommittedPicture | null => {
+  const c = p?.committedPicture?.() ?? null;
+  return c && p?.nativeLossy ? { ...c, lossy: true } : c;
+};
 
 /** The host's exact pictures of shown frames (media/exactframe.js), one requester per clip. */
 export class ExactFrames {
