@@ -110,7 +110,7 @@ function asPort(stub) {
     }
     return f;
   };
-  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'setFollowerMode']
+  const moves = Object.fromEntries(['portInfo', 'play', 'pause', 'setRate', 'setLoop', 'setHidden', 'seekFrame', 'seekTime', 'setFollowerMode']
     .map((k) => [k, (...args) => p[k](...args)]));
   const adapter = new EnginePortAdapter({ ...moves, portFacts: facts, onPresented: (fn) => sink.onPresented(fn) },
     (ack) => events.emit('ack', ack));

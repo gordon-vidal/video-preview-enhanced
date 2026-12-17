@@ -10,10 +10,11 @@ import type {
   DecoderPhase,
   DecoderPort,
   FollowerClock,
+  PortReceipt,
   ServeTarget,
   Want,
 } from './decoder-port';
-import { EnginePortAdapter, type PresentedPicture } from './engine-port-adapter';
+import { EnginePortAdapter } from './engine-port-adapter';
 import type { TileSync } from './sync';
 import * as timeline from './timeline';
 import * as transport from './transport';
@@ -51,7 +52,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     private readonly events = createPortEvents({
       onListenerError: (e, event) => log(`DecoderPort ${event} listener failed: ${e}`),
     });
-    private readonly presented = new Set<(picture: PresentedPicture) => void>();
+    private readonly presented = new Set<(receipt: PortReceipt) => void>();
     private revision = 0;
     private readonly wantPort = new EnginePortAdapter(this, (ack) => this.events.emit('ack', ack));
     private readonly bitmaps = new Map<number, ImageBitmap>();
@@ -182,8 +183,9 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.scrubbing = false;
       this.last = clock.now();
     }
+    /** A picture's own time (target / fps) seeks that picture: floor(t * fps) alone can fall one short. */
     seekTime(t: number) {
-      this.seekFrame(Math.floor(t * this.fps));
+      this.seekFrame(this.frameAt(t));
     }
     seekFrame(i: number) {
       i = Math.max(0, Math.min(this.n - 1, i));
@@ -308,7 +310,8 @@ export function createFramePlayer(deps: FramePlayerDeps) {
           this.shownCount++;
           this.redraw = false;
           drew = true;
-          const receipt: PresentedPicture = {
+          const receipt: PortReceipt = {
+            pts: target / this.fps,
             frame: target,
             quality: 'full',
             gen: this.gen,
@@ -455,7 +458,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       };
     }
     /** Every picture drawn, as a receipt (the frame player draws on its own canvas, without a VideoSink). */
-    onPresented(listener: (picture: PresentedPicture) => void) {
+    onPresented(listener: (receipt: PortReceipt) => void) {
       this.presented.add(listener);
       return () => {
         this.presented.delete(listener);

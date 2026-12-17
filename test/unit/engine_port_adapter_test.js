@@ -2,7 +2,8 @@
 // EnginePortAdapter (media/playback/engine-port-adapter.ts): a position Want is acknowledged only by the picture on
 // stage, as the port's committed presentation receipts name it: never a quick preview, never a receipt of an older
 // decoder generation or a superseded request, and a picture already on stage only when it is the exact target. Also
-// the step adjacency each decoder kind reports (decoder-port.ts stepAdjacencyOf).
+// the step adjacency each decoder kind reports (decoder-port.ts stepAdjacencyOf). The answering receipt rides on the ack
+// and stays in Have.landed; a picture-anchored Want seeks by clip-relative time and lands on that picture.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { EnginePortAdapter, OperationQueue, decoderPort } = require('../../media/dist/playback-core');
@@ -14,6 +15,9 @@ const { runTeardownContract } = require('../lib/teardown');
 const controls = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
 const want = (gen, frame) => ({ ...controls, gen, pos: { frame, gen } });
 
+const START_T = 10;
+const ptsOf = (frame) => START_T + frame / 30;
+
 /** A decoder the test moves by hand: its facts, its seeks, and every picture it presents as a numbered receipt. */
 function handDecoder() {
   const listeners = new Set();
@@ -22,12 +26,15 @@ function handDecoder() {
     facts: { gen: 1, ready: true, presented: false, shown: null, shownCount: 0, frame: 0, frames: 120, playing: false,
       phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, waitingPicture: false,
       previewReady: false, loop: false },
-    info: { stepAdjacency: 'exact' },
+    info: { stepAdjacency: 'exact', startT: START_T },
     seeks: [],
+    timeSeeks: [],
+    last: null,
     onSeek: (_frame) => {},
     portFacts: () => ({ ...d.facts }),
     portInfo: () => d.info,
     seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
+    seekTime(rel) { d.timeSeeks.push(rel); d.onSeek(Math.round(rel * 30)); },
     play() { d.facts.playing = true; },
     pause() { d.facts.playing = false; },
     setRate() {}, setLoop() {}, setHidden() {}, setFollowerMode() {},
@@ -36,7 +43,8 @@ function handDecoder() {
     /** Counts every picture, as the simulator's decoder does: a count alone cannot tell quick from sharp. */
     present(frame, quality = 'full', gen = d.facts.gen) {
       Object.assign(d.facts, { shown: frame, frame, presented: true, shownCount: d.facts.shownCount + 1 });
-      const receipt = Object.freeze({ frame, quality, gen, revision: ++revision });
+      const receipt = Object.freeze({ pts: ptsOf(frame), frame, quality, gen, revision: ++revision });
+      d.last = receipt;
       for (const fn of [...listeners]) fn(receipt);
     },
     /** A cold seek: a new decoder generation, owed until a picture lands. */
@@ -60,9 +68,14 @@ function check(name, fn) {
 function rig() {
   const d = handDecoder();
   const acks = [];
-  const a = new EnginePortAdapter(d, (e) => { if (e.operation === 'position') acks.push(e); });
+  const receipts = [];
+  const a = new EnginePortAdapter(d, ({ receipt, ...e }) => {
+    if (e.operation !== 'position') return;
+    acks.push(e);
+    receipts.push(receipt);
+  });
   a.reconcile(true);
-  return { d, a, acks, tick: () => a.reconcile(true) };
+  return { d, a, acks, receipts, tick: () => a.reconcile(true) };
 }
 
 // 1. Cache hit: same decoder generation, the picture drawn on a later tick.
@@ -244,6 +257,66 @@ check('9. the simulator\'s quick preview then sharp', () => {
   assert.equal(seen.length, 1, 'acknowledged');
   assert.equal(seen[0].frame, 150);
   assert.notEqual(seen[0].quality, 'quick', 'never on the quick preview');
+});
+
+// 11. Receipt propagation: the ack carries the receipt that answered it, Have.landed keeps it until the next landing.
+check('11. the answering receipt rides on the ack', () => {
+  const { d, a, acks, receipts, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(want(1, 40));
+  assert.equal(a.have().landed, null, 'nothing landed yet');
+  d.land(40, 'quick');
+  const quick = d.last;
+  d.present(40, 'sharp');
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 40 }]);
+  assert.equal(receipts[0], d.last, 'the sharp receipt itself, not a reconstruction');
+  assert.notEqual(receipts[0], quick);
+  assert.equal(a.have().landed, d.last, 'Have.landed is the same receipt');
+  d.present(41);
+  assert.equal(a.have().landed, receipts[0], 'a later picture does not move what landed');
+  a.dispose();
+  assert.equal(a.have().landed, null, 'dispose forgets it');
+});
+check('11. no pictures: no receipt', () => {
+  const { d, a, receipts } = rig();
+  d.info = { stepAdjacency: 'unavailable', startT: START_T };
+  d.onSeek = (frame) => { d.facts.frame = frame; };
+  a.setWant(want(1, 8));
+  assert.deepEqual([receipts, a.have().landed], [[null], null]);
+});
+
+// 12. A picture anchor: clip-relative time to the decoder, answered by that picture's receipt, whatever startT is.
+const anchored = (gen, frame, pts) => ({ ...controls, gen, pos: { frame, gen, anchor: { kind: 'picture', pts } } });
+check('12. picture anchor seeks by time and lands on its receipt', () => {
+  const { d, a, acks, receipts, tick } = rig();
+  d.present(0);
+  d.cold();
+  a.setWant(anchored(1, 12, 12 / 30));
+  assert.deepEqual([d.seeks, d.timeSeeks], [[], [12 / 30]], 'seekTime with the clip-relative PTS, never seekFrame');
+  d.land(12);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 12 }]);
+  assert.ok(Math.abs(receipts[0].pts - START_T - 12 / 30) < 1e-9, 'the receipt is the anchored picture');
+});
+check('12. picture anchor already on stage', () => {
+  const { d, a, acks } = rig();
+  d.present(20);
+  a.setWant(anchored(1, 20, 20 / 30 + 4e-4));
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 20 }], 'within a millisecond of rounding');
+});
+check('12. picture anchor: the neighbour on stage does not answer', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(19);
+  a.setWant(anchored(1, 20, 20 / 30));
+  tick();
+  assert.deepEqual(acks, [], 'one picture off');
+});
+check('12. picture anchor: invalid time refused', () => {
+  const d = handDecoder();
+  const a = new EnginePortAdapter(d, () => {});
+  assert.throws(() => a.setWant(anchored(1, 0, Number.NaN)), RangeError);
 });
 
 (async () => {

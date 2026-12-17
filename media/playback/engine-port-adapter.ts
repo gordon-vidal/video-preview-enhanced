@@ -1,29 +1,26 @@
-import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PictureQuality, Want } from './decoder-port';
-
-/** What the adapter reads of a VideoSink PresentationReceipt (media/engine/video-sink.ts): the picture now on stage. */
-export interface PresentedPicture {
-  readonly frame: number | null;
-  readonly quality: PictureQuality;
-  /** The decoder generation that drew it. */
-  readonly gen: Gen;
-  /** Rises by one with every presentation of the port's sink. */
-  readonly revision: number;
-}
+import { anchorOfReceipt, samePicture } from './anchor';
+import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PortReceipt, Want, WantPosition } from './decoder-port';
 
 type DecoderControls = Pick<
   DecoderPort,
-  'portFacts' | 'portInfo' | 'play' | 'pause' | 'setRate' | 'setLoop' | 'setHidden' | 'seekFrame' | 'setFollowerMode'
-> & { onPresented(listener: (picture: PresentedPicture) => void): () => void };
+  | 'portFacts'
+  | 'portInfo'
+  | 'play'
+  | 'pause'
+  | 'setRate'
+  | 'setLoop'
+  | 'setHidden'
+  | 'seekFrame'
+  | 'seekTime'
+  | 'setFollowerMode'
+> & { onPresented(listener: (receipt: PortReceipt) => void): () => void };
 
 interface Request {
   readonly want: Want;
   readonly clock: FollowerClock | null;
 }
 
-interface PendingPosition {
-  readonly gen: Gen;
-  readonly frame: number;
-  readonly land?: number;
+interface PendingPosition extends WantPosition {
   readonly decoderGen: Gen;
   /** The sink revision on stage when the seek was sent. */
   readonly revision: number;
@@ -35,7 +32,8 @@ export class EnginePortAdapter {
   private controls: Gen | null = null;
   private position: PendingPosition | null = null;
   private appliedPos: Gen | null = null;
-  private stage: PresentedPicture | null = null;
+  private landed: PortReceipt | null = null;
+  private stage: PortReceipt | null = null;
   private opened = false;
   private seekable = true;
   private closed = false;
@@ -45,8 +43,8 @@ export class EnginePortAdapter {
     private readonly decoder: DecoderControls,
     private readonly ack: (event: AckEvent) => void,
   ) {
-    this.unsubscribe = decoder.onPresented((picture) => {
-      this.stage = picture;
+    this.unsubscribe = decoder.onPresented((receipt) => {
+      this.stage = receipt;
     });
   }
 
@@ -59,6 +57,7 @@ export class EnginePortAdapter {
     if (want.pos && !(Number.isSafeInteger(want.pos.frame) && want.pos.frame >= 0)) {
       throw new RangeError('Invalid playback frame');
     }
+    if (want.pos?.anchor && !Number.isFinite(want.pos.anchor.pts)) throw new RangeError('Invalid picture time');
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true, this.seekable);
   }
@@ -67,6 +66,7 @@ export class EnginePortAdapter {
     return {
       facts: this.decoder.portFacts(),
       applied: { controls: this.controls, pos: this.appliedPos },
+      landed: this.landed,
     };
   }
 
@@ -97,16 +97,18 @@ export class EnginePortAdapter {
       if (this.position?.gen !== pos.gen || this.position.decoderGen !== before.gen) {
         const revision = this.stage?.revision ?? 0;
         if (before.playing && !want.playing) d.pause();
-        d.seekFrame(pos.frame, false, pos.land ?? 0);
+        if (pos.anchor) d.seekTime(pos.anchor.pts, false, false, pos.land ?? 0);
+        else d.seekFrame(pos.frame, false, pos.land ?? 0);
         if (want.playing && !before.playing) d.play();
         this.position = { ...pos, decoderGen: d.portFacts().gen, revision };
       }
-      const frame = this.answer(this.position);
-      if (frame === null) return;
+      const answer = this.answer(this.position);
+      if (!answer) return;
       landed = true;
       this.appliedPos = pos.gen;
+      this.landed = answer.receipt;
       this.position = null;
-      this.ack({ operation: 'position', gen: pos.gen, frame });
+      this.ack({ operation: 'position', gen: pos.gen, frame: answer.frame, receipt: answer.receipt });
       if (this.request !== request || this.closed) return;
     }
 
@@ -121,20 +123,23 @@ export class EnginePortAdapter {
   }
 
   /**
-   * The frame that answers a pending position, or null: a settled decoder with a non-quick picture on stage that was
+   * The receipt that answers a pending position, or null: a settled decoder with a non-quick picture on stage that was
    * presented after the seek by its decoder generation, or (no redraw) was already there showing the exact target.
    */
-  private answer(pending: PendingPosition): number | null {
+  private answer(pending: PendingPosition): { frame: number; receipt: PortReceipt | null } | null {
     const have = this.decoder.portFacts();
     if (have.pendingSeek) return null;
+    const info = this.decoder.portInfo();
     // A source without pictures (audio only) has no receipt to wait for: its settled position answers.
-    if (this.decoder.portInfo()?.stepAdjacency === 'unavailable')
-      return Number.isFinite(have.frame) ? have.frame : null;
+    if (info?.stepAdjacency === 'unavailable')
+      return Number.isFinite(have.frame) ? { frame: have.frame, receipt: null } : null;
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
-    const answers =
-      stage.revision > pending.revision ? stage.gen === pending.decoderGen : stage.frame === pending.frame;
-    return answers ? stage.frame : null;
+    const onTarget = pending.anchor
+      ? samePicture(anchorOfReceipt(stage, info?.startT ?? 0), pending.anchor)
+      : stage.frame === pending.frame;
+    const answers = stage.revision > pending.revision ? stage.gen === pending.decoderGen : onTarget;
+    return answers ? { frame: stage.frame, receipt: stage } : null;
   }
 
   dispose(): void {
@@ -144,6 +149,7 @@ export class EnginePortAdapter {
     this.configured = null;
     this.controls = null;
     this.position = null;
+    this.landed = null;
     this.stage = null;
   }
 }
