@@ -23,7 +23,7 @@ function handDecoder() {
   const listeners = new Set();
   let revision = 0;
   const d = {
-    facts: { gen: 1, ready: true, presented: false, shown: null, shownCount: 0, frame: 0, frames: 120, playing: false,
+    facts: { gen: 1, ready: true, presented: false, shown: null, shownCount: 0, op: 0, frame: 0, frames: 120, playing: false,
       phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, waitingPicture: false,
       previewReady: false, loop: false },
     info: { stepAdjacency: 'exact', startT: START_T },
@@ -38,9 +38,10 @@ function handDecoder() {
     onStep(to) { d.facts.stale = true; d.owed = to; },
     portFacts: () => ({ ...d.facts }),
     portInfo: () => d.info,
-    seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
-    seekTime(rel) { d.timeSeeks.push(rel); d.onSeek(Math.round(rel * 30)); },
+    seekFrame(frame) { d.facts.op++; d.seeks.push(frame); d.onSeek(frame); },
+    seekTime(rel) { d.facts.op++; d.timeSeeks.push(rel); d.onSeek(Math.round(rel * 30)); },
     stepFrame(k) {
+      d.facts.op++;
       d.steps.push(k);
       d.facts.playing = false;
       const from = d.owed ?? d.facts.shown;
@@ -436,6 +437,43 @@ check('13. rate, loop and hidden keep a step in flight', () => {
   d.flush();
   tick();
   assert.deepEqual([d.steps, acks], [[1], [{ operation: 'position', gen: 1, frame: 11 }]]);
+});
+check('13. a step from memory is never answered by its base, even redrawn by a later decode', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(30);
+  const w = stepWant(1, 1);
+  a.setWant(w);
+  a.setWant({ ...w, gen: 2, hidden: true });
+  // Hidden before 31 was drawn; shown again, the decoder decodes 30 again under a new generation.
+  Object.assign(d, { owed: null });
+  Object.assign(d.facts, { stale: false, gen: d.facts.gen + 1 });
+  a.setWant({ ...w, gen: 3 });
+  d.present(30);
+  tick();
+  assert.deepEqual(acks, [], 'the picture stepped from is no landing');
+  d.present(31);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 31 }], 'the stepped picture is');
+});
+check('13. a seek someone else asks of the decoder never answers a step: the step goes again from its base', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(30);
+  d.cold();
+  a.setWant(stepWant(1, 1));
+  assert.deepEqual(d.steps, [1], 'stepped from 30');
+  // The X-ray strip seeks the decoder to 6 s itself.
+  d.owed = null;
+  d.facts.stale = false;
+  d.seekTime(6);
+  d.land(180);
+  tick();
+  assert.deepEqual(acks, [], '6 s is not one picture after 1 s');
+  assert.deepEqual(d.timeSeeks.map((t) => Math.round(t * 30)), [180, 30], 'back to its base');
+  d.land(30);
+  tick();
+  d.flush();
+  tick();
+  assert.deepEqual([d.steps, acks], [[1, 1], [{ operation: 'position', gen: 1, frame: 31 }]], 'then one picture on');
 });
 check('13. invalid steps are refused', () => {
   const { a } = rig();

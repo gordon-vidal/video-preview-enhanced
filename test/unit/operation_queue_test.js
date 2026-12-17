@@ -383,6 +383,26 @@ function controllablePort(opts = {}) {
   const play = q.poll(answered(pre, receipt(11)), 30).dispatch;
   assert.deepEqual([play.playing, play.pos], [true, null], 'then plays');
 
+  // Play behind steps held behind a seek: the seek lands, the steps go from there, then it plays.
+  q = fresh();
+  const to100 = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+  q.enqueue(step(1), 10);
+  q.enqueue(step(1), 20);
+  assert.equal(q.enqueue({ ...baseControls, playing: true }, 30), null, 'play waits for the seek and the steps');
+  const held = q.poll(answered(to100, receipt(100)), 40).dispatch;
+  assert.deepEqual([held.playing, held.pos.step.steps, held.pos.step.from.frame], [false, 2, 100], 'then +2 from 100');
+  assert.equal(q.poll(answered({ gen: held.gen, pos: null }, null), 50).dispatch, null, 'not before they land');
+  const played = q.poll(answered(held, receipt(102)), 60).dispatch;
+  assert.deepEqual([played.playing, played.pos], [true, null], 'then plays from 102');
+
+  // Two pictures share frame 30: the step's guess (31) is not the position once its receipt says 30.
+  q = fresh();
+  q.notePosition(30);
+  const dense = q.enqueue(step(1), 0);
+  assert.equal(q.lastRequestedFrame, 31, 'a guess while it is on its way');
+  q.poll(answered(dense, receipt(30, 31)), 10);
+  assert.equal(q.lastRequestedFrame, 30, 'the landed picture\'s frame once it lands');
+
   q = fresh();
   const old = q.enqueue(step(1), 0);
   const jump = q.enqueue({ ...baseControls, pos: { frame: 40, now: true } }, 10);

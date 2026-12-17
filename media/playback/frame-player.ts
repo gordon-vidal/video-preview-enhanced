@@ -77,6 +77,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     private reqSeq = 0;
     private shown = -1;
     private shownCount = 0;
+    private op = 0;
     private epoch = 0;
 
     constructor(
@@ -189,6 +190,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     }
     seekFrame(i: number) {
       i = Math.max(0, Math.min(this.n - 1, i));
+      this.op++;
       this.gen++;
       this.seekTo = { gen: this.gen, frame: i };
       this.t = (i + 0.5) / this.fps;
@@ -438,6 +440,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         presented,
         shown: presented ? this.shown : null,
         shownCount: this.shownCount,
+        op: this.op,
         frame,
         frames: this.n,
         playing: this.playing,

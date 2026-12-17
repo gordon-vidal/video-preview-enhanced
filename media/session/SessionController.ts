@@ -73,6 +73,8 @@ export class SessionController implements ISessionController {
   private readonly seekId = signal(0);
   /** Pictures stepped so far (PlaybackPlan.steps). */
   private readonly steps = signal(0);
+  /** `steps` at the last seek: steps after it may still be landing, so a seek onto the frame shown is news. */
+  private seekSteps = 0;
   private readonly lastEnd = signal<EndView | null>(null);
   private endSeq = 0;
 
@@ -754,7 +756,10 @@ export class SessionController implements ISessionController {
   }
 
   private afterSeek(frame: number | null, force = false): void {
-    if (frame !== null || force) this.seekId.value++;
+    const steps = this.steps.peek();
+    if (frame === null && !force && steps === this.seekSteps) return;
+    this.seekSteps = steps;
+    this.seekId.value++;
   }
 
   private plan(): PlaybackPlan {

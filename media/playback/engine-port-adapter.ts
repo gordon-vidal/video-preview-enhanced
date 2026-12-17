@@ -25,6 +25,8 @@ interface PendingPosition extends WantPosition {
   /** The decoder generation after the send, and (a step) before it. */
   readonly decoderGen: Gen;
   readonly fromGen: Gen;
+  /** The decoder's op after the send: a seek or step anyone else asks of it since supersedes this one. */
+  readonly op: number;
   /** The sink revision on stage when the seek was sent. */
   readonly revision: number;
   /** A step's picture to count from, pinned at its first send: a retry never counts from where the first one went. */
@@ -40,8 +42,11 @@ function answers(pending: PendingPosition, stage: PortReceipt, gen: Gen, startT:
   const fresh = stage.revision > pending.revision;
   const base = pending.base;
   if (pending.phase === 'step') {
-    // A step served from memory stays in its generation: only a picture other than its base answers it there.
-    return fresh && stage.gen === gen && (stage.gen !== pending.fromGen || !base || !samePts(stage, base));
+    const moved = !base || !samePts(stage, base);
+    // A step served from memory had its picture in hand: its base never answers it, not even redrawn by a later
+    // decode. A decoded step may end on its base: there was no picture that way.
+    const decoded = pending.decoderGen !== pending.fromGen && stage.gen !== pending.fromGen;
+    return fresh && stage.gen === gen && (moved || decoded);
   }
   if (pending.phase !== 'seek') {
     return (
@@ -122,16 +127,18 @@ export class EnginePortAdapter {
     const pos = want.pos;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const before = d.portFacts();
-      // A step is never sent again for its decoder's new generation: that would count it twice.
-      if (this.position?.gen !== pos.gen || (!pos.step && this.position.decoderGen !== before.gen)) {
+      let p = this.position;
+      // A step is never sent again for its decoder's new generation: that would count it twice. Superseded by a seek or
+      // step it did not send, it goes again from its base.
+      if (!p || p.gen !== pos.gen || (pos.step ? p.op !== before.op : p.decoderGen !== before.gen)) {
         if (before.playing && !want.playing) d.pause();
-        this.position = this.send(pos);
+        p = this.position = this.send(pos);
         if (want.playing && !before.playing) d.play();
       }
-      let answer = this.answer(this.position);
-      if (answer && this.position.phase === 'base') {
-        this.position = this.step(this.position);
-        answer = this.answer(this.position);
+      let answer = this.answer(p);
+      if (answer && p.phase === 'base') {
+        p = this.position = this.step(p);
+        answer = this.answer(p);
       }
       if (!answer) return;
       landed = true;
@@ -160,23 +167,29 @@ export class EnginePortAdapter {
     if (!step) {
       if (pos.anchor) d.seekTime(pos.anchor.pts, false, false, pos.land ?? 0);
       else d.seekFrame(pos.frame, false, pos.land ?? 0);
-      return { ...pos, ...sent, decoderGen: d.portFacts().gen, base: null, phase: 'seek' };
+      return { ...pos, ...sent, ...this.after(), base: null, phase: 'seek' };
     }
     const prior = this.position;
     const retry = pos.request !== undefined && prior?.request === pos.request && !!prior.step;
     // No base to seek back to: the step already sent goes on under the retry's generation, never a second time.
-    if (retry && !prior.base) return { ...prior, gen: pos.gen };
+    if (retry && !prior.base) return { ...prior, gen: pos.gen, op: d.portFacts().op };
     const base = retry ? prior.base : (step.from ?? stage);
     if (!base || (!retry && stage && samePts(stage, base))) return this.step({ ...pos, ...sent, base, phase: 'step' });
     d.seekTime(base.pts - (d.portInfo()?.startT ?? 0), false, false, 0);
-    return { ...pos, ...sent, decoderGen: d.portFacts().gen, base, phase: 'base' };
+    return { ...pos, ...sent, ...this.after(), base, phase: 'base' };
   }
 
-  private step(pending: Omit<PendingPosition, 'decoderGen'>): PendingPosition {
+  private step(pending: Omit<PendingPosition, 'decoderGen' | 'op'>): PendingPosition {
     const d = this.decoder;
     const sent = { revision: this.stage?.revision ?? 0, fromGen: d.portFacts().gen };
     const moved = d.stepFrame(pending.step?.steps ?? 0);
-    return { ...pending, ...sent, decoderGen: d.portFacts().gen, phase: moved ? 'step' : 'clamped' };
+    return { ...pending, ...sent, ...this.after(), phase: moved ? 'step' : 'clamped' };
+  }
+
+  /** The decoder's generation and op right after a send. */
+  private after(): Pick<PendingPosition, 'decoderGen' | 'op'> {
+    const f = this.decoder.portFacts();
+    return { decoderGen: f.gen, op: f.op };
   }
 
   /**

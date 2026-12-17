@@ -35,6 +35,9 @@ import * as transport from './transport';
 export { presented } from './player-model';
 export type { CommitKind, Options, PlayerState, TabIntent } from './player-model';
 
+/** The tab's frame follows the decoders (a landing) or is renumbered (a retime): nothing to seek, nothing superseded. */
+const projected = (kind: CommitKind): boolean => kind === 'presentation' || kind === 'retime';
+
 /**
  * The playback core: turns the page's tab intent into each tile decoder's wants and reports the realised playback.
  * A Compare group's shared clock is GroupSync's, a tile joining a playing group is GroupJoin's.
@@ -98,9 +101,9 @@ export class PlaybackCore {
   setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change'): void => {
     if (commit <= this.committed) return;
     this.committed = commit;
-    const kept = this.tab?.frame === t.frame;
+    const kept = this.tab?.frame === t.frame && kind !== 'change';
     // A new position while a decoder opens supersedes what its tile held: steps and a restart's picture alike.
-    if (kind !== 'presentation' && this.tab && this.tab.frame !== t.frame) {
+    if (!projected(kind) && this.tab && this.tab.frame !== t.frame) {
       for (const tile of this.tiles.values()) if (tile.opening) tile.retained = null;
     }
     this.tab = t;
@@ -135,7 +138,7 @@ export class PlaybackCore {
     this.setup(t);
     this.group.gateIntent(t);
     const now = this.options.clock.now();
-    if (kind !== 'presentation') {
+    if (!projected(kind)) {
       for (const [id] of this.tiles.visible(t)) {
         const tile = this.tiles.get(id);
         if (!tile) continue;
@@ -155,8 +158,9 @@ export class PlaybackCore {
       return;
     }
     this.reconcile(t, {
-      record: kind === 'presentation',
-      seek: kind !== 'presentation',
+      record: projected(kind),
+      renumbered: kind === 'retime',
+      seek: !projected(kind),
       force: kind === 'restart',
       kept,
     });
@@ -313,7 +317,8 @@ export class PlaybackCore {
 
         if (o.record) {
           tile.queue.notePosition(target);
-          if (tile.committed && tile.committed.frame !== target) tile.committed = null;
+          if (tile.committed && o.renumbered && target !== null) tile.committed = { ...tile.committed, frame: target };
+          else if (tile.committed && tile.committed.frame !== target) tile.committed = null;
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();

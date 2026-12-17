@@ -2,7 +2,8 @@
 // PlaybackCore relative steps and decoder restarts (media/playback/player.ts): a single clip steps its decoder by
 // pictures and commits the answering picture before 'landed'; a restarted decoder is put on the tile's retained target
 // (the committed picture, the request, the steps still owed) by presentation time, never by a frame of its provisional
-// rate; a Compare group steps its shared timeline.
+// rate, and a retime of the clock's frame numbers keeps it; a seek onto the frame shown supersedes a step on its way,
+// Play waits for the seek and steps before it; a Compare group steps its shared timeline.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { createPlayer } = require('../../media/dist/playback-core');
@@ -12,7 +13,7 @@ const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 const FRAMES = 300;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
-function rig(tiles = ['A']) {
+function rig(tiles = ['A'], model = {}) {
   const vc = createVirtualClock();
   const r = { tab: Object.freeze({ frame: 0, playing: false, tiles, clockId: tiles[0], fps: 30, maxFrame: FRAMES - 1 }) };
   let seq = 0;
@@ -24,7 +25,7 @@ function rig(tiles = ['A']) {
   });
   r.commit = (over, kind) => { r.tab = Object.freeze({ ...r.tab, ...over }); pl.setIntent(r.tab, ++seq, kind); };
   pl.on('intent', ({ frame }) => r.commit({ frame }, 'presentation'));
-  const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model: () => ({ openMs: 40, seekBaseMs: 30 }) });
+  const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model: () => ({ openMs: 40, seekBaseMs: 30, ...model }) });
   r.decoder = (id = 'A') => fac({ id, name: `${id}.mp4`, fps: 30, frames: FRAMES, width: 640, height: 360 }, null, {
     onFrame: (f) => pl.onFrame(id, f), onEnded: (info) => pl.onEnded(id, info), wake() {},
   });
@@ -168,6 +169,77 @@ pl.dispose();
   c.pl.restartTile('A', Q);
   c.run(600);
   assert.deepEqual([c.tab.frame, Q.shownK], [200, 200], 'restart follows presentation commit, not stale committed 100');
+  c.pl.dispose();
+}
+
+// A seek onto the frame the session shows (Home on 0) while a step from it lands: the seek wins.
+{
+  const c = rig();
+  const H = c.decoder();
+  c.pl.addTile({ id: 'A' }, H);
+  c.run(300);
+  c.pl.step(1);
+  c.commit({}, 'change');
+  c.run(600);
+  assert.deepEqual([H.shownK, c.tab.frame], [0, 0], '0, +1, Home: back on 0');
+  c.pl.dispose();
+}
+
+// Play pressed behind steps held behind a seek: the seek lands, the steps go from there, then it plays.
+{
+  const c = rig();
+  const G = c.decoder();
+  const atPlay = [];
+  const play = G.play;
+  G.play = () => { atPlay.push(G.shownK); play(); };
+  c.pl.addTile({ id: 'A' }, G);
+  c.run(300);
+  atPlay.length = 0;
+  c.commit({ frame: 100 });
+  c.pl.step(1);
+  c.pl.step(1);
+  c.commit({ playing: true }, 'play');
+  c.run(400);
+  assert.equal(atPlay[0], 102, 'seek 100, +1, +1, Play: plays from 102');
+  assert.ok(G.isPlaying() && G.shownK > 102, `and plays on (${G.shownK})`);
+  c.pl.dispose();
+}
+
+// Dense variable rate: two pictures share frame 30. A speed change after stepping onto the second never seeks back to
+// the frame number, nor to the step's guess of it.
+{
+  const c = rig(['A'], { dense: [[30, 30]] });
+  c.commit({ frame: 30 });
+  const V = c.decoder();
+  c.pl.addTile({ id: 'A' }, V);
+  c.run(600);
+  const first = V.shownT;
+  c.pl.step(1);
+  c.run(300);
+  const second = V.shownT;
+  assert.ok(second > first && c.tab.frame === 30, `stepped onto the second picture of frame 30 (${first} -> ${second})`);
+  const seeks = seekFrames(V).length;
+  c.commit({}, 'prefs');
+  c.run(300);
+  assert.deepEqual([V.shownT, seekFrames(V).length], [second, seeks], 'the picture stays, no seek');
+  c.pl.dispose();
+}
+
+// A restarted decoder measures its rate while it opens: the page renumbers the clock's frame (102 at 30 fps is 119
+// at 35), which neither moves the retained picture nor drops the steps taken meanwhile.
+{
+  const c = rig();
+  c.commit({ frame: 102 });
+  const A0 = c.decoder();
+  c.pl.addTile({ id: 'A' }, A0);
+  c.run(600);
+  assert.equal(A0.shownK, 102, 'settled on 102');
+  const R = provisional(c.decoder());
+  c.pl.restartTile('A', R);
+  c.pl.step(3);
+  c.commit({ fps: 35, frame: 119 }, 'retime');
+  c.run(600);
+  assert.equal(R.shownK, 105, 'the retained picture and +3: 105');
   c.pl.dispose();
 }
 

@@ -1,7 +1,8 @@
 'use strict';
 // engine.stepFrame(±k) and paused time seeks land by presentation time on the WebAssembly decoder: every picture of
 // a 15 -> 30 -> 60 fps clip (with and without B-frames) is reachable from a warm cache and after a forced cache miss,
-// and steps clamp at the first and the last picture (media/playback/pts-landing.ts).
+// steps clamp at the first and the last picture (media/playback/pts-landing.ts), a hidden tab shows a step's own
+// picture again, and a picture's exact time is never clamped by a provisional frame rate.
 const assert = require('node:assert/strict');
 const path = require('path');
 const { open, checks, ROOT } = require('./harness');
@@ -102,6 +103,47 @@ async function hiddenStep(file) {
   }
 }
 
+/** Hidden and shown again before a step served from memory was drawn: the tab shows that step's picture. */
+async function hiddenCachedStep(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const sixty = refs.findIndex((r) => r.t >= 2.5);
+    for (const from of [sixty - 2, sixty]) {
+      await seekTo(P, refs, from);
+      const p = P.player;
+      await P.until(() => p.queue.some((f) => f.t > p.shownT + 1e-4), 'a picture decoded ahead', 6000);
+      p.stepFrame(1);
+      assert.equal(p.seekTarget, null, 'a step served from memory');
+      p.setHidden(true);
+      await P.clock.advance(100);
+      p.setHidden(false);
+      await expectPicture(P, refs, from + 1, `hidden and shown before the step from ${from} was drawn`);
+    }
+  } finally {
+    P.close();
+  }
+}
+
+/** A picture's exact time is never pulled back by a provisional rate's end clamp: the last picture stays reachable. */
+async function exactEnd(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const p = P.player;
+    const last = refs.length - 1;
+    P.pause();
+    p.seekTime(0);
+    await expectPicture(P, refs, 0, 'home');
+    // The rate measured from the clip's 15 fps start, before its 60 fps end.
+    p.fps = 15;
+    p.seekTime(refs[last].t);
+    await expectPicture(P, refs, last, 'the last picture at its own time under a provisional 15 fps');
+  } finally {
+    P.close();
+  }
+}
+
 /** The playback core steps a real decoder by pictures, and a restart mid-step puts the next decoder on the same target. */
 async function coreSteps(file) {
   const first = await open(file);
@@ -172,8 +214,10 @@ async function anchoredLanding(file) {
     await c.run(`exact steps: ${name}`, () => stepJourney(file));
     await c.run(`anchored paused landing: ${name}`, () => anchoredLanding(file));
     await c.run(`hide and show during a cold step: ${name}`, () => hiddenStep(file));
+    await c.run(`hide and show before a step from memory is drawn: ${name}`, () => hiddenCachedStep(file));
     await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
   }
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
+  await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));
   await c.done();
 })();

@@ -850,10 +850,14 @@ test('decoder metadata: the measured rate and length win over a lying container 
     let t = S.getTab(app.ui.getState());
     assert.strictEqual(t.fps, 600, 'the host\'s probe said 600 fps');
     assert.strictEqual(t.maxFrame, 1799);
+    const kinds = [];
+    const setIntent = app.playback.setIntent;
+    app.playback.setIntent = (tab, commit, kind) => { kinds.push(kind); setIntent(tab, commit, kind); };
     // media/engine.js measures 30 fps and 90 frames from the packets' timestamps.
     Object.assign(p, { fps: 30, n: 90, meta: { duration: 3 } });
     p.hooks.onMeta();
     t = S.getTab(app.ui.getState());
+    assert.deepStrictEqual(kinds, ['retime'], 'renumbered, not a seek: a reopening tile keeps its picture and steps');
     assert.strictEqual(t.fps, 30, 'the clock runs at the measured rate');
     assert.strictEqual(t.maxFrame, 89, 'the seek bar counts the decoder\'s frames');
     assert.strictEqual(app.engine.getClip('A').fps, 30);

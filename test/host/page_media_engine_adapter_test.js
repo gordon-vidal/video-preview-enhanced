@@ -38,6 +38,8 @@ test('each transport change is one commit of its kind', () => {
   assert.deepStrictEqual([intent({ type: 'step', frames: 1 })].map((i) => [i.kind, i.steps]), [['play', 1]],
     'a step pauses, then steps a picture from where the decoder lands');
   assert.strictEqual(engine.take(), null, 'taken once');
+  // The step may still be landing: Home onto the frame the session shows must supersede it.
+  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'change', 'a seek after a step, onto the frame shown');
   assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), null, 'already there: nothing to tell');
 });
 

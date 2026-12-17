@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // The built web app in headless Chromium: the precision page's detail ruler over a real numbered clip (pictures read
-// off the screen as in test/web/local-session.js). Labels, zoom, drag, click, keys, resize and clip replacement.
+// off the screen as in test/web/local-session.js). Labels, zoom, drag, click, keys, resize and clip replacement; over a
+// variable-rate clip its plain arrows step the file's own pictures.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/detail-ruler.js [--no-build]
 
 const assert = require('node:assert');
@@ -11,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildWeb } = require('../../tools/build-web');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { CLIPS, NUMBERED, chooseFile, makeClip, playwright, runCase } = require('./local-session');
+const { CLIPS, NUMBERED, VFR_CLIPS, chooseFile, makeClip, playwright, runCase } = require('./local-session');
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 420, height: 720 };
@@ -221,6 +222,27 @@ function checks(file, short) {
   ];
 }
 
+const range = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + Math.sign(to - from) * i);
+
+/** Variable rate (15, 30, then 60 fps): the focused ruler's plain arrows step every picture, as Next and Previous frame do. */
+function vfrChecks(file) {
+  return (p) => [
+    ['the focused ruler steps every picture across 30 to 60 fps: 43 to 50 and back to 38', async () => {
+      await chooseFile(p, file);
+      await p.stays(0, 'after open');
+      const from = await p.seekKey('5', 'the 50 % seek');
+      assert.ok(from >= 15 && from < 43, `the 50 % seek lands in the 30 fps stretch, not on ${from}`);
+      await p.page.locator('[data-ruler-track]').focus();
+      for (const [key, pictures] of [['ArrowRight', range(from + 1, 50)], ['ArrowLeft', range(49, 38)]]) {
+        for (const n of pictures) {
+          await p.page.keyboard.press(key);
+          await p.stays(n, `${key} on the focused ruler`, 150);
+        }
+      }
+    }],
+  ];
+}
+
 async function main() {
   if (!process.argv.includes('--no-build')) await buildWeb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vpe-web-ruler-'));
@@ -232,6 +254,9 @@ async function main() {
     const short = makeShortClip(dir);
     console.log('the detail ruler');
     problems = await runCase(browser, null, null, checks(file, short), { viewport: WIDE });
+    console.log('the detail ruler over a variable-rate clip');
+    const vfr = makeClip(dir, VFR_CLIPS[0]);
+    problems.push(...await runCase(browser, null, null, vfrChecks(vfr), { viewport: WIDE }));
   } finally {
     await browser.close();
     removeTempDir(dir);

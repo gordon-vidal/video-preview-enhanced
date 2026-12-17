@@ -11,7 +11,7 @@ const { OperationQueue } = require('../../media/dist/playback-core');
 
 const FACT_TYPES = {
   gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
-  shownCount: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
+  shownCount: 'number', op: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
   pendingSeek: 'boolean', stale: 'boolean', owesFrame: 'boolean', busy: 'boolean', waitingPicture: 'boolean',
   previewReady: 'boolean', loop: 'boolean|null',
 };
@@ -71,10 +71,12 @@ async function runDecoderPortContract(label, makePort) {
   /** A seek the decoder cannot serve from what it holds starts a new generation, and says when it landed. */
   const seekTo = async (k, what, stepping = false, landing = 0) => {
     const before = facts().gen;
+    const op = facts().op;
     const fresh = port.canServe({ frame: k }).cost !== 'cached';
     const seen = events.seeked.length;
     port.seekFrame(k, stepping, landing);
     const gen = facts().gen;
+    assert.ok(facts().op > op, at(`${what}: a seek asked of the port is a new op`));
     assert.ok(fresh ? gen > before : gen >= before, at(`${what}: generation ${before} -> ${gen} (fresh decode: ${fresh})`));
     await land(k, what);
     if (gen > before) {
