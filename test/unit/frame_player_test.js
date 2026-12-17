@@ -138,6 +138,14 @@ function testSeekAndPlayback() {
   assert.equal(p.currentFrame(), 99);
   p.seekTime(2);
   assert.equal(p.currentFrame(), 50);
+  p.seekTime(-1);
+  assert.equal(p.currentFrame(), 0, 'negative seekTime clamps to frame 0');
+  p.seekTime(1e9);
+  assert.equal(p.currentFrame(), 99, 'past-end seekTime clamps to the last frame');
+  const q = new FramePlayer(meta(200, 30), null);
+  q.seekTime(123 / 30);
+  assert.equal(q.currentFrame(), 123, 'seekTime at an exact picture start lands on that frame');
+  p.seekTime(2);
   sent.length = 0;
   p.tick(0);
   assert.ok(requested(sent).includes(50) && requested(sent).includes(49), 'a tick asks for the frames around the position');
