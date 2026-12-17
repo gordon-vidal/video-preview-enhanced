@@ -72,7 +72,7 @@ async function engineContract() {
     complete();
     assert.equal(drawn.length, 1, 'the current quick picture can draw');
 
-    Object.assign(player, { shownT: 4, seekTarget: null, packetCache: new env.VpeEngine.PacketCache({ order: 'monotonic' }) });
+    Object.assign(player, { shownT: 4, seekTarget: null, shownStale: false, packetCache: new env.VpeEngine.PacketCache({ order: 'monotonic' }) });
     player.scheduleFill();
     player.scheduleSharp();
     clock.advance(250);
