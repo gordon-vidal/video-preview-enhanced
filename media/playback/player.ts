@@ -307,6 +307,7 @@ export class PlaybackCore {
 
         if (o.record) {
           tile.queue.notePosition(target);
+          if (tile.committed && tile.committed.frame !== target) tile.committed = null;
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
