@@ -58,15 +58,20 @@ function walk(kind, seed, steps) {
     let op = 'open';
     let step = 0;
     const at = () => `step ${step} (${op}) at ${page.clock.now().toFixed(1)} ms: ${JSON.stringify(page.snapshot())}`;
-    /** The newest seek / step target and its direction, kept through landing (invariants 2 and 3). */
-    let target = /** @type {{ frame: number, dir: number } | null} */ (null);
+    /**
+     * The newest target, kept through landing (invariants 2 and 3): a seek's frame and direction, or the picture a
+     * single video's paused steps land on (`pic`, an index into the clip's pictures; null when their base is unknown).
+     */
+    let target = /** @type {{ frame: number, dir: number } | { pic: number | null } | null} */ (null);
     /** The clock decoder currently reopening and the latest action during the reopen. */
     let reopen = /** @type {any} */ (null);
     const intents = [];
     /** A user intent gets its own seq: decoder events after it compare later. `play`: Play from paused. */
     const noteIntent = (name, play = false) => { op = name; intents.push({ seq: page.nextSeq(), name, play, wasPlaying: tab().playing }); };
     /** After each user action: what it asked for, while a restarted clock decoder is still opening. */
-    const did = () => { if (reopen && !reopen.dec.firstShown) reopen.intent = { frame: tab().frame, playing: tab().playing }; };
+    const did = (stepped = false) => {
+      if (reopen && !reopen.dec.firstShown) reopen.intent = { frame: stepped ? null : tab().frame, playing: tab().playing };
+    };
     let abFrames = [0, 0];
     let abOutside = 0;
     let abEntered = false;
@@ -143,7 +148,8 @@ function walk(kind, seed, steps) {
       if (reopen && reopen.dec.firstShown) {
         // The replacement has shown its first picture. The latest intent must stand.
         const now = { frame: t.frame, playing: t.playing };
-        if (reopen.intent && (now.frame !== reopen.intent.frame || now.playing !== reopen.intent.playing)) {
+        const moved = reopen.intent && reopen.intent.frame !== null && now.frame !== reopen.intent.frame;
+        if (reopen.intent && (moved || now.playing !== reopen.intent.playing)) {
           throw new Violation('3 (restore)', `restore ${JSON.stringify(reopen.restore)} over ${JSON.stringify(reopen.intent)}; ${at()}`,
             { restore: reopen.restore, intent: reopen.intent, restored: now });
         }
@@ -154,7 +160,7 @@ function walk(kind, seed, steps) {
         if (c.seekTarget === null) {
           // Landed: paused it stays for invariant 2; playing on, playback owns the bar.
           if (t.playing) target = null; else target.landed = true;
-        } else if (!target.landed) {
+        } else if (!target.landed && 'frame' in target) {
           check(t.playing ? t.frame >= target.frame : t.frame === target.frame, 3, `bar ${t.frame} left the pending target ${target.frame}; ${at()}`);
         }
       }
@@ -194,10 +200,8 @@ function walk(kind, seed, steps) {
       const wc = want(page.clockId(), t);
       if (wc !== null) check(c.currentFrame() === wc, 1, `bar ${t.frame}: clock picture ${c.currentFrame()}, oracle ${wc}; ${at()}`);
       // 2: a settled paused seek or step shows the fixture's picture for its target.
-      if (!multi() && target) {
-        const pic = landingPicture(c.timing.pics, target.frame, target.dir);
-        check(c.shownT === pic.t && t.frame === pic.i, 2, `target ${target.frame} (dir ${target.dir}) wants picture ${pic.i} at ${pic.t}, shown ${c.shownT}; ${at()}`);
-      }
+      const pic = !multi() && target ? pictureOf(target) : null;
+      if (pic) check(c.shownT === pic.t && t.frame === pic.i, 2, `target ${JSON.stringify(target)} wants picture ${pic.i} at ${pic.t}, shown ${c.shownT}; ${at()}`);
       // 6: paused, every tile in its clip shows the oracle's frame.
       if (multi()) {
         for (const id of t.tiles) {
@@ -213,8 +217,21 @@ function walk(kind, seed, steps) {
     };
 
     const pick = (n) => Math.floor(r() * n);
-    /** A seek or step: the new target, its direction from the frame before. */
+    /** A seek or a Compare step: the new target, its direction from the frame before. */
     const aim = (before) => { const f = tab().frame; target = { frame: f, dir: Math.sign(f - before) }; };
+    /** The fixture's picture a target lands on, or null when unknown. */
+    const pictureOf = (x) => {
+      const { pics } = clockDec().timing;
+      return 'frame' in x ? landingPicture(pics, x.frame, x.dir) : x.pic === null ? null : pics[x.pic];
+    };
+    /** A single video's step of `k` pictures from the target before it, or from the picture shown at rest. */
+    const stepAim = (k, wasPlaying) => {
+      if (multi()) return;
+      const c = clockDec();
+      const base = wasPlaying ? null : target ? pictureOf(target) : c.seekTarget === null && c.shownT !== null ? c.timing.pics[c.shownK] : null;
+      const at = base ? c.timing.pics.indexOf(base) : -1;
+      target = { pic: at < 0 ? null : Math.max(0, Math.min(c.timing.pics.length - 1, at + k)) };
+    };
     const OPS = multi()
       ? ['playPause', 'playPause', 'seek', 'steps', 'wheel', 'offset', 'setClock', 'loop', 'hide', 'restart', 'wait']
       : ['playPause', 'playPause', 'seek', 'steps', 'wheel', 'rate', 'loop', 'ab', 'hide', 'restart', 'wait'];
@@ -234,18 +251,22 @@ function walk(kind, seed, steps) {
         const key = r() < 0.5 ? 'nextFrame' : 'prevFrame';
         for (let i = 0, n = 1 + pick(6); i < n; i++) {
           const f0 = tab().frame;
+          const playing = tab().playing;
           page.act(key);
-          did();
-          if (!tab().playing) aim(f0);
+          did(true);
+          if (multi()) aim(f0);
+          else stepAim(key === 'nextFrame' ? 1 : -1, playing);
           page.advance(pick(40));
         }
       } else if (name === 'wheel') {
         const d = r() < 0.5 ? 100 : -100;
         for (let i = 0, n = 1 + pick(8); i < n; i++) {
           const f0 = tab().frame;
+          const playing = tab().playing;
           page.wheel(d);
-          did();
-          if (!tab().playing) aim(f0);
+          did(true);
+          if (multi()) aim(f0);
+          else stepAim(Math.sign(d), playing);
           page.advance(30);
         }
       } else if (name === 'rate') page.act('rateSet', [0.5, 1, 2][pick(3)]);

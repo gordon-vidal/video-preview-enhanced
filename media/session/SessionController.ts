@@ -71,6 +71,8 @@ export class SessionController implements ISessionController {
   private readonly engineClips = new Set<ClipId>();
   /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
   private readonly seekId = signal(0);
+  /** Pictures stepped so far (PlaybackPlan.steps). */
+  private readonly steps = signal(0);
   private readonly lastEnd = signal<EndView | null>(null);
   private endSeq = 0;
 
@@ -194,6 +196,7 @@ export class SessionController implements ISessionController {
         p.onEnd === 'loop' && !this.ab.loops(),
         s.clockId,
         this.seekId.value,
+        this.steps.value,
         s.tiles.map((c) => [c.id, s.offsets[c.id] ?? IN_STEP]),
       ]);
     });
@@ -280,7 +283,7 @@ export class SessionController implements ISessionController {
         this.afterSeek(this.clock.seekTime(cmd.seconds));
         return;
       case 'step':
-        this.afterSeek(this.clock.step(cmd.frames));
+        this.steps.value += this.clock.step(cmd.frames);
         return;
       case 'skip':
         this.afterSeek(this.clock.skip(cmd.seconds));
@@ -368,13 +371,13 @@ export class SessionController implements ISessionController {
         this.compare.setSound(cmd.clipId);
         return;
       case 'setOffset':
-        this.afterOffset(this.compare.setOffset(cmd.clipId, cmd.offset));
+        this.compare.setOffset(cmd.clipId, cmd.offset);
         return;
       case 'nudgeOffset':
-        this.afterOffset(this.compare.nudgeOffset(cmd.clipId, cmd.direction));
+        this.compare.nudgeOffset(cmd.clipId, cmd.direction);
         return;
       case 'resetOffset':
-        this.afterOffset(this.compare.resetOffset(cmd.clipId));
+        this.compare.resetOffset(cmd.clipId);
         return;
       case 'setOffsetUnit':
         this.compare.setOffsetUnit(cmd.clipId, cmd.unit, this.clock.fps());
@@ -751,27 +754,7 @@ export class SessionController implements ISessionController {
   }
 
   private afterSeek(frame: number | null, force = false): void {
-    if (frame === null && !force) return;
-    this.seekId.value++;
-    if (!this.clock.playing.peek()) this.showFrames();
-  }
-
-  private afterOffset(changed: boolean): void {
-    if (changed && !this.clock.playing.peek()) this.showFrames();
-  }
-
-  private showFrames(): void {
-    const s = this.compare.view.peek();
-    const clock = this.compare.clock.peek();
-    if (!clock) return;
-    const clockFps = this.clock.fps();
-    const t = this.clock.frame.peek() / clockFps;
-    const base = this.compare.offsetSeconds(clock.id, clockFps);
-    for (const c of s.tiles) {
-      const fps = c.fps > 0 ? c.fps : clockFps;
-      const f = Math.round((t + this.compare.offsetSeconds(c.id, clockFps) - base) * fps);
-      this.engine.showFrame(c.id, Math.max(0, Math.min(Math.max(0, c.frames - 1), f))).catch(() => undefined);
-    }
+    if (frame !== null || force) this.seekId.value++;
   }
 
   private plan(): PlaybackPlan {
@@ -783,6 +766,7 @@ export class SessionController implements ISessionController {
       loop: p.onEnd === 'loop' && !this.ab.loops(),
       clockId: s.clockId,
       seekId: this.seekId.peek(),
+      steps: this.steps.peek(),
       frame: this.clock.frame.peek(),
       tiles: s.tiles.map((c) => ({ clipId: c.id, offset: s.offsets[c.id] ?? IN_STEP })),
     };

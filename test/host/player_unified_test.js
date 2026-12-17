@@ -660,7 +660,7 @@ test('tick loop: decoders tick on animation frames until they settle; wake start
   }, { createPlayer: enginePlayer, raf: true });
 });
 
-test('frame steps while a paused seek decodes: one seek on its way, then the newest target (no restart per key repeat)', () => {
+test('frame steps while a paused seek decodes: one move on its way, then the held steps together (no restart per key repeat)', () => {
   // Each restart throws away the GOP decoded so far (media/engine.js seekAbs: dropBack) and, with native ffmpeg,
   // starts another process: a held `,` or a fast wheel landed nothing until it stopped.
   withPage(({ app, send, made, frames }) => {
@@ -672,17 +672,20 @@ test('frame steps while a paused seek decodes: one seek on its way, then the new
     p.settleTicks = 6; // a cache-missing step back decodes its GOP again
     p.calls.length = 0;
     for (let i = 0; i < 5; i++) pageAct(app, 'prevFrame');
-    assert.strictEqual(S.getTab(app.ui.getState()).frame, 95, 'the bar counts every step at once');
-    assert.deepStrictEqual(seeksOf(p), [99], 'only the first step seeks while it decodes');
+    assert.strictEqual(S.getTab(app.ui.getState()).frame, 100, 'the bar waits for the picture the steps land on');
+    assert.deepStrictEqual(seeksOf(p), [99], 'only the first step moves the decoder while it decodes');
     frames(20);
-    assert.deepStrictEqual(seeksOf(p), [99, 95], 'once it lands, the newest target is sought, once');
-    assert.strictEqual(p.frame, 95);
-    // Play while a step's seek still decodes: the newest target is sought before play, never the stale one.
+    assert.deepStrictEqual(seeksOf(p), [99, 95], 'once it lands, the held steps go out together, once');
+    assert.deepStrictEqual([p.frame, S.getTab(app.ui.getState()).frame], [95, 95]);
+    // Play while a step still decodes: the held steps land first and play starts there, never at the stale bar.
     p.calls.length = 0;
     pageAct(app, 'prevFrame');
     pageAct(app, 'prevFrame');
     pageAct(app, 'playPause');
-    assert.deepStrictEqual(seeksOf(p), [94, 93], 'play sends the waiting target first');
+    assert.deepStrictEqual(p.calls, [['seek', 94]], 'play waits for the step on its way');
+    frames(20);
+    assert.deepStrictEqual(p.calls.filter((c) => c[0] === 'seek' || c[0] === 'play'), [['seek', 94], ['seek', 93], ['play']],
+      'the held step, then play from where it landed');
     assert.strictEqual(p.playing, true);
   }, { createPlayer: enginePlayer, raf: true });
 });
@@ -700,6 +703,11 @@ test('single video, gapped timestamps: frame steps move to the next / previous a
       p.wait = p.settleTicks;
       hooks.wake();
     };
+    p.stepFrame = (d) => {
+      const to = pics[Math.max(0, Math.min(pics.length - 1, pics.indexOf(p.frame) + d))];
+      if (to !== p.frame) p.seekFrame(to, false, d);
+      return to !== p.frame;
+    };
     return p;
   };
   withPage(({ app, send, frames }) => {
@@ -716,6 +724,45 @@ test('single video, gapped timestamps: frame steps move to the next / previous a
     }
     assert.deepStrictEqual(seen, [22, 23, 22, 19, 18]);
   }, { createPlayer: gapped, raf: true });
+});
+
+test('single video, two pictures of one nominal frame (dense VFR): each step reaches the decoder, none is undone', () => {
+  // The decoder reports each picture's nominal frame: pictures 2 and 3 both say 60 (their own times differ).
+  const nominal = [58, 59, 60, 60, 61];
+  let pic = 0;
+  const dense = (clip, host, hooks) => {
+    const p = enginePlayer(clip, host, hooks);
+    const seek = p.seekFrame;
+    p.shownPts = () => pic / 60;
+    p.seekFrame = (f) => { pic = Math.max(0, nominal.indexOf(f)); seek(f); };
+    p.stepFrame = (d) => {
+      const to = Math.max(0, Math.min(nominal.length - 1, pic + d));
+      p.calls.push(['step', d]);
+      if (to === pic) return false;
+      pic = to;
+      Object.assign(p, { seekTarget: nominal[to], shownStale: true, wait: p.settleTicks });
+      hooks.wake();
+      return true;
+    };
+    return p;
+  };
+  withPage(({ app, send, made, frames }) => {
+    send({ type: 'open' });
+    frames(5);
+    pageAct(app, 'seek', 58);
+    frames(5);
+    const p = made[0];
+    p.calls.length = 0;
+    const seen = [];
+    for (const key of ['nextFrame', 'nextFrame', 'nextFrame', 'nextFrame', 'prevFrame']) {
+      pageAct(app, key);
+      frames(5);
+      seen.push([pic, S.getTab(app.ui.getState()).frame]);
+    }
+    assert.deepStrictEqual(seen, [[1, 59], [2, 60], [3, 60], [4, 61], [3, 60]], 'every picture, in both directions');
+    assert.deepStrictEqual(p.calls.filter((c) => c[0] === 'step' || c[0] === 'seek'), [1, 1, 1, 1, -1].map((d) => ['step', d]),
+      'steps only: no seek back onto the repeated frame');
+  }, { createPlayer: dense, raf: true });
 });
 
 test('a seek held back while the opening seek lands: the landing does not move the bar back', () => {
@@ -1136,7 +1183,7 @@ test('debug: VpeDebugProbe answers with one video, VpeCompareDebug with two; win
   const VpeCompareDebug = require('../../media/compare-debug');
   // What the probes read of a real decoder besides the stub's: its clock time.
   const timedPlayer = (clip, host, hooks) => Object.assign(stubPlayer(clip, host, hooks), { currentTime() { return this.frame / 25; } });
-  withPage(({ win, app, send, made, posted }) => {
+  withPage(({ win, app, send, made, posted, frames }) => {
     send({ type: 'open' });
     assert.ok(logsOf(posted).some((l) => l.startsWith('webview env:')), 'the probe is installed');
     assert.ok(win.vpe && win.vpe.clock === made[0] && win.vpeCompare && win.vpeCompare.A === made[0], 'window hooks');
@@ -1150,6 +1197,7 @@ test('debug: VpeDebugProbe answers with one video, VpeCompareDebug with two; win
     assert.ok(/^#1\/(\d+|\?)$/.test(s.frameText), `the bar's 1-based counter, as the editor tests read it: ${s.frameText}`);
     const frame0 = S.getTab(app.ui.getState()).frame;
     send({ type: 'debug', action: 'step', d: 1 });
+    frames(3);
     assert.strictEqual(S.getTab(app.ui.getState()).frame, frame0 + 1, 'one step from the single probe');
     // Two videos: the Compare probe answers (one step, not two), the single probe is quiet.
     send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
@@ -1162,7 +1210,7 @@ test('debug: VpeDebugProbe answers with one video, VpeCompareDebug with two; win
     assert.strictEqual(win.vpeCompare.B, made[1]);
     send({ type: 'debug', action: 'offset', tile: 1, v: 3, unit: 'f' });
     assert.deepStrictEqual(S.getOffset(S.getTab(app.ui.getState()), 'B'), { v: 3, unit: 'frames' }, 'offset via the Compare probe');
-  }, { cfg: { debug: true }, createPlayer: timedPlayer, extraWidgets: { VpeDebugProbe, VpeCompareDebug } });
+  }, { cfg: { debug: true }, createPlayer: timedPlayer, extraWidgets: { VpeDebugProbe, VpeCompareDebug }, raf: true });
 });
 
 test("debug seek in Compare: the time is the clock video's own, its sync offset taken off", () => {

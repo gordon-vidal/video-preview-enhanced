@@ -48,6 +48,8 @@ export interface WorkspaceBridgeDeps {
   /** The tab's prefs the session adopts at the first seed. */
   readonly prefs: { readonly rate: number; readonly volume: number; readonly muted: boolean; readonly onEnd: string };
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
+  /** Paused, `k` pictures from the one the playback core shows or is landing on; the session hears where it lands. */
+  step(k: number): void;
   /** After every landing: the page's own work (the old view's render). */
   rendered(): void;
   /** The clock tile's size in CSS px, which the picture is laid out in; null before it shows. */
@@ -541,9 +543,9 @@ export class WorkspaceBridge {
       this.depth--;
     }
     const intent = this.d.session.take();
-    const k = intent ? intent.kind : kind || (compared ? 'change' : this.ws !== before ? 'presentation' : undefined);
-    if (!k && !mirrored && !compared) return;
-    this.render(k);
+    const k = intent?.kind || kind || (compared ? 'change' : this.ws !== before ? 'presentation' : undefined);
+    if (k || mirrored || compared) this.render(k);
+    if (intent?.steps && !this.disposed) this.d.step(intent.steps);
   }
 
   private seed(): void {

@@ -98,12 +98,13 @@ export class PlaybackCore {
   setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change'): void => {
     if (commit <= this.committed) return;
     this.committed = commit;
+    const kept = this.tab?.frame === t.frame;
     // A new position while a decoder opens supersedes what its tile held: steps and a restart's picture alike.
     if (kind !== 'presentation' && this.tab && this.tab.frame !== t.frame) {
       for (const tile of this.tiles.values()) if (tile.opening) tile.retained = null;
     }
     this.tab = t;
-    this.applyIntent(kind);
+    this.applyIntent(kind, kept);
   };
 
   setHidden = (hidden: boolean): void => {
@@ -128,7 +129,7 @@ export class PlaybackCore {
     this.options.scheduleTick();
   };
 
-  applyIntent = (kind: CommitKind = 'change'): void => {
+  applyIntent = (kind: CommitKind = 'change', kept = false): void => {
     const t = this.tab;
     if (!t) return;
     this.setup(t);
@@ -153,7 +154,12 @@ export class PlaybackCore {
       this.options.scheduleTick();
       return;
     }
-    this.reconcile(t, { record: kind === 'presentation', seek: kind !== 'presentation', force: kind === 'restart' });
+    this.reconcile(t, {
+      record: kind === 'presentation',
+      seek: kind !== 'presentation',
+      force: kind === 'restart',
+      kept,
+    });
   };
 
   addTile = (spec: { id: string }, port: Decoder): void => {
@@ -311,7 +317,7 @@ export class PlaybackCore {
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
-          } else if (o.force || before !== target) {
+          } else if (o.force || (before !== target && !(o.kept && tile.queue.pendingSteps !== 0))) {
             const land = t.tiles.length < 2 && !playing && typeof before === 'number' ? Math.sign(target - before) : 0;
             tile.clearEnd();
             seekTarget = { frame: target, land, now: failed };
@@ -339,9 +345,10 @@ export class PlaybackCore {
 
         this.syncCore.release(id);
         let wantPlaying = true;
-        if (!seekTarget && tile.queue.hasHeld && tile.queue.lastRequestedFrame !== null) {
+        const held = tile.queue.heldFrame;
+        if (!seekTarget && held !== null) {
           tile.clearEnd();
-          seekTarget = { frame: tile.queue.lastRequestedFrame, now: true };
+          seekTarget = { frame: held, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
           const ended = tile.end?.frame ?? (atEnd(p) ? frameOf(p) : null);
           if (!failed && ended !== null && target >= ended) {

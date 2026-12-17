@@ -167,21 +167,4 @@ describe('offset conversion through the playback timeline', () => {
     expect(offsetFrames(offset, fps)).toBeCloseTo(frames, 9);
     expect(offsetSeconds(offset, fps)).toBeCloseTo(seconds, 9);
   });
-
-  it('gives a compare tile its offset in seconds from the same helper', () => {
-    const compare = new CompareCoordinator(8);
-    compare.load(
-      [
-        { id: 'a', fps: 25 },
-        { id: 'b', fps: 50 },
-      ],
-      ['a', 'b'],
-      8,
-    );
-    compare.setOffset('b', { unit: 'frames', value: 10 });
-    expect(compare.offsetSeconds('b')).toBeCloseTo(0.2, 9);
-    expect(compare.offsetSeconds('a', 30)).toBe(0);
-    compare.setOffset('a', { unit: 'ms', value: 250 });
-    expect(compare.offsetSeconds('a')).toBe(0.25);
-  });
 });

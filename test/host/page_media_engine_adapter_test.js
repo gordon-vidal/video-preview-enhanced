@@ -2,7 +2,7 @@
 // node test/run.js unit --grep page_media_engine_adapter: the session's engine on the VS Code page
 // (media/session/PageMediaEngineAdapter.ts) under a real SessionController. Each session change the page's playback
 // path must hear becomes one pending commit of the right kind; decoder events never come back as commands; the sound
-// reaches the page once per change; paused frames ride on the commit, not on a second decoder call.
+// reaches the page once per change; paused steps ride on the intent as pictures, after its commit.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { PageMediaEngineAdapter, PageSession, SessionController, VsCodeHostAdapter } = require('../../media/dist/session-core');
@@ -18,8 +18,9 @@ function setup(clips = [clip('a')]) {
   host.emit({ type: 'sessionState', clips, order: clips.map((c) => c.id), capture: false, maxVideos: 8 });
   engine.take();
   const kinds = (fn) => { fn(); const i = engine.take(); return i ? i.kind : null; };
+  const intent = (...cmds) => { for (const c of cmds) s.execute(c); return engine.take(); };
   return {
-    s, engine, host, audio, kinds,
+    s, engine, host, audio, kinds, intent,
     run: (...cmds) => kinds(() => { for (const c of cmds) s.execute(c); }),
     wakes: () => wakes,
   };
@@ -29,14 +30,30 @@ const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
 
 test('each transport change is one commit of its kind', () => {
-  const { run, engine } = setup();
+  const { run, engine, intent } = setup();
   assert.strictEqual(run({ type: 'play' }), 'play');
   assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'change', 'a seek while playing');
   assert.strictEqual(run({ type: 'setRate', rate: 2 }), 'prefs');
   assert.strictEqual(run({ type: 'toggleLoop' }), 'prefs', 'the decoder loops by itself now');
-  assert.strictEqual(run({ type: 'step', frames: 1 }), 'change', 'a step pauses and seeks: one commit');
+  assert.deepStrictEqual([intent({ type: 'step', frames: 1 })].map((i) => [i.kind, i.steps]), [['play', 1]],
+    'a step pauses, then steps a picture from where the decoder lands');
   assert.strictEqual(engine.take(), null, 'taken once');
-  assert.strictEqual(run({ type: 'seekFrame', frame: 41 }), null, 'already there: nothing to tell');
+  assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), null, 'already there: nothing to tell');
+});
+
+test('paused steps: each reaches the page, a repeated frame never hides one, a newer seek drops those before it', () => {
+  const { s, engine, intent, wakes } = setup();
+  const w0 = wakes();
+  const i = intent({ type: 'step', frames: 1 }, { type: 'step', frames: 1 });
+  assert.deepStrictEqual([i.kind, i.steps, wakes() - w0], [null, 2, 2], 'no commit of its own, two pictures, two wakes');
+  // Dense variable rate: two pictures of nominal frame 60; the session's frame repeats, the next step still goes.
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 60 });
+  assert.strictEqual(intent({ type: 'step', frames: 1 }).steps, 1);
+  s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 60 });
+  assert.strictEqual(intent({ type: 'step', frames: 1 }).steps, 1);
+  const last = intent({ type: 'step', frames: -3 }, { type: 'seekFrame', frame: 10 }, { type: 'step', frames: 1 });
+  assert.deepStrictEqual([last.kind, last.plan.frame, last.steps], ['change', 10, 1], 'the seek drops the step before it');
+  assert.strictEqual(engine.take(), null);
 });
 
 test('nothing the decoders do not play from becomes a commit', () => {
@@ -93,7 +110,7 @@ test('one wake per plan change, and the strongest kind wins until taken', () => 
   assert.strictEqual(engine.take().kind, 'play');
 });
 
-test('the sound reaches the page once per change; paused frames never call it twice', () => {
+test('the sound reaches the page once per change', () => {
   const { audio, run, engine } = setup([clip('a'), clip('b')]);
   const n = audio.length;
   run({ type: 'setVolume', volume: 0.5 });
@@ -104,7 +121,6 @@ test('the sound reaches the page once per change; paused frames never call it tw
   ]);
   run({ type: 'setRate', rate: 2 });
   assert.strictEqual(audio.length, n + 2, 'a speed change routes no sound');
-  return engine.showFrame('a', 7).then((f) => assert.strictEqual(f, 7));
 });
 
 test('clips: the session opens and closes what it shows', () => {

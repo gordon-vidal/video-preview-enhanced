@@ -24,6 +24,8 @@ const oracle = (page, clips, id, t = page.tab()) => {
 };
 const edgeOf = (p, op) => p.edge.filter((e) => e.op === op);
 const seeksOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime');
+/** Each move asked of the decoder: a seek or a step. */
+const movesOf = (p) => p.edge.filter((e) => e.op === 'seekFrame' || e.op === 'seekTime' || e.op === 'stepFrame');
 /** Every frame from now on, until stopped: fn() must hold. */
 const always = (page, fn) => { let on = true; page.onFrame(() => { if (on) fn(); }); return () => { on = false; }; };
 
@@ -213,21 +215,22 @@ test('0fe4393 a seek held back while the opening seek lands: the landing does no
   });
 });
 
-test('4603d16 paused steps while a seek decodes: one seek on its way, then the newest target', () => {
+test('4603d16 paused steps while a seek decodes: one move on its way, then the held steps together', () => {
   withPage('one-seek', { clips: [A30], model: () => ({ seekBaseMs: 80, perFrameMs: 25, gop: 30 }) }, (page) => {
     page.open().settle();
     page.act('seek', 60);
     page.settle();
     const p = page.player();
-    const before = seeksOf(p).length;
+    const before = movesOf(p).length;
+    const bar = [];
+    always(page, () => bar.push(page.tab().frame));
     for (let i = 0; i < 5; i++) { page.act('prevFrame'); page.advance(30); }
-    assert.strictEqual(page.tab().frame, 55, 'the bar counts every step at once');
     page.settle();
-    const sent = seeksOf(p).slice(before);
-    assert.ok(sent.every((s) => !s.whilePending), `no seek reached a decoder still on its way: ${JSON.stringify(sent)}`);
-    assert.ok(sent.length < 5, `fewer seeks than steps: ${sent.length}`);
-    assert.strictEqual(sent[sent.length - 1].frame, 55, 'the newest target is the last one sent');
-    assert.strictEqual(p.currentFrame(), 55);
+    const sent = movesOf(p).slice(before);
+    assert.ok(sent.every((s) => !s.whilePending), `no move reached a decoder still on its way: ${JSON.stringify(sent)}`);
+    assert.ok(sent.length < 5, `fewer moves than steps: ${sent.length}`);
+    assert.deepStrictEqual([p.currentFrame(), page.tab().frame], [55, 55]);
+    assert.ok(bar.every((f, i) => f >= 55 && f <= (i ? bar[i - 1] : 60)), `the bar only follows landings: ${bar.join(' ')}`);
   });
 });
 
@@ -248,7 +251,7 @@ test('cc26548 play during a pending seek: playback starts at the target, never a
   });
 });
 
-test('cc26548 (steps): play while a step\'s seek still decodes sends the newest target first', () => {
+test('cc26548 (steps): play while a step still decodes plays from where the held steps land', () => {
   withPage('play-during-step', { clips: [A30], model: () => ({ seekBaseMs: 200 }) }, (page) => {
     page.open().settle();
     page.act('seek', 50);
@@ -257,10 +260,13 @@ test('cc26548 (steps): play while a step\'s seek still decodes sends the newest 
     page.act('prevFrame');
     page.act('playPause');
     const p = page.player();
-    const sent = seeksOf(p).slice(-2).map((s) => s.frame);
-    assert.deepStrictEqual(sent, [49, 48], 'the held target goes out before play');
-    page.runUntil(() => p.seekTarget === null, 2000);
-    assert.ok(p.currentFrame() >= 48);
+    page.runUntil(() => p.isPlaying(), 2000);
+    const ops = p.edge.filter((e) => e.op === 'stepFrame' || e.op === 'play').slice(-3).map((e) => [e.op, e.steps]);
+    assert.deepStrictEqual(ops, [['stepFrame', -1], ['stepFrame', -1], ['play', undefined]], 'both steps, then play');
+    const playAt = p.edge.filter((e) => e.op === 'play').pop().at;
+    page.advance(100);
+    const pics = p.edge.filter((e) => e.ev === 'picture' && e.at >= playAt).map((e) => e.frame);
+    assert.ok(pics.length && pics.every((f) => f >= 48) && page.tab().playing, `plays on from 48: ${pics.join(' ')}`);
   });
 });
 
@@ -888,24 +894,23 @@ test('hide / show: hidden decoders stop their work; shown again they come back t
   });
 });
 
-test('wheel-step burst: ten notches 30 ms apart count at once, decode one at a time, land on the newest', () => {
+test('wheel-step burst: ten notches 30 ms apart each count, decode one move at a time, land on the tenth', () => {
   withPage('wheel', { clips: [clip('A', 30, 300)], model: () => ({ seekBaseMs: 90, perFrameMs: 10, gop: 30 }) }, (page) => {
     page.open().settle();
     page.act('seek', 100);
     page.settle();
     const p = page.player();
-    const n = seeksOf(p).length;
+    const n = movesOf(p).length;
     for (let i = 0; i < 10; i++) { page.wheel(100); page.advance(30); }
-    assert.strictEqual(page.tab().frame, 110);
     page.settle();
-    const sent = seeksOf(p).slice(n);
+    const sent = movesOf(p).slice(n);
     assert.ok(sent.every((s) => !s.whilePending), JSON.stringify(sent));
     assert.strictEqual(p.currentFrame(), 110);
     assert.strictEqual(page.bar().frame, 110);
   });
 });
 
-test('input once: a wheel notch and a key press each send one seek, also after the page boots again', () => {
+test('input once: a wheel notch and a key press each send one move, also after the page boots again', () => {
   withPage('input-once', { clips: [clip('A', 30, 300)] }, (page) => {
     page.open().settle();
     page.act('seek', 100);
@@ -913,13 +918,13 @@ test('input once: a wheel notch and a key press each send one seek, also after t
     for (const round of ['first boot', 'reboot']) {
       const p = page.player();
       const f = page.tab().frame;
-      const n = seeksOf(p).length;
+      const n = movesOf(p).length;
       page.wheel(100);
       page.settle();
-      assert.deepStrictEqual([page.tab().frame, seeksOf(p).length - n], [f + 1, 1], `${round}: one notch, one seek`);
+      assert.deepStrictEqual([page.tab().frame, movesOf(p).length - n], [f + 1, 1], `${round}: one notch, one move`);
       page.doc.body.fire('keydown', { key: '.' });
       page.settle();
-      assert.deepStrictEqual([page.tab().frame, seeksOf(p).length - n], [f + 2, 2], `${round}: one key, one seek`);
+      assert.deepStrictEqual([page.tab().frame, movesOf(p).length - n], [f + 2, 2], `${round}: one key, one move`);
       if (round === 'first boot') page.reboot().open().settle();
     }
   });
@@ -1230,12 +1235,10 @@ test('restore: a step made while a restarted decoder reopens survives the restor
     assert.strictEqual(page.player().firstShown, false, 'the new decoder is still opening');
     page.act('nextFrame');
     page.act('nextFrame');
-    const intent = page.tab().frame;
-    assert.strictEqual(intent, 102, 'the bar keeps the step');
     page.settle();
     const after = page.tab().frame;
-    expectOr(after === 102 && page.player().currentFrame() === 102, `the step stands: bar ${after}`,
-      { intent, after, shown: page.player().currentFrame() });
+    expectOr(after === 102 && page.player().currentFrame() === 102, `the steps stand: bar ${after}`,
+      { after, shown: page.player().currentFrame() });
   });
 });
 
