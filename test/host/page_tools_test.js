@@ -544,7 +544,7 @@ function exportSetup(opts = {}) {
   const png = new Uint8Array([137, 80, 78, 71]);
   const engine = {
     snapshot: async () => new Blob([png], { type: 'image/png' }),
-    showFrame: async (_id, k) => { ctx.frame = k; return k; },
+    landFrame: async (_id, k) => { ctx.frame = k; return k; },
   };
   class ClipboardItem { constructor(items) { this.items = items; } }
   const clipWin = { ClipboardItem, navigator: { clipboard: { write: async (items) => { log.written.push(items); } } } };
@@ -582,10 +582,24 @@ test('capture: saveFrame pauses and saves the frame taken before the await', asy
   assert.strictEqual(log.toasts.at(-1), 'Save cancelled: the frame changed');
   engine.snapshot = async () => null;
   assert.strictEqual(await x.saveFrame(), false);
-  const none = exportSetup({ engine: { snapshot: null, showFrame: null } });
+  const none = exportSetup({ engine: { snapshot: null, landFrame: null } });
   assert.strictEqual(await none.x.saveFrame(), false);
   assert.strictEqual(none.log.toasts.at(-1), 'Frames cannot be saved from this video');
   assert.strictEqual(posts.length, 1);
+});
+
+test('capture: save and copy read the picture on stage: they never ask for a landing', async () => {
+  const { x, engine, ctx, png, posts, log } = exportSetup();
+  let landings = 0;
+  engine.landFrame = async (_id, k) => { landings++; return k; };
+  assert.strictEqual(await x.saveFrame(), true);
+  assert.strictEqual(await x.copyFrame(), true);
+  assert.strictEqual(landings, 0, 'no seek for the displayed picture');
+  assert.deepStrictEqual([posts.length, log.written.length], [1, 1]);
+  engine.snapshot = async () => { ctx.frame = 50; return png; };
+  assert.strictEqual(await x.copyFrame(), false);
+  assert.strictEqual(log.toasts.at(-1), 'Copy cancelled: the frame changed');
+  assert.strictEqual(landings, 0);
 });
 
 test('capture: copyFrame writes a PNG ClipboardItem; View / transcoded wording', async () => {
@@ -729,7 +743,7 @@ test('capture ticket: an export grab keeps the clip it named, or the clip on scr
   const s = exportSetup({ context: (id) => ({ clipId: id || clock, frame: 0, t: 0, fps: 25 }) });
   let clock = 'clipA';
   let showFirst;
-  s.engine.showFrame = (_id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(k); }) : k);
+  s.engine.landFrame = (_id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(k); }) : k);
   s.engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
   s.x.exportGrab(1, 1);
   s.x.exportGrab(2, 2);
@@ -897,7 +911,7 @@ test('capture: Compare sends one clip range per tile (no page-side refusal: the 
 test('capture: exportGrab shows each frame in order and answers exportFrame; errors are answered', async () => {
   const { x, log, engine, png, platform, posts } = exportSetup();
   const order = [];
-  engine.showFrame = async (_id, k) => { order.push(k); return k === 7 ? 8 : k; };
+  engine.landFrame = async (_id, k) => { order.push(k); return k === 7 ? 8 : k; };
   platform.fire({ type: 'exportGrab', id: 1, frame: 3, clipId: null });
   platform.fire({ type: 'exportGrab', id: 1, frame: 7, clipId: null });
   await x.idle();
@@ -906,16 +920,16 @@ test('capture: exportGrab shows each frame in order and answers exportFrame; err
   assert.deepStrictEqual([...posts[0].data], [...png]);
   assert.ok(log.pauses >= 2);
   assert.deepStrictEqual(log.before, ['export', 'export']);
-  engine.showFrame = async () => null;
+  engine.landFrame = async () => null;
   x.exportGrab(2, 4);
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 4, error: 'frame 5 did not show' });
-  engine.showFrame = async (_id, k) => k;
+  engine.landFrame = async (_id, k) => k;
   engine.snapshot = async () => null;
   x.exportGrab(3, 1);
   await x.idle();
   assert.strictEqual(posts.at(-1).error, 'no picture');
-  const noShow = exportSetup({ engine: { snapshot: engine.snapshot, showFrame: null } });
+  const noShow = exportSetup({ engine: { snapshot: engine.snapshot, landFrame: null } });
   noShow.x.exportGrab(4, 1);
   await noShow.x.idle();
   assert.strictEqual(noShow.posts.at(-1).error, 'cannot show frames');
@@ -927,7 +941,7 @@ test('capture: a grab names its clip; a clip the tab no longer shows, or one rep
   });
   function ctxOf(id) { return { clipId: id || 'clipA', frame: 0, t: 0, fps: 25 }; }
   const shown = [];
-  engine.showFrame = async (id, k) => { shown.push(id); return k; };
+  engine.landFrame = async (id, k) => { shown.push(id); return k; };
   engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
   x.exportGrab(1, 2, 'clipB');
   await x.idle();
@@ -936,7 +950,7 @@ test('capture: a grab names its clip; a clip the tab no longer shows, or one rep
   x.exportGrab(2, 2, 'clipZ');
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 2, error: Ui.STALE_GRAB }, 'not in the tab: no other clip\'s picture');
-  engine.showFrame = async (id, k) => { setTiles(['clipA', 'clipC']); return k; };
+  engine.landFrame = async (id, k) => { setTiles(['clipA', 'clipC']); return k; };
   x.exportGrab(3, 2, 'clipB');
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 3, frame: 2, error: Ui.STALE_GRAB }, 'replaced while it showed');
@@ -945,27 +959,30 @@ test('capture: a grab names its clip; a clip the tab no longer shows, or one rep
 
 test('capture: a frame that never shows times out after 20 s; cancel and the mount end abort quietly', async () => {
   const { x, engine, timers, platform, posts, life } = exportSetup();
-  engine.showFrame = () => new Promise(() => {});
+  let waited = null;
+  engine.landFrame = (_id, _k, { signal }) => { waited = signal; return new Promise(() => {}); };
   x.exportGrab(1, 5);
   await tick();
   const timeout = timers.filter(Boolean).find((t) => t.ms === Ui.EXPORT_FRAME_TIMEOUT_MS);
   assert.ok(timeout, '20 s timer armed on the page timers');
+  assert.strictEqual(waited.aborted, false);
   timeout.fn();
   await x.idle();
   assert.deepStrictEqual(posts, [{ type: 'exportFrame', id: 1, frame: 5, error: 'frame 6 did not show' }]);
+  assert.strictEqual(waited.aborted, true, 'the timed-out landing is told to stop listening');
   let seen = null;
-  engine.showFrame = (_id, _k, { signal }) => { seen = signal; return new Promise(() => {}); };
+  engine.landFrame = (_id, _k, { signal }) => { seen = signal; return new Promise(() => {}); };
   x.exportGrab(2, 6);
   await tick();
   x.cancelExport();
   await x.idle();
   assert.strictEqual(seen.aborted, true, 'the engine saw the abort');
   assert.strictEqual(posts.length, 1);
-  engine.showFrame = async (_id, k) => k;
+  engine.landFrame = async (_id, k) => k;
   x.exportGrab(3, 2);
   await x.idle();
   assert.strictEqual(posts.at(-1).id, 3);
-  engine.showFrame = () => new Promise(() => {});
+  engine.landFrame = () => new Promise(() => {});
   x.exportGrab(4, 3);
   await tick();
   life.abort();

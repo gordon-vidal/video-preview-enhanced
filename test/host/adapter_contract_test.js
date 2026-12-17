@@ -185,24 +185,6 @@ async function runEngineAdapterContract(label, createAdapter) {
   const silent = engine.clips.find((c) => !engine.hasAudio(c.id));
   if (engine.fake) assert.ok(silent, at('the fake has a clip without audio'));
 
-  // ---- showFrame: async, resolves with the frame presented, honours an AbortSignal ----
-  {
-    assert.strictEqual(typeof engine.showFrame, 'function', at('showFrame exists'));
-    const pending = engine.showFrame(id, 5);
-    assert.ok(pending && typeof pending.then === 'function', at('showFrame returns a promise'));
-    assert.strictEqual(await pending, 5, at('showFrame resolves with the frame shown'));
-    assert.strictEqual(engine.snapshot(id).frame, 5, at('a snapshot after showFrame is of that frame'));
-    assert.strictEqual(await engine.showFrame(id, clip.frames + 50), clip.frames - 1, at('showFrame clamps to the last frame'));
-    const ac = new AbortController();
-    ac.abort();
-    assert.strictEqual(await engine.showFrame(id, 3, { signal: ac.signal }), null, at('an aborted signal gives null'));
-    const late = new AbortController();
-    const racing = engine.showFrame(id, 4, { signal: late.signal });
-    late.abort();
-    assert.strictEqual(await racing, null, at('aborting before presentation gives null'));
-    assert.strictEqual(await engine.showFrame('no-such-clip', 1), null, at('showFrame of an unknown clip gives null'));
-  }
-
   // ---- pixelAt: { text } (or null when this clip cannot read pixels) ----
   {
     assert.strictEqual(typeof engine.pixelAt, 'function', at('pixelAt exists'));

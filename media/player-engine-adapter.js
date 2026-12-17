@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 (function (root) {
-  const { timeline, clock: clockApi, pictureGeometry, FALLBACK_FPS } = typeof module === 'object' && module.exports
+  const { timeline, pictureGeometry, FALLBACK_FPS } = typeof module === 'object' && module.exports
     ? /** @type {typeof import('./playback/index')} */ (require('./dist/playback-core'))
     : /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
   // checkJs: start
@@ -12,8 +12,8 @@
    * @typedef {import('./unified-contracts').PictureRect} Rect
    * @typedef {import('./unified-contracts').OffsetSpec} Offset
    * @typedef {{ clips: ClipSpec[], getPlayer: (id: string) => any, compositor?: any, pictureApi?: any,
-   *   factsApi?: { facts: (o: any) => { title: string, sub: string, rows: string[][] } }, doc?: any, showFrameTimeoutMs?: number, streamInfo?: (id: string) => any,
-   *   grabExact?: (id: string, player: any) => any, clock?: any, hostCommands?: boolean }} EngineAdapterOptions
+   *   factsApi?: { facts: (o: any) => { title: string, sub: string, rows: string[][] } }, doc?: any, streamInfo?: (id: string) => any,
+   *   grabExact?: (id: string, player: any) => any, hostCommands?: boolean }} EngineAdapterOptions
    */
 
   const FALLBACK = { fps: FALLBACK_FPS, frames: 240, width: 1920, height: 1080 };
@@ -107,9 +107,6 @@
     return { ...channels, text: `x=${Math.round(x)} y=${Math.round(y)} rgb=(${r},${g},${b}) #${hex2(r)}${hex2(g)}${hex2(b)}` };
   }
 
-  const SHOW_FRAME_TIMEOUT_MS = 20000;
-  const SHOW_FRAME_POLL_MS = 16;
-
   /** @param {EngineAdapterOptions} opts */
   function create(opts) {
     if (!opts || !Array.isArray(opts.clips) || typeof opts.getPlayer !== 'function') {
@@ -120,8 +117,6 @@
     const byId = new Map(specs.map((c) => [c.id, c]));
     const { compositor, pictureApi, factsApi } = opts;
     const doc = opts.doc || /** @type {any} */ (globalThis).document || null;
-    const clock = opts.clock || clockApi.createSystemClock();
-    const showFrameTimeoutMs = Number(opts.showFrameTimeoutMs) > 0 ? Number(opts.showFrameTimeoutMs) : SHOW_FRAME_TIMEOUT_MS;
     /** @param {string} id */
     const streamOf = (id) => {
       if (typeof opts.streamInfo !== 'function') return null;
@@ -406,60 +401,6 @@
       } catch { return null; }
     }
 
-    /**
-     * Resolves the frame actually shown (VFR may land on a neighbour); no picture gives null, never the old one.
-     * @param {string} clipId @param {number} frame @param {{ signal?: AbortSignal | null }} [o]
-     * @returns {Promise<number | null>}
-     */
-    async function showFrame(clipId, frame, o = {}) {
-      const signal = (o && o.signal) || null;
-      const aborted = () => !!(signal && signal.aborted);
-      const c = getClip(clipId);
-      const p = c ? playerOf(clipId) : null;
-      if (!c || !p || aborted()) return null;
-      const k = Math.max(0, Math.min(c.frames - 1, Math.round(Number(frame) || 0)));
-      try { if (typeof p.pause === 'function') p.pause(); } catch {}
-      if (typeof p.showFrame === 'function') {
-        let r;
-        try { r = await p.showFrame(k, o); } catch { return null; }
-        return !aborted() && typeof r === 'number' && Number.isFinite(r) ? r : null;
-      }
-      if (typeof p.seekFrame !== 'function') return null;
-      const engineLike = 'seekTarget' in p;
-      const current = () => (typeof p.currentFrame === 'function' ? Number(p.currentFrame()) : NaN);
-      // A stale picture (skipped over, or a seek's first picture not shown yet) never settles.
-      const settled = () => p.seekTarget == null && !p.shownStale && p.shownT !== null && p.shownT !== undefined;
-      if (engineLike ? settled() && current() === k : p.shown === k) return k;
-      const before = Number(p.shownCount) || 0;
-      try { p.seekFrame(k); } catch { return null; }
-      return new Promise((resolve) => {
-        const t0 = clock.now();
-        /** @type {any} */
-        let timer = null;
-        /** @param {number | null} f */
-        const finish = (f) => {
-          if (timer !== null) clock.clearTimer(timer);
-          timer = null;
-          if (signal) signal.removeEventListener('abort', cancel);
-          resolve(aborted() ? null : f);
-        };
-        const cancel = () => finish(null);
-        const check = () => {
-          timer = null;
-          if (aborted() || playerOf(clipId) !== p) { finish(null); return; }
-          if (engineLike) {
-            const f = current();
-            if (settled() && (Number(p.shownCount) || 0) > before && Number.isFinite(f)) { finish(f); return; }
-          } else if (p.shown === k) { finish(k); return; }
-          else if (!('shown' in p) && current() === k) { finish(k); return; }
-          if (clock.now() - t0 >= showFrameTimeoutMs) { finish(null); return; }
-          timer = clock.setTimer(check, SHOW_FRAME_POLL_MS);
-        };
-        if (signal) signal.addEventListener('abort', cancel, { once: true });
-        timer = clock.setTimer(check, 0);
-      });
-    }
-
     /** (x, y) are canvas pixels. @param {string} clipId @param {number} x @param {number} y */
     function pixelAt(clipId, x, y) {
       const p = playerOf(clipId);
@@ -656,7 +597,6 @@
       thumbnail,
       thumbnailLeave,
       snapshot,
-      showFrame,
       pixelAt,
       hasPicture,
       registerClip,

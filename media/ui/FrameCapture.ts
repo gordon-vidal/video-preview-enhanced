@@ -37,10 +37,10 @@ export interface FrameContext {
 
 export type Picture = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer> };
 
-/** The decoder's still and exact-frame hooks: null when this page's decoders have none. */
+/** The decoder's still (null when this page's decoders have none) and the playback core's exact-frame landing. */
 export interface CaptureEngine {
   readonly snapshot: ((clipId: ClipId) => Picture | null | Promise<Picture | null>) | null;
-  readonly showFrame:
+  readonly landFrame:
     | ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => number | null | Promise<number | null>)
     | null;
 }
@@ -263,7 +263,7 @@ export class FrameCapture {
       if (!ticket) throw new Error(named ? STALE_GRAB : 'no video');
       if (!go(ticket)) return;
       this.o.beforeSnapshot?.('export');
-      const shown = await this.showFrame(ticket.clipId, k, signal);
+      const shown = await this.landFrame(ticket.clipId, k, signal);
       if (!go(ticket)) return;
       if (shown === null) throw new Error(`frame ${k + 1} did not show`);
       const snapshot = this.o.engine.snapshot;
@@ -279,12 +279,16 @@ export class FrameCapture {
     }
   }
 
-  /** Resolves the frame on screen (VFR may land on a neighbour), or null after EXPORT_FRAME_TIMEOUT_MS. */
-  private showFrame(clipId: ClipId, k: number, signal: AbortSignal): Promise<number | null> {
+  /**
+   * Resolves the frame on screen (VFR may land on a neighbour), or null after EXPORT_FRAME_TIMEOUT_MS. The landing's own
+   * signal ends with the answer: a timed-out wait leaves nothing listening behind it.
+   */
+  private landFrame(clipId: ClipId, k: number, signal: AbortSignal): Promise<number | null> {
     this.o.pause(clipId);
-    const show = this.o.engine.showFrame;
-    if (!show) return Promise.reject(new Error('cannot show frames'));
+    const land = this.o.engine.landFrame;
+    if (!land) return Promise.reject(new Error('cannot show frames'));
     const { timers } = this.o;
+    const wait = new AbortController();
     return new Promise((resolve) => {
       let done = false;
       const finish = (f: number | null): void => {
@@ -292,13 +296,14 @@ export class FrameCapture {
         done = true;
         timers.clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
+        wait.abort();
         resolve(f);
       };
       const cancel = (): void => finish(null);
       const timer = timers.setTimeout(() => finish(null), EXPORT_FRAME_TIMEOUT_MS);
       signal.addEventListener('abort', cancel, { once: true });
       Promise.resolve()
-        .then(() => show(clipId, k, { signal }))
+        .then(() => land(clipId, k, { signal: wait.signal }))
         .then(
           (f) => finish(typeof f === 'number' ? f : null),
           () => finish(null),

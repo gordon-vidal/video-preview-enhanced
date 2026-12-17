@@ -87,6 +87,8 @@ export interface SveltePageViewDeps {
   onChange(ws: WorkspaceState): void;
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
   step(k: number): void;
+  /** Puts a tile on its own frame through the playback core: the frame its landing showed, or null. */
+  landFrame(clipId: string, frame: number, signal: AbortSignal): Promise<number | null>;
   /** The frame each tile shows (realised playback), else its target. */
   shownFrame(clipId: string): number;
   /** True once the clip's decoder showed a picture. */
@@ -358,7 +360,7 @@ export class SveltePageView implements PageViewApi {
 
     const snapshot = typeof d.engine.snapshot === 'function';
     const captureEngine: CaptureEngine = {
-      showFrame: (id, k, opts) => this.showFrame(id, k, opts),
+      landFrame: (id, k, opts) => this.landFrame(id, k, opts.signal),
       snapshot: snapshot
         ? (id) => Promise.resolve<Still>(d.engine.snapshot(id, d.shownFrame(id))).then(pictureOf)
         : null,
@@ -1000,28 +1002,19 @@ export class SveltePageView implements PageViewApi {
     else this.actions.skip(dir * Number(v));
   }
 
-  /** Waits for the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
-  private showFrame(id: string, k: number, opts?: { readonly signal?: AbortSignal }): number | Promise<number | null> {
-    const { engine } = this.d;
-    if (typeof engine.showFrame !== 'function') {
-      this.seek(k, { pause: true });
-      return this.d.shownFrame(id);
-    }
+  /** The tab follows the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
+  private async landFrame(id: string, k: number, signal: AbortSignal): Promise<number | null> {
     this.setPlaying(false);
-    const signal = opts?.signal;
-    return Promise.resolve(engine.showFrame(id, k, signal ? { signal } : undefined)).then((f) => {
-      if (typeof f !== 'number' || !Number.isFinite(f)) return null;
-      const t = this.tab();
-      if (!this.disposed && !signal?.aborted && t.tiles.includes(id)) {
-        const off = WorkspaceModel.getOffset(t, id);
-        const r = this.bridge.clipFps(id);
-        const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
-        this.bridge.inSession(() =>
-          this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
-        );
-      }
-      return f;
-    });
+    const f = await this.d.landFrame(id, k, signal);
+    const t = this.tab();
+    if (f === null || this.disposed || signal.aborted || !t.tiles.includes(id)) return f;
+    const off = WorkspaceModel.getOffset(t, id);
+    const r = this.bridge.clipFps(id);
+    const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
+    this.bridge.inSession(() =>
+      this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
+    );
+    return f;
   }
 
   private readonly actions = {

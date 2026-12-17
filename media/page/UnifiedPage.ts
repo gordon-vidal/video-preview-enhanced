@@ -209,7 +209,6 @@ export class UnifiedPage implements UnifiedApp {
           factsApi: widgets.get('VpeWebviewUi'),
           doc,
           streamInfo: (id) => this.catalog.streams.get(id) || null,
-          clock,
           grabExact: (id, p) => exact.grab(id, p),
           hostCommands: platform.capabilities.hostCommands,
         }),
@@ -560,6 +559,7 @@ export class UnifiedPage implements UnifiedApp {
       onChange: (ws) => this.onChange(ws),
       onIntent: (t, commit, kind) => this.onIntent(t, commit, kind),
       step: (k) => this.playback.step(k),
+      landFrame: (id, k, signal) => this.api.landFrame(this.playback, id, k, signal),
       shownFrame: (id) => this.read.shownFrame(id),
       presented: (id) => this.roster.isReady(this.players.get(id)),
     });

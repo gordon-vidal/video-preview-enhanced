@@ -285,20 +285,6 @@
         const f = Math.max(0, Math.min(framesOf(c) - 1, Math.round(Number(asked) || 0)));
         return { clipId: c.id, frame: f, width, height, mimeType: 'image/png', data: pngHeader(width, height) };
       },
-      /**
-       * @param {string} clipId @param {number} frame
-       * @param {{ signal?: AbortSignal | null }} [opts] @returns {Promise<number | null>}
-       */
-      async showFrame(clipId, frame, opts = {}) {
-        const signal = opts && opts.signal;
-        const c = byId.get(clipId);
-        if (!c || (signal && signal.aborted)) return null;
-        await Promise.resolve();
-        if (signal && signal.aborted) return null;
-        const f = Math.max(0, Math.min(framesOf(c) - 1, Math.round(Number(frame) || 0)));
-        fake.shown[c.id] = f;
-        return f;
-      },
       /** @param {string} clipId */
       hasPicture(clipId) {
         return byId.has(clipId);

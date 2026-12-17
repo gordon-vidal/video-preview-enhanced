@@ -130,7 +130,6 @@ export interface EngineAdapterApi {
     factsApi: unknown;
     doc: Document;
     streamInfo(id: string): unknown;
-    clock: Clock;
     grabExact(id: string, p: PageDecoder): unknown;
     hostCommands?: boolean;
   }): PageAdapter;
