@@ -13,7 +13,8 @@ import type {
   TranscodeStatus,
 } from './contracts';
 
-export type PageCommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs';
+/** `seek`: an explicit seek (a new seekId), which supersedes the steps before it even onto the frame shown. */
+export type PageCommitKind = 'change' | 'seek' | 'presentation' | 'play' | 'restart' | 'prefs';
 
 /** What the page's playback must hear: the commit of `kind` first (null: none), then `steps` pictures from where it lands. */
 export interface PagePlaybackIntent {
@@ -43,7 +44,14 @@ export interface PageEngineSink extends PageEngineCapabilities {
   planChanged(): void;
 }
 
-const RANK: Readonly<Record<PageCommitKind, number>> = { presentation: 0, prefs: 1, change: 2, play: 3, restart: 4 };
+const RANK: Readonly<Record<PageCommitKind, number>> = {
+  presentation: 0,
+  prefs: 1,
+  change: 2,
+  seek: 3,
+  play: 4,
+  restart: 5,
+};
 
 const stronger = (a: PageCommitKind | null, b: PageCommitKind): PageCommitKind =>
   a !== null && RANK[a] >= RANK[b] ? a : b;
@@ -59,7 +67,7 @@ const sameTiles = (a: PlaybackPlan['tiles'], b: PlaybackPlan['tiles']): boolean 
 
 function kindOf(prev: PlaybackPlan, next: PlaybackPlan): PageCommitKind | null {
   // The decoder stopped at its end, so it must hear the seek even onto the frame it shows.
-  if (next.seekId !== prev.seekId) return next.playing && !prev.playing ? 'restart' : 'change';
+  if (next.seekId !== prev.seekId) return next.playing && !prev.playing ? 'restart' : 'seek';
   if (next.playing !== prev.playing) return 'play';
   if (next.clockId !== prev.clockId || !sameTiles(prev.tiles, next.tiles)) return 'change';
   if (next.rate !== prev.rate || next.loop !== prev.loop) return 'prefs';

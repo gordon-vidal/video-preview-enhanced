@@ -687,7 +687,13 @@ export class UnifiedPage implements UnifiedApp {
     if (!scope.view || scope.disposed) return;
     this.roster.sync(scope.view.getState());
     this.playback.setIntent(t, commit, kind);
-    if (kind === 'change' || kind === 'retime' || kind === 'restart' || (kind === 'play' && !t.playing))
+    if (
+      kind === 'change' ||
+      kind === 'seek' ||
+      kind === 'retime' ||
+      kind === 'restart' ||
+      (kind === 'play' && !t.playing)
+    )
       this.report.reportPos();
     if (t.playing) this.probes.wake();
     this.report.feedClock();

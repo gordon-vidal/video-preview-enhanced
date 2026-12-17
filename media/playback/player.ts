@@ -37,6 +37,8 @@ export type { CommitKind, Options, PlayerState, TabIntent } from './player-model
 
 /** The tab's frame follows the decoders (a landing) or is renumbered (a retime): nothing to seek, nothing superseded. */
 const projected = (kind: CommitKind): boolean => kind === 'presentation' || kind === 'retime';
+/** A new position the page asked for: a tile opening, joining or behind is put there. */
+const moved = (kind: CommitKind): boolean => kind === 'change' || kind === 'seek';
 
 /**
  * The playback core: turns the page's tab intent into each tile decoder's wants and reports the realised playback.
@@ -101,9 +103,10 @@ export class PlaybackCore {
   setIntent = (t: TabIntent, commit: number, kind: CommitKind = 'change'): void => {
     if (commit <= this.committed) return;
     this.committed = commit;
-    const kept = this.tab?.frame === t.frame && kind !== 'change';
-    // A new position while a decoder opens supersedes what its tile held: steps and a restart's picture alike.
-    if (!projected(kind) && this.tab && this.tab.frame !== t.frame) {
+    const kept = this.tab?.frame === t.frame && !moved(kind);
+    // A new position or an explicit seek while a decoder opens supersedes what its tile held: steps and a restart's
+    // picture alike.
+    if (!projected(kind) && this.tab && (kind === 'seek' || this.tab.frame !== t.frame)) {
       for (const tile of this.tiles.values()) if (tile.opening) tile.retained = null;
     }
     this.tab = t;
@@ -144,10 +147,10 @@ export class PlaybackCore {
         if (!tile) continue;
         if (tile.opening) {
           this.join.positionTile(t, tile, now);
-        } else if (kind === 'change' && tile.behind) {
+        } else if (moved(kind) && tile.behind) {
           if (!t.playing) this.restoreTile(id);
           else this.join.preroll(t, tile, now, 0);
-        } else if (kind === 'change' && (tile.lifecycle.kind === 'prerolling' || tile.lifecycle.kind === 'holding')) {
+        } else if (moved(kind) && (tile.lifecycle.kind === 'prerolling' || tile.lifecycle.kind === 'holding')) {
           if (!this.join.canJoinGroup(t, tile)) this.restoreTile(id);
           else this.join.maybeSupersedeJoin(t, tile, now);
         }
@@ -163,6 +166,7 @@ export class PlaybackCore {
       seek: !projected(kind),
       force: kind === 'restart',
       kept,
+      explicit: kind === 'seek',
     });
   };
 
@@ -322,7 +326,11 @@ export class PlaybackCore {
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
-          } else if (o.force || (before !== target && !(o.kept && tile.queue.pendingSteps !== 0))) {
+          } else if (
+            o.force ||
+            (o.explicit && tile.queue.pendingSteps !== 0) ||
+            (before !== target && !(o.kept && tile.queue.pendingSteps !== 0))
+          ) {
             const land = t.tiles.length < 2 && !playing && typeof before === 'number' ? Math.sign(target - before) : 0;
             tile.clearEnd();
             seekTarget = { frame: target, land, now: failed };
@@ -351,7 +359,8 @@ export class PlaybackCore {
         this.syncCore.release(id);
         let wantPlaying = true;
         const held = tile.queue.heldFrame;
-        if (!seekTarget && held !== null) {
+        // Steps held behind a held seek land before Play: the queue plays from where they land.
+        if (!seekTarget && held !== null && tile.queue.pendingSteps === 0) {
           tile.clearEnd();
           seekTarget = { frame: held, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
@@ -638,16 +647,17 @@ export class PlaybackCore {
     const anchor = pictureAnchor(kept.anchor.kind === 'picture' ? kept.anchor.pts : kept.anchor.sec);
     try {
       tile.clearEnd();
+      const { steps } = kept;
+      // Play after steps: the seek and the steps land paused, then it plays from where they land.
       const seek = tile.queue.enqueue(
-        { ...this.controlsOf(t, tile.id, t.playing), pos: { frame: kept.frame, anchor, now: true } },
+        { ...this.controlsOf(t, tile.id, t.playing && !steps), pos: { frame: kept.frame, anchor, now: true } },
         now,
       );
       if (seek) this.dispatchWant(tile, seek);
-      const step =
-        t.playing || !kept.steps
-          ? null
-          : tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step: kept.steps }, now);
+      const step = steps ? tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step: steps }, now) : null;
       if (step) this.dispatchWant(tile, step);
+      const play = steps && t.playing ? tile.queue.enqueue(this.controlsOf(t, tile.id, true), now) : null;
+      if (play) this.dispatchWant(tile, play);
     } catch (err) {
       this.options.log(`decoder ${tile.id}: ${String(err)}`);
     }

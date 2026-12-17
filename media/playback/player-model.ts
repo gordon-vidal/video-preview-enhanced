@@ -14,8 +14,11 @@ export interface TabIntent {
   readonly fps: number;
 }
 
-/** `retime`: the clock clip's rate or length was learnt; its frame numbers changed, not the picture. */
-export type CommitKind = 'change' | 'presentation' | 'play' | 'restart' | 'prefs' | 'retime';
+/**
+ * `retime`: the clock clip's rate or length was learnt; its frame numbers changed, not the picture. `seek`: an explicit
+ * seek, which supersedes every step before it, even onto the frame the tab already names.
+ */
+export type CommitKind = 'change' | 'seek' | 'presentation' | 'play' | 'restart' | 'prefs' | 'retime';
 export type Reconcile = {
   frame?: number;
   playing?: boolean;
@@ -28,6 +31,8 @@ export type Reconcile = {
   seek?: boolean;
   /** Not a seek, and the position kept: a tile's steps on their way are not undone by a seek to its stale frame. */
   kept?: boolean;
+  /** An explicit seek: it supersedes the steps on their way even onto the frame they predict. */
+  explicit?: boolean;
   ids?: readonly string[];
 };
 
