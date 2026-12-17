@@ -7,6 +7,7 @@
 //
 // until(cond, what, ms) moves the decoder's time (virtual or real) until cond() is truthy and throws after ms.
 const assert = require('assert');
+const { OperationQueue } = require('../../media/dist/playback-core');
 
 const FACT_TYPES = {
   gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
@@ -136,6 +137,30 @@ async function runDecoderPortContract(label, makePort) {
       port.seekTime(t);
       await land(k, `anchored seek to ${what}`);
     }
+
+    // ---- relative steps through OperationQueue: steps behind a seek count from the picture it landed on, and one
+    //      past the last or first picture lands on it without moving ----
+    let opGen = 1000;
+    const ops = new OperationQueue({ nextGen: () => ++opGen });
+    const still = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
+    const operate = async (what, ...reqs) => {
+      let landed = null;
+      for (const r of reqs) { const w = ops.enqueue({ ...still, ...r }, 0); if (w) port.setWant(w); }
+      await h.until(() => {
+        const res = ops.poll(port.portHave(), 0);
+        if (res.dispatch) port.setWant(res.dispatch);
+        if (res.ackedPos) landed = res.ackedPos;
+        return landed && !ops.hasPendingPos;
+      }, at(`${what}: lands`), 10000);
+      assert.ok(landed.receipt && landed.receipt.quality !== 'quick' && landed.receipt.frame === landed.frame,
+        at(`${what}: its receipt ${JSON.stringify(landed.receipt)}`));
+      return landed.frame;
+    };
+    assert.strictEqual(await operate('seek, +1 +1', { pos: { frame: k - 6 } }, { step: 1 }, { step: 1 }), k - 4, at('seek, +1 +1'));
+    assert.strictEqual(await operate('-1', { step: -1 }), k - 5, at('step back'));
+    assert.strictEqual(await operate('+2 -1 +1', { step: 2 }, { step: -1 }, { step: 1 }), k - 3, at('+2 -1 +1'));
+    assert.strictEqual(await operate('home, -1', { pos: { frame: 0 } }, { step: -1 }), 0, at('clamped at the first picture'));
+    await seekTo(k, 'back to the middle');
 
     // ---- canServe: the shown picture is at hand, any frame has a cost ----
     assert.strictEqual(port.canServe({ frame: k }).cost, 'cached', at('canServe(shown frame)'));

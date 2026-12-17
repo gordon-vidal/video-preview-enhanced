@@ -2389,15 +2389,15 @@ function createEngine(env) {
     stepFrame(d) {
       this.seekGoalFrame = null;
       this.pause();
-      if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return; }
+      if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return true; }
       const st = this.pendingStep();
       const waiting = !!st && !!st.timer; // memory belongs to an older target
       const base = st ? st.t : this.shownT;
       const next = waiting || d < 0 ? undefined : pictureAfter(this.queue, base, d);
       if (next) { this.passTo(next.t); this.pauseT = next.t; this.jumpTo(next.t); }
       const hit = next ? next.t : waiting || d > 0 ? null : this.stepBack({ steps: -d }, base);
-      if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0, at: st ? st.at : 0 }; return; }
-      if (this.meta.live || (d > 0 && this.eof && !this.queue.length)) return;
+      if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0, at: st ? st.at : 0 }; return true; }
+      if (this.meta.live || (d > 0 && this.eof && !this.queue.length)) return false;
       // Notches during a decode count pictures from the picture it started at, in presentation order.
       const more = !!st && (waiting || this.seekTarget !== null) && st.origin !== undefined;
       const origin = more ? st.origin : base;
@@ -2406,7 +2406,7 @@ function createEngine(env) {
       if (waiting) {
         st.count = count;
         if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
-        return;
+        return true;
       }
       const remote = !!this.remoteStream;
       const wait = st && this.seekTarget !== null ? (remote ? REMOTE_STEP_QUIET_MS : STEP_SEEK_MS - (now - st.at)) : 0;
@@ -2415,9 +2415,9 @@ function createEngine(env) {
         if (remote) s.quietFrom = now;
         s.timer = clock.setTimer(() => this.flushStep(s), wait);
         this.stepTo = s;
-        return;
+        return true;
       }
-      this.seekStep(origin, count, now);
+      return this.seekStep(origin, count, now);
     }
 
     flushStep(s) {
@@ -2432,6 +2432,7 @@ function createEngine(env) {
       this.seekTime(this.rel(goal.seekAt), true, true);
       this.seekGoal = goal;
       this.stepTo = { t: origin, gen: this.gen, shown: this.shownCount || 0, at, origin, count };
+      return true;
     }
 
     extendStep(goal, to) {

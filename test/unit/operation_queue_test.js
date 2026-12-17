@@ -14,6 +14,7 @@ const haveOf = (pos, controls, shown = 0) => ({
     waitingPicture: false, previewReady: false, loop: false,
   },
   applied: { controls, pos },
+  landed: null,
 });
 
 // ---- OperationQueue: requested vs acknowledged gen, coalescing, masking, ack timeout ----
@@ -37,7 +38,7 @@ const haveOf = (pos, controls, shown = 0) => ({
 
   // Matching ack for gen 1 lands gen 1 and immediately dispatches coalesced frame 30.
   const landed1 = q.poll(haveOf(w1.pos.gen, w1.gen, 10), 400);
-  assert.deepEqual(landed1.ackedPos, { gen: 1, frame: 10 });
+  assert.deepEqual(landed1.ackedPos, { gen: 1, request: 1, frame: 10, receipt: null });
   assert.ok(landed1.dispatch && landed1.dispatch.pos && landed1.dispatch.pos.frame === 30);
   assert.equal(q.landedGen, 1);
   assert.equal(q.maskedTarget(), 30);
@@ -279,6 +280,112 @@ function controllablePort(opts = {}) {
   player.tick(vc.now());
   assert.equal(errors.length, 1, 'running seek exits to Failed after retry times out');
   assert.equal(player.state().phase, 'error');
+}
+
+// ---- Receipts and relative steps: the answering receipt, signed coalescing, supersession, retry, controls ----
+{
+  const receipt = (frame, revision = frame) => Object.freeze({ pts: frame / 30, frame, quality: 'full', gen: 1, revision });
+  /** The Have of a port that applied `w` (its position landing on `landed`), its facts still on `shown`. */
+  const answered = (w, landed, shown = 0) => ({ ...haveOf(w.pos ? w.pos.gen : null, w.gen, shown), landed });
+  const fresh = () => { let g = 0; return new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 1000 }); };
+  const step = (steps, more = {}) => ({ ...baseControls, step: steps, ...more });
+
+  let q = fresh();
+  const seek = q.enqueue({ ...baseControls, pos: { frame: 10 } }, 0);
+  const r10 = receipt(10);
+  const acked = q.poll(answered(seek, r10, 9), 10).ackedPos;
+  assert.deepEqual(acked, { gen: seek.pos.gen, request: 1, frame: 10, receipt: r10 }, 'the receipt, not stale facts');
+  assert.equal(acked.receipt, r10, 'the very receipt that answered');
+
+  q = fresh();
+  const s1 = q.enqueue(step(1), 0);
+  assert.deepEqual(s1.pos.step, { steps: 1, from: null }, 'a step with nothing pending counts from the stage');
+  assert.equal(s1.playing, false);
+  assert.equal(q.enqueue(step(1), 10), null, 'held behind the step in flight');
+  assert.equal(q.enqueue(step(1), 20), null);
+  const r11 = receipt(11);
+  const s2 = q.poll(answered(s1, r11), 30).dispatch;
+  assert.deepEqual(s2.pos.step, { steps: 2, from: r11 }, '+1 +1 coalesce into +2 from the landed picture');
+  assert.equal(s2.pos.frame, 13);
+  assert.notEqual(s2.pos.request, s1.pos.request, 'a new logical request');
+
+  q = fresh();
+  const r1 = q.enqueue(step(1), 0);
+  q.enqueue(step(1), 10);
+  q.enqueue(step(-1), 20);
+  const net = q.poll(answered(r1, receipt(11)), 30);
+  assert.equal(net.dispatch, null, '+1 -1 net to nothing');
+  assert.equal(q.hasPendingPos, false);
+
+  q = fresh();
+  const s100 = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+  q.enqueue(step(1), 10);
+  q.enqueue(step(1), 20);
+  assert.equal(q.hasPendingPos, true);
+  const r99 = receipt(99);
+  const after = q.poll(answered(s100, r99), 30).dispatch;
+  assert.deepEqual(after.pos.step, { steps: 2, from: r99 }, 'steps count from the picture the seek landed on');
+  assert.equal(after.pos.frame, 101);
+
+  q = fresh();
+  const s0 = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+  q.enqueue(step(1), 10);
+  q.enqueue(step(1), 20);
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 50 } }, 30), null, 'a newer seek is held');
+  const s50 = q.poll(answered(s0, receipt(100)), 40).dispatch;
+  assert.deepEqual([s50.pos.frame, s50.pos.step], [50, undefined], 'the newer seek supersedes the steps');
+  assert.equal(q.poll(answered(s50, receipt(50)), 50).dispatch, null, 'no step after it');
+
+  q = fresh();
+  const base = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+  q.enqueue(step(1), 10);
+  const again = q.poll(answered({ gen: null, pos: null }, null), 1000);
+  assert.ok(again.retried && again.dispatch.pos.frame === 100, 'the base seek is retried');
+  assert.equal(again.dispatch.pos.request, base.pos.request, 'a retry keeps its logical request');
+  assert.notEqual(again.dispatch.pos.gen, base.pos.gen, 'under a new generation');
+  assert.equal(q.poll(answered({ gen: null, pos: null }, null), 2000).timedOut, true);
+  assert.equal(q.poll(answered(base, receipt(100)), 2010).dispatch, null, 'a failed base seek clears its steps');
+  assert.equal(q.hasPendingPos, false);
+
+  q = fresh();
+  const two = q.enqueue(step(2), 0);
+  const retry = q.poll(answered({ gen: null, pos: null }, null), 1000).dispatch;
+  assert.deepEqual([retry.pos.step, retry.pos.request], [two.pos.step, two.pos.request], 'a step retries as itself');
+  assert.notEqual(retry.pos.gen, two.pos.gen);
+  assert.equal(q.poll(answered(retry, receipt(12)), 1010).ackedPos.request, two.pos.request);
+
+  for (const change of [{ rate: 2 }, { hidden: true }, { loop: true }]) {
+    q = fresh();
+    const one = q.enqueue(step(1), 0);
+    const w = q.enqueue({ ...baseControls, ...change }, 10);
+    assert.equal(w.pos, one.pos, `${Object.keys(change)[0]} keeps the step in flight`);
+    assert.notEqual(w.gen, one.gen);
+    const res = q.poll(answered(w, receipt(11)), 20);
+    assert.equal(res.ackedPos.gen, one.pos.gen, `the step lands under ${Object.keys(change)[0]}`);
+  }
+
+  q = fresh();
+  const pre = q.enqueue(step(1), 0);
+  assert.equal(q.enqueue({ ...baseControls, playing: true }, 10), null, 'play waits for the step');
+  assert.equal(q.poll(answered({ gen: pre.gen, pos: null }, null), 20).dispatch, null, 'still waiting');
+  const play = q.poll(answered(pre, receipt(11)), 30).dispatch;
+  assert.deepEqual([play.playing, play.pos], [true, null], 'then plays');
+
+  q = fresh();
+  const old = q.enqueue(step(1), 0);
+  const jump = q.enqueue({ ...baseControls, pos: { frame: 40, now: true } }, 10);
+  assert.equal(q.poll(answered(old, receipt(11)), 20).ackedPos, null, 'a superseded step\'s receipt lands nothing');
+  assert.equal(q.poll(answered(jump, receipt(40)), 30).ackedPos.frame, 40);
+
+  q = fresh();
+  const gone = q.enqueue(step(1), 0);
+  q.enqueue(step(1), 10);
+  q.dispose();
+  const late = q.poll(answered(gone, receipt(11)), 20);
+  assert.deepEqual([late.ackedPos, late.dispatch], [null, null], 'nothing after dispose');
+
+  assert.throws(() => fresh().enqueue(step(1.5), 0), RangeError);
+  assert.throws(() => fresh().enqueue(step(1, { playing: true }), 0), RangeError);
 }
 
 finish('operation_queue: gen tracking, coalescing, masking, and all Rule 4 bounded waiting exits passed');

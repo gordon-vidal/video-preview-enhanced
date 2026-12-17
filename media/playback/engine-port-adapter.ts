@@ -12,6 +12,7 @@ type DecoderControls = Pick<
   | 'setHidden'
   | 'seekFrame'
   | 'seekTime'
+  | 'stepFrame'
   | 'setFollowerMode'
 > & { onPresented(listener: (receipt: PortReceipt) => void): () => void };
 
@@ -21,9 +22,34 @@ interface Request {
 }
 
 interface PendingPosition extends WantPosition {
+  /** The decoder generation after the send, and (a step) before it. */
   readonly decoderGen: Gen;
+  readonly fromGen: Gen;
   /** The sink revision on stage when the seek was sent. */
   readonly revision: number;
+  /** A step's picture to count from, pinned at its first send: a retry never counts from where the first one went. */
+  readonly base: PortReceipt | null;
+  /** seek: absolute; base: a step seeking its base first; step: stepping; clamped: no picture that way. */
+  readonly phase: 'seek' | 'base' | 'step' | 'clamped';
+}
+
+const samePts = (a: PortReceipt, b: PortReceipt) => samePicture(anchorOfReceipt(a, 0), anchorOfReceipt(b, 0));
+
+/** Whether a settled, non-quick picture on stage answers `pending` while its decoder is in generation `gen`. */
+function answers(pending: PendingPosition, stage: PortReceipt, gen: Gen, startT: number): boolean {
+  const fresh = stage.revision > pending.revision;
+  const base = pending.base;
+  if (pending.phase === 'step') {
+    // A step served from memory stays in its generation: only a picture other than its base answers it there.
+    return fresh && stage.gen === gen && (stage.gen !== pending.fromGen || !base || !samePts(stage, base));
+  }
+  if (pending.phase !== 'seek') {
+    return (
+      (!base || samePts(stage, base)) && (!fresh || pending.phase === 'clamped' || stage.gen === pending.decoderGen)
+    );
+  }
+  if (fresh) return stage.gen === pending.decoderGen;
+  return pending.anchor ? samePicture(anchorOfReceipt(stage, startT), pending.anchor) : stage.frame === pending.frame;
 }
 
 export class EnginePortAdapter {
@@ -58,6 +84,8 @@ export class EnginePortAdapter {
       throw new RangeError('Invalid playback frame');
     }
     if (want.pos?.anchor && !Number.isFinite(want.pos.anchor.pts)) throw new RangeError('Invalid picture time');
+    const steps = want.pos?.step?.steps;
+    if (steps !== undefined && !(Number.isSafeInteger(steps) && steps !== 0)) throw new RangeError('Invalid step');
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true, this.seekable);
   }
@@ -94,15 +122,17 @@ export class EnginePortAdapter {
     const pos = want.pos;
     if (pos && pos.gen !== this.appliedPos && !want.hidden) {
       const before = d.portFacts();
-      if (this.position?.gen !== pos.gen || this.position.decoderGen !== before.gen) {
-        const revision = this.stage?.revision ?? 0;
+      // A step is never sent again for its decoder's new generation: that would count it twice.
+      if (this.position?.gen !== pos.gen || (!pos.step && this.position.decoderGen !== before.gen)) {
         if (before.playing && !want.playing) d.pause();
-        if (pos.anchor) d.seekTime(pos.anchor.pts, false, false, pos.land ?? 0);
-        else d.seekFrame(pos.frame, false, pos.land ?? 0);
+        this.position = this.send(pos);
         if (want.playing && !before.playing) d.play();
-        this.position = { ...pos, decoderGen: d.portFacts().gen, revision };
       }
-      const answer = this.answer(this.position);
+      let answer = this.answer(this.position);
+      if (answer && this.position.phase === 'base') {
+        this.position = this.step(this.position);
+        answer = this.answer(this.position);
+      }
       if (!answer) return;
       landed = true;
       this.appliedPos = pos.gen;
@@ -122,9 +152,35 @@ export class EnginePortAdapter {
     }
   }
 
+  private send(pos: WantPosition): PendingPosition {
+    const d = this.decoder;
+    const stage = this.stage;
+    const sent = { revision: stage?.revision ?? 0, fromGen: d.portFacts().gen };
+    const step = pos.step;
+    if (!step) {
+      if (pos.anchor) d.seekTime(pos.anchor.pts, false, false, pos.land ?? 0);
+      else d.seekFrame(pos.frame, false, pos.land ?? 0);
+      return { ...pos, ...sent, decoderGen: d.portFacts().gen, base: null, phase: 'seek' };
+    }
+    const prior = this.position;
+    const retry = pos.request !== undefined && prior?.request === pos.request && !!prior.step;
+    const base = retry ? prior.base : (step.from ?? stage);
+    if (!base || (!retry && stage && samePts(stage, base))) return this.step({ ...pos, ...sent, base, phase: 'step' });
+    d.seekTime(base.pts - (d.portInfo()?.startT ?? 0), false, false, 0);
+    return { ...pos, ...sent, decoderGen: d.portFacts().gen, base, phase: 'base' };
+  }
+
+  private step(pending: Omit<PendingPosition, 'decoderGen'>): PendingPosition {
+    const d = this.decoder;
+    const sent = { revision: this.stage?.revision ?? 0, fromGen: d.portFacts().gen };
+    const moved = d.stepFrame(pending.step?.steps ?? 0);
+    return { ...pending, ...sent, decoderGen: d.portFacts().gen, phase: moved ? 'step' : 'clamped' };
+  }
+
   /**
-   * The receipt that answers a pending position, or null: a settled decoder with a non-quick picture on stage that was
-   * presented after the seek by its decoder generation, or (no redraw) was already there showing the exact target.
+   * The receipt that answers a pending position, or null: a settled decoder with a non-quick picture on stage, either
+   * presented after the send by the decoder generation it answers, or (no redraw) proven to be the selected picture:
+   * the exact target of a seek, the base of a step's base seek, or the base of a step the decoder could not move.
    */
   private answer(pending: PendingPosition): { frame: number; receipt: PortReceipt | null } | null {
     const have = this.decoder.portFacts();
@@ -135,11 +191,7 @@ export class EnginePortAdapter {
       return Number.isFinite(have.frame) ? { frame: have.frame, receipt: null } : null;
     const stage = this.stage;
     if (!stage || stage.quality === 'quick' || stage.frame === null || have.stale) return null;
-    const onTarget = pending.anchor
-      ? samePicture(anchorOfReceipt(stage, info?.startT ?? 0), pending.anchor)
-      : stage.frame === pending.frame;
-    const answers = stage.revision > pending.revision ? stage.gen === pending.decoderGen : onTarget;
-    return answers ? { frame: stage.frame, receipt: stage } : null;
+    return answers(pending, stage, have.gen, info?.startT ?? 0) ? { frame: stage.frame, receipt: stage } : null;
   }
 
   dispose(): void {
