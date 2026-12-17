@@ -365,6 +365,18 @@ function controllablePort(opts = {}) {
   }
 
   q = fresh();
+  const hiddenStep = q.enqueue(step(1), 0);
+  const hide = q.enqueue({ ...baseControls, hidden: true }, 10);
+  for (const at of [1000, 5000, 60000]) {
+    const res = q.poll(answered({ gen: hide.gen, pos: null }, null), at);
+    assert.deepEqual([res.retried, res.timedOut], [false, false], `a hidden step does not age (${at} ms)`);
+  }
+  const show = q.enqueue(baseControls, 60010);
+  assert.equal(show.pos, hiddenStep.pos, 'shown again, the step is still the one in flight');
+  assert.equal(q.poll(answered({ gen: show.gen, pos: null }, null), 60900).retried, false, 'its wait starts at show');
+  assert.equal(q.poll(answered(show, receipt(11)), 61000).ackedPos.gen, hiddenStep.pos.gen, 'and it lands');
+
+  q = fresh();
   const pre = q.enqueue(step(1), 0);
   assert.equal(q.enqueue({ ...baseControls, playing: true }, 10), null, 'play waits for the step');
   assert.equal(q.poll(answered({ gen: pre.gen, pos: null }, null), 20).dispatch, null, 'still waiting');

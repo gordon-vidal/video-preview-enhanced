@@ -164,6 +164,8 @@ export class EnginePortAdapter {
     }
     const prior = this.position;
     const retry = pos.request !== undefined && prior?.request === pos.request && !!prior.step;
+    // No base to seek back to: the step already sent goes on under the retry's generation, never a second time.
+    if (retry && !prior.base) return { ...prior, gen: pos.gen };
     const base = retry ? prior.base : (step.from ?? stage);
     if (!base || (!retry && stage && samePts(stage, base))) return this.step({ ...pos, ...sent, base, phase: 'step' });
     d.seekTime(base.pts - (d.portInfo()?.startT ?? 0), false, false, 0);

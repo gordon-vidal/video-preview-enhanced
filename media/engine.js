@@ -1226,7 +1226,10 @@ function createEngine(env) {
         if (this.cfg.native) { for (const f of this.queue) this.release(f); this.queue = []; }
         // Paused on a frame not shown yet (a seek or step under way): that frame, not the picture it was replacing.
         const due = !this.playing && (this.seekTarget !== null || this.shownStale);
-        this.seekTime(this.rel(due || this.shownT === null ? this.pauseT : this.shownT), due);
+        // A cold step under way decodes to its own picture again, not to the keyframe it seeks from.
+        const st = due ? this.pendingStep() : null;
+        if (st?.origin !== undefined) this.seekStep(st.origin, st.count, clock.now());
+        else this.seekTime(this.rel(due || this.shownT === null ? this.pauseT : this.shownT), due);
       }
     }
 

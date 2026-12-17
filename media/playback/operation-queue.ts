@@ -1,3 +1,4 @@
+import type { PictureAnchor } from './anchor';
 import type { Gen, Have, PortReceipt, Want, WantPosition } from './decoder-port';
 import { HOLD_MAX_MS } from './seek-planner';
 
@@ -12,7 +13,12 @@ interface Controls {
 }
 
 export interface OpRequest extends Controls {
-  readonly pos?: { readonly frame: number; readonly land?: number; readonly now?: boolean } | null;
+  readonly pos?: {
+    readonly frame: number;
+    readonly land?: number;
+    readonly now?: boolean;
+    readonly anchor?: PictureAnchor;
+  } | null;
   /** A paused step of this many pictures, after the position before it lands. */
   readonly step?: number;
 }
@@ -105,6 +111,17 @@ export class OperationQueue {
 
   get hasPendingPos(): boolean {
     return !!this.queued?.req.pos || !!this.steps?.by || !!this.unlanded();
+  }
+
+  /** An absolute position sent or held and not landed yet. */
+  get positionPending(): boolean {
+    const u = this.unlanded();
+    return !!this.queued?.req.pos || (!!u && !u.step);
+  }
+
+  /** The signed pictures still to step: the step in flight and those held behind a position. */
+  get pendingSteps(): number {
+    return (this.unlanded()?.step?.steps ?? 0) + (this.steps?.by ?? 0);
   }
 
   get hasHeld(): boolean {
@@ -226,7 +243,9 @@ export class OperationQueue {
       return result(by === 0 ? null : this.dispatch(controls, now, 0, this.stepTo(by, from)));
     }
 
-    if (this.inFlight && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
+    // A hidden port applies no position: the wait starts once it is shown again.
+    if (this.inFlight?.want.hidden) this.inFlight = { ...this.inFlight, sentAt: now };
+    else if (this.inFlight && now - this.inFlight.sentAt >= this.ackTimeoutMs) {
       if (this.inFlight.retries < 1) {
         // A retry is the same request (a step keeps its base) under a new generation.
         const again = unlanded && ((gen: Gen) => ({ ...unlanded, gen }));
@@ -273,7 +292,13 @@ export class OperationQueue {
   private seekTo(pos: OpRequest['pos']): PositionOf | null {
     if (!pos) return null;
     const request = ++this.requests;
-    return (gen) => ({ frame: pos.frame, gen, request, ...(pos.land ? { land: pos.land } : {}) });
+    return (gen) => ({
+      frame: pos.frame,
+      gen,
+      request,
+      ...(pos.land ? { land: pos.land } : {}),
+      ...(pos.anchor ? { anchor: pos.anchor } : {}),
+    });
   }
 
   private stepTo(steps: number, from: PortReceipt | null): PositionOf {
