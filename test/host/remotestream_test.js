@@ -556,7 +556,10 @@ async function withFfmpeg(tools) {
     const t0 = Date.now();
     await until(() => st.video.length, 'the stream for the last target');
     assert.strictEqual(st.seeked.length, 25, 'every seek answered');
-    assert.ok(st.video[0].key && st.video[0].t <= target + 1e-9, `the last target: from ${st.video[0].t} for ${target}`);
+    assert.ok(
+      st.video[0].key && Math.abs(st.video[0].t - target) < 1e-9,
+      `the last target: from ${st.video[0].t} for ${target}`,
+    );
     await until(() => st.video.some((p) => Math.abs(p.t - target) < 1e-9), `the frame at the last target ${target}`);
     out.scrub = { seeks: 25, starts: st.rs.spawns - s0, lastFrameMs: Date.now() - t0 };
     // 4. Nothing after dispose: no seek, more or start runs ffmpeg again.
