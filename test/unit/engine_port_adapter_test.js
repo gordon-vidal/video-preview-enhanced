@@ -417,6 +417,15 @@ check('13. a retry never applies the step twice', () => {
   tick();
   assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: 12 }], 'two pictures from the base, not four');
 });
+check('13. a retry of a step sent before any picture never steps again', () => {
+  const { d, a, acks, tick } = rig();
+  a.setWant(stepWant(1, 2, null, 7));
+  a.setWant(stepWant(2, 2, null, 7));
+  assert.deepEqual([d.steps, d.timeSeeks], [[2], []], 'no base to seek back to: the step goes on');
+  d.flush();
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: 2 }], 'answered under the retry, two pictures on');
+});
 check('13. rate, loop and hidden keep a step in flight', () => {
   const { d, a, acks, tick } = rig();
   d.present(10);

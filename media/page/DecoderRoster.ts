@@ -91,6 +91,12 @@ export class DecoderRoster {
   }
 
   dispose(id: string): void {
+    this.deps.playback().removeTile(id);
+    this.detach(id);
+  }
+
+  /** The decoder and what the page kept of it go; the playback core's tile (its target, its steps) stays. */
+  private detach(id: string): void {
     const { scope, deps } = this;
     const p = scope.players.get(id);
     scope.players.delete(id);
@@ -99,7 +105,6 @@ export class DecoderRoster {
       // A clip's message goes with its decoder: a session state that drops a broken clip leaves nothing over the next.
       deps.overlay.show(id, '');
     }
-    deps.playback().removeTile(id);
     deps.forget(id);
     deps.budgets.forget(id);
     deps.exact.invalidate(id);
@@ -137,9 +142,10 @@ export class DecoderRoster {
 
   restart(id: string): PageDecoder | null {
     const replacing = this.scope.players.has(id);
-    this.dispose(id);
+    this.detach(id);
     const p = this.ensure(id, replacing);
     if (!replacing) this.deps.playback().applyIntent();
+    else if (!p) this.deps.playback().removeTile(id);
     return p;
   }
 

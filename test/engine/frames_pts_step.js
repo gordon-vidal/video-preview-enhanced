@@ -78,6 +78,71 @@ async function coldBackFromKeyframe(file) {
   }
 }
 
+/** Hidden and shown again while a cold step decodes: the step still lands on its own picture. */
+async function hiddenStep(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const sixty = refs.findIndex((r) => r.t >= 2.5);
+    for (const d of [1, -1, 3, -3]) {
+      await seekTo(P, refs, sixty);
+      const p = P.player;
+      forget(p);
+      p.stepFrame(d);
+      assert.ok(p.seekTarget !== null, 'a cold step under way');
+      p.setHidden(true);
+      // What hiding sets for a native decoder (its ffmpeg stops) or a decoder with pictures queued.
+      p.resyncOnShow = true;
+      await P.clock.advance(100);
+      p.setHidden(false);
+      await expectPicture(P, refs, sixty + d, `hidden and shown during a cold step ${d > 0 ? '+' : ''}${d}`);
+    }
+  } finally {
+    P.close();
+  }
+}
+
+/** The playback core steps a real decoder by pictures, and a restart mid-step puts the next decoder on the same target. */
+async function coreSteps(file) {
+  const first = await open(file);
+  const second = await open(file);
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  try {
+    const refs = await first.refs();
+    const sixty = refs.findIndex((r) => r.t >= 2.5);
+    let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: first.fps, maxFrame: refs.length - 1 });
+    let seq = 0;
+    const core = createPlayer({
+      clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+      offsetOf: () => null, rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+      log() {},
+    });
+    const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+    core.on('intent', ({ frame }) => commit({ frame }, 'presentation'));
+    const lands = async (P, index, what) => {
+      const p = P.player;
+      const t = refs[index].t + (p.startT || 0);
+      await P.until(() => { core.tick(performance.now()); return p.seekTarget === null && Math.abs(p.shownT - t) < 0.00025; }, what, 8000);
+      await expectPicture(P, refs, index, what);
+    };
+    commit({});
+    core.addTile({ id: 'A' }, first.player);
+    await lands(first, 0, 'opened');
+    core.step(sixty);
+    await lands(first, sixty, `+${sixty} to the 60 fps run`);
+    for (const d of [1, 1, -1]) core.step(d);
+    await lands(first, sixty + 1, '+1 +1 -1');
+    assert.ok(Math.abs(core.committedOf('A').pts - refs[sixty + 1].t) < 0.00025, 'the committed picture');
+    core.step(2);
+    core.restartTile('A', second.player);
+    await lands(second, sixty + 3, 'a restart mid-step lands the step on the new decoder');
+    core.dispose();
+  } finally {
+    first.close();
+    second.close();
+  }
+}
+
 /** A paused seek to a picture's own time, also rounded to milliseconds or off by an ulp, shows that picture. */
 async function anchoredLanding(file) {
   const P = await open(file, { virtualClock: true });
@@ -106,6 +171,8 @@ async function anchoredLanding(file) {
   for (const [name, file] of [['VFR H.264', vfr], ['VFR H.264 with B-frames', vfrB], ['MPEG-4 Part 2', xvid]]) {
     await c.run(`exact steps: ${name}`, () => stepJourney(file));
     await c.run(`anchored paused landing: ${name}`, () => anchoredLanding(file));
+    await c.run(`hide and show during a cold step: ${name}`, () => hiddenStep(file));
+    await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
   }
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.done();

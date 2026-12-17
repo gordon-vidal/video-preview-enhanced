@@ -1049,7 +1049,11 @@ test('libav: the host\'s meta restarts the clip\'s built-in decoder with it', ()
   withPage(({ app, send, made }) => {
     send({ type: 'open' });
     const meta = { size: 123, duration: 10, native: true, label: 'a.mp4' };
+    const removed = [];
+    const removeTile = app.playback.removeTile;
+    app.playback.removeTile = (id) => { removed.push(id); removeTile(id); };
     send({ type: 'libav', clipId: 'A', meta });
+    assert.deepStrictEqual(removed, [], 'the tile, its target and its steps, outlives its decoder');
     assert.ok(made[0].disposed, 'the old decoder is closed');
     assert.deepStrictEqual(made[1].clip.meta, meta, 'the new decoder opens with the host\'s meta');
     assert.strictEqual(made[1].clip.native, true, 'the clip follows the native flag of the meta');

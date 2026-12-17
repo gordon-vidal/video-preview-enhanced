@@ -1,5 +1,6 @@
+import { anchorOfReceipt, type PictureAnchor, type TileTarget } from './anchor';
 import type { Decoder, DecoderKind, Gen } from './decoder-port';
-import { ACK_TIMEOUT_MS, OperationQueue } from './operation-queue';
+import { ACK_TIMEOUT_MS, OperationQueue, type LandedPos } from './operation-queue';
 import { JOIN_LATENCY_MS, JoinTiming } from './sync';
 import type { TileFrame, TimelineSec } from './timeline';
 import type { EndReason } from './transport';
@@ -42,6 +43,12 @@ export type TileLifecycle =
   | { readonly kind: 'ended'; readonly frame: number; readonly reason: EndReason }
   | { readonly kind: 'failed'; readonly reason?: string };
 
+/** A tile's logical target, in pictures and time: what a replacement decoder is put on, never its own frame count. */
+export interface RetainedTarget extends Pick<TileTarget, 'anchor' | 'steps'> {
+  /** The frame the target names to callers that still count frames. */
+  readonly frame: number;
+}
+
 export interface TileOptions {
   readonly nextGen: () => Gen;
   readonly now: number;
@@ -51,6 +58,10 @@ export interface TileOptions {
 export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
+  /** The picture the last landed position showed; a played or newer request makes it history. */
+  committed: { readonly anchor: PictureAnchor; readonly frame: number } | null = null;
+  /** A target carried over a restart or held while opening, until a position of the tile lands or replaces it. */
+  retained: RetainedTarget | null = null;
 
   constructor(
     readonly id: string,
@@ -105,6 +116,19 @@ export class TilePlayback {
 
   get end(): { readonly frame: number; readonly reason: EndReason } | null {
     return this.lifecycle.kind === 'ended' ? this.lifecycle : null;
+  }
+
+  land(pos: LandedPos, startT: number): void {
+    this.retained = null;
+    this.committed = pos.receipt ? { anchor: anchorOfReceipt(pos.receipt, startT), frame: pos.frame } : null;
+  }
+
+  /** What the tile stands for, `requested` unless a retained target or (paused) the committed picture says more. */
+  retain(requested: RetainedTarget, playing: boolean): RetainedTarget {
+    const kept = this.retained;
+    if (this.opening) return kept ?? requested;
+    const on = kept ?? (!playing && !this.queue.positionPending ? this.committed : null) ?? requested;
+    return { anchor: on.anchor, frame: on.frame, steps: playing ? 0 : this.queue.pendingSteps };
   }
 
   ended(frame: number, reason: EndReason): void {
