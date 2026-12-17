@@ -1,3 +1,4 @@
+import type { PictureAnchor } from './anchor';
 import type { EndReason } from './transport';
 import type { TileSync } from './sync';
 import { consoleError } from './best-effort';
@@ -92,11 +93,34 @@ export interface StatsEvent {
 }
 export type FollowerClock = () => number;
 
+/**
+ * The part of a VideoSink PresentationReceipt (media/engine/video-sink.ts) the port reads and hands on: the picture a
+ * landed position put on stage.
+ */
+export interface PortReceipt {
+  /** Decoder-absolute: anchorOfReceipt (anchor.ts) makes it clip-relative. */
+  readonly pts: number;
+  readonly frame: number | null;
+  readonly quality: PictureQuality;
+  /** The decoder generation that drew it. */
+  readonly gen: Gen;
+  /** Rises by one with every presentation of the port's sink. */
+  readonly revision: number;
+}
+
+export interface WantPosition {
+  readonly frame: number;
+  readonly gen: Gen;
+  readonly land?: number;
+  /** When set, the port seeks this picture and `frame` only names it to callers that still count frames. */
+  readonly anchor?: PictureAnchor;
+}
+
 export interface Want {
   /** Retries keep the same generation. */
   readonly gen: Gen;
   /** Null leaves position alone, including for an unseekable source. */
-  readonly pos: { readonly frame: number; readonly gen: Gen; readonly land?: number } | null;
+  readonly pos: WantPosition | null;
   readonly playing: boolean;
   readonly rate: number;
   readonly loop: boolean;
@@ -107,9 +131,13 @@ export interface Want {
 export interface Have {
   readonly facts: DecoderFacts;
   readonly applied: { readonly controls: Gen | null; readonly pos: Gen | null };
+  /** The receipt that answered `applied.pos`: null before one, or for a source without pictures. */
+  readonly landed: PortReceipt | null;
 }
 
-export type AckEvent = { operation: 'controls'; gen: Gen } | { operation: 'position'; gen: Gen; frame: number };
+export type AckEvent =
+  | { readonly operation: 'controls'; readonly gen: Gen }
+  | { readonly operation: 'position'; readonly gen: Gen; readonly frame: number; readonly receipt: PortReceipt | null };
 
 export interface DecoderEvents {
   ack: AckEvent;

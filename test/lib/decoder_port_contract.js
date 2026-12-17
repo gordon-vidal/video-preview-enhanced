@@ -86,8 +86,16 @@ async function runDecoderPortContract(label, makePort) {
     await h.until(() => port.portHave().applied.pos === 202, at('latest opening position acknowledged'), 20000);
     assert.strictEqual(facts().shown, 8, at('latest opening position shown'));
     assert.deepStrictEqual(port.portHave().applied, { controls: 102, pos: 202 }, at('opening generations'));
-    assert.deepStrictEqual(acks, [{ operation: 'position', gen: 202, frame: 8 }, { operation: 'controls', gen: 102 }],
+    assert.deepStrictEqual(acks.map(({ receipt, ...ack }) => ack),
+      [{ operation: 'position', gen: 202, frame: 8 }, { operation: 'controls', gen: 102 }],
       at('only the latest opening want acknowledged'));
+    // The position ack carries the receipt of the picture that answered it, and the port's Have keeps the same one.
+    const { receipt } = acks[0];
+    assert.ok(receipt && receipt.frame === 8 && receipt.quality !== 'quick' && Number.isFinite(receipt.pts)
+      && Number.isSafeInteger(receipt.revision), at(`the answering receipt: ${JSON.stringify(receipt)}`));
+    assert.strictEqual(port.portHave().landed, receipt, at('Have.landed is the receipt the ack carried'));
+    assert.ok(Math.abs(port.rel(receipt.pts) - port.frameSeekTime(8)) < 1 / port.portInfo().fps,
+      at('the receipt PTS is the landed picture on the decoder\'s own clock'));
 
     // ---- open: the file's numbers, then the first picture ----
     await h.until(() => port.portInfo() && facts().presented, at('first picture'), 20000);

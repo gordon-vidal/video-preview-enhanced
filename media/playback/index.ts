@@ -1,3 +1,4 @@
+export type { Anchor, ClipInstance, PictureAnchor, TileTarget, TimeAnchor } from './anchor';
 export * as clock from './clock';
 export * as decoderPort from './decoder-port';
 export * as pictureGeometry from './picture-geometry';
@@ -28,7 +29,7 @@ export type {
   StatsEvent,
 } from './decoder-port';
 export { EnginePortAdapter } from './engine-port-adapter';
-export type { AckEvent, FollowerClock, Have, Want } from './decoder-port';
+export type { AckEvent, FollowerClock, Have, PortReceipt, Want, WantPosition } from './decoder-port';
 export { AudioOutput } from './audio-output';
 export { MediaClock } from './media-clock';
 export type { AnchorEvent, AnchorWhy, ClockSource } from './media-clock';
