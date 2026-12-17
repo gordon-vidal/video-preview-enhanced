@@ -307,3 +307,62 @@ export function predictTimeline(
   }
   return { sec, wraps, clamped, tileFrame: mapped };
 }
+
+export interface LandingPicture {
+  t: number;
+  gen?: number;
+}
+
+export interface LandingContext {
+  target: number;
+  gen: number;
+  playing: boolean;
+  timing: Timing;
+  playbackFps?: number;
+  land?: number;
+  holding: boolean;
+}
+
+export type LandingDecision =
+  | { kind: 'drop' }
+  | { kind: 'wait' }
+  | { kind: 'show'; picture: 'this' | 'held'; clockTo?: number };
+
+export function landingDecision(ctx: LandingContext, p: LandingPicture): LandingDecision {
+  if (p.gen !== undefined && p.gen !== ctx.gen) return { kind: 'drop' };
+  const relation = landingRelation(ctx.target, p.t, ctx.timing, { playing: ctx.playing, playbackFps: ctx.playbackFps });
+  if (relation < 0) return { kind: 'wait' };
+  if (ctx.holding && relation > 0 && !((ctx.land || 0) > 0 && !ctx.playing)) return { kind: 'show', picture: 'held' };
+  // Paused, show a picture past the target: tick never draws a frame more than a quarter frame ahead of the target.
+  const f = 1 / ((ctx.playbackFps ?? ctx.timing.fps) || FALLBACK_FPS);
+  return !ctx.playing && p.t > ctx.target + 0.25 * f
+    ? { kind: 'show', picture: 'this', clockTo: p.t }
+    : { kind: 'show', picture: 'this' };
+}
+
+export interface PreviewState {
+  readonly gen: number;
+  readonly playing: boolean;
+  readonly seekTarget: number | null;
+  readonly fps: number;
+  readonly shownCount?: number;
+  /** The last quick picture shown: its seek generation and the full-picture count it was shown at. */
+  readonly quickStats?: { readonly last?: { readonly t: number; readonly gen: number; readonly shownCount: number } };
+}
+
+/** A quick picture of the pending seek's own target is on stage and no full picture has replaced it. */
+export function previewReady(s: PreviewState): boolean {
+  const q = s.quickStats?.last;
+  return (
+    !!q &&
+    q.gen === s.gen &&
+    q.shownCount === (s.shownCount || 0) &&
+    !s.playing &&
+    s.seekTarget !== null &&
+    Math.abs(q.t - s.seekTarget) < 0.5 / (s.fps || FALLBACK_FPS)
+  );
+}
+
+export function seekStart(t: number, { picture }: { picture: boolean }) {
+  return { seekTarget: picture ? t : null, seekLand: 0, seekGoal: null, shownStale: true, pauseT: t, runFromT: t };
+}

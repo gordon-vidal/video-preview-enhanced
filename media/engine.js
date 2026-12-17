@@ -6,7 +6,7 @@
 const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
-const { timeline, seekPlanner, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
+const { timeline, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
   SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS, PtsLanding, pictureAfter } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
@@ -78,11 +78,6 @@ function createEngine(env) {
   const TAIL_GPU_FRAMES = 3;
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
-  // Each wheel notch was a seek (a new ffmpeg process with native decoding).
-  const STEP_SEEK_MS = 80;
-  // Remote: every seek resends the target's GOP over the link, slower than STEP_SEEK_MS at a few Mbit/s.
-  const REMOTE_STEP_QUIET_MS = 200;
-  const REMOTE_STEP_MAX_MS = 1000;
   const wcFailed = new Set();
   // A Blob URL module and an AudioWorkletNode: the worklet sink; without them the buffer-source sink stays.
   const workletGlobals = () => (typeof AudioWorkletNode === 'function' && typeof Blob === 'function' && typeof URL === 'function'
@@ -946,7 +941,7 @@ function createEngine(env) {
       this.lastT = fr.t;
       if (this.seekTarget !== null) {
         const goal = this.playing ? null : this.seekGoal;
-        const d = goal ? goal.offer(fr.t) : seekPlanner.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
+        const d = goal ? goal.offer(fr.t) : timeline.landingDecision({ target: this.seekTarget, gen: this.gen, playing: this.playing,
           timing: { startT: this.startT, fps: this.frameNumberRate(), frames: this.n }, playbackFps: this.fps,
           land: this.seekLand, holding: !!this.hold }, fr);
         if (d.kind === 'drop') { this.release(fr); return; }
@@ -1231,7 +1226,7 @@ function createEngine(env) {
         const st = due ? this.pendingStep() : null;
         // Not a new request: a step on its way stays the decoder's own op (EnginePortAdapter).
         const op = this.portOp;
-        if (st?.origin !== undefined) this.seekStep(st.origin, st.count, clock.now());
+        if (st?.origin !== undefined) this.seekStep(st.origin, st.count);
         else this.seekTime(this.rel(due || this.shownT === null ? this.pauseT : this.shownT), due);
         this.portOp = op;
       }
@@ -1257,7 +1252,7 @@ function createEngine(env) {
         frames: this.n || 0, playing: !!this.playing, phase: this.playbackPhase(), pendingSeek,
         stale: !!this.shownStale && this.vmode !== 'none', loop: this.loop,
         owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
-        busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: seekPlanner.previewReady(this),
+        busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: timeline.previewReady(this),
       };
     }
 
@@ -1671,7 +1666,7 @@ function createEngine(env) {
       let show = null;
       const st = this.stepTo;
       const exactStep = !this.playing && this.seekTarget === null && (Math.abs(this.exactT - this.pauseT) < 1e-4
-        || (!!st && st.gen === this.gen && !st.timer && Math.abs(st.t - this.pauseT) < 1e-4));
+        || (!!st && st.gen === this.gen && Math.abs(st.t - this.pauseT) < 1e-4));
       const everyFrame = this.catchUpPolicy.everyFrame(performance.now(), !!this.playing, this.whenSlow);
       // A follower never plays a gap through (media/playback/sync.ts FollowerPacer); a landing seek is always shown.
       const paced = (this.followerPacer ??= new syncPolicy.FollowerPacer()).limit({ clockT: now, shownT: this.shownT,
@@ -1962,7 +1957,7 @@ function createEngine(env) {
       this.audioKeepUntil = undefined;
       this.pipeline().restart();
       // No picture (vmode none): nothing would clear a seek target.
-      Object.assign(this, seekPlanner.seekStart(t, { picture: this.vmode !== 'none' }));
+      Object.assign(this, timeline.seekStart(t, { picture: this.vmode !== 'none' }));
       this.seekStartMs = clock.now();
       this.outCount = 0;
       this.ptsBase = undefined;
@@ -2380,7 +2375,7 @@ function createEngine(env) {
       if (cover && this.seekTarget !== null) this.seekGoal = PtsLanding.cover(t, this.startT || 0);
     }
     frameSeekTime(i) { return timeline.timeOfFrame(i, { fps: this.frameNumberRate() }); }
-    // A frame number lands on its nominal slot (seek-planner.ts landingDecision), a time on the picture covering it.
+    // A frame number lands on its nominal slot (timeline.ts landingDecision), a time on the picture covering it.
     // Only a frame number is clamped half a nominal frame before the end: a picture's exact time never moves.
     seekFrame(i, force = false, land = 0) {
       const dur = this.meta.duration || 0;
@@ -2390,59 +2385,35 @@ function createEngine(env) {
     }
     pendingStep() {
       const st = this.stepTo;
-      if (!this.playing && st && st.gen === this.gen
-        && (st.timer || this.seekTarget !== null || (this.shownCount || 0) === st.shown)) return st;
+      if (!this.playing && st && st.gen === this.gen && (this.seekTarget !== null || (this.shownCount || 0) === st.shown)) return st;
       return null;
     }
 
     // A step before the previous one is on screen counts from that step's picture: else 10 notches back moved 1-2 frames.
+    // Steps that arrive while one decodes are coalesced by PlaybackCore's queue (media/playback/operation-queue.ts).
     stepFrame(d) {
       this.portOp++;
       this.pause();
       if (this.shownT === null || this.vmode === 'none') { this.endSteps(); this.seekFrame(this.currentFrame() + d); return true; }
       const st = this.pendingStep();
-      const waiting = !!st && !!st.timer; // memory belongs to an older target
       const base = st ? st.t : this.shownT;
-      const next = waiting || d < 0 ? undefined : pictureAfter(this.queue, base, d);
+      const next = d < 0 ? undefined : pictureAfter(this.queue, base, d);
       // Stale until drawn: hidden before then, the tab shows this picture again, not the one it steps from.
       if (next) { this.passTo(next.t); this.shownStale = true; this.pauseT = next.t; this.jumpTo(next.t); }
-      const hit = next ? next.t : waiting || d > 0 ? null : this.stepBack({ steps: -d }, base);
-      if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0, at: st ? st.at : 0 }; return true; }
+      const hit = next ? next.t : d > 0 ? null : this.stepBack({ steps: -d }, base);
+      if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0 }; return true; }
       if (this.meta.live || (d > 0 && this.eof && !this.queue.length)) return false;
-      // Notches during a decode count pictures from the picture it started at, in presentation order.
-      const more = !!st && (waiting || this.seekTarget !== null) && st.origin !== undefined;
-      const origin = more ? st.origin : base;
-      const count = (more ? st.count : 0) + d;
-      const now = clock.now();
-      if (waiting) {
-        st.count = count;
-        if (st.quietFrom !== undefined) { clock.clearTimer(st.timer); st.timer = clock.setTimer(() => this.flushStep(st), this.quietWait(st, now)); }
-        return true;
-      }
-      const remote = !!this.remoteStream;
-      const wait = st && this.seekTarget !== null ? (remote ? REMOTE_STEP_QUIET_MS : STEP_SEEK_MS - (now - st.at)) : 0;
-      if (wait > 0) {
-        const s = { t: origin, gen: this.gen, shown: this.shownCount || 0, at: st.at, origin, count };
-        if (remote) s.quietFrom = now;
-        s.timer = clock.setTimer(() => this.flushStep(s), wait);
-        this.stepTo = s;
-        return true;
-      }
-      return this.seekStep(origin, count, now);
-    }
-
-    flushStep(s) {
-      s.timer = null;
-      if (this.stepTo !== s || s.gen !== this.gen || this.playing) return;
-      this.seekStep(s.origin, s.count, clock.now());
+      // A step during a decode counts pictures from the picture it started at, in presentation order.
+      const more = !!st && this.seekTarget !== null && st.origin !== undefined;
+      return this.seekStep(more ? st.origin : base, (more ? st.count : 0) + d);
     }
 
     /** Decodes from the keyframe before `origin` and lands `count` pictures from it (media/playback/pts-landing.ts). */
-    seekStep(origin, count, at) {
+    seekStep(origin, count) {
       const goal = PtsLanding.step(origin, count, this.startT || 0);
       this.seekTime(this.rel(goal.seekAt), true, true);
       this.seekGoal = goal;
-      this.stepTo = { t: origin, gen: this.gen, shown: this.shownCount || 0, at, origin, count };
+      this.stepTo = { t: origin, gen: this.gen, shown: this.shownCount || 0, origin, count };
       return true;
     }
 
@@ -2459,13 +2430,10 @@ function createEngine(env) {
       this.pauseT = t;
       this.exactT = t;
       const st = this.stepTo;
-      if (st && st.gen === this.gen && !st.timer) st.t = t;
+      if (st && st.gen === this.gen) st.t = t;
     }
 
-    quietWait(s, now) { return Math.max(0, Math.min(REMOTE_STEP_QUIET_MS, s.quietFrom + REMOTE_STEP_MAX_MS - now)); }
-
     clearStepGoal() {
-      if (this.stepTo && this.stepTo.timer) clock.clearTimer(this.stepTo.timer);
       this.stepTo = null;
     }
 

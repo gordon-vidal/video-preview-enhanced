@@ -240,7 +240,7 @@ const unit = [
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/media_clock_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
   { file: 'test/unit/sync_test.js', sources: PLAYBACK_SRC },
-  { file: 'test/unit/seek_planner_test.js', sources: PLAYBACK_SRC },
+  { file: 'test/unit/clock_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/preview_scheduler_test.js', sources: [...PLAYBACK_SRC, 'media/thumbs.js'] },
   { file: 'test/avi_test.js', args: ['test/media/cases/s_mjpeg.avi'], media: ['s_mjpeg.avi'], needs: ['ffmpeg'], sources: ['src/avi.js'] },
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
