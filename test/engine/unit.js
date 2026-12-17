@@ -798,7 +798,7 @@ test('#14 hidden before the asked frame shows: shown again, it seeks to that fra
   const stepped = player({ shownT: 2, firstShown: true });
   for (let i = 0; i < 5; i++) stepped.queue.push(frame(2 + i / 30));
   P.seekTime.call(stepped, 2 + 1.5 / 30); // served from the decoded frames: no seek
-  assert.strictEqual(reseek(stepped), 2 + 1.5 / 30, 'a step forward in the decoded frames');
+  assert.strictEqual(reseek(stepped), 2 + 1 / 30, 'a step forward in the decoded frames: the picture covering it');
 });
 
 test('a paused step forward takes the next decoded picture only when the shown one is before the target', () => {
@@ -1105,33 +1105,35 @@ const yuvFrame = (t) => ({ t, yuv: { data: { buffer: new ArrayBuffer(8) } }, byt
 const seeksOf = (p) => p.worker.msgs.filter((m) => m.type === 'seek');
 const shown = (p) => { const fr = p.queue.shift(); p.shownT = fr.t; p.shownFrame = fr; p.shownCount = (p.shownCount || 0) + 1; return fr; };
 
-test('steps back while a step is decoding add up to one target, in few seeks', () => {
+test('notches while a step decodes add up to one goal counted from the picture stepped from, in few seeks', () => {
   const p = player({ firstShown: true, shownT: 60 / 30, shownCount: 1, pauseT: 2 });
+  const goal = () => [p.seekGoal.goal.from, p.seekGoal.goal.steps];
   P.stepFrame.call(p, -1);
   assert.strictEqual(seeksOf(p).length, 1, 'the first notch seeks at once');
-  assert.ok(Math.abs(seeksOf(p)[0].t - 59.5 / 30) < 1e-6, `first target ${seeksOf(p)[0].t * 30}`);
+  assert.ok(seeksOf(p)[0].t < 2 && seeksOf(p)[0].t > 2 - 0.25 / 30, `just before the picture stepped from: ${seeksOf(p)[0].t * 30}`);
+  assert.deepStrictEqual(goal(), [2, -1]);
   for (let i = 0; i < 9; i++) P.stepFrame.call(p, -1);
   assert.strictEqual(seeksOf(p).length, 1, 'notches within STEP_SEEK_MS wait for one seek');
   const st = p.stepTo;
-  assert.ok(st.timer && Math.abs(st.t - 50 / 30) < 1e-6, `the waiting step is at frame ${st.t * 30}`);
-  assert.strictEqual(p.frameAt(p.pendingStep().t), 50, 'the bar can read the pending frame');
+  assert.ok(st.timer && st.origin === 2 && st.count === -10, `the waiting step: ${st.count} from ${st.origin * 30}`);
   assert.strictEqual(p.currentFrame(), 60, 'the shown frame stays available for marks and exports');
   clearTimeout(st.timer);
   P.flushStep.call(p, st);
-  const last = seeksOf(p).pop();
-  assert.ok(Math.abs(last.t - 50.5 / 30) < 1e-6, `10 notches back from 60: seek to ${last.t * 30} (frame 50)`);
-  // Forward from there while it decodes: from frame 50, not from the 60 still shown.
+  assert.strictEqual(seeksOf(p).length, 2);
+  assert.deepStrictEqual(goal(), [2, -10], '10 notches back: one seek for ten pictures before the shown one');
+  // Forward while it decodes: counted on from the same picture, not from the 60 still shown.
   ctx.perfNow += 1000;
   P.stepFrame.call(p, 1);
-  assert.ok(Math.abs(seeksOf(p).pop().t - 51 / 30) < 1e-6, 'a step forward counts from the pending frame');
-  // Once a new frame is shown, steps count from it again.
-  p.seekTarget = null;
-  p.queue = [yuvFrame(51 / 30)];
+  assert.deepStrictEqual(goal(), [2, -9], 'a step forward counts from the pending goal');
+  for (let k = 49; k <= 60; k++) P.addFrame.call(p, yuvFrame(k / 30));
+  assert.strictEqual(p.seekTarget, null, 'landed');
+  assert.ok(Math.abs(p.pauseT - 51 / 30) < 1e-6 && Math.abs(p.queue[0].t - 51 / 30) < 1e-6, `nine back from 60: ${p.pauseT * 30}`);
   shown(p);
   assert.strictEqual(p.pendingStep(), null, 'the step readout clears once the picture is shown');
-  ctx.perfNow += 1000;
-  P.stepFrame.call(p, -1);
-  assert.ok(Math.abs(seeksOf(p).pop().t - 50.5 / 30) < 1e-6, 'from the shown frame');
+  const n = seeksOf(p).length;
+  P.stepFrame.call(p, 1);
+  assert.strictEqual(seeksOf(p).length, n, 'the pictures decoded past the landing serve the next step');
+  assert.ok(Math.abs(p.pauseT - 52 / 30) < 1e-6, `from the shown picture: ${p.pauseT * 30}`);
 });
 
 test('a buffered seek clears a pending step even without a generation change', () => {
@@ -2057,8 +2059,8 @@ test('rapid VFR notches count pictures; paused tick takes only its step', () => 
   P.stepFrame.call(m, -1);
   clearTimeout(m.stepTo.timer);
   P.flushStep.call(m, m.stepTo);
-  assert.strictEqual(m.seekBefore, 3.0, 'counts from the picture stepped from');
-  assert.strictEqual(m.seekBackCount, 2);
+  assert.strictEqual(m.seekGoal.goal.from, 3.0, 'counts from the picture stepped from');
+  assert.strictEqual(m.seekGoal.goal.steps, -2);
   for (let i = 52; i <= 60; i++) P.addFrame.call(m, yuvFrame(2 + i / 60));
   assert.strictEqual(m.seekTarget, null, 'seek landed');
   assert.ok(Math.abs(m.pauseT - (2 + 58 / 60)) < 1e-6, `landed on ${m.pauseT}, expected N-2 ${2 + 58 / 60}`);
@@ -2310,14 +2312,14 @@ test('remote Live transcode: quick step notches during a seek coalesce into one 
   assert.strictEqual(seeksOf(remote).length, 1, `remote: ${seeksOf(remote).length} seeks for 10 notches over 810 ms`);
   const st = remote.stepTo;
   assert.ok(st.timer, 'the next seek waits for the notches to rest');
-  assert.ok(Math.abs(st.t - (4 - 10 / 30)) < 1e-6, `the readout follows every notch (${st.t * 30})`);
+  assert.ok(st.origin === 4 && st.count === -10, `the goal follows every notch (${st.count} from ${st.origin})`);
   assert.strictEqual(P.quietWait.call(remote, st, ctx.perfNow), 200, 'each notch restarts the quiet wait');
   assert.strictEqual(P.quietWait.call(remote, st, st.quietFrom + 900), 100, 'capped at 1 s after the first waiting notch');
   clearTimeout(st.timer);
   P.flushStep.call(remote, st);
   assert.strictEqual(seeksOf(remote).length, 2);
-  assert.ok(Math.abs(seeksOf(remote).pop().t - (4 - 9.5 / 30)) < 1e-6, 'one seek to the final target');
-  assert.strictEqual(remote.seekBackCount, 10);
+  assert.ok(seeksOf(remote).pop().t < 4, 'one seek, before the picture stepped from');
+  assert.strictEqual(remote.seekGoal.goal.steps, -10);
 });
 
 test('playbackPhase(): one source of truth for a held or running clock', () => {

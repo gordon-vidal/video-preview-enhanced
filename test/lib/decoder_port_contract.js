@@ -129,6 +129,13 @@ async function runDecoderPortContract(label, makePort) {
       && Number.isFinite(pic.pts), at(`picture descriptor ${JSON.stringify(pic)}`));
     await seekTo(k + 1, 'step forward', false, 1);
     await seekTo(k, 'step back', false, -1);
+    // An anchored position: a picture's own receipt time, also rounded to milliseconds, seeks that picture.
+    const anchor = port.rel(pic.pts);
+    for (const [what, t] of [['its receipt time', anchor], ['its receipt time in ms', Math.round(anchor * 1000) / 1000]]) {
+      await seekTo(0, `home before an anchored seek to ${what}`);
+      port.seekTime(t);
+      await land(k, `anchored seek to ${what}`);
+    }
 
     // ---- canServe: the shown picture is at hand, any frame has a cost ----
     assert.strictEqual(port.canServe({ frame: k }).cost, 'cached', at('canServe(shown frame)'));

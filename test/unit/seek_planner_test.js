@@ -169,17 +169,8 @@ const paused = (pending) => ({ pending, playing: false });
 }
 
 {
-  // VFR step back by pictures: every picture strictly before the frame stepped from waits, then the run lands.
-  const timing = { startT: 0, fps: 60 };
-  const ctx = { target: 1.9, gen: 1, playing: false, timing, holding: true, before: 2.0, backCount: 2 };
-  assert.deepEqual(SP.landingDecision(ctx, { t: 1.95 }), { kind: 'wait', back: true });
-  assert.deepEqual(SP.landingDecision(ctx, { t: 2.0 - 5e-5 }), { kind: 'show', picture: 'back' }, 'ms rounding counts as the frame');
-  assert.deepEqual(SP.landingDecision(ctx, { t: 2.0 }), { kind: 'show', picture: 'back' });
-}
-
-{
   assert.deepEqual(SP.seekStart(2, { picture: true }),
-    { seekTarget: 2, seekLand: 0, seekBefore: null, shownStale: true, pauseT: 2, runFromT: 2 });
+    { seekTarget: 2, seekLand: 0, seekGoal: null, shownStale: true, pauseT: 2, runFromT: 2 });
   assert.equal(SP.seekStart(2, { picture: false }).seekTarget, null, 'no picture: nothing would clear a target');
 }
 
