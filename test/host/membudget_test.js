@@ -56,10 +56,14 @@ assert.strictEqual(mb.basisGB(0), null);
     assert.strictEqual(mem.gb, 8, 'VPE_TOTALMEM emulates 8 GB');
     assert.strictEqual(mem.frames, 160e6);
     assert.ok(/membudget\.js/.test(s.panel.webview.html), 'the page loads membudget.js');
+    // The page reads free memory once, between these two readings; a busy machine moves it across a GB boundary.
+    const before = mb.basisGB(os.totalmem(), os.freemem());
     h = load({ settings: { 'videoPreviewEnhanced.decoder': 'builtin' }, env: { VPE_LOG: undefined } });
     s = h.open(file);
     mem = cfgOf(await pageOf(s)).engine.mem;
-    assert.strictEqual(mem.gb, mb.basisGB(os.totalmem(), os.freemem()), 'without VPE_LOG the override does nothing');
+    const after = mb.basisGB(os.totalmem(), os.freemem());
+    assert.ok(mem.gb >= Math.min(before, after) && mem.gb <= Math.max(before, after),
+      `without VPE_LOG the override does nothing: ${mem.gb} GB, this machine ${before}-${after} GB`);
     delete process.env.VPE_TOTALMEM;
     assert.ok(!/native ffmpeg:/.test(logOf(h)), 'decoder builtin: no ffmpeg lookup');
     // Remote windows: no host numbers (the page uses navigator.deviceMemory).
