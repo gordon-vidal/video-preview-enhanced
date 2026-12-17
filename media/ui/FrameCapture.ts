@@ -9,7 +9,7 @@ import type {
 } from '../session/contracts';
 import { fireAndLog } from '../session/release';
 import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
-import type { PictureBoundary, PictureProvenance } from './PictureProvenance';
+import { samePictureFrame, type PictureBoundary, type PictureProvenance } from './PictureProvenance';
 
 export const EXPORT_FRAME_TIMEOUT_MS = 20000;
 /** The answer for a grab whose clip was replaced or closed while it waited: never another clip's picture. */
@@ -239,7 +239,9 @@ export class FrameCapture {
   }
 
   private holds(stamp: PictureProvenance | null): boolean {
-    return stamp === null || this.o.pictures.holds(stamp);
+    if (stamp === null) return true;
+    const now = this.o.pictures.stamp(stamp.clip, stamp.kind);
+    return !!now && now.clip === stamp.clip && samePictureFrame(stamp, now);
   }
 
   /** The frame number is taken before any await: stepping meanwhile must not relabel this frame's pixels. */

@@ -1,7 +1,8 @@
 import { factsOf } from '../playback/decoder-port';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PreviewPainter } from './ClipSurfaces';
-import type { ExactFrames } from './ExactFrames';
+import { committedOf, type ExactFrames } from './ExactFrames';
+import { samePictureFrame } from '../ui/PictureProvenance';
 import type { PageScope } from './PageScope';
 import type { PageAdapter, PageEngine, ToolHosts } from './types';
 import type { WidgetLookup } from './WidgetLookup';
@@ -108,14 +109,24 @@ export class PageEngineFacade {
     const { exact } = this.deps;
     const p = players.get(id);
     if (!exact.usable(p)) return this.adapter.snapshot(id, frame);
-    const key = exact.keyOf(p);
+    const before = committedOf(p);
     return Promise.resolve(exact.grab(id, p)).then(
       (r: unknown) => {
         const grab = isRec(r) ? r : null;
         if (grab && grab['png']) {
           return { clipId: id, frame, width: grab['w'], height: grab['h'], mimeType: 'image/png', data: grab['png'] };
         }
-        if (!grab || this.scope.disposed || players.get(id) !== p || exact.keyOf(p) !== key) return null;
+        const now = committedOf(p);
+        if (
+          !grab ||
+          this.scope.disposed ||
+          players.get(id) !== p ||
+          !before ||
+          !now ||
+          !samePictureFrame(before, now)
+        ) {
+          return null;
+        }
         return this.adapter.snapshot(id, frame);
       },
       () => null,
