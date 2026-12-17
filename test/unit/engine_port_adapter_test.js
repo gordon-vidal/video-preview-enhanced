@@ -367,6 +367,7 @@ check('13. a late receipt of the generation before a cold step answers nothing',
   d.present(10);
   d.onStep = () => { d.facts.gen++; d.facts.pendingSeek = true; };
   a.setWant(stepWant(1, -1));
+  assert.deepEqual([d.steps, d.seeks], [[-1], []], 'a step, not a seek');
   d.land(9, 'full', d.facts.gen - 1);
   tick();
   assert.deepEqual(acks, []);
@@ -379,7 +380,10 @@ check('13. clamped at the last or first picture: the picture on stage answers, o
     const { d, a, acks, receipts, tick } = rig();
     d.present(at, 'quick');
     a.setWant(stepWant(1, k));
-    assert.deepEqual(acks, [], `quick on stage (${at})`);
+    assert.deepEqual([d.steps, d.seeks, acks], [[k], [], []], `stepFrame refused, quick on stage (${at})`);
+    d.present(at - k);
+    tick();
+    assert.deepEqual(acks, [], `another picture is not the clamped one (${at})`);
     d.present(at);
     tick();
     assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: at }], `clamped at ${at}`);
