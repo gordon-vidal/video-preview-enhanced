@@ -222,6 +222,14 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       }
       seekAbs(t, k, false);
     },
+    stepFrame(d) {
+      note({ op: 'stepFrame', steps: d, ...callState() });
+      p.pause();
+      const from = p.seekTarget !== null && pending ? pending.k : p.shownK;
+      const k = Math.max(0, Math.min(lastPic, from + d));
+      if (k !== from) p.seekTime(pics[k].t - tm.startT, true, false, 0, true);
+      return k !== from;
+    },
     play() {
       note({ op: 'play', ...callState() });
       hooks.wake();
@@ -313,10 +321,11 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (p.seekTarget !== null || drawing) return;
       if (p.hidden) return;
       if (!p.playing) {
-        // A picture due at the paused time (pause() stopped the clock inside the next picture's slot, a forward step
-        // within the decoded run) shows now.
-        const next = nextDecoded();
-        if (next && next.t <= p.pauseT + 0.25 / tm.fps) show(pics.indexOf(next), 'full');
+        // The last picture due at the paused time (pause() stopped the clock inside the next picture's slot, a forward
+        // step within the decoded run) shows now; media/engine.js passTo keeps the ones it passes without drawing them.
+        let k = p.shownK;
+        while (k < Math.min(run.hi, lastPic) && pics[k + 1].t <= p.pauseT + 0.25 / tm.fps) k++;
+        if (k !== p.shownK) show(k, 'full');
         if (p.shownStale && p.shownK >= 0) { p.shownStale = false; hooks.wake(); }
         return;
       }

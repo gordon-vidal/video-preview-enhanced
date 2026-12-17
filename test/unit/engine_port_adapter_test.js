@@ -29,12 +29,27 @@ function handDecoder() {
     info: { stepAdjacency: 'exact', startT: START_T },
     seeks: [],
     timeSeeks: [],
+    steps: [],
     last: null,
+    /** The picture a step or a served seek draws on flush(). */
+    owed: null,
     onSeek: (_frame) => {},
+    /** A step served from memory: the same decoder generation, drawn on flush(); none past the first or last picture. */
+    onStep(to) { d.facts.stale = true; d.owed = to; },
     portFacts: () => ({ ...d.facts }),
     portInfo: () => d.info,
     seekFrame(frame) { d.seeks.push(frame); d.onSeek(frame); },
     seekTime(rel) { d.timeSeeks.push(rel); d.onSeek(Math.round(rel * 30)); },
+    stepFrame(k) {
+      d.steps.push(k);
+      d.facts.playing = false;
+      const from = d.owed ?? d.facts.shown;
+      const to = Math.max(0, Math.min(d.facts.frames - 1, from + k));
+      if (to === from) return false;
+      d.onStep(to);
+      return true;
+    },
+    flush() { if (d.owed === null) return; const f = d.owed; d.owed = null; d.facts.stale = false; d.present(f); },
     play() { d.facts.playing = true; },
     pause() { d.facts.playing = false; },
     setRate() {}, setLoop() {}, setHidden() {}, setFollowerMode() {},
@@ -317,6 +332,135 @@ check('12. picture anchor: invalid time refused', () => {
   const d = handDecoder();
   const a = new EnginePortAdapter(d, () => {});
   assert.throws(() => a.setWant(anchored(1, 0, Number.NaN)), RangeError);
+});
+
+// 13. Relative steps: answered only by a fresh, settled, non-quick picture that is not the one stepped from, or (clamped)
+//     by the picture already on stage; a retry of the same request counts from its pinned base, never twice.
+const stepWant = (gen, steps, from = null, request = gen) => ({ ...controls, gen, pos: { frame: 0, gen, request, step: { steps, from } } });
+check('13. a step lands on its drawn picture, with its receipt', () => {
+  const { d, a, acks, receipts, tick } = rig();
+  d.present(10);
+  a.setWant(stepWant(1, 1));
+  assert.deepEqual([d.steps, acks], [[1], []], 'stepFrame, then nothing until drawn');
+  d.flush();
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }]);
+  assert.equal(receipts[0], d.last);
+});
+check('13. a quick picture or a redraw of the base never answers a step', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  a.setWant(stepWant(1, 1));
+  d.facts.stale = false;
+  d.present(10);
+  tick();
+  assert.deepEqual(acks, [], 'a redraw of the picture stepped from, same generation');
+  d.present(11, 'quick');
+  tick();
+  assert.deepEqual(acks, [], 'a quick preview');
+  d.present(11, 'sharp');
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }]);
+});
+check('13. a late receipt of the generation before a cold step answers nothing', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  d.onStep = () => { d.facts.gen++; d.facts.pendingSeek = true; };
+  a.setWant(stepWant(1, -1));
+  d.land(9, 'full', d.facts.gen - 1);
+  tick();
+  assert.deepEqual(acks, []);
+  d.land(9);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 9 }]);
+});
+check('13. clamped at the last or first picture: the picture on stage answers, once settled and sharp', () => {
+  for (const [at, k] of [[119, 1], [0, -1]]) {
+    const { d, a, acks, receipts, tick } = rig();
+    d.present(at, 'quick');
+    a.setWant(stepWant(1, k));
+    assert.deepEqual(acks, [], `quick on stage (${at})`);
+    d.present(at);
+    tick();
+    assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: at }], `clamped at ${at}`);
+    assert.equal(receipts[0], d.last);
+  }
+});
+check('13. a step from a base no longer on stage seeks it back first', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  const r10 = d.last;
+  d.present(13);
+  d.onSeek = (f) => { d.facts.stale = true; d.owed = f; };
+  a.setWant(stepWant(1, 1, r10));
+  assert.deepEqual([d.timeSeeks.map((t) => Math.round(t * 30)), d.steps], [[10], []], 'the base first');
+  d.flush();
+  tick();
+  assert.deepEqual(d.steps, [1], 'then the step');
+  d.flush();
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 11 }]);
+});
+check('13. a retry never applies the step twice', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  d.onSeek = (f) => { d.facts.stale = true; d.owed = f; };
+  a.setWant(stepWant(1, 2, null, 7));
+  a.setWant(stepWant(2, 2, null, 7));
+  d.flush();
+  tick();
+  d.flush();
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: 12 }], 'two pictures from the base, not four');
+});
+check('13. rate, loop and hidden keep a step in flight', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  const w = stepWant(1, 1);
+  a.setWant(w);
+  a.setWant({ ...w, gen: 2, rate: 2, loop: true, hidden: true });
+  a.setWant({ ...w, gen: 3, rate: 2, loop: true });
+  d.flush();
+  tick();
+  assert.deepEqual([d.steps, acks], [[1], [{ operation: 'position', gen: 1, frame: 11 }]]);
+});
+check('13. invalid steps are refused', () => {
+  const { a } = rig();
+  for (const steps of [0, 1.5, Number.NaN]) assert.throws(() => a.setWant(stepWant(1, steps)), RangeError);
+});
+
+// 14. OperationQueue over the adapter: steps coalesce after the picture a seek actually lands on (CFR and VFR), and a
+//     timed-out step retried from its immutable base moves once.
+check('14. seek then +1 +1 lands two pictures after the seek\'s own picture', () => {
+  for (const [what, cover] of [['CFR', (f) => f], ['VFR', (f) => f - 1]]) {
+    const { d, a, acks, tick } = rig();
+    d.present(0);
+    d.onSeek = (f) => { d.facts.stale = true; d.owed = cover(f); };
+    let g = 0;
+    const q = new OperationQueue({ nextGen: () => ++g });
+    const send = (w) => w && a.setWant(w);
+    send(q.enqueue({ ...controls, pos: { frame: 100 } }, 0));
+    send(q.enqueue({ ...controls, step: 1 }, 0));
+    send(q.enqueue({ ...controls, step: 1 }, 0));
+    for (let i = 0; i < 4; i++) { d.flush(); tick(); send(q.poll(a.have(), 0).dispatch); }
+    assert.deepEqual(acks.map((e) => e.frame), [cover(100), cover(100) + 2], what);
+    assert.equal(d.steps.join(), '2', `${what}: one coalesced step`);
+  }
+});
+check('14. a retried step moves once', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  d.onSeek = (f) => { d.facts.stale = true; d.owed = f; };
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, ackTimeoutMs: 100 });
+  a.setWant(q.enqueue({ ...controls, step: 3 }, 0));
+  const retry = q.poll(a.have(), 100);
+  assert.ok(retry.retried);
+  a.setWant(retry.dispatch);
+  for (let i = 0; i < 3; i++) { d.flush(); tick(); }
+  const res = q.poll(a.have(), 150);
+  assert.deepEqual([acks.map((e) => e.frame), res.ackedPos && res.ackedPos.frame], [[13], 13]);
+  assert.equal(res.ackedPos.receipt, d.last);
 });
 
 (async () => {

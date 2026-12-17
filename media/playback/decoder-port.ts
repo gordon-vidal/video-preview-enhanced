@@ -108,16 +108,26 @@ export interface PortReceipt {
   readonly revision: number;
 }
 
+/** `steps` pictures from `from`, the receipt the step counts from (null: the picture on stage when first sent). */
+export interface WantStep {
+  readonly steps: number;
+  readonly from: PortReceipt | null;
+}
+
 export interface WantPosition {
   readonly frame: number;
   readonly gen: Gen;
+  /** The logical request: a retry is a new `gen` of the same request. */
+  readonly request?: number;
   readonly land?: number;
   /** When set, the port seeks this picture and `frame` only names it to callers that still count frames. */
   readonly anchor?: PictureAnchor;
+  /** When set, the port steps and `frame` only names the expected picture. */
+  readonly step?: WantStep;
 }
 
 export interface Want {
-  /** Retries keep the same generation. */
+  /** Every send, a retry included, is a new generation. */
   readonly gen: Gen;
   /** Null leaves position alone, including for an unseekable source. */
   readonly pos: WantPosition | null;
@@ -178,6 +188,8 @@ export interface DecoderPort {
   pause(): void;
   seekFrame(frame: number, stepping?: boolean, land?: number): void;
   seekTime(time: number, stepping?: boolean, preview?: boolean, land?: number): void;
+  /** Pauses and moves `steps` pictures from the one shown; false when no picture lies that way (it shows the last). */
+  stepFrame(steps: number): boolean;
   setRate(rate: number): void;
   setLoop(loop: boolean): void;
   frameSeekTime(frame: number): number;

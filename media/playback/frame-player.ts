@@ -195,6 +195,14 @@ export function createFramePlayer(deps: FramePlayerDeps) {
       this.runFrom = this.t;
       this.syncAudio(true);
     }
+    /** By exact picture index from the one shown. */
+    stepFrame(steps: number) {
+      this.pause();
+      const from = this.seekTo?.frame ?? Math.max(0, this.shown);
+      const to = Math.max(0, Math.min(this.n - 1, from + steps));
+      if (to !== from) this.seekFrame(to);
+      return to !== from;
+    }
     setRate(rate?: number) {
       this.rate = rate ?? null;
       this.syncAudio(true);
