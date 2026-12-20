@@ -160,7 +160,7 @@ export class PlaybackCore {
         }
       }
     }
-    if (kind === 'play' && t.playing && this.restartAtEnd(t)) {
+    if (kind === 'play' && t.playing && this.playStart(t)) {
       this.options.scheduleTick();
       return;
     }
@@ -291,6 +291,8 @@ export class PlaybackCore {
     const p = tile.port;
     const at = p ? frameOf(p) : NaN;
     tile.queue.noteStopped();
+    // Play decides from where the superseding move lands.
+    if (this.staleEnd(tile, reason)) return;
     if (Number.isFinite(at)) tile.ended(at, reason);
     else if (tile.waiting) tile.lifecycle = { kind: 'running' };
     const tab = this.tab;
@@ -564,35 +566,41 @@ export class PlaybackCore {
     }
   }
 
-  private restartAtEnd(t: TabIntent): boolean {
+  /**
+   * Play's one start decision (transport.playFrom): true when Play starts over, at 0 or where a stop or an error left
+   * off, and the tab moves there; false plays on from the picture the movement on its way lands on.
+   */
+  private playStart(t: TabIntent): boolean {
     const cid = tabClockId(t);
     const tile = this.tiles.get(cid);
     const p = tile?.port;
-    if (tile?.opening && t.tiles.length < 2 && t.maxFrame > 0 && t.frame >= t.maxFrame) {
-      tile.course.owed = Object.freeze({ seek: { anchor: pictureAnchor(0), frame: 0 }, steps: NO_STEPS });
-      return true;
-    }
-    if (!tile || !p || tile.waiting) return false;
-    if (t.tiles.length >= 2 && t.frame < t.maxFrame && this.options.targetOf(t, cid) === null) return false;
-    const pending = seekPending(p) || tile.queue.hasPendingPos;
+    if (!tile || !p || (tile.waiting && !tile.opening)) return false;
+    if (t.tiles.length >= 2 && (tile.opening || (t.frame < t.maxFrame && this.options.targetOf(t, cid) === null)))
+      return false;
     const end = tile.end;
-    if (end?.reason === 'error') return false;
-    const restart = transport.playFrom({
-      playing: playingOf(p) === true,
-      pending,
-      atEnd: atEnd(p),
-      start: 0,
-      reason: end?.reason,
-      stop: end?.frame,
-    });
+    const restart = transport.playFrom({ ...startFacts(t, tile, p), start: 0, reason: end?.reason, stop: end?.frame });
     if (restart === null) return false;
-    tile.clearEnd();
-    const now = this.options.clock.now();
-    const want = tile.queue.enqueue({ ...this.controlsOf(t, cid, true), pos: { frame: restart, now: true } }, now);
-    if (want) this.dispatchWant(tile, want);
     const start = Math.max(0, this.options.sharedFrameOf(t, cid, restart));
-    this.reconcile(t, { force: true, frame: start, playing: true, ids: t.tiles.filter((id) => id !== cid) });
+    if (tile.opening) {
+      // An opening tile has no end yet: its restart is always the first picture.
+      tile.course.owed = Object.freeze({ seek: { anchor: pictureAnchor(0), frame: 0 }, steps: NO_STEPS });
+    } else {
+      tile.clearEnd();
+      const want = tile.queue.enqueue(
+        { ...this.controlsOf(t, cid, true), pos: { frame: restart, now: true } },
+        this.options.clock.now(),
+      );
+      if (want) this.dispatchWant(tile, want);
+      this.reconcile(t, { force: true, frame: start, playing: true, ids: t.tiles.filter((id) => id !== cid) });
+    }
+    if (start !== t.frame) this.emit('intent', { id: cid, frame: start });
     return true;
+  }
+
+  /** An end nobody hears: the tab no longer plays, or a move the decoder has not applied supersedes it. */
+  private staleEnd(tile: TilePlayback, reason: transport.EndReason): boolean {
+    const p = tile.port;
+    return reason !== 'error' && (!this.tab?.playing || (!!p && tile.queue.unapplied(p.portHave())));
   }
 
   private applySettings(p: Decoder, t: TabIntent): void {
@@ -702,6 +710,19 @@ export class PlaybackCore {
     if (Math.abs(this.time.tileFpsOf(t, p) - this.time.clockFpsOf(t)) < 1e-6) return { frame };
     return { frame, anchor: pictureAnchor(this.time.clockSecOf(t)) };
   }
+}
+
+/** Where the clock tile stands for Play: playing already, with a movement still on its way, on the last picture. */
+function startFacts(
+  t: TabIntent,
+  tile: TilePlayback,
+  p: Decoder,
+): { playing: boolean; pending: boolean; atEnd: boolean } {
+  if (!tile.opening)
+    return { playing: playingOf(p) === true, pending: seekPending(p) || tile.queue.hasPendingPos, atEnd: atEnd(p) };
+  const owed = tile.course.owed;
+  const moving = !!owed && (owed.steps.length > 0 || (owed.seek !== null && owed.seek.frame < t.maxFrame));
+  return { playing: false, pending: moving, atEnd: t.maxFrame > 0 && t.frame >= t.maxFrame };
 }
 
 export function createPlayer(options: Options): PlaybackCore {

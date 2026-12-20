@@ -63,7 +63,6 @@ export class TransportCoordinator {
 
   play(): boolean {
     if (!this.clock.peek() || this.playingState.peek()) return false;
-    if (this.frameState.peek() >= this.maxFrame() && this.maxFrame() > 0) this.frameState.value = 0;
     this.playingState.value = true;
     return true;
   }

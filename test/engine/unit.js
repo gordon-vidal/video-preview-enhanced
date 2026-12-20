@@ -272,28 +272,30 @@ test('#8b sound only: the loop comes at the end of the sound', () => {
   assert.strictEqual(p.gen, 1);
 });
 
-test('#8c play after the end starts over (loop off)', () => {
+// Where Play starts is PlaybackCore's one decision (media/playback/player.ts playStart): the engine plays where it is.
+test('#8c play after the end moves nothing (loop off): no seek, no new generation', () => {
   const p = player({ eof: true, lastT: 2, loop: false, startT: 0, shownCount: 60, shownT: 2, meta: { duration: 2.033 } });
   playingAt(p, 2.1);
   P.tick.call(p);
   assert.ok(!p.playing);
+  const seeks = p.worker.msgs.filter((m) => m.type === 'seek').length;
   P.play.call(p);
   assert.ok(p.playing);
-  assert.strictEqual(p.gen, 1);
-  assert.strictEqual(p.seekTarget, 0);
-  P.tick.call(p);
-  assert.ok(p.playing, 'play after the end re-paused at once');
+  assert.strictEqual(p.gen, 0, 'play after the end started a new generation');
+  assert.strictEqual(p.seekTarget, null, 'play after the end sought by itself');
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'seek').length, seeks, 'play after the end asked the worker to seek');
 });
 
-test('Play retries a failed seek with a new worker request', () => {
+test('Play after a failed seek asks the worker for nothing by itself: PlaybackCore sends the target again', () => {
   const p = player({ shownT: 1, loop: false });
   p.seekTime(3);
   const gen = p.gen;
   for (let i = 0; i < 3; i++) p.onWorker({ type: 'error', gen, where: 'seek', message: 'damaged packet' });
+  const seeks = p.worker.msgs.filter((m) => m.type === 'seek').length;
   p.play();
   assert.ok(p.playing);
-  assert.ok(p.worker.msgs.some((m) => m.type === 'seek' && m.gen > gen && m.t === 3),
-    'Play sends the failed target to a fresh decoder generation');
+  assert.strictEqual(p.gen, gen, 'Play started a new generation by itself');
+  assert.strictEqual(p.worker.msgs.filter((m) => m.type === 'seek').length, seeks, 'Play sought again by itself');
 });
 
 for (const [cache, target, decoded] of [

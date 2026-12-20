@@ -2,7 +2,7 @@
 // FakeDecoderPort for the page simulator (docs/adr/0007-player-owned-playback.md): a DecoderPort
 // (media/playback/decoder-port.ts; test/lib/decoder_port_contract.js) plus the engine surface the page itself still
 // reads (syncState(), setFollowerMode, holdAt, currentFrame() ...), on a virtual clock, from a timing model.
-// Its rules copy media/engine.js where the page can see them (frameAt, frameSeekTime, play at the end, pause, the
+// Its rules copy media/engine.js where the page can see them (frameAt, frameSeekTime, play in place, pause, the
 // end / stopped split, follower clock); its latency, read-ahead and faults are knobs. Every call into it and every
 // picture it shows is recorded (`edge`): the decoder side of the characterization boundary.
 
@@ -105,7 +105,6 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let anchorMedia = tm.startT;
   let anchorAt = clock.now();
   let errSpot = /** @type {{ spot: string, n: number } | null} */ (null);
-  let stuckGen = -1;
   let hiAt = clock.now();
   let stallUntil = -Infinity;
   /** Sound drives the clock (model.audio: { driftPpm, wakeMs }): an AudioContext that wakes on play. */
@@ -125,7 +124,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     seekTarget: /** @type {number | null} */ (null), shownStale: true,
     pauseT: tm.startT, playing: false, eof: false, requesting: false, catchUp: false, skipping: false, waitPic: false,
     gen: 0, op: 0, loop: false, rate: 1, hidden: false, disposed: false, followerClock: /** @type {any} */ (null),
-    runFromT: NaN, restartsByPlay: 0, quality: /** @type {string | null} */ (null),
+    runFromT: NaN, playsAtEnd: 0, quality: /** @type {string | null} */ (null),
     // ---- numbering (media/engine.js) ----
     rel: (t) => t - (p.startT || 0),
     frameAt: (t) => frameAtOf(tm, t),
@@ -246,12 +245,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       p.catchUp = false;
       if (ts) ts.resume();
       stopAhead();
-      if (stuckGen === p.gen) { seekAbs(p.shownT ?? p.pauseT, Math.max(0, p.shownK), true); return; }
-      if (p.eof && p.seekTarget === null && p.pauseT >= p.endT() - 1e-6) {
-        p.restartsByPlay++;
-        seekAbs(tm.startT, 0, true);
-        return;
-      }
+      // media/engine.js play() never moves: at its end it plays nothing and ends again; where to start is PlaybackCore's.
+      if (p.eof && p.seekTarget === null && p.pauseT >= p.endT() - 1e-6) p.playsAtEnd++;
       p.runFromT = p.pauseT;
       p.anchor(p.pauseT);
     },
@@ -525,7 +520,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         note({ ev: 'error', frame: err.frame, n: errSpot.n });
         events.emit('error', { gen: p.gen, where: 'decode', message: 'damaged picture', fatal: errSpot.n >= DECODE_TRIES,
           spot: err.frame });
-        if (errSpot.n >= DECODE_TRIES) { stuckGen = p.gen; stopped(p.shownT ?? mt, 'decode errors'); }
+        if (errSpot.n >= DECODE_TRIES) stopped(p.shownT ?? mt, 'decode errors', 'error');
         return;
       }
     }
@@ -551,14 +546,15 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     events.emit('end', { gen: p.gen, reason: 'natural', terminal: true, lastPts: at });
     hooks.onEnded({ natural, ran, terminal: true });
   }
-  function stopped(at, why) {
+  /** media/engine.js finishPlayback: 'stopped' short of the end, 'error' after DECODE_TRIES failures at one spot. */
+  function stopped(at, why, reason = 'stopped') {
     p.pauseT = at;
     p.playing = false;
     if (ts) ts.suspend();
     const t = Math.max(0, at - tm.startT);
-    note({ ev: 'stopped', t, why });
-    events.emit('end', { gen: p.gen, reason: 'stopped', terminal: false, lastPts: at });
-    hooks.onEnded({ natural: false, stopped: true, terminal: false, t });
+    note({ ev: 'stopped', t, why, reason });
+    events.emit('end', { gen: p.gen, reason, terminal: false, lastPts: at });
+    hooks.onEnded({ reason, natural: false, stopped: true, terminal: false, t });
   }
 
   const learnLength = () => {

@@ -470,7 +470,7 @@ test('114efe4 Compare: when a shorter clock ends, the longer follower pauses too
     page.act('seek', 20);
     page.settle();
     assert.deepStrictEqual([a.isPlaying(), b.isPlaying()], [false, false]);
-    assert.strictEqual(a.restartsByPlay + b.restartsByPlay, 0);
+    assert.strictEqual(a.playsAtEnd + b.playsAtEnd, 0);
   });
 });
 
@@ -482,7 +482,7 @@ test('5eefe0b Compare: a shorter follower that stopped at its end is not restart
     const b = page.player('B');
     assert.ok(page.tab().playing && page.tab().frame > 70, 'the clock plays on');
     assert.strictEqual(b.isPlaying(), false, 'the short follower rests past its end');
-    assert.strictEqual(b.restartsByPlay, 0, 'never started over by play()');
+    assert.strictEqual(b.playsAtEnd, 0, 'never asked to play at its end');
     assert.ok(b.currentFrame() >= 58, `on its last picture: ${b.currentFrame()}`);
     page.act('playPause');
     page.act('seek', 30);
@@ -490,7 +490,7 @@ test('5eefe0b Compare: a shorter follower that stopped at its end is not restart
     page.act('playPause');
     page.advance(500);
     assert.strictEqual(b.isPlaying(), true, 'a seek back into it plays it again');
-    assert.strictEqual(b.restartsByPlay, 0);
+    assert.strictEqual(b.playsAtEnd, 0);
   });
 });
 
@@ -503,7 +503,7 @@ test('12a9c1a resume mid-clip: a fully decoded clip (eof) plays on from the paus
     assert.ok(p.eof, 'the read-ahead reached the end of the data');
     page.act('playPause');
     page.advance(100);
-    assert.strictEqual(p.restartsByPlay, 0);
+    assert.strictEqual(p.playsAtEnd, 0);
     assert.ok(page.tab().frame >= 10 && page.tab().frame < 20, `plays on from 10: ${page.tab().frame}`);
   });
 });
@@ -720,7 +720,7 @@ test('end matrix: Compare Loop wraps through the clock\'s end, every decoder\'s 
     assert.ok(page.tab().playing, 'still playing after the clock\'s end');
     assert.ok(page.tab().frame < 40, `wrapped: ${page.tab().frame}`);
     assert.strictEqual(a.edge.filter((e) => e.ev === 'ended').length, 1);
-    assert.strictEqual(b.restartsByPlay + a.restartsByPlay, 0);
+    assert.strictEqual(b.playsAtEnd + a.playsAtEnd, 0);
     assert.ok(Math.abs(b.currentFrame() - page.tab().frame) <= 1, 'the follower wrapped with it');
   });
 });
