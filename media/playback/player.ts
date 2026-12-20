@@ -289,7 +289,8 @@ export class PlaybackCore {
     // Not yet put on the tile's position (a restarted or joining decoder): its natural end is not the tile's.
     if ((tile.restarting || tile.joining) && reason === 'natural') return;
     const p = tile.port;
-    const at = p ? frameOf(p) : NaN;
+    // An error leaves the picture before an unlanded seek; Play retries that seek, not the picture.
+    const at = (reason === 'error' ? tile.queue.maskedTarget() : null) ?? (p ? frameOf(p) : NaN);
     tile.queue.noteStopped();
     // Play decides from where the superseding move lands.
     if (this.staleEnd(tile, reason)) return;
