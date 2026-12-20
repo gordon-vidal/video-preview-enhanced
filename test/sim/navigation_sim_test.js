@@ -56,6 +56,8 @@ const CASES = [
   { name: 'at 1, Back, Back, Next', start: 1, cmds: [step(-1), step(-1), step(1)], want: 1 },
   { name: 'at 299, Next, Back, Back', start: 299, cmds: [step(1), step(-1), step(-1)], want: 297 },
   { name: 'at 0, Back, Next, Next', start: 0, cmds: [step(-1), step(1), step(1)], want: 2 },
+  { name: 'at 299, Next, Back, Seek 299', start: 299, cmds: [step(1), step(-1), seek(299)], want: 299 },
+  { name: 'at 0, Back, Next, Seek 0', start: 0, cmds: [step(-1), step(1), seek(0)], want: 0 },
   { name: 'held seeks: seek 200, seek 150, Next', start: 100, cmds: [seek(200), seek(150), step(1)], want: 151 },
   { name: 'rapid absolute replacement: seek 10 .. 50, Back', start: 100, cmds: [10, 20, 30, 40, 50].map(seek).concat(step(-1)), want: 49 },
   { name: 'same-position seek: Next, Next, seek 100', start: 100, cmds: [step(1), step(1), seek(100)], want: 100 },
@@ -133,6 +135,36 @@ for (const control of Object.keys(CONTROLS)) {
   });
 }
 
+// ---- Play asked for behind steps while the tab hides, shows or changes speed ----
+
+const HIDDEN = {
+  'Next, hide, Play, show': (page) => { page.act('nextFrame'); hide(page, false); page.act('playPause'); hide(page, true); },
+  'hide, Next, Play, show': (page) => { hide(page, false); page.act('nextFrame'); page.act('playPause'); hide(page, true); },
+  'Next, Play, speed 2': (page) => { page.act('nextFrame'); page.act('playPause'); page.act('rateSet', 2); },
+};
+const hide = (page, visible) => page.send({ type: 'setVisible', visible });
+
+for (const [name, run] of Object.entries(HIDDEN)) {
+  test(`at 50, ${name}: the step lands, then it plays`, () => {
+    navPage(`owed-play-${name}`, (page) => {
+      const p = page.player();
+      const from = p.edge.length;
+      run(page);
+      page.advance(1000);
+      const edge = p.edge.slice(from);
+      const hidden = edge.filter((e) => e.op === 'setHidden').map((e) => e.hidden);
+      assert.notStrictEqual(hidden.at(-1), true, `the decoder is shown again: ${hidden.join(' ')}`);
+      const stepAt = edge.findIndex((e) => e.op === 'stepFrame');
+      const playAt = edge.findIndex((e) => e.op === 'play');
+      assert.ok(stepAt >= 0, 'the step is sent');
+      assert.ok(edge.some((e) => e.ev === 'picture' && e.frame === 51), 'the step lands on 51');
+      assert.ok(playAt > stepAt, 'play goes after the step');
+      assert.deepStrictEqual([page.tab().playing, p.playing], [true, true], 'and it plays');
+      assert.ok(page.tab().frame > 51, `it moves on from 51: ${page.tab().frame}`);
+    }, { start: 50 });
+  });
+}
+
 // ---- previews and obsolete landings ----
 
 test('a quick preview or an obsolete reply never consumes a move: seek 50, seek 100, Next, Next, Back, rate rests on 101', () => {
@@ -164,6 +196,8 @@ const OPS = {
   back: () => step(-1),
   seekLo: () => seek(2),
   seekHi: () => seek(LAST - 2),
+  seekFirst: () => seek(0),
+  seekLast: () => seek(LAST),
   rate: (o) => ({ type: 'setRate', rate: o.rate === 1 ? 2 : 1 }),
   loop: () => ({ type: 'toggleLoop' }),
 };
@@ -178,6 +212,8 @@ function oracle(start, ops) {
     else if (op === 'back') o.at = Math.max(0, o.at - 1);
     else if (op === 'seekLo') o.at = PICTURES.indexOf(2);
     else if (op === 'seekHi') o.at = PICTURES.indexOf(LAST - 2);
+    else if (op === 'seekFirst') o.at = 0;
+    else if (op === 'seekLast') o.at = PICTURES.length - 1;
     else if (op === 'rate') o.rate = o.rate === 1 ? 2 : 1;
     else if (op === 'loop') o.loop = !o.loop;
   }
@@ -210,8 +246,8 @@ const expectOracle = (start, ops, got) => {
 const traces = (n) => (n === 0 ? [[]] : traces(n - 1).flatMap((t) => Object.keys(OPS).map((op) => [...t, op])));
 const SHORT = [1, 2, 3].flatMap(traces);
 for (const batched of [false, true]) {
-  test(`oracle: all ${SHORT.length} traces of up to 3 commands from 1 and from ${LAST - 1} (${batched ? 'one landing' : 'quick'})`, () => {
-    for (const start of [1, LAST - 1]) {
+  test(`oracle: all ${SHORT.length} traces of up to 3 commands from 0, 1, ${LAST - 1} and ${LAST} (${batched ? 'one landing' : 'quick'})`, () => {
+    for (const start of [0, 1, LAST - 1, LAST]) {
       navPage(`oracle-${start}-${batched}`, (page) => {
         for (const ops of SHORT) {
           const got = replay(page, ops, { batched });

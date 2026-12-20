@@ -402,6 +402,41 @@ function controllablePort(opts = {}) {
   const play = q.poll(answered(pre, receipt(11)), 30).dispatch;
   assert.deepEqual([play.playing, play.pos], [true, null], 'then plays');
 
+  // Play owed behind a step never holds back a show or a rate change: they go now, play goes once the step lands.
+  const owedPlay = (label, { hideFirst }) => {
+    q = fresh();
+    const hidden = { ...baseControls, hidden: true };
+    let s = null;
+    if (hideFirst) assert.notEqual(q.enqueue(hidden, 0), null, `${label}: hide goes`);
+    else s = q.enqueue(step(1), 0);
+    if (hideFirst) assert.equal(q.enqueue(step(1, { hidden: true }), 10), null, `${label}: the step waits while hidden`);
+    else q.enqueue(hidden, 10);
+    assert.equal(q.enqueue({ ...hidden, playing: true }, 20), null, `${label}: play waits for the step`);
+    const show = q.enqueue({ ...baseControls, playing: true }, 30);
+    assert.notEqual(show, null, `${label}: show goes at once`);
+    assert.deepEqual([show.hidden, show.playing], [false, false], `${label}: shown, still paused for the step`);
+    let stepWant = show;
+    if (hideFirst) {
+      assert.equal(show.pos, null, `${label}: the show carries no move`);
+      stepWant = q.poll(answered({ gen: show.gen, pos: null }, null), 40).dispatch;
+    } else assert.equal(show.pos, s.pos, `${label}: the step in flight is kept`);
+    assert.deepEqual([stepWant.pos.step.steps, stepWant.playing, stepWant.hidden], [1, false, false], `${label}: the step goes shown`);
+    const res = q.poll(answered(stepWant, receipt(51)), 50);
+    assert.equal(res.ackedPos.gen, stepWant.pos.gen, `${label}: the step lands`);
+    assert.deepEqual([res.dispatch.playing, res.dispatch.hidden, res.dispatch.pos], [true, false, null], `${label}: then plays`);
+  };
+  owedPlay('Next, hide, Play, show', { hideFirst: false });
+  owedPlay('hide, Next, Play, show', { hideFirst: true });
+
+  q = fresh();
+  const owedStep = q.enqueue(step(1), 0);
+  assert.equal(q.enqueue({ ...baseControls, playing: true }, 10), null, 'play waits for the step');
+  const faster2 = q.enqueue({ ...baseControls, playing: true, rate: 2 }, 20);
+  assert.notEqual(faster2, null, 'a rate change behind owed play goes at once');
+  assert.deepEqual([faster2.rate, faster2.playing, faster2.pos], [2, false, owedStep.pos], 'at rate 2, paused, with the step kept');
+  const goes = q.poll(answered(faster2, receipt(51)), 30).dispatch;
+  assert.deepEqual([goes.playing, goes.rate, goes.pos], [true, 2, null], 'the step lands, then it plays at rate 2');
+
   // Play behind steps held behind a seek: the seek lands, the steps go from there, then it plays.
   q = fresh();
   const to100 = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
