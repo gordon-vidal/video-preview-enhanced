@@ -35,7 +35,7 @@ test('each transport change is one commit of its kind', () => {
   assert.strictEqual(run({ type: 'seekFrame', frame: 40 }), 'seek', 'a seek while playing');
   assert.strictEqual(run({ type: 'setRate', rate: 2 }), 'prefs');
   assert.strictEqual(run({ type: 'toggleLoop' }), 'prefs', 'the decoder loops by itself now');
-  assert.deepStrictEqual([intent({ type: 'step', frames: 1 })].map((i) => [i.kind, i.steps]), [['play', 1]],
+  assert.deepStrictEqual([intent({ type: 'step', frames: 1 })].map((i) => [i.kind, i.steps]), [['play', [1]]],
     'a step pauses, then steps a picture from where the decoder lands');
   assert.strictEqual(engine.take(), null, 'taken once');
   // The step may still be landing: Home onto the frame the session shows must supersede it.
@@ -47,14 +47,16 @@ test('paused steps: each reaches the page, a repeated frame never hides one, a n
   const { s, engine, intent, wakes } = setup();
   const w0 = wakes();
   const i = intent({ type: 'step', frames: 1 }, { type: 'step', frames: 1 });
-  assert.deepStrictEqual([i.kind, i.steps, wakes() - w0], [null, 2, 2], 'no commit of its own, two pictures, two wakes');
+  assert.deepStrictEqual([i.kind, i.steps, wakes() - w0], [null, [1, 1], 2], 'no commit of its own, two pictures, two wakes');
+  const back = intent({ type: 'step', frames: 1 }, { type: 'step', frames: 1 }, { type: 'step', frames: -1 });
+  assert.deepStrictEqual(back.steps, [1, 1, -1], 'a reversal in one landing keeps its order: it never nets to +1');
   // Dense variable rate: two pictures of nominal frame 60; the session's frame repeats, the next step still goes.
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 60 });
-  assert.strictEqual(intent({ type: 'step', frames: 1 }).steps, 1);
+  assert.deepStrictEqual(intent({ type: 'step', frames: 1 }).steps, [1]);
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 60 });
-  assert.strictEqual(intent({ type: 'step', frames: 1 }).steps, 1);
+  assert.deepStrictEqual(intent({ type: 'step', frames: 1 }).steps, [1]);
   const last = intent({ type: 'step', frames: -3 }, { type: 'seekFrame', frame: 10 }, { type: 'step', frames: 1 });
-  assert.deepStrictEqual([last.kind, last.plan.frame, last.steps], ['seek', 10, 1], 'the seek drops the step before it');
+  assert.deepStrictEqual([last.kind, last.plan.frame, last.steps], ['seek', 10, [1]], 'the seek drops the step before it');
   assert.strictEqual(engine.take(), null);
 });
 

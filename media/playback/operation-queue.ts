@@ -1,5 +1,16 @@
 import type { PictureAnchor } from './anchor';
 import type { Gen, Have, PortReceipt, Want, WantPosition } from './decoder-port';
+import {
+  appendStep,
+  appendSteps,
+  IDLE,
+  idle,
+  navigate,
+  nextMove,
+  NO_STEPS,
+  type Navigation,
+  type StepRuns,
+} from './navigation';
 
 export const ACK_TIMEOUT_MS = 10_000;
 export const HOLD_MAX_MS = 8000;
@@ -12,14 +23,16 @@ interface Controls {
   readonly hidden: boolean;
 }
 
+interface SeekPos {
+  readonly frame: number;
+  readonly land?: number;
+  readonly now?: boolean;
+  readonly anchor?: PictureAnchor;
+}
+
 export interface OpRequest extends Controls {
-  readonly pos?: {
-    readonly frame: number;
-    readonly land?: number;
-    readonly now?: boolean;
-    readonly anchor?: PictureAnchor;
-  } | null;
-  /** A paused step of this many pictures, after the position before it lands. */
+  readonly pos?: SeekPos | null;
+  /** A paused step of this many pictures, after the moves before it land. */
   readonly step?: number;
 }
 
@@ -45,21 +58,21 @@ interface InFlight {
   readonly retries: number;
 }
 
-interface QueuedOp {
-  readonly req: OpRequest;
-  readonly since: number;
-}
+const controlsOf = (c: Controls): Controls => ({
+  playing: c.playing,
+  rate: c.rate,
+  loop: c.loop,
+  follow: c.follow,
+  hidden: c.hidden,
+});
 
-/** The position of a send, given the send's generation. */
-type PositionOf = (gen: Gen) => WantPosition;
+const sameControls = (a: Controls, b: Controls): boolean =>
+  a.playing === b.playing && a.rate === b.rate && a.loop === b.loop && a.follow === b.follow && a.hidden === b.hidden;
 
-/** Steps waiting for the position before them: their signed sum, sent from the picture it lands on. */
-interface HeldSteps {
-  readonly by: number;
-  readonly controls: Controls;
-  readonly from: PortReceipt | null;
-}
-
+/**
+ * One tile's attempts: the controls asked last, and one ordered navigation (navigation.ts) sent a move at a time. A
+ * controls change goes out at once and keeps the move on its way; it never drops or reorders a move held behind it.
+ */
 export class OperationQueue {
   private readonly holdMaxMs: number;
   private readonly ackTimeoutMs: number;
@@ -69,10 +82,17 @@ export class OperationQueue {
   private requestedPos: { readonly frame: number; readonly gen: Gen } | null = null;
   private acknowledgedPos: LandedPos | null = null;
   private inFlight: InFlight | null = null;
-  private queued: QueuedOp | null = null;
-  private steps: HeldSteps | null = null;
+  /** The moves not sent yet. */
+  private nav: Navigation<SeekPos> = IDLE;
+  /** Since when a held seek waits for the move in flight. */
+  private heldSince = 0;
+  /** The picture the last move landed on while more were held: the next step counts from it. */
+  private from: PortReceipt | null = null;
   private requests = 0;
-  private lastControls: Controls | null = null;
+  private controls: Controls | null = null;
+  private sent: Controls | null = null;
+  /** The controls asked last wait for steps (Play after them): a poll sends them once the steps land. */
+  private owed = false;
 
   constructor(opts: {
     nextGen: () => Gen;
@@ -85,7 +105,7 @@ export class OperationQueue {
   }
 
   maskedTarget(): number | null {
-    if (this.queued?.req.pos) return this.queued.req.pos.frame;
+    if (this.nav.seek) return this.nav.seek.frame;
     if (this.requestedPos && this.acknowledgedPos?.gen !== this.requestedPos.gen) {
       return this.requestedPos.frame;
     }
@@ -101,8 +121,7 @@ export class OperationQueue {
   }
 
   get lastRequestedFrame(): number | null {
-    if (this.queued?.req.pos) return this.queued.req.pos.frame;
-    return this.requestedPos?.frame ?? null;
+    return this.nav.seek?.frame ?? this.requestedPos?.frame ?? null;
   }
 
   get controlsAcked(): boolean {
@@ -110,23 +129,23 @@ export class OperationQueue {
   }
 
   get hasPendingPos(): boolean {
-    return !!this.queued?.req.pos || !!this.steps?.by || !!this.unlanded();
+    return !idle(this.nav) || !!this.unlanded();
   }
 
   /** An absolute position sent or held and not landed yet. */
   get positionPending(): boolean {
     const u = this.unlanded();
-    return !!this.queued?.req.pos || (!!u && !u.step);
+    return !!this.nav.seek || (!!u && !u.step);
   }
 
-  /** The signed pictures still to step: the step in flight and those held behind a position. */
-  get pendingSteps(): number {
-    return (this.unlanded()?.step?.steps ?? 0) + (this.steps?.by ?? 0);
+  /** The steps still to land, in order: the one in flight, then those held. */
+  get pendingSteps(): StepRuns {
+    return appendSteps(appendStep(NO_STEPS, this.unlanded()?.step?.steps ?? 0), this.nav.steps);
   }
 
-  /** The newest position held behind one in flight (a play held behind a step has none). */
+  /** The seek held behind the move in flight. */
   get heldFrame(): number | null {
-    return this.queued?.req.pos?.frame ?? null;
+    return this.nav.seek?.frame ?? null;
   }
 
   get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
@@ -135,8 +154,7 @@ export class OperationQueue {
 
   clearPosition(): void {
     this.requestedPos = null;
-    this.queued = null;
-    this.steps = null;
+    this.nav = IDLE;
     if (this.inFlight?.want.pos) {
       this.inFlight = { ...this.inFlight, want: { ...this.inFlight.want, pos: null } };
     }
@@ -154,100 +172,34 @@ export class OperationQueue {
   }
 
   noteStopped(): void {
-    this.lastControls = null;
+    this.sent = null;
   }
 
-  /** Returns the Want to send now, or null when held behind a paused seek in flight. */
+  /** The controls asked last, and a seek or step after the moves before it; returns the Want to send now, if any. */
   enqueue(req: OpRequest, now: number, decoderPending = false): Want | null {
-    const pos = req.pos ?? null;
-    const inFlightPos = this.unlanded();
-    const posPending = !!inFlightPos || decoderPending;
-    if (req.step !== undefined) return this.enqueueStep(req, now, posPending);
-    if (pos) this.steps = null;
-
-    // If only controls are passed and nothing differs from the last dispatched controls, keep any held seek intact.
-    if (!pos && this.lastControls && this.sameControls(this.lastControls, req)) {
-      return null;
+    if (req.step !== undefined && (!Number.isSafeInteger(req.step) || req.playing)) {
+      throw new RangeError('A step is a whole number of paused pictures');
     }
-
-    // While a seek is in flight (including a decoder-internal re-seek after show), hold newer paused seeks; play waits
-    // for a step in flight and for steps held behind a seek.
-    if (pos ? !pos.now && !req.playing && posPending : req.playing && (!!inFlightPos?.step || !!this.steps)) {
-      return this.hold(req, now);
-    }
-    this.queued = null;
-    return this.dispatch(req, now, 0, pos ? this.seekTo(pos) : this.carried(req, inFlightPos));
-  }
-
-  /** Holds a paused seek behind the one in flight, or Play behind steps; a playing seek in flight is paused. */
-  private hold(req: OpRequest, now: number): Want | null {
-    // Play never replaces a held seek that steps wait for: the caller asks again once they are sent.
-    if (!req.pos && this.steps && this.queued?.req.pos) return null;
-    this.queued = { req, since: this.queued ? this.queued.since : now };
-    if (!this.inFlight?.want.playing) return null;
-    // Pause the in-flight playing seek without superseding its position gen.
-    const pauseWant: Want = { ...this.inFlight.want, gen: this.nextGen(), playing: false };
-    this.requestedControlsGen = pauseWant.gen;
-    this.lastControls = { playing: false, rate: req.rate, loop: req.loop, follow: req.follow, hidden: req.hidden };
-    this.inFlight = { ...this.inFlight, want: pauseWant };
-    return pauseWant;
-  }
-
-  /** rate, loop and hidden keep a step in flight, and the seek that steps wait for, under its own generation. */
-  private carried(c: Controls, pos: WantPosition | null): PositionOf | null {
-    return pos && !c.playing && (pos.step || this.steps) ? () => pos : null;
-  }
-
-  private enqueueStep(req: OpRequest, now: number, posPending: boolean): Want | null {
-    const by = req.step ?? 0;
-    if (!Number.isSafeInteger(by) || req.playing) throw new RangeError('A step is a whole number of paused pictures');
-    if (this.queued?.req.playing) this.queued = null;
-    if (posPending || this.queued) {
-      this.steps = { by: (this.steps?.by ?? 0) + by, controls: req, from: this.steps?.from ?? null };
-      return null;
-    }
-    return by === 0 ? null : this.dispatch(req, now, 0, this.stepTo(by, null));
+    const before = this.nav;
+    if (req.step !== undefined) this.nav = navigate(before, { kind: 'step', steps: req.step });
+    else if (req.pos) this.nav = navigate(before, { kind: 'seek', seek: req.pos });
+    if (idle(before) && !idle(this.nav)) this.from = null;
+    if (req.pos && !before.seek) this.heldSince = now;
+    this.controls = controlsOf(req);
+    return this.next(now, !!this.unlanded() || decoderPending);
   }
 
   poll(have: Have, now: number): OpPollResult {
-    let ackedPos: LandedPos | null = null;
-    let ackedControls: Gen | null = null;
-    const cur = this.inFlight;
+    const acked = this.acknowledge(have);
     const result = (dispatch: Want | null, retried = false, timedOut = false): OpPollResult => ({
-      ackedPos,
-      ackedControls,
+      ...acked,
       dispatch,
       retried,
       timedOut,
     });
-
-    if (cur) {
-      const pos = cur.want.pos;
-      if (pos && have.applied.pos === pos.gen && this.acknowledgedPos?.gen !== pos.gen) ackedPos = this.land(pos, have);
-      if (have.applied.controls === cur.want.gen && this.acknowledgedControlsGen !== cur.want.gen) {
-        this.acknowledgedControlsGen = cur.want.gen;
-        ackedControls = cur.want.gen;
-      }
-      const posDone = !pos || this.acknowledgedPos?.gen === pos.gen;
-      const ctrlDone = this.acknowledgedControlsGen === cur.want.gen;
-      if (posDone && ctrlDone) this.inFlight = null;
-    }
-
     const unlanded = this.unlanded();
-    // Play pressed behind held steps plays from where they land.
-    if (this.queued && !(this.steps && this.queued.req.playing)) {
-      const posPending = !!unlanded || have.facts.pendingSeek;
-      const expired = now - this.queued.since > this.holdMaxMs;
-      if (!posPending || (this.queued.req.playing && !unlanded?.step) || expired) {
-        const next = this.queued.req;
-        this.queued = null;
-        return result(this.dispatch(next, now, 0, this.seekTo(next.pos)));
-      }
-    } else if (this.steps && !unlanded && !have.facts.pendingSeek) {
-      const { by, controls, from } = this.steps;
-      this.steps = null;
-      return result(by === 0 ? null : this.dispatch(controls, now, 0, this.stepTo(by, from)));
-    }
+    const next = this.next(now, !!unlanded || have.facts.pendingSeek, this.owed);
+    if (next) return result(next);
 
     // A hidden port applies no position: the wait starts once it is shown again.
     if (this.inFlight?.want.hidden && this.inFlight.want.pos) this.inFlight = { ...this.inFlight, sentAt: now };
@@ -259,7 +211,7 @@ export class OperationQueue {
       }
       this.inFlight = null;
       // Steps never apply to a picture their position did not reach.
-      if (!this.queued) this.steps = null;
+      if (!this.nav.seek) this.nav = IDLE;
       return result(null, false, true);
     }
     return result(null);
@@ -267,9 +219,10 @@ export class OperationQueue {
 
   cancel(): void {
     this.inFlight = null;
-    this.queued = null;
-    this.steps = null;
-    this.lastControls = null;
+    this.nav = IDLE;
+    this.controls = null;
+    this.sent = null;
+    this.owed = false;
   }
 
   dispose(): void {
@@ -280,6 +233,69 @@ export class OperationQueue {
     this.acknowledgedPos = null;
   }
 
+  /** The next attempt: the head move once it is due, else the controls asked last. */
+  private next(now: number, posPending: boolean, controls = true): Want | null {
+    const c = this.controls;
+    if (!c) return null;
+    if (this.moveDue(c, now, posPending)) return this.move(c, now);
+    return controls ? this.sendControls(c, now) : null;
+  }
+
+  /**
+   * A step goes once the move before it landed; a paused seek waits for that too, bounded, while Play and a seek asked
+   * for now go at once. A hidden decoder applies no position and re-seeks by itself once shown: the moves wait for
+   * that, a seek asked for now included.
+   */
+  private moveDue(c: Controls, now: number, posPending: boolean): boolean {
+    const { seek, steps } = this.nav;
+    if (c.hidden || this.sent?.hidden) {
+      if (seek?.now) this.nav = Object.freeze({ seek: { ...seek, now: false }, steps });
+      return false;
+    }
+    if (!seek) return steps.length > 0 && !posPending;
+    return !!seek.now || c.playing || !posPending || now - this.heldSince > this.holdMaxMs;
+  }
+
+  /**
+   * The controls asked last go at once; Play waits for the steps. A paused move on its way keeps its generation: the
+   * decoder never hears it twice, and the moves after it count from where it lands. A hidden decoder re-seeks by itself
+   * when shown, so only a step is carried over a hide; a playing seek is not carried into a pause, which the decoder
+   * must apply at once.
+   */
+  private sendControls(c: Controls, now: number): Want | null {
+    const unlanded = this.unlanded();
+    this.owed = c.playing && (this.nav.steps.length > 0 || !!unlanded?.step);
+    if (this.owed || (this.sent && sameControls(this.sent, c))) return null;
+    const keep = unlanded && !c.playing && !this.inFlight?.want.playing && (!!unlanded.step || !c.hidden);
+    return this.dispatch(c, now, 0, keep ? () => unlanded : null);
+  }
+
+  /** The acknowledgements of the attempt in flight: a landing names its receipt. */
+  private acknowledge(have: Have): { ackedPos: LandedPos | null; ackedControls: Gen | null } {
+    const cur = this.inFlight;
+    if (!cur) return { ackedPos: null, ackedControls: null };
+    const pos = cur.want.pos;
+    const landed = pos && have.applied.pos === pos.gen && this.acknowledgedPos?.gen !== pos.gen;
+    const ackedPos = landed ? this.land(pos, have) : null;
+    const controls = have.applied.controls === cur.want.gen && this.acknowledgedControlsGen !== cur.want.gen;
+    if (controls) this.acknowledgedControlsGen = cur.want.gen;
+    const posDone = !pos || this.acknowledgedPos?.gen === pos.gen;
+    if (posDone && this.acknowledgedControlsGen === cur.want.gen) this.inFlight = null;
+    return { ackedPos, ackedControls: controls ? cur.want.gen : null };
+  }
+
+  /** Sends the head move; it plays only when nothing follows it. */
+  private move(c: Controls, now: number): Want | null {
+    const head = nextMove(this.nav);
+    if (!head) return null;
+    this.nav = head.rest;
+    const { move } = head;
+    const playing = c.playing && move.kind === 'seek' && idle(this.nav);
+    const pos = move.kind === 'seek' ? this.seekTo(move.seek) : this.stepTo(move.steps);
+    this.owed = playing !== c.playing;
+    return this.dispatch({ ...c, playing }, now, 0, pos);
+  }
+
   /** The answering receipt names the landed picture; only a port without pictures falls back to its facts. */
   private land(pos: WantPosition, have: Have): LandedPos {
     const receipt = have.landed ?? null;
@@ -287,7 +303,7 @@ export class OperationQueue {
     this.acknowledgedPos = { gen: pos.gen, request: pos.request ?? null, frame, receipt };
     // A step's frame was only its guess: two pictures can share a frame number.
     if (pos.step && this.requestedPos?.gen === pos.gen) this.requestedPos = { frame, gen: pos.gen };
-    if (this.steps) this.steps = { ...this.steps, from: receipt };
+    if (!idle(this.nav)) this.from = receipt;
     return this.acknowledgedPos;
   }
 
@@ -297,8 +313,7 @@ export class OperationQueue {
     return pos && this.acknowledgedPos?.gen !== pos.gen ? pos : null;
   }
 
-  private seekTo(pos: OpRequest['pos']): PositionOf | null {
-    if (!pos) return null;
+  private seekTo(pos: SeekPos): (gen: Gen) => WantPosition {
     const request = ++this.requests;
     return (gen) => ({
       frame: pos.frame,
@@ -309,31 +324,21 @@ export class OperationQueue {
     });
   }
 
-  private stepTo(steps: number, from: PortReceipt | null): PositionOf {
+  private stepTo(steps: number): (gen: Gen) => WantPosition {
+    const from = this.from;
     const at = from?.frame ?? this.acknowledgedPos?.frame ?? this.requestedPos?.frame ?? 0;
     const request = ++this.requests;
     return (gen) => ({ frame: Math.max(0, at + steps), gen, request, step: { steps, from } });
   }
 
-  private dispatch(c: Controls, now: number, retries: number, position: PositionOf | null): Want {
+  private dispatch(c: Controls, now: number, retries: number, position: ((gen: Gen) => WantPosition) | null): Want {
     const gen = this.nextGen();
     const pos = position ? position(gen) : null;
-    const want: Want = { gen, pos, playing: c.playing, rate: c.rate, loop: c.loop, follow: c.follow, hidden: c.hidden };
+    const want: Want = { gen, pos, ...controlsOf(c) };
     this.requestedControlsGen = gen;
     if (pos) this.requestedPos = { frame: pos.frame, gen: pos.gen };
-    this.lastControls = { playing: c.playing, rate: c.rate, loop: c.loop, follow: c.follow, hidden: c.hidden };
-    if (c.playing) this.steps = null;
+    this.sent = controlsOf(c);
     this.inFlight = { want, sentAt: now, retries };
     return want;
-  }
-
-  private sameControls(a: Controls, b: OpRequest): boolean {
-    return (
-      a.playing === b.playing &&
-      a.rate === b.rate &&
-      a.loop === b.loop &&
-      a.follow === b.follow &&
-      a.hidden === b.hidden
-    );
   }
 }

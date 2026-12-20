@@ -313,9 +313,28 @@ function controllablePort(opts = {}) {
   const r1 = q.enqueue(step(1), 0);
   q.enqueue(step(1), 10);
   q.enqueue(step(-1), 20);
-  const net = q.poll(answered(r1, receipt(11)), 30);
-  assert.equal(net.dispatch, null, '+1 -1 net to nothing');
+  const fwd = q.poll(answered(r1, receipt(11)), 30).dispatch;
+  assert.notEqual(fwd, null, '+1 -1 never net: the held steps still go');
+  assert.deepEqual(fwd.pos.step, { steps: 1, from: receipt(11) }, '+1 -1 never net: +1 goes first');
+  assert.deepEqual(q.pendingSteps, [1, -1], 'the step in flight, then the one held');
+  const back = q.poll(answered(fwd, receipt(12)), 40).dispatch;
+  assert.deepEqual(back.pos.step, { steps: -1, from: receipt(12) }, 'then -1 from where +1 landed');
+  assert.equal(q.poll(answered(back, receipt(11)), 50).dispatch, null);
   assert.equal(q.hasPendingPos, false);
+
+  // A controls change while a seek is held keeps the held seek and the steps after it, in order, under the new rate.
+  q = fresh();
+  const at50 = q.enqueue({ ...baseControls, pos: { frame: 50 } }, 0);
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 100 } }, 10), null, 'seek 100 is held');
+  q.enqueue(step(1), 20);
+  q.enqueue(step(1), 30);
+  const faster = q.enqueue({ ...baseControls, rate: 2 }, 40);
+  assert.deepEqual([faster.rate, faster.pos], [2, at50.pos], 'the rate goes now, keeping seek 50 on its way');
+  assert.equal(q.heldFrame, 100, 'seek 100 still held');
+  const seek100 = q.poll(answered(faster, receipt(50)), 50).dispatch;
+  assert.deepEqual([seek100.pos.frame, seek100.rate], [100, 2], 'then seek 100 under the new rate');
+  const plus2 = q.poll(answered(seek100, receipt(100)), 60).dispatch;
+  assert.deepEqual([plus2.pos.step, plus2.rate], [{ steps: 2, from: receipt(100) }, 2], 'then +2 under the new rate');
 
   q = fresh();
   const s100 = q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);

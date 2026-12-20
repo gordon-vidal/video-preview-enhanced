@@ -2,6 +2,7 @@ import { pictureAnchor, type PictureAnchor } from './anchor';
 import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
+import { appendStep, NO_STEPS } from './navigation';
 import { ACK_TIMEOUT_MS, type OpRequest } from './operation-queue';
 import {
   atEnd,
@@ -213,7 +214,7 @@ export class PlaybackCore {
     if (!tile || !p) return;
     if (tile.opening) {
       const kept = tile.retained ?? this.requested(t, id);
-      tile.retained = { ...kept, steps: kept.steps + k };
+      tile.retained = { ...kept, steps: appendStep(kept.steps, k) };
       return;
     }
     try {
@@ -361,8 +362,8 @@ export class PlaybackCore {
             tile.queue.clearPosition();
           } else if (
             o.force ||
-            (o.explicit && tile.queue.pendingSteps !== 0) ||
-            (before !== target && !(o.kept && tile.queue.pendingSteps !== 0))
+            (o.explicit && tile.queue.pendingSteps.length > 0) ||
+            (before !== target && !(o.kept && tile.queue.pendingSteps.length > 0))
           ) {
             const land = t.tiles.length < 2 && !playing && typeof before === 'number' ? Math.sign(target - before) : 0;
             tile.clearEnd();
@@ -393,7 +394,7 @@ export class PlaybackCore {
         let wantPlaying = true;
         const held = tile.queue.heldFrame;
         // Steps held behind a held seek land before Play: the queue plays from where they land.
-        if (!seekTarget && held !== null && tile.queue.pendingSteps === 0) {
+        if (!seekTarget && held !== null && tile.queue.pendingSteps.length === 0) {
           tile.clearEnd();
           seekTarget = { frame: held, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
@@ -567,7 +568,7 @@ export class PlaybackCore {
     const tile = this.tiles.get(cid);
     const p = tile?.port;
     if (tile?.opening && t.tiles.length < 2 && t.maxFrame > 0 && t.frame >= t.maxFrame) {
-      tile.retained = { anchor: pictureAnchor(0), frame: 0, steps: 0 };
+      tile.retained = { anchor: pictureAnchor(0), frame: 0, steps: NO_STEPS };
       return true;
     }
     if (!tile || !p || tile.waiting) return false;
@@ -668,7 +669,7 @@ export class PlaybackCore {
 
   /** The tab's request for a tile: its time on the shared timeline, not a frame of any decoder's rate. */
   private requested(t: TabIntent, id: string): RetainedTarget {
-    return { anchor: this.time.anchorOf(t), frame: this.time.decoderTarget(t, id, t.frame) ?? 0, steps: 0 };
+    return { anchor: this.time.anchorOf(t), frame: this.time.decoderTarget(t, id, t.frame) ?? 0, steps: NO_STEPS };
   }
 
   /** Puts an opened single-clip decoder on its retained target: a seek by presentation time, then the steps owed. */
@@ -683,16 +684,16 @@ export class PlaybackCore {
     try {
       tile.clearEnd();
       const { steps } = kept;
-      // Play after steps: the seek and the steps land paused, then it plays from where they land.
-      const seek = tile.queue.enqueue(
-        { ...this.controlsOf(t, tile.id, t.playing && !steps), pos: { frame: kept.frame, anchor, now: true } },
-        now,
-      );
-      if (seek) this.dispatchWant(tile, seek);
-      const step = steps ? tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step: steps }, now) : null;
-      if (step) this.dispatchWant(tile, step);
-      const play = steps && t.playing ? tile.queue.enqueue(this.controlsOf(t, tile.id, true), now) : null;
-      if (play) this.dispatchWant(tile, play);
+      // Play after steps: the seek and the steps, in order, land paused, then it plays from where they land.
+      const wants = [
+        tile.queue.enqueue(
+          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { frame: kept.frame, anchor, now: true } },
+          now,
+        ),
+        ...steps.map((step) => tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step }, now)),
+        steps.length && t.playing ? tile.queue.enqueue(this.controlsOf(t, tile.id, true), now) : null,
+      ];
+      for (const want of wants) if (want) this.dispatchWant(tile, want);
     } catch (err) {
       this.options.log(`decoder ${tile.id}: ${String(err)}`);
     }

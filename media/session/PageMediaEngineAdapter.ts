@@ -16,11 +16,11 @@ import type {
 /** `seek`: an explicit seek (a new seekId), which supersedes the steps before it even onto the frame shown. */
 export type PageCommitKind = 'change' | 'seek' | 'presentation' | 'play' | 'restart' | 'prefs';
 
-/** What the page's playback must hear: the commit of `kind` first (null: none), then `steps` pictures from where it lands. */
+/** What the page's playback must hear: the commit of `kind` first (null: none), then each step, in order, from where it lands. */
 export interface PagePlaybackIntent {
   readonly kind: PageCommitKind | null;
   readonly plan: PlaybackPlan;
-  readonly steps: number;
+  readonly steps: readonly number[];
 }
 
 /** The host transcodes, the page's decoders play its stream; without a source no clip reports one. */
@@ -83,7 +83,7 @@ export class PageMediaEngineAdapter implements IMediaEngine {
   private readonly open = new Map<ClipId, ClipInfo>();
   private last: PlaybackPlan | null = null;
   private pending: PageCommitKind | null = null;
-  private steps = 0;
+  private steps: number[] = [];
   private override: PageCommitKind | null = null;
   private audioKey = '';
 
@@ -116,9 +116,9 @@ export class PageMediaEngineAdapter implements IMediaEngine {
     this.last = plan;
     // The first plan is where the page already is: its boot commits that itself.
     if (prev === null) return;
-    // A seek supersedes the steps before it; the steps after it count from where it lands.
-    if (plan.seekId !== prev.seekId) this.steps = 0;
-    this.steps += plan.steps - prev.steps;
+    // A seek supersedes the steps before it; the steps after it count from where it lands, each in its order.
+    if (plan.seekId !== prev.seekId) this.steps = [];
+    if (plan.steps !== prev.steps) this.steps.push(plan.steps - prev.steps);
     const kind = kindOf(prev, plan);
     if (kind !== null) this.pending = stronger(this.pending, kind);
     if (kind !== null || plan.steps !== prev.steps) this.sink.planChanged();
@@ -143,7 +143,7 @@ export class PageMediaEngineAdapter implements IMediaEngine {
     const { steps } = this;
     this.pending = null;
     this.override = null;
-    this.steps = 0;
-    return (kind !== null || steps !== 0) && this.last !== null ? { kind, plan: this.last, steps } : null;
+    this.steps = [];
+    return (kind !== null || steps.length > 0) && this.last !== null ? { kind, plan: this.last, steps } : null;
   }
 }

@@ -545,7 +545,7 @@ export class WorkspaceBridge {
     const intent = this.d.session.take();
     const k = intent?.kind || kind || (compared ? 'change' : this.ws !== before ? 'presentation' : undefined);
     if (k || mirrored || compared) this.render(k);
-    if (intent?.steps && !this.disposed) this.d.step(intent.steps);
+    for (const frames of intent?.steps ?? []) if (!this.disposed) this.d.step(frames);
   }
 
   private seed(): void {

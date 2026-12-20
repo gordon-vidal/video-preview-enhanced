@@ -207,6 +207,7 @@ for (const pauseThrows of [false, true]) {
   assert.deepStrictEqual([st.loading, st.previewed], [['A', 'B'], []], 'a stall and a cold load are never previewed');
   A.f = facts({ phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false, previewReady: true });
   B.f = facts({ phase: 'paused', pendingSeek: false, stale: false, owesFrame: false, busy: false });
+  for (let i = 0; i < 3; i++) { vc.advance(10); pv.tick(vc.now()); }
   st = pv.state();
   assert.deepStrictEqual([st.loading, st.previewed], [[], []], 'previewed only ever names owed tiles');
   pv.dispose();
