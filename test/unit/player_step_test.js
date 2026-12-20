@@ -1,8 +1,8 @@
 'use strict';
 // PlaybackCore relative steps and decoder restarts (media/playback/player.ts): a single clip steps its decoder by
-// pictures and commits the answering picture before 'landed'; a restarted decoder is put on the tile's retained target
-// (the committed picture, the request, the steps still owed) by presentation time, never by a frame of its provisional
-// rate, and a retime of the clock's frame numbers keeps it; a seek onto the frame shown supersedes a step on its way,
+// pictures and commits the answering picture before 'landed'; a restarted decoder resumes the tile's course (the
+// committed picture by presentation time, never by a frame of its provisional rate, and the steps still owed), and a
+// retime of the clock's frame numbers keeps it; a seek onto the frame shown supersedes a step on its way,
 // Play waits for the seek and steps before it; a Compare group steps its shared timeline.
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');

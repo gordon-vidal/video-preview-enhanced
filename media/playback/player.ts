@@ -2,8 +2,8 @@ import { pictureAnchor, type PictureAnchor } from './anchor';
 import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
-import { appendStep, NO_STEPS } from './navigation';
-import { ACK_TIMEOUT_MS, type OpRequest } from './operation-queue';
+import { NO_STEPS } from './navigation';
+import { ACK_TIMEOUT_MS, type OpRequest, type SeekPos } from './operation-queue';
 import {
   atEnd,
   decoderBusy,
@@ -28,8 +28,8 @@ import {
   HOLDING_TIMEOUT_MS,
   MAX_PREROLL_ATTEMPTS,
   OPENING_TIMEOUT_MS,
+  TileCourse,
   TilePlayback,
-  type RetainedTarget,
 } from './tile-playback';
 import * as transport from './transport';
 
@@ -108,10 +108,10 @@ export class PlaybackCore {
     if (commit <= this.committed) return;
     this.committed = commit;
     const kept = this.tab?.frame === t.frame && !moved(kind);
-    // A new position or an explicit seek while a decoder opens supersedes what its tile held: steps and a restart's
+    // A new position or an explicit seek while a decoder opens supersedes what its course owed: steps and a restart's
     // picture alike.
     if (!projected(kind) && this.tab && (kind === 'seek' || this.tab.frame !== t.frame)) {
-      for (const tile of this.tiles.values()) if (tile.opening) tile.retained = null;
+      for (const tile of this.tiles.values()) if (tile.opening) tile.course.owed = null;
     }
     this.tab = t;
     this.applyIntent(kind, kept);
@@ -175,20 +175,20 @@ export class PlaybackCore {
   };
 
   addTile = (spec: { id: string }, port: Decoder): void => {
-    this.newTile(spec.id, port);
+    this.newTile(spec.id, port, new TileCourse());
     this.positionOpening(spec.id);
     this.options.scheduleTick();
   };
 
   removeTile = (id: string): void => this.dropTile(id);
 
-  /** A new decoder for a tile: it is put on the tile's retained target, not on a frame of its provisional rate. */
+  /** A new decoder for the same clip: it resumes the moves of the tile's course the old one did not land, once. */
   restartTile = (id: string, port: Decoder): void => {
     const old = this.tiles.get(id);
     const t = this.tab;
-    const kept = old && !old.failed && t && t.tiles.length < 2 ? old.retain(this.requested(t, id), t.playing) : null;
+    const course = old && !old.failed && t && t.tiles.length < 2 ? old.retire() : new TileCourse();
     this.dropTile(id);
-    this.newTile(id, port, true).retained = kept;
+    this.newTile(id, port, course, true);
     this.syncCore.invalidate();
     this.positionOpening(id);
     this.options.scheduleTick();
@@ -213,8 +213,7 @@ export class PlaybackCore {
     const p = tile?.port;
     if (!tile || !p) return;
     if (tile.opening) {
-      const kept = tile.retained ?? this.requested(t, id);
-      tile.retained = { ...kept, steps: appendStep(kept.steps, k) };
+      tile.course.step(k);
       return;
     }
     try {
@@ -243,7 +242,7 @@ export class PlaybackCore {
     if (!t || !tile || !p || tile.failed || !t.tiles.includes(id)) return null;
     if (t.playing || tile.waiting) return { kind: 'waiting' };
     const k = Math.max(0, Math.round(frame));
-    if (tile.committed?.frame === k && !tile.queue.hasPendingPos && !seekPending(p))
+    if (tile.course.confirmed?.frame === k && !tile.queue.hasPendingPos && !seekPending(p))
       return { kind: 'landed', frame: k };
     try {
       tile.clearEnd();
@@ -262,7 +261,7 @@ export class PlaybackCore {
   };
 
   /** The picture the tile's last landed position showed, relative to its clip's first one. */
-  committedOf = (id: string): PictureAnchor | null => this.tiles.get(id)?.committed?.anchor ?? null;
+  committedOf = (id: string): PictureAnchor | null => this.tiles.get(id)?.course.confirmed?.anchor ?? null;
 
   reset = (): void => {
     this.syncCore.reset();
@@ -355,8 +354,10 @@ export class PlaybackCore {
 
         if (o.record) {
           tile.queue.notePosition(target);
-          if (tile.committed && o.renumbered && target !== null) tile.committed = { ...tile.committed, frame: target };
-          else if (tile.committed && tile.committed.frame !== target) tile.committed = null;
+          const { course } = tile;
+          if (course.confirmed && o.renumbered && target !== null)
+            course.confirmed = { ...course.confirmed, frame: target };
+          else if (course.confirmed && course.confirmed.frame !== target) course.confirmed = null;
         } else if (o.force || o.seek) {
           if (target === null) {
             tile.queue.clearPosition();
@@ -502,8 +503,8 @@ export class PlaybackCore {
 
   private sendWant(tile: TilePlayback, want: Want): void {
     const p = tile.port!;
-    if (want.pos && !want.pos.step && !want.pos.anchor) tile.retained = null;
-    if (want.playing) tile.committed = null;
+    if (want.pos && !want.pos.step && !want.pos.anchor) tile.course.owed = null;
+    if (want.playing) tile.course.confirmed = null;
     p.setWant(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
     this.syncCore.follow(p, want.follow);
     // A decoder may apply a want before setWant returns: its acknowledgement is read now, not a frame later.
@@ -543,7 +544,7 @@ export class PlaybackCore {
 
   private failTile(id: string, p: Decoder, error: unknown): void {
     this.dropTile(id);
-    const failed = this.newTile(id, null);
+    const failed = this.newTile(id, null, new TileCourse());
     failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
     try {
       p.pause();
@@ -568,7 +569,7 @@ export class PlaybackCore {
     const tile = this.tiles.get(cid);
     const p = tile?.port;
     if (tile?.opening && t.tiles.length < 2 && t.maxFrame > 0 && t.frame >= t.maxFrame) {
-      tile.retained = { anchor: pictureAnchor(0), frame: 0, steps: NO_STEPS };
+      tile.course.owed = Object.freeze({ seek: { anchor: pictureAnchor(0), frame: 0 }, steps: NO_STEPS });
       return true;
     }
     if (!tile || !p || tile.waiting) return false;
@@ -614,17 +615,13 @@ export class PlaybackCore {
     }
   }
 
-  private newTile(id: string, port: Decoder | null, restart = false): TilePlayback {
-    const tile = new TilePlayback(
-      id,
-      port,
-      {
-        nextGen: () => ++this.wantGen,
-        now: this.options.clock.now(),
-        ackTimeoutMs: this.ackTimeoutMs,
-      },
+  private newTile(id: string, port: Decoder | null, course: TileCourse, restart = false): TilePlayback {
+    const tile = new TilePlayback(id, port, course, {
+      nextGen: () => ++this.wantGen,
+      now: this.options.clock.now(),
+      ackTimeoutMs: this.ackTimeoutMs,
       restart,
-    );
+    });
     this.tiles.set(id, tile);
     return tile;
   }
@@ -645,7 +642,7 @@ export class PlaybackCore {
     const joining = tile.joining || tile.behind;
     tile.lifecycle = { kind: 'running' };
     tile.queue.cancel();
-    if (this.resume(tab, tile)) return;
+    if (this.resume(tab, tile, p)) return;
     const target = this.time.decoderTarget(tab, id, tab.frame);
     const f = factsOf(p);
     // A new decoder whose first picture is its target already needs no second seek there.
@@ -667,27 +664,22 @@ export class PlaybackCore {
     }
   }
 
-  /** The tab's request for a tile: its time on the shared timeline, not a frame of any decoder's rate. */
-  private requested(t: TabIntent, id: string): RetainedTarget {
-    return { anchor: this.time.anchorOf(t), frame: this.time.decoderTarget(t, id, t.frame) ?? 0, steps: NO_STEPS };
-  }
-
-  /** Puts an opened single-clip decoder on its retained target: a seek by presentation time, then the steps owed. */
-  private resume(t: TabIntent, tile: TilePlayback): boolean {
-    const kept = t.tiles.length < 2 ? tile.retained : null;
-    if (!kept) {
-      tile.retained = null;
-      return false;
-    }
+  /**
+   * Puts an opened single-clip decoder on its course: the picture owed by its time, else the tab's request read now,
+   * then the steps owed, then the controls asked last.
+   */
+  private resume(t: TabIntent, tile: TilePlayback, p: Decoder): boolean {
+    const owed = tile.course.take();
+    if (t.tiles.length >= 2 || !(owed || tile.restarting)) return false;
+    const at = owed?.seek ?? this.requestOf(t, tile.id, p);
+    const steps = owed?.steps ?? NO_STEPS;
     const now = this.options.clock.now();
-    const anchor = pictureAnchor(kept.anchor.kind === 'picture' ? kept.anchor.pts : kept.anchor.sec);
     try {
       tile.clearEnd();
-      const { steps } = kept;
       // Play after steps: the seek and the steps, in order, land paused, then it plays from where they land.
       const wants = [
         tile.queue.enqueue(
-          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { frame: kept.frame, anchor, now: true } },
+          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { ...at, now: true } },
           now,
         ),
         ...steps.map((step) => tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step }, now)),
@@ -699,6 +691,16 @@ export class PlaybackCore {
     }
     this.options.onRestored?.(tile.id, t);
     return true;
+  }
+
+  /**
+   * The tab's request lands by its frame number, as every seek of it does (two pictures can share one); a decoder that
+   * still counts at a rate other than the clock's is put on the request's time instead.
+   */
+  private requestOf(t: TabIntent, id: string, p: Decoder): SeekPos {
+    const frame = this.time.decoderTarget(t, id, t.frame) ?? 0;
+    if (Math.abs(this.time.tileFpsOf(t, p) - this.time.clockFpsOf(t)) < 1e-6) return { frame };
+    return { frame, anchor: pictureAnchor(this.time.clockSecOf(t)) };
   }
 }
 

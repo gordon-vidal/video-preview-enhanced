@@ -1,7 +1,7 @@
-import { anchorOfReceipt, type PictureAnchor, type TileTarget } from './anchor';
-import { NO_STEPS, type StepRuns } from './navigation';
+import { anchorOfReceipt, type PictureAnchor } from './anchor';
+import { IDLE, navigate, type Navigation } from './navigation';
 import type { Decoder, DecoderKind, Gen } from './decoder-port';
-import { ACK_TIMEOUT_MS, OperationQueue, type LandedPos } from './operation-queue';
+import { ACK_TIMEOUT_MS, OperationQueue, type LandedPos, type SeekPos } from './operation-queue';
 import { JOIN_LATENCY_MS, JoinTiming } from './sync';
 import type { TileFrame, TimelineSec } from './timeline';
 import type { EndReason } from './transport';
@@ -44,35 +44,70 @@ export type TileLifecycle =
   | { readonly kind: 'ended'; readonly frame: number; readonly reason: EndReason }
   | { readonly kind: 'failed'; readonly reason?: string };
 
-/** A tile's logical target, in pictures and time: what a replacement decoder is put on, never its own frame count. */
-export interface RetainedTarget extends Pick<TileTarget, 'anchor'> {
-  /** The frame the target names to callers that still count frames. */
+/** A picture of the clip: its time from the clip's first picture, and the frame it names to callers that count frames. */
+interface Picture {
+  readonly anchor: PictureAnchor;
   readonly frame: number;
-  /** The steps still owed from the anchor, in order. */
-  readonly steps: StepRuns;
+}
+
+/**
+ * One clip's course through its tile, across the decoders it is given: a decoder replaced for the same clip hands back
+ * the moves it did not land and the next one resumes them once. A new clip in the tile is a new course.
+ */
+export class TileCourse {
+  /** The picture the last landed position showed; history once Play or a newer request replaces it. */
+  confirmed: Picture | null = null;
+  /**
+   * What the next decoder owes: a picture to put it on (null: the tab's request, read when it resumes), then the steps.
+   * Null: nothing beyond the tab's request.
+   */
+  owed: Navigation<Picture> | null = null;
+
+  confirm(picture: Picture | null): void {
+    this.confirmed = picture;
+    this.owed = null;
+  }
+
+  /** Steps asked while no decoder can take them. */
+  step(k: number): void {
+    this.owed = navigate(this.owed ?? IDLE, { kind: 'step', steps: k });
+  }
+
+  /** A retired decoder's moves not landed, in order: steps count from the picture confirmed last. */
+  reclaim(left: Navigation<SeekPos>): void {
+    const seek = left.seek;
+    const from = seek ? (seek.anchor ? { anchor: seek.anchor, frame: seek.frame } : null) : this.confirmed;
+    this.owed = Object.freeze({ seek: from, steps: left.steps });
+  }
+
+  /** The owed movement, handed to a decoder once. */
+  take(): Navigation<Picture> | null {
+    const owed = this.owed;
+    this.owed = null;
+    return owed;
+  }
 }
 
 export interface TileOptions {
   readonly nextGen: () => Gen;
   readonly now: number;
   readonly ackTimeoutMs?: number;
+  /** A decoder replacing another for the same clip. */
+  readonly restart?: boolean;
 }
 
+/** One decoder's attempt at a tile's course: its lifecycle and its operation queue end with the decoder. */
 export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
-  /** The picture the last landed position showed; a played or newer request makes it history. */
-  committed: { readonly anchor: PictureAnchor; readonly frame: number } | null = null;
-  /** A target carried over a restart or held while opening, until a position of the tile lands or replaces it. */
-  retained: RetainedTarget | null = null;
 
   constructor(
     readonly id: string,
     readonly port: Decoder | null,
+    readonly course: TileCourse,
     options: TileOptions,
-    restart = false,
   ) {
-    this.lifecycle = { kind: 'opening', restart, since: options.now, retries: 0 };
+    this.lifecycle = { kind: 'opening', restart: options.restart ?? false, since: options.now, retries: 0 };
     this.queue = new OperationQueue({
       nextGen: options.nextGen,
       ackTimeoutMs: options.ackTimeoutMs ?? ACK_TIMEOUT_MS,
@@ -122,16 +157,13 @@ export class TilePlayback {
   }
 
   land(pos: LandedPos, startT: number): void {
-    this.retained = null;
-    this.committed = pos.receipt ? { anchor: anchorOfReceipt(pos.receipt, startT), frame: pos.frame } : null;
+    this.course.confirm(pos.receipt ? { anchor: anchorOfReceipt(pos.receipt, startT), frame: pos.frame } : null);
   }
 
-  /** What the tile stands for, `requested` unless a retained target or (paused) the committed picture says more. */
-  retain(requested: RetainedTarget, playing: boolean): RetainedTarget {
-    const kept = this.retained;
-    if (this.opening) return kept ?? requested;
-    const on = kept ?? (!playing && !this.queue.positionPending ? this.committed : null) ?? requested;
-    return { anchor: on.anchor, frame: on.frame, steps: playing ? NO_STEPS : this.queue.pendingSteps };
+  /** The decoder is replaced: what it did not land goes back to the course (an opening one never took any). */
+  retire(): TileCourse {
+    if (!this.opening) this.course.reclaim(this.queue.remaining());
+    return this.course;
   }
 
   ended(frame: number, reason: EndReason): void {

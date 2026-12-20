@@ -1,4 +1,3 @@
-import { timeAnchor, type TimeAnchor } from './anchor';
 import { fpsOr } from './frameRate';
 import type { Decoder, DecoderLoopRange } from './decoder-port';
 import type { Options, TabIntent } from './player-model';
@@ -14,10 +13,6 @@ export class TabTime {
 
   clockSecOf(t: TabIntent): timeline.TimelineSec {
     return timeline.clockFrameToSec(timeline.clockFrame(t.frame), this.clockFpsOf(t));
-  }
-
-  anchorOf(t: TabIntent): TimeAnchor {
-    return timeAnchor(this.clockSecOf(t));
   }
 
   durationSecOf(t: TabIntent): timeline.TimelineSec {
