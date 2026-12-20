@@ -83,11 +83,6 @@
       "count": 1
     }
   },
-  "media/playback/operation-queue.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "media/playback/pcm-sink.worklet.ts": {
     "complexity": {
       "count": 1

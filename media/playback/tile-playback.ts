@@ -1,4 +1,5 @@
 import { anchorOfReceipt, type PictureAnchor, type TileTarget } from './anchor';
+import { NO_STEPS, type StepRuns } from './navigation';
 import type { Decoder, DecoderKind, Gen } from './decoder-port';
 import { ACK_TIMEOUT_MS, OperationQueue, type LandedPos } from './operation-queue';
 import { JOIN_LATENCY_MS, JoinTiming } from './sync';
@@ -44,9 +45,11 @@ export type TileLifecycle =
   | { readonly kind: 'failed'; readonly reason?: string };
 
 /** A tile's logical target, in pictures and time: what a replacement decoder is put on, never its own frame count. */
-export interface RetainedTarget extends Pick<TileTarget, 'anchor' | 'steps'> {
+export interface RetainedTarget extends Pick<TileTarget, 'anchor'> {
   /** The frame the target names to callers that still count frames. */
   readonly frame: number;
+  /** The steps still owed from the anchor, in order. */
+  readonly steps: StepRuns;
 }
 
 export interface TileOptions {
@@ -128,7 +131,7 @@ export class TilePlayback {
     const kept = this.retained;
     if (this.opening) return kept ?? requested;
     const on = kept ?? (!playing && !this.queue.positionPending ? this.committed : null) ?? requested;
-    return { anchor: on.anchor, frame: on.frame, steps: playing ? 0 : this.queue.pendingSteps };
+    return { anchor: on.anchor, frame: on.frame, steps: playing ? NO_STEPS : this.queue.pendingSteps };
   }
 
   ended(frame: number, reason: EndReason): void {

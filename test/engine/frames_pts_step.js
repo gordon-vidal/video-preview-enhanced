@@ -8,6 +8,8 @@ const path = require('path');
 const { open, checks, ROOT } = require('./harness');
 const { ncc } = require('../lib/frames');
 const { makeStepping } = require('../media/make_heavy_media');
+const { createVirtualClock } = require('../lib/virtual-clock');
+const { createFakeDecoderFactory } = require('../sim/fake-decoder');
 
 const c = checks('engine frames: PTS-ordered steps and paused landing');
 
@@ -185,6 +187,116 @@ async function coreSteps(file) {
   }
 }
 
+/**
+ * The playback core on a decoder: `commands` are { seek: frame } | { step: k } | { rate: r }, sent at once or each after
+ * the last landed. Returns the picture it rests on (its time) and every rate the decoder heard.
+ */
+async function navigate(P, commands, { settled = false, until }) {
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  const p = P.player;
+  let rate = 1;
+  const rates = [];
+  const setRate = p.setRate.bind(p);
+  p.setRate = (r) => { rates.push(r); setRate(r); };
+  let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: P.fps, maxFrame: 1e6 });
+  let seq = 0;
+  const core = createPlayer({
+    clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+    offsetOf: () => null, rateNow: () => rate, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+    log() {},
+  });
+  const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+  core.on('intent', ({ frame }) => commit({ frame }, 'presentation'));
+  const rest = () => until(() => { core.tick(clockNow()); const s = core.state(); return !s.busy && s.settled; });
+  try {
+    commit({});
+    core.addTile({ id: 'A' }, p);
+    await rest();
+    for (const c of commands) {
+      if ('seek' in c) commit({ frame: c.seek }, 'seek');
+      else if ('step' in c) core.step(c.step);
+      else { rate = c.rate; commit({}, 'prefs'); }
+      if (settled) await rest();
+    }
+    await rest();
+    return { t: p.shownT - (p.startT || 0), rates: rates.slice(rates.indexOf(2)) };
+  } finally {
+    core.dispose();
+    p.setRate = setRate;
+  }
+}
+const clockNow = () => performance.now();
+
+/**
+ * The same commands at once on the simulator's decoder (test/sim/fake-decoder.js) with the clip's pictures: 60 Hz
+ * times, at 15, 30 and 60 fps a second each, three times, numbered at the real decoder's nominal rate.
+ */
+function simulate(refs, fps, commands) {
+  const vc = createVirtualClock();
+  const vfr = [0, 1, 2].flatMap((c) => [{ from: 180 * c, to: 180 * c + 59, every: 4 }, { from: 180 * c + 60, to: 180 * c + 119, every: 2 }]);
+  const fac = createFakeDecoderFactory({ clock: vc, rng: () => 0, model: () => ({ fps: 60, frames: 540, vfr, gop: 60, seekBaseMs: 200 }) });
+  const { createPlayer } = globalThis.VpePlayback;
+  let rate = 1;
+  let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps, maxFrame: 1e6 });
+  let seq = 0;
+  const core = createPlayer({
+    clock: vc, targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f, offsetOf: () => null,
+    rateNow: () => rate, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {}, log() {},
+  });
+  const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+  core.on('intent', ({ frame }) => commit({ frame }, 'presentation'));
+  const d = fac({ id: 'A', name: 'vfr.mp4', fps: 60, frames: 540, width: 192, height: 108 }, null, {
+    onFrame: (f) => core.onFrame('A', f), onEnded: (info) => core.onEnded('A', info), wake() {},
+  });
+  assert.deepEqual(d.timing.pics.map((x) => Math.round(x.t * 1e4)), refs.map((r) => Math.round(r.t * 1e4)), 'the same pictures');
+  d.timing.fps = fps;
+  d.timing.frames = 1e6;
+  const run = (ms) => { for (let e = 0; e < ms; e += 10) { vc.advance(10); core.tick(vc.now()); } };
+  commit({});
+  core.addTile({ id: 'A' }, d);
+  run(600);
+  for (const c of commands) {
+    if ('seek' in c) commit({ frame: c.seek }, 'seek');
+    else if ('step' in c) core.step(c.step);
+    else { rate = c.rate; commit({}, 'prefs'); }
+  }
+  run(3000);
+  core.dispose();
+  return d.shownT - d.timing.startT;
+}
+
+/**
+ * Seek, a newer seek, Next Next Back and a rate change on a real decoder rest where one command at a time does: by the
+ * picture's own time where two pictures share the decoder's nominal frame label, under the new rate only.
+ */
+async function interruptedSeek(file) {
+  const quick = await open(file);
+  const settled = await open(file);
+  try {
+    const refs = await quick.refs();
+    const fps = quick.fps;
+    const label = (t) => Math.floor(t * fps + 1e-6);
+    // A target in the 60 fps run, where pictures outnumber the nominal frames.
+    const sixty = refs.findIndex((r) => r.t >= 2.5);
+    const cmds = [{ seek: label(refs[sixty - 30].t) }, { seek: label(refs[sixty + 6].t) }, { step: 1 }, { step: 1 }, { step: -1 }, { rate: 2 }];
+    const until = (P) => (fn) => P.until(fn, 'rest', 15000);
+    const one = await navigate(settled, cmds, { settled: true, until: until(settled) });
+    const all = await navigate(quick, cmds, { until: until(quick) });
+    const at = refs.findIndex((r) => Math.abs(r.t - one.t) < 0.00025);
+    assert.ok(at > sixty, `one command at a time rests on a picture of the 60 fps run (${one.t})`);
+    const shared = [at - 1, at + 1].filter((i) => refs[i] && label(refs[i].t) === label(refs[at].t));
+    assert.ok(shared.length > 0, `picture ${at} shares its frame label ${label(refs[at].t)} at ${fps} fps`);
+    assert.ok(Math.abs(all.t - refs[at].t) < 0.00025, `at once rests on picture ${at} (${refs[at].t}), not ${all.t}`);
+    assert.ok(ncc(quick.shown.y, refs[at]) > 0.98, `the picture on screen is ffmpeg's picture ${at}`);
+    assert.deepEqual([...new Set(all.rates)], [2], `no old rate after the change: ${all.rates.join(' ')}`);
+    const sim = simulate(refs, fps, cmds);
+    assert.ok(Math.abs(sim - refs[at].t) < 0.00025, `the simulator rests on picture ${at} too, not at ${sim}`);
+  } finally {
+    quick.close();
+    settled.close();
+  }
+}
+
 /** A paused seek to a picture's own time, also rounded to milliseconds or off by an ulp, shows that picture. */
 async function anchoredLanding(file) {
   const P = await open(file, { virtualClock: true });
@@ -217,6 +329,7 @@ async function anchoredLanding(file) {
     await c.run(`hide and show before a step from memory is drawn: ${name}`, () => hiddenCachedStep(file));
     await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
   }
+  await c.run('an interrupted seek with steps and a rate change: VFR H.264', () => interruptedSeek(vfr));
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));
   await c.done();
