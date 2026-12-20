@@ -237,6 +237,40 @@ it('fake decoder: three decode errors at one spot, then Play, tries again where 
   assert.deepEqual(r.moves().slice(before), [`seek ${failedAt}`], 'one move, to where it failed');
 });
 
+it('fake decoder: a paused seek that fails, then Play, tries the seek\'s target again, not the picture before it', async () => {
+  const r = fakeRig();
+  await restOn(r, 30);
+  r.commit({ frame: 90 }, 'seek');
+  await r.run(50);
+  assert.equal(r.shown(), 30, 'the seek to 90 is still on its way');
+  r.pl.onEnded('A', { reason: 'error', natural: false, stopped: true });
+  const before = r.moves().length;
+  const frames = [];
+  r.pl.on('intent', ({ frame }) => frames.push(frame));
+  r.commit({ playing: true }, 'play');
+  await r.run(50);
+  assert.deepEqual(r.moves().slice(before), ['seek 90'], 'one move, to the failed target');
+  assert.deepEqual(frames.filter((f) => f < 90), [], `the tab went back before the target: ${frames}`);
+  assert.ok(r.tab.frame >= 90, `plays from 90: ${r.tab.frame}`);
+});
+
+it('fake decoder: a paused seek that fails, then a seek elsewhere, then Play, plays from the new seek', async () => {
+  const r = fakeRig();
+  await restOn(r, 30);
+  r.commit({ frame: 90 }, 'seek');
+  await r.run(50);
+  r.pl.onEnded('A', { reason: 'error', natural: false, stopped: true });
+  const before = r.moves().length;
+  r.commit({ frame: 120 }, 'seek');
+  const frames = [];
+  r.pl.on('intent', ({ frame }) => frames.push(frame));
+  r.commit({ playing: true }, 'play');
+  await r.run(400);
+  assert.deepEqual(r.moves().slice(before), ['seek 120'], 'only the new seek');
+  assert.deepEqual(frames.filter((f) => f < 120), [], `the tab went back before 120: ${frames}`);
+  assert.ok(r.playing() && r.tab.frame > 120, `plays on from 120: ${r.tab.frame}`);
+});
+
 it('fake decoder: at the last picture, Back, Play, then the decoder replaced while it waits: the new one plays on from 298', async () => {
   const r = fakeRig({ cacheMs: 150 });
   await restOn(r, LAST);
