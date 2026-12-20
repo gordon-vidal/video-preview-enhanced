@@ -2,7 +2,8 @@
 // engine.stepFrame(±k) and paused time seeks land by presentation time on the WebAssembly decoder: every picture of
 // a 15 -> 30 -> 60 fps clip (with and without B-frames) is reachable from a warm cache and after a forced cache miss,
 // steps clamp at the first and the last picture (media/playback/pts-landing.ts), a hidden tab shows a step's own
-// picture again, and a picture's exact time is never clamped by a provisional frame rate.
+// picture again, a picture's exact time is never clamped by a provisional frame rate, and a decoder replaced before a
+// seek and its steps land resumes them on the same picture.
 const assert = require('node:assert/strict');
 const path = require('path');
 const { open, checks, ROOT } = require('./harness');
@@ -188,6 +189,89 @@ async function coreSteps(file) {
 }
 
 /**
+ * Seek, Next, Next, Play through the playback core, the decoder replaced `when` (null: never) by a second one of the
+ * same file. Returns the picture the moves came to rest on before Play (by its own time, and whether the pixels on
+ * screen then were ffmpeg's picture there) and the picture the seek landed on, from the decoders' receipts.
+ */
+async function seekStepsPlay(file, refs, frame, when) {
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  const opened = [await open(file)];
+  if (when) opened.push(await open(file));
+  const [first, second] = opened;
+  let live = first;
+  try {
+    let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: first.fps, maxFrame: refs.length - 1 });
+    let seq = 0;
+    const core = createPlayer({
+      clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+      offsetOf: () => null, rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+      log() {},
+    });
+    const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+    core.on('intent', ({ frame: f }) => commit({ frame: f }, 'presentation'));
+    const at = (pts) => refs.findIndex((r) => Math.abs(r.t - pts) < 0.00025);
+    let seekLanded = null;
+    let rest = null;
+    core.on('landed', ({ settled }) => {
+      const pts = core.committedOf('A').pts;
+      if (!settled) { seekLanded ??= at(pts); return; }
+      if (rest) return;
+      const index = at(pts);
+      rest = { index, pixels: index >= 0 && ncc(live.shown.y, refs[index]) > 0.98, by: live };
+    });
+    const until = (fn, what) => live.until(() => { core.tick(performance.now()); return fn(); }, what, 10000);
+    commit({});
+    core.addTile({ id: 'A' }, first.player);
+    assert.ok(await until(() => core.state().settled && !core.state().busy, 'opened'), 'opened');
+    commit({ frame }, 'seek');
+    core.step(1);
+    core.step(1);
+    commit({ playing: true }, 'play');
+    if (when === 'at once') { live = second; core.restartTile('A', second.player); }
+    if (when === 'once the seek landed') {
+      assert.ok(await until(() => seekLanded !== null, 'the seek lands'), 'the seek lands');
+      live = second;
+      core.restartTile('A', second.player);
+    }
+    assert.ok(await until(() => rest && live.player.isPlaying(), 'resumes and plays'), `${when ?? 'uninterrupted'}: resumes and plays`);
+    core.dispose();
+    return { ...rest, seekLanded, replaced: rest.by === second };
+  } finally {
+    for (const P of opened) P.close();
+  }
+}
+
+/**
+ * A decoder replaced before Seek, Next, Next, Play lands: the new one rests on the same picture as the uninterrupted
+ * run (by its own time and pixels), two pictures after the seek's, where labels have no picture and where two share one.
+ */
+async function resumeAfterReplacement(file) {
+  const probe = await open(file);
+  let refs;
+  let fps;
+  try {
+    refs = await probe.refs();
+    fps = probe.fps;
+  } finally {
+    probe.close();
+  }
+  const label = (t) => Math.floor(t * fps + 1e-6);
+  const fifteen = refs.findIndex((r) => r.t >= 0.5);
+  const sixty = refs.findIndex((r) => r.t >= 2.5);
+  for (const [where, i] of [['labels without pictures (15 fps)', fifteen + 2], ['two pictures to a label (60 fps)', sixty + 7]]) {
+    const plain = await seekStepsPlay(file, refs, label(refs[i].t), null);
+    assert.ok(plain.seekLanded >= 0 && plain.index === plain.seekLanded + 2, `${where}: uninterrupted, two pictures after the seek's`);
+    assert.ok(plain.pixels, `${where}: uninterrupted, ffmpeg's picture ${plain.index} on screen`);
+    for (const when of ['at once', 'once the seek landed']) {
+      const got = await seekStepsPlay(file, refs, label(refs[i].t), when);
+      assert.ok(got.replaced, `${where}, replaced ${when}: the new decoder confirmed it`);
+      assert.equal(got.index, plain.index, `${where}, replaced ${when}: resumes on picture ${plain.index} (${refs[plain.index].t}), not ${got.index}`);
+      assert.ok(got.pixels, `${where}, replaced ${when}: ffmpeg's picture ${got.index} on screen`);
+    }
+  }
+}
+
+/**
  * The playback core on a decoder: `commands` are { seek: frame } | { step: k } | { rate: r }, sent at once or each after
  * the last landed. Returns the picture it rests on (its time) and every rate the decoder heard.
  */
@@ -329,6 +413,7 @@ async function anchoredLanding(file) {
     await c.run(`hide and show before a step from memory is drawn: ${name}`, () => hiddenCachedStep(file));
     await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
   }
+  await c.run('a decoder replaced before Seek, Next, Next, Play lands: VFR H.264 with B-frames', () => resumeAfterReplacement(vfrB));
   await c.run('an interrupted seek with steps and a rate change: VFR H.264', () => interruptedSeek(vfr));
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));

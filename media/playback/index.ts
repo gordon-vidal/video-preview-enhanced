@@ -1,4 +1,4 @@
-export type { Anchor, ClipInstance, PictureAnchor, TileTarget, TimeAnchor } from './anchor';
+export type { PictureAnchor } from './anchor';
 export * as clock from './clock';
 export * as decoderPort from './decoder-port';
 export * as pictureGeometry from './picture-geometry';

@@ -23,7 +23,7 @@ interface Controls {
   readonly hidden: boolean;
 }
 
-interface SeekPos {
+export interface SeekPos {
   readonly frame: number;
   readonly land?: number;
   readonly now?: boolean;
@@ -132,10 +132,18 @@ export class OperationQueue {
     return !idle(this.nav) || !!this.unlanded();
   }
 
-  /** An absolute position sent or held and not landed yet. */
-  get positionPending(): boolean {
+  /** The moves not landed, in order: a held seek supersedes the move on its way, else that move leads the held ones. */
+  remaining(): Navigation<SeekPos> {
     const u = this.unlanded();
-    return !!this.nav.seek || (!!u && !u.step);
+    if (!u || this.nav.seek) return this.nav;
+    if (u.step)
+      return Object.freeze({ seek: null, steps: appendSteps(appendStep(NO_STEPS, u.step.steps), this.nav.steps) });
+    const seek: SeekPos = {
+      frame: u.frame,
+      ...(u.land ? { land: u.land } : {}),
+      ...(u.anchor ? { anchor: u.anchor } : {}),
+    };
+    return Object.freeze({ seek, steps: this.nav.steps });
   }
 
   /** The steps still to land, in order: the one in flight, then those held. */
