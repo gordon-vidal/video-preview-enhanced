@@ -73,8 +73,10 @@ export class SessionController implements ISessionController {
   private readonly seekId = signal(0);
   /** Pictures stepped so far (PlaybackPlan.steps). */
   private readonly steps = signal(0);
-  /** `steps` at the last seek: steps after it may still be landing, so a seek onto the frame shown is news. */
-  private seekSteps = 0;
+  /** Steps asked so far, each counted once: +1 then -1 leaves `steps` as it was, never this. */
+  private readonly stepCount = signal(0);
+  /** `stepCount` at the last seek: steps after it may still be landing, so a seek onto the frame shown is news. */
+  private seekStepCount = 0;
   private readonly lastEnd = signal<EndView | null>(null);
   private endSeq = 0;
 
@@ -198,7 +200,7 @@ export class SessionController implements ISessionController {
         p.onEnd === 'loop' && !this.ab.loops(),
         s.clockId,
         this.seekId.value,
-        this.steps.value,
+        this.stepCount.value,
         s.tiles.map((c) => [c.id, s.offsets[c.id] ?? IN_STEP]),
       ]);
     });
@@ -284,9 +286,13 @@ export class SessionController implements ISessionController {
       case 'seekTime':
         this.afterSeek(this.clock.seekTime(cmd.seconds));
         return;
-      case 'step':
-        this.steps.value += this.clock.step(cmd.frames);
+      case 'step': {
+        const frames = this.clock.step(cmd.frames);
+        if (frames === 0) return;
+        this.steps.value += frames;
+        this.stepCount.value++;
         return;
+      }
       case 'skip':
         this.afterSeek(this.clock.skip(cmd.seconds));
         return;
@@ -756,9 +762,9 @@ export class SessionController implements ISessionController {
   }
 
   private afterSeek(frame: number | null, force = false): void {
-    const steps = this.steps.peek();
-    if (frame === null && !force && steps === this.seekSteps) return;
-    this.seekSteps = steps;
+    const count = this.stepCount.peek();
+    if (frame === null && !force && count === this.seekStepCount) return;
+    this.seekStepCount = count;
     this.seekId.value++;
   }
 
