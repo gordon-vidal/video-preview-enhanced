@@ -1819,15 +1819,16 @@ test('compare: when a shorter clock ends, longer followers pause too and stay pa
 
 /**
  * A decoder shaped like media/engine.js for Compare's transport: playing advances a frame per tick and stops itself on
- * its last frame (onEnded, as ended() does); play() on the last frame starts over from 0 (engine.js play(), no follower
- * mode); a seek pauses it until it is told to play again. `restartsByPlay` counts the starts-over play() caused.
+ * its last frame (onEnded, as ended() does); play() plays where it is (engine.js play(): where to start is
+ * PlaybackCore's); a seek pauses it until it is told to play again. `playsAtEnd` counts play() asked on the last frame with
+ * no seek pending.
  */
 function selfStoppingPlayer(clip, host, hooks) {
   const p = stubPlayer(clip, host, hooks);
   const n = clip.frames;
   const clamp = (f) => Math.max(0, Math.min(n - 1, Math.round(f)));
   Object.assign(p, {
-    n, fps: clip.fps, firstShown: true, shownCount: 1, seekTarget: null, eof: false, restartsByPlay: 0, seekPending: false,
+    n, fps: clip.fps, firstShown: true, shownCount: 1, seekTarget: null, eof: false, playsAtEnd: 0, seekPending: false,
     frameSeekTime: (f) => (f + 0.5) / clip.fps,
     seekFrame(f) { p.calls.push(['seek', f]); p.frame = clamp(f); p.playing = false; p.seekPending = true; },
     seekTime(s, stepping) {
@@ -1838,8 +1839,7 @@ function selfStoppingPlayer(clip, host, hooks) {
     },
     play() {
       p.calls.push(['play']);
-      // engine.js play(): starts over only at the end with no seek pending (seekTarget === null).
-      if (p.frame >= n - 1 && !p.seekPending) { p.frame = 0; p.restartsByPlay++; }
+      if (p.frame >= n - 1 && !p.seekPending) p.playsAtEnd++;
       p.playing = true;
     },
     tick() {
@@ -1883,7 +1883,7 @@ test('compare transport invariant fuzzer: no tile out of its clip plays, every o
           assert.strictEqual(p.isPlaying(), tab.playing, `${at}: isPlaying() does not match the tab`);
         }
         // (d) play() never landed on a decoder's end (it would start over from 0, mid-timeline).
-        assert.strictEqual(p.restartsByPlay, 0, `${at}: play() at its end restarted it from 0`);
+        assert.strictEqual(p.playsAtEnd, 0, `${at}: play() asked at its end`);
       }
     };
     const ops = ['playPause', 'seek', 'step', 'selfEnd', 'setClock', 'nudge', 'loop', 'play on'];
@@ -1945,7 +1945,7 @@ function soundLongerPlayer(clip, host, hooks) {
     seekTime(sec) { p.calls.push(['seekTime', sec]); p.seekFrame(Math.round(sec * clip.fps)); p.calls.pop(); },
     play() {
       p.calls.push(['play']);
-      if (p.t >= 149 && !p.seekPending) { p.t = 0; p.frame = 0; p.restartsByPlay++; }
+      if (p.t >= 149 && !p.seekPending) p.playsAtEnd++;
       p.playing = true;
     },
     tick() {
@@ -2096,7 +2096,7 @@ test('compare: a follower outside its clip is paused and never played, so it is 
     assert.strictEqual(pA.isPlaying(), true, 'the clock plays on');
     assert.strictEqual(pB.isPlaying(), false, 'B is paused outside its clip');
     assert.strictEqual(playsOf(pB), plays, 'B was never told to play');
-    assert.strictEqual(pB.restartsByPlay, 0);
+    assert.strictEqual(pB.playsAtEnd, 0);
     // Pause and play again outside B's clip: still not B.
     pageAct(app, 'playPause');
     pageAct(app, 'playPause');
@@ -2122,7 +2122,7 @@ test('compare: a shorter follower that stopped at its end plays again from the f
     frames(1);
     assert.deepStrictEqual(seeksOf(pB).slice(-1), [20], 'B is sought to the timeline\'s frame');
     assert.strictEqual(pB.isPlaying(), true, 'and plays again');
-    assert.strictEqual(pB.restartsByPlay, 0, 'not from 0');
+    assert.strictEqual(pB.playsAtEnd, 0, 'never asked to play at its end');
     assert.ok(pB.frame >= 20 && pB.frame < 25, `B plays on from 20 (at ${pB.frame})`);
   }, { cfg: SHORT_LONG, createPlayer: selfStoppingPlayer, raf: true });
 });
@@ -2173,7 +2173,7 @@ test('play on the clock\'s last frame starts the whole timeline over; a paused t
     pageAct(app, 'seek', 59); // B (the clock) on its last frame, A mid-clip
     frames(2);
     pageAct(app, 'playPause');
-    assert.strictEqual(pB.restartsByPlay, 0, 'not by play() at the end');
+    assert.strictEqual(pB.playsAtEnd, 0, 'never asked to play at its end');
     assert.deepStrictEqual(seeksOf(pB).slice(-1), [0], 'the clock went back to its start');
     assert.deepStrictEqual(seeksOf(pA).slice(-1), [0], 'and A to the timeline\'s start');
     frames(3);
@@ -2338,14 +2338,16 @@ test('a FramePlayer (shown counter, no firstShown) starts autoplay', () => {
 });
 
 test('a natural end reports the final position (the bookmark is cleared)', () => {
-  withPage(({ send, made, posted }) => {
+  withPage(({ app, send, made, posted, frames }) => {
     send({ type: 'open' });
+    frames(2);
+    assert.strictEqual(S.getTab(app.ui.getState()).playing, true, 'playing: an end means something only then');
     const p = made[0];
     p.frame = p.n - 1;
     p.hooks.onEnded({ natural: true });
     const pos = posted.filter((m) => m.type === 'pos').pop();
     assert.ok(pos && pos.t >= 2.9, `final pos ${pos && pos.t}`);
-  }, { cfg: { clips: [{ id: 'A', name: 'a.mp4', fps: 30, frames: 90, duration: 3 }] }, createPlayer: enginePlayer, raf: true });
+  }, { cfg: { clips: [{ id: 'A', name: 'a.mp4', fps: 30, frames: 90, duration: 3 }], prefs: { autoplay: true } }, createPlayer: enginePlayer, raf: true });
 });
 
 test('playing on, the position is flushed when the page hides (not lost to the 2 s report interval)', () => {

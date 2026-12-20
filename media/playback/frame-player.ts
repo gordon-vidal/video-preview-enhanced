@@ -164,11 +164,6 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     }
 
     play() {
-      const restart = transport.playFrom({ atEnd: this.frameAt(this.t) >= this.n - 1, pending: false, start: 0 });
-      if (restart !== null) {
-        this.gen++;
-        this.t = restart;
-      }
       this.playing = true;
       this.runFrom = this.t;
       this.last = clock.now();

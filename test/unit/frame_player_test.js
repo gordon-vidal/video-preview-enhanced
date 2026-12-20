@@ -149,12 +149,12 @@ function testSeekAndPlayback() {
   sent.length = 0;
   p.tick(0);
   assert.ok(requested(sent).includes(50) && requested(sent).includes(49), 'a tick asks for the frames around the position');
-  // Playing from the last frame starts over.
+  // Playing from the last frame plays where it is: where Play starts is PlaybackCore's (media/playback/player.ts).
   p.seekFrame(99);
   const gen = p.gen;
   p.play();
-  assert.equal(p.currentFrame(), 0);
-  assert.equal(p.gen, gen + 1);
+  assert.equal(p.currentFrame(), 99);
+  assert.equal(p.gen, gen);
   assert.ok(p.isPlaying());
   p.pause();
   assert.ok(!p.isPlaying());

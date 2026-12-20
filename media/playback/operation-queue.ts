@@ -132,6 +132,12 @@ export class OperationQueue {
     return !idle(this.nav) || !!this.unlanded();
   }
 
+  /** A move the decoder has not applied yet: one held here, or one sent that `have` does not answer. */
+  unapplied(have: Have): boolean {
+    const pos = this.unlanded();
+    return !idle(this.nav) || (!!pos && have.applied.pos !== pos.gen);
+  }
+
   /** The moves not landed, in order: a held seek supersedes the move on its way, else that move leads the held ones. */
   remaining(): Navigation<SeekPos> {
     const u = this.unlanded();

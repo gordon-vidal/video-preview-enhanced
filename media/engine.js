@@ -1790,7 +1790,6 @@ function createEngine(env) {
 
     finishPlayback(at, reason, terminal, why) {
       const report = transport.endReport(reason, at, this.runFromT, terminal, !!this.hidden);
-      this.endState = { gen: this.gen, reason, at: this.shownT ?? at };
       this.pause();
       this.ports().emit('end', { gen: this.gen, reason, terminal: !!terminal, lastPts: at });
       if (report.stopped) {
@@ -1870,13 +1869,6 @@ function createEngine(env) {
       this.syncBackBudget();
       // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
       if (this.epochs().marked('local')) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
-      const end = this.endState?.gen === this.gen ? this.endState : undefined;
-      const restart = transport.playFrom({
-        atEnd: this.eof && !this.queue.length && this.pauseT >= this.endT() - 1e-6,
-        pending: this.seekTarget !== null, start: this.startT || 0,
-        stop: this.seekTarget ?? end?.at, reason: end?.reason,
-      });
-      if (restart !== null) { this.seekAbs(restart, true); return; }
       const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && !this.meta.live, heard: this.wantsAudio !== false,
         heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.cfg.native ? 'native' : 'worker' });
       if (refill === 'restart') { this.seekAbs(this.pauseT, true); return; }
@@ -2361,7 +2353,6 @@ function createEngine(env) {
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         this.passTo(t);
         if (cover) t = this.queue[0].t;
-        this.endState = undefined;
         this.shownStale = true;
         this.pauseT = t;
         this.jumpTo(t);
@@ -2641,7 +2632,6 @@ function createEngine(env) {
       log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${store.stats().frames} kept)`);
       this.scheduleFill();
       this.cancelSharp();
-      this.endState = undefined;
       this.shownStale = true;
       this.pauseT = moved[0].t;
       this.jumpTo(this.pauseT);
