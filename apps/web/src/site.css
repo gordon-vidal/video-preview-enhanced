@@ -1,8 +1,61 @@
-/* The web page's own chrome: the site header (destinations only), the player's file bar, and the player below them. */
+/* The web page around the player: the site header (destinations only), the hero, the framed player with its file bar,
+   and the reading sections. The player inside keeps its own tokens and type scale (docs/DESIGN.md). */
+html.vpe-theme-web-dark,
 body.vpe-web {
-  /* 48 + the bar's 40: at 1280×720 with the info sidebar open the stage stays off 16:9 (test/web/local-session.js wheel check). */
+  height: auto;
+  overflow: visible;
+}
+
+body.vpe-web {
   --vpe-web-head: 48px;
+  --vpe-web-gutter: 24px;
+  --vpe-web-width: 1200px;
+  display: block;
+}
+
+.vpe-fold {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: calc(100svh - var(--vpe-web-head));
+  min-height: 560px;
+  max-width: calc(var(--vpe-web-width) + 2 * var(--vpe-web-gutter));
+  margin: 0 auto;
+  padding: 0 var(--vpe-web-gutter) 32px;
+}
+
+.vpe-hero {
+  flex: none;
+  padding: 28px 0 24px;
+}
+
+.vpe-hero h1 {
+  margin: 0 0 8px;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.vpe-hero p {
+  margin: 0;
+  max-width: 130ch;
+  color: var(--vpe-dim);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.vpe-web-frame {
   position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--vpe-divider);
+  border-radius: var(--vpe-card-radius);
+  background: var(--vpe-bg);
 }
 
 body.vpe-web #vpe-svelte {
@@ -10,6 +63,252 @@ body.vpe-web #vpe-svelte {
   inset: auto;
   flex: 1;
   min-height: 0;
+}
+
+/* With a file open the player takes the whole first screen; the heading stays for assistive technology. */
+.vpe-fold:has(.vpe-web-file[data-state="loaded"]) {
+  min-height: 0;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.vpe-fold:has(.vpe-web-file[data-state="loaded"]) .vpe-hero {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.vpe-web-frame.is-drop::after {
+  content: "Drop the video to open it";
+  position: absolute;
+  inset: 0;
+  z-index: 102;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--vpe-focus);
+  border-radius: inherit;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.vpe-web-frame.is-drop .vpe-web-file[data-state="empty"] {
+  visibility: hidden;
+}
+
+/* The player's own fullscreen (F, its button, a double-click) fills the window: the page steps aside. In flow, not
+   position: fixed, which would put the subtitles (a sibling of the page) above the player's panels. */
+body.vpe-web.maxi :is(.vpe-site, .vpe-hero, .vpe-about, .vpe-foot),
+body.vpe-web.maxi .vpe-web-file[data-state="loaded"]:not(:has(.is-on)) {
+  display: none;
+}
+
+body.vpe-web.maxi .vpe-fold {
+  height: 100svh;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+body.vpe-web.maxi .vpe-web-frame {
+  border: 0;
+  border-radius: 0;
+}
+
+.vpe-about,
+.vpe-foot {
+  max-width: var(--vpe-web-width);
+  margin: 0 auto;
+  padding: 0 var(--vpe-web-gutter);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.vpe-about section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px 64px;
+  padding: 56px 0;
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.vpe-about h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.vpe-about-body > * {
+  margin: 0;
+}
+
+.vpe-about-body > * + * {
+  margin-top: 24px;
+}
+
+.vpe-about :is(p, li) {
+  max-width: 68ch;
+}
+
+.vpe-about dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 40px;
+}
+
+.vpe-about dt {
+  font-weight: 600;
+}
+
+.vpe-about dd {
+  margin: 4px 0 0;
+  color: var(--vpe-dim);
+}
+
+.vpe-about ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 18px;
+  color: var(--vpe-dim);
+}
+
+.vpe-about table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.vpe-about :is(td, th) {
+  padding: 10px 24px 10px 0;
+  border-bottom: 1px solid var(--vpe-divider);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.vpe-about thead th {
+  color: var(--vpe-dim);
+  font-size: 13px;
+}
+
+.vpe-about tbody th {
+  width: 40%;
+  font-weight: 600;
+}
+
+.vpe-about dl.vpe-keys {
+  gap: 0 40px;
+}
+
+.vpe-keys > div {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--vpe-divider);
+}
+
+.vpe-keys dt {
+  flex: none;
+  width: 136px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.vpe-keys dd {
+  margin: 0;
+}
+
+.vpe-page kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--vpe-key-border);
+  border-bottom-color: var(--vpe-key-bottom-border);
+  border-radius: 4px;
+  background: var(--vpe-key-bg);
+  color: var(--vpe-key-fg);
+  font-family: var(--vpe-mono);
+  font-size: 13px;
+}
+
+.vpe-page :is(.vpe-about, .vpe-foot) a {
+  color: var(--vpe-link);
+  text-underline-offset: 3px;
+}
+
+.vpe-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 40px;
+  padding-top: 24px;
+  padding-bottom: 40px;
+  color: var(--vpe-dim);
+  font-size: 13px;
+}
+
+.vpe-foot::before {
+  content: "";
+  flex: 0 0 100%;
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.vpe-foot :is(p, ul) {
+  margin: 0;
+}
+
+.vpe-foot ul {
+  display: flex;
+  gap: 20px;
+  padding: 0;
+  list-style: none;
+}
+
+@media (hover: none) {
+  .vpe-web-file[data-state="empty"] .vpe-web-file-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 800px) {
+  body.vpe-web {
+    --vpe-web-gutter: 16px;
+  }
+
+  .vpe-hero {
+    padding: 20px 0 16px;
+  }
+
+  .vpe-hero h1 {
+    font-size: 24px;
+  }
+
+  .vpe-about section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 40px 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .vpe-about dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vpe-fold:has(.vpe-web-file[data-state="loaded"]) {
+    padding: 0;
+  }
+
+  .vpe-fold:has(.vpe-web-file[data-state="loaded"]) .vpe-web-frame {
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
 }
 
 .vpe-site {
@@ -116,21 +415,25 @@ body.vpe-web #vpe-svelte {
 }
 
 .vpe-site a:focus-visible,
+.vpe-page a:focus-visible,
 .vpe-web-open:focus-visible,
 .vpe-web-dismiss:focus-visible {
   outline: 1px solid var(--vpe-focus);
   outline-offset: 2px;
 }
 
-/* Empty, the bar is the stage's one action: centred over the player, which still takes no click it does not need. */
+/* Empty, the bar is the stage's one action and drop zone: over the picture area, clear of the ruler and the bar (148px),
+   and it still takes no click it does not need. */
 .vpe-web-file[data-state="empty"] {
   position: absolute;
-  inset: var(--vpe-web-head) 0 0;
+  inset: 12px 12px 160px;
+  border: 1px dashed var(--vpe-key-bottom-border);
+  border-radius: var(--vpe-card-radius);
   z-index: 101;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 16px 16px 64px;
+  padding: 16px;
   text-align: center;
   pointer-events: none;
 }
@@ -145,6 +448,10 @@ body.vpe-web #vpe-svelte {
 
 .vpe-web-file[data-state="empty"] .vpe-web-file-note {
   display: block;
+}
+
+.vpe-web-file[data-state="empty"] .vpe-web-file-hint {
+  color: var(--vpe-fg);
 }
 
 .vpe-web-file[data-state="empty"] .vpe-web-open {

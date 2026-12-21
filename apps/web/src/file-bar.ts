@@ -21,6 +21,8 @@ export class FileBar {
     this.name = el(doc, 'span', 'vpe-web-file-name');
     const note = el(doc, 'p', 'vpe-web-file-note');
     note.textContent = 'It plays in this browser tab and is never uploaded.';
+    const hint = el(doc, 'p', 'vpe-web-file-note vpe-web-file-hint');
+    hint.textContent = 'Or drop a file here: MP4, MOV, MKV, WebM, AVI and more';
     this.button = el(doc, 'button', 'vpe-web-open');
     this.button.type = 'button';
     this.button.textContent = 'Open video…';
@@ -50,9 +52,13 @@ export class FileBar {
     );
     this.button.addEventListener('click', () => this.input.click(), { signal });
     row.append(this.name, this.button);
-    this.root.append(row, note, this.status, this.input);
+    this.root.append(row, hint, note, this.status, this.input);
     this.show('');
     this.say('');
+  }
+
+  get loaded(): boolean {
+    return this.root.dataset['state'] === 'loaded';
   }
 
   /** In the DOM before the player boots, so ready is never observed without it. */

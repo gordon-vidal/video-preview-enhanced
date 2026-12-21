@@ -267,7 +267,7 @@ function withShownA(t = 1 / 3) {
 }
 
 {
-  // The page's messages are never forwarded, logged or answered: the host keeps a number from pos and nothing else.
+  // The page's other messages are never forwarded, logged or answered: the host keeps a number from pos and nothing else.
   const { host, sent } = withShownA();
   const logged = [];
   const saved = {};
@@ -289,6 +289,14 @@ function withShownA(t = 1 / 3) {
   }
   assert.deepEqual(sent, [], 'no page message is answered or echoed');
   assert.deepEqual(logged, [], 'no page message is logged');
+}
+
+{
+  // The player's Fullscreen button and F ask the host: unanswered, the control does nothing.
+  const { host, sent } = withShownA();
+  host.onPageMessage({ type: 'fullscreen' });
+  host.onPageMessage({ type: 'fullscreen' });
+  assert.deepEqual(sent, [{ type: 'fullscreen', active: true }, { type: 'fullscreen', active: false }], 'each ask turns it on, then off');
 }
 
 {
