@@ -57,6 +57,14 @@ function answers(pending: PendingPosition, stage: PortReceipt, gen: Gen, startT:
   return pending.anchor ? samePicture(anchorOfReceipt(stage, startT), pending.anchor) : stage.frame === pending.frame;
 }
 
+/**
+ * Whether the decoder no longer works on a move it was sent: a step, once anyone else's op replaced it; a seek, once a
+ * newer decoder generation replaced it and settled (shown again, a decoder re-seeks by itself: nothing goes over that).
+ */
+function superseded(p: PendingPosition, now: Pick<Have['facts'], 'gen' | 'op' | 'pendingSeek'>): boolean {
+  return p.step ? p.op !== now.op : p.decoderGen !== now.gen && !now.pendingSeek;
+}
+
 export class EnginePortAdapter {
   private request: Request | null = null;
   private configured: Request | null = null;
@@ -130,7 +138,7 @@ export class EnginePortAdapter {
       let p = this.position;
       // A step is never sent again for its decoder's new generation: that would count it twice. Superseded by a seek or
       // step it did not send, it goes again from its base.
-      if (!p || p.gen !== pos.gen || (pos.step ? p.op !== before.op : p.decoderGen !== before.gen)) {
+      if (!p || p.gen !== pos.gen || superseded(p, before)) {
         if (before.playing && !want.playing) d.pause();
         p = this.position = this.send(pos);
         if (want.playing && !before.playing) d.play();
