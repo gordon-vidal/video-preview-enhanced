@@ -247,6 +247,55 @@ for (const [way, from, land, rests] of [['forward', 20, 1, 104], ['back', 200, -
   }
 }
 
+/** The way the last seek a decoder heard lands. */
+const lastSeek = (d) => d.edge.findLast((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+
+for (const replaced of [false, true]) {
+  it(`a gap at 101, from 280 seek 50, seek 101 held behind it, Play${replaced ? ', replaced' : ''}: the held seek goes landing +1, plays from 102`, () => {
+    const r = rig({ gaps: [[101, 101]], seekBaseMs: 400 });
+    const first = r.decoder();
+    r.pl.addTile({ id: 'A' }, first);
+    r.commit({ frame: 280 }, 'seek');
+    r.run(3000);
+    r.commit({ frame: 50 }, 'seek');
+    r.run(20);
+    r.commit({ frame: 101 }, 'seek');
+    r.commit({ playing: true }, 'play');
+    r.run(20);
+    let d = first;
+    if (replaced) {
+      d = r.decoder();
+      r.pl.restartTile('A', d);
+    }
+    r.run(3000);
+    assert.equal(lastSeek(d)?.land, 1, `the seek to 101 lands forward: ${JSON.stringify(lastSeek(d))}`);
+    assert.equal(playedFrom(d), 102);
+  });
+}
+
+for (const [name, change] of [['speed', (r) => { r.rate = 2; }], ['loop', (r) => { r.loop = true; }]]) {
+  it(`a gap at 101, from 20 seek 101, Play, replaced, ${name} changed while it seeks, replaced: lands +1, plays from 102`, () => {
+    const r = rig({ gaps: [[101, 101]], seekBaseMs: 400 });
+    r.pl.addTile({ id: 'A' }, r.decoder());
+    r.commit({ frame: 20 }, 'seek');
+    r.run(3000);
+    r.commit({ frame: 101 }, 'seek');
+    r.commit({ playing: true }, 'play');
+    const playing = r.decoder();
+    r.pl.restartTile('A', playing);
+    for (let e = 0; e < 2000 && !playing.edge.some((x) => x.op === 'play'); e += 10) r.run(10);
+    assert.equal(playing.edge.some((x) => x.ev === 'picture' && x.frame > 20), false, 'its playing seek is on its way');
+    change(r);
+    r.commit({}, 'prefs');
+    r.run(20);
+    const last = r.decoder();
+    r.pl.restartTile('A', last);
+    r.run(3000);
+    assert.equal(lastSeek(last)?.land, 1, `the seek to 101 is still owed, landing forward: ${JSON.stringify(lastSeek(last))}`);
+    assert.equal(playedFrom(last), 102);
+  });
+}
+
 it('a decoder without pictures to position (stepAdjacency unavailable): the moves end within the bound, none repeated', () => {
   const r = rig();
   owed(r);

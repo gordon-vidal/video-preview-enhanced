@@ -353,7 +353,7 @@ export class PlaybackCore {
         if (failed && id !== clockId) continue;
 
         const before = tile.queue.lastRequestedFrame ?? tile.queue.landedFrame;
-        let seekTarget: { readonly frame: number; readonly land?: number; readonly now?: boolean } | null = null;
+        let seekTarget: SeekPos | null = null;
 
         if (o.record) {
           tile.queue.notePosition(target);
@@ -396,11 +396,11 @@ export class PlaybackCore {
 
         this.syncCore.release(id);
         let wantPlaying = true;
-        const held = tile.queue.heldFrame;
+        const held = tile.queue.heldSeek;
         // Steps held behind a held seek land before Play: the queue plays from where they land.
-        if (!seekTarget && held !== null && tile.queue.pendingSteps.length === 0) {
+        if (!seekTarget && held && tile.queue.pendingSteps.length === 0) {
           tile.clearEnd();
-          seekTarget = { frame: held, now: true };
+          seekTarget = { ...held, now: true };
         } else if (!seekTarget && playingOf(p) !== true && !tile.queue.hasPendingPos) {
           const ended = tile.end?.frame ?? (atEnd(p) ? frameOf(p) : null);
           if (!failed && ended !== null && target >= ended) {

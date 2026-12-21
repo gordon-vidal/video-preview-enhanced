@@ -330,7 +330,7 @@ function controllablePort(opts = {}) {
   q.enqueue(step(1), 30);
   const faster = q.enqueue({ ...baseControls, rate: 2 }, 40);
   assert.deepEqual([faster.rate, faster.pos], [2, at50.pos], 'the rate goes now, keeping seek 50 on its way');
-  assert.equal(q.heldFrame, 100, 'seek 100 still held');
+  assert.deepEqual(q.heldSeek, { frame: 100 }, 'seek 100 still held');
   const seek100 = q.poll(answered(faster, receipt(50)), 50).dispatch;
   assert.deepEqual([seek100.pos.frame, seek100.rate], [100, 2], 'then seek 100 under the new rate');
   const plus2 = q.poll(answered(seek100, receipt(100)), 60).dispatch;
@@ -581,6 +581,38 @@ function controllablePort(opts = {}) {
     q.enqueue({ ...baseControls, rate: 1 }, 10500);
     assert.equal(q.poll(lost, 11010).timedOut, true, 'and times out a bound later');
   }
+
+  // Play expedites a held seek as asked: the way it lands goes with it.
+  q = fresh();
+  q.enqueue({ ...baseControls, pos: { frame: 50 } }, 0);
+  q.enqueue({ ...baseControls, pos: { frame: 101, land: 1 } }, 10);
+  assert.deepEqual(q.heldSeek, { frame: 101, land: 1 }, 'the held seek, with the way it lands');
+
+  // A speed, loop or hide change while a playing seek is on its way keeps it: owed to a replacement, its deadline and
+  // its one retry unchanged. A Pause applies at once without it.
+  for (const change of [{ rate: 2 }, { loop: true }, { hidden: true }]) {
+    const label = Object.keys(change)[0];
+    q = fresh();
+    const lost = { ...haveOf(null, null), landed: null };
+    const go = q.enqueue({ ...baseControls, playing: true, pos: { frame: 101, land: 1, now: true } }, 0);
+    assert.equal(go.playing, true, 'a playing seek');
+    const w = q.enqueue({ ...baseControls, playing: true, ...change }, 900);
+    assert.deepEqual([w.playing, w.pos], [true, go.pos], `${label}: the playing seek rides along`);
+    assert.deepEqual(q.remaining(), { seek: { frame: 101, land: 1 }, steps: [] }, `${label}: a replacement still owes it`);
+    if (change.hidden) {
+      assert.equal(q.poll(lost, 5000).dispatch, null, 'hidden, no retry');
+      q.enqueue({ ...baseControls, playing: true }, 5000);
+    }
+    const t0 = change.hidden ? 5000 : 0;
+    const again = q.poll({ ...haveOf(null, w.gen), landed: null }, t0 + 1000);
+    assert.ok(again.retried && again.dispatch.pos.frame === 101, `${label}: retried a bound after it was sent`);
+    assert.deepEqual([again.dispatch.pos.request, again.dispatch.pos.land, again.dispatch.playing], [go.pos.request, 1, true], `${label}: as itself`);
+    assert.equal(q.poll(lost, t0 + 2000).timedOut, true, `${label}: then times out`);
+  }
+  q = fresh();
+  q.enqueue({ ...baseControls, playing: true, pos: { frame: 101, land: 1, now: true } }, 0);
+  const paused = q.enqueue(baseControls, 10);
+  assert.deepEqual([paused.playing, paused.pos], [false, null], 'a Pause goes at once, without the playing seek');
 
   assert.throws(() => fresh().enqueue(step(1.5), 0), RangeError);
   assert.throws(() => fresh().enqueue(step(1, { playing: true }), 0), RangeError);

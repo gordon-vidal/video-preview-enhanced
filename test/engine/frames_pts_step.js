@@ -188,6 +188,16 @@ async function coreSteps(file) {
   }
 }
 
+/** ffmpeg's pictures of `file` and the decoder's nominal rate. */
+async function probe(file) {
+  const P = await open(file);
+  try {
+    return { refs: await P.refs(), fps: P.fps };
+  } finally {
+    P.close();
+  }
+}
+
 /**
  * Seek, Next, Next, Play through the playback core, the decoder replaced `when` (null: never) by a second one of the
  * same file. Returns the picture the moves came to rest on before Play (by its own time, and whether the pixels on
@@ -246,15 +256,7 @@ async function seekStepsPlay(file, refs, frame, when) {
  * run (by its own time and pixels), two pictures after the seek's, where labels have no picture and where two share one.
  */
 async function resumeAfterReplacement(file) {
-  const probe = await open(file);
-  let refs;
-  let fps;
-  try {
-    refs = await probe.refs();
-    fps = probe.fps;
-  } finally {
-    probe.close();
-  }
+  const { refs, fps } = await probe(file);
   const label = (t) => Math.floor(t * fps + 1e-6);
   const fifteen = refs.findIndex((r) => r.t >= 0.5);
   const sixty = refs.findIndex((r) => r.t >= 2.5);
@@ -279,6 +281,79 @@ async function resumeAfterReplacement(file) {
       assert.equal(got.index, plain.index, `${where}, replaced ${when}: resumes on picture ${plain.index} (${refs[plain.index].t}), not ${got.index}`);
       assert.ok(got.pixels, `${where}, replaced ${when}: ffmpeg's picture ${got.index} on screen`);
     }
+  }
+}
+
+/**
+ * `script` drives the playback core on a decoder of `file` and its replacements: `seek(frame)`, `play()`, `rate(r)` and
+ * `replace()`, all before any of it lands. Returns the picture the last landing confirmed (by its time, and whether the
+ * pixels on screen then were ffmpeg's picture there) once the live decoder plays past `past` seconds.
+ */
+async function lastLanding(what, file, refs, past, replacements, script) {
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  const opened = [await open(file)];
+  for (let i = 0; i < replacements; i++) opened.push(await open(file));
+  let live = opened[0];
+  try {
+    let rate = 1;
+    let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: live.fps, maxFrame: refs.length - 1 });
+    let seq = 0;
+    const core = createPlayer({
+      clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+      offsetOf: () => null, rateNow: () => rate, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+      log() {},
+    });
+    const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+    core.on('intent', ({ frame: f }) => commit({ frame: f }, 'presentation'));
+    let last = null;
+    core.on('landed', () => {
+      const index = refs.findIndex((r) => Math.abs(r.t - core.committedOf('A').pts) < 0.00025);
+      last = { index, pixels: index >= 0 && ncc(live.shown.y, refs[index]) > 0.98 };
+    });
+    const until = (fn, step) => live.until(() => { core.tick(performance.now()); return fn(); }, step, 10000);
+    commit({});
+    core.addTile({ id: 'A' }, live.player);
+    assert.ok(await until(() => core.state().settled && !core.state().busy, 'opened'), 'opened');
+    last = null;
+    let next = 1;
+    script({
+      seek: (frame) => commit({ frame }, 'seek'),
+      play: () => commit({ playing: true }, 'play'),
+      rate: (r) => { rate = r; commit({}, 'prefs'); },
+      replace: () => { live = opened[next++]; core.restartTile('A', live.player); },
+    });
+    assert.equal(next, opened.length, 'every replacement used');
+    const ok = await until(() => last && live.player.isPlaying() && live.player.shownT - (live.player.startT || 0) > past, 'lands and plays on');
+    assert.ok(ok, `${what}: lands and plays (${JSON.stringify({ last, playing: live.player.isPlaying(), state: core.state() })})`);
+    core.dispose();
+    return last;
+  } finally {
+    for (const P of opened) P.close();
+  }
+}
+
+/**
+ * Seek to a label without a picture (15 fps run), forward: it lands on the next picture whether the seek was held
+ * behind another when Play came, and whatever speed change reached a replacement's playing seek on its way.
+ */
+async function forwardGapUnderPlay(file) {
+  const { refs, fps } = await probe(file);
+  const fifteen = refs.findIndex((r) => r.t >= 0.5);
+  const missing = Math.round(refs[fifteen + 1].t * fps) + 1;
+  const after = fifteen + 2;
+  assert.equal(Math.round(refs[after].t * fps), missing + 1, `label ${missing} has no picture`);
+  const early = Math.round(refs[3].t * fps);
+  const cases = [
+    [`Seek ${missing}, Play`, 0, (s) => { s.seek(missing); s.play(); }],
+    [`Seek ${early}, Seek ${missing}, Play`, 0, (s) => { s.seek(early); s.seek(missing); s.play(); }],
+    [`Seek ${early}, Seek ${missing}, Play, replace`, 1, (s) => { s.seek(early); s.seek(missing); s.play(); s.replace(); }],
+    [`Seek ${missing}, Play, replace, replace`, 2, (s) => { s.seek(missing); s.play(); s.replace(); s.replace(); }],
+    [`Seek ${missing}, Play, replace, rate 2x, replace`, 2, (s) => { s.seek(missing); s.play(); s.replace(); s.rate(2); s.replace(); }],
+  ];
+  for (const [what, replacements, script] of cases) {
+    const got = await lastLanding(what, file, refs, refs[after].t + 0.2, replacements, script);
+    assert.equal(got.index, after, `${what}: lands on picture ${after} (${refs[after].t}), not ${got.index} (${refs[got.index]?.t})`);
+    assert.ok(got.pixels, `${what}: ffmpeg's picture ${after} on screen`);
   }
 }
 
@@ -425,6 +500,7 @@ async function anchoredLanding(file) {
     await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
   }
   await c.run('a decoder replaced before Seek, Next, Next, Play lands: VFR H.264 with B-frames', () => resumeAfterReplacement(vfrB));
+  await c.run('a forward seek to a label without a picture, held or replaced under Play: VFR H.264 with B-frames', () => forwardGapUnderPlay(vfrB));
   await c.run('an interrupted seek with steps and a rate change: VFR H.264', () => interruptedSeek(vfr));
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));
