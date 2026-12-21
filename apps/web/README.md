@@ -18,7 +18,10 @@ the browser. Videos never leave the browser.
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
 - **Page layout:** `tools/build-web.js` puts the site header first (destinations only: never a file action, file name or
   setting, never a link to a page not built yet), then [`src/home.html`](src/home.html), which holds the hero, the
-  framed `#vpe-svelte` and the reading sections, and adds the title, description, Open Graph and JSON-LD head. It sets
+  framed `#vpe-svelte` and the reading sections, and adds the title, description, Open Graph and JSON-LD head
+  (`WebApplication`, and a `FAQPage` read from the page's own FAQ entries, so the two cannot differ). The site is
+  branded **VEK Player**; **Video Preview Enhanced** names the VS Code extension only. The wordmark is in the build
+  script, the tab icon is [`src/mark.svg`](src/mark.svg). It sets
   the web theme (`vpe-theme-web-dark` from [`ui/src/styles/tokens-web.css`](../../ui/src/styles/tokens-web.css)) on
   `<html>`. [`src/file-bar.ts`](src/file-bar.ts) is the player's file bar, inside the frame above the player: empty, its
   one "Open video…" button sits centred over the stage; loaded, the file's name sits beside it and is cut short before
