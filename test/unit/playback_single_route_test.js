@@ -15,12 +15,14 @@ const MOVES = ['play', 'pause', 'seekFrame', 'seekTime', 'stepFrame', 'setRate',
 const FPS = 30;
 const FRAMES = 120;
 
-/** From now on `port` throws on a move asked outside its own setWant() or tick(), and names it in `bypasses`. */
+/** From now on `port` throws on a move asked outside its own setWant() or tick(), names it in `bypasses`, and counts its Wants. */
 function guard(port, bypasses) {
   let inside = 0;
+  port.wants = 0;
   for (const k of ['setWant', 'tick']) {
     const fn = port[k];
     port[k] = function (...a) {
+      if (k === 'setWant') port.wants++;
       inside++;
       try {
         return fn.apply(this, a);
@@ -191,6 +193,13 @@ check('Compare: a tile added to a playing group prerolls, holds and joins as a f
   assert.equal(typeof b.followerClock, 'function', 'the joined tile follows the group clock');
   assert.equal(a.followerClock, null, 'the clock tile follows nobody');
   assert.equal(a.playing, true, 'the group kept playing');
+  // Steady playback asks nothing more: no Want, and so no move, until something changes.
+  const sent = a.wants + b.wants;
+  const from = [a.edge.length, b.edge.length];
+  r.run(500);
+  assert.equal(a.wants + b.wants - sent, 0, 'no Want while the group plays on');
+  const asked = [...a.edge.slice(from[0]), ...b.edge.slice(from[1])].filter((e) => e.op && e.op !== 'holdAt');
+  assert.deepEqual(asked.map((e) => e.op), [], 'no move');
   r.show(10, true, ['B', 'A'], 'change');
   r.run(50);
   assert.deepEqual([typeof a.followerClock, b.followerClock], ['function', null], 'the roles follow a new clock tile');
