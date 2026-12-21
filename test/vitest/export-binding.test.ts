@@ -27,6 +27,7 @@ afterEach(() => {
 const META: PresentationMeta = {
   pts: 0,
   srcPts: 0,
+  sourceTime: 0,
   frame: 0,
   width: 1280,
   height: 720,
@@ -118,7 +119,7 @@ function capture(
   let emit: (e: PageEvent) => void = () => {};
   const x = new FrameCapture({
     engine: {
-      snapshot: () => {
+      still: () => {
         snaps.push(stage.shown);
         return o.snapshot ? o.snapshot() : Promise.resolve(stage.pixels());
       },
@@ -142,7 +143,7 @@ function capture(
     },
     signal: life.signal,
     timers: o.timers ?? globalThis,
-    context: () => ({ clipId: 'a', frame: PICS[stage.shown].frame, t: PICS[stage.shown].pts, fps: 30 }),
+    context: () => ({ clipId: 'a', frame: -1, t: -1, fps: 30 }),
     tiles: () => ['a'],
     toast: () => {},
     pause: () => {},

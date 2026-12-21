@@ -25,6 +25,7 @@ import type { Yuv } from '../../media/ui/PixelProbe';
 const META: PresentationMeta = {
   pts: 0,
   srcPts: 0,
+  sourceTime: 0,
   frame: 0,
   width: 1920,
   height: 1080,
@@ -135,12 +136,12 @@ class Files implements IPageFiles {
   }
 }
 
-function capture(slot: Slot, snapshot: (id: ClipId) => Promise<Picture | null>) {
+function capture(slot: Slot, still: (picture: PictureProvenance) => Promise<Picture | null>) {
   const files = new Files();
   const toasts: string[] = [];
   let emit: (e: PageEvent) => void = () => {};
   const x = new FrameCapture({
-    engine: { snapshot, landFrame: async (_id, k) => ({ kind: 'landed', frame: k, receipt: slot.sink.committed() }) },
+    engine: { still, landFrame: async (_id, k) => ({ kind: 'landed', frame: k, receipt: slot.sink.committed() }) },
     pictures: new PictureReads(() => slot.sink.committed()),
     files,
     clipboard: null,
@@ -152,7 +153,8 @@ function capture(slot: Slot, snapshot: (id: ClipId) => Promise<Picture | null>) 
     },
     signal: new AbortController().signal,
     timers: globalThis,
-    context: () => ({ clipId: 'a', frame: 0, t: 0, fps: 25 }),
+    // The session's own position: never a capture's frame.
+    context: () => ({ clipId: 'a', frame: 77, t: 77 / 25, fps: 25 }),
     tiles: () => ['a'],
     toast: (t) => toasts.push(t),
     pause: () => {},
@@ -199,6 +201,56 @@ describe('FrameCapture through the boundary', () => {
     late.resolve(new Uint8Array([1]));
     expect(await save).toBe(true);
     expect(c.toasts).toEqual([]);
+  });
+
+  it('Save is made from the one stamped receipt: its still, its source time and its frame, never the session position', async () => {
+    const slot = new Slot();
+    slot.present({ pts: 10 + 1 / 60, sourceTime: 10, frame: 300, quality: 'quick' });
+    const asked: PictureProvenance[] = [];
+    const late = deferred<Picture | null>();
+    const c = capture(slot, (picture) => {
+      asked.push(picture);
+      return late.promise;
+    });
+    const save = c.x.saveFrame();
+    slot.present({ pts: 10 + 1 / 60, sourceTime: 10, frame: 300, quality: 'full' });
+    late.resolve(new Uint8Array([1]));
+    expect(await save).toBe(true);
+    expect(asked.map((p) => [p.frame, p.sourceTime, p.provisional, p.revision])).toEqual([[300, 10, true, 1]]);
+    expect(c.files.saved).toEqual([300]);
+  });
+
+  it('a quick still whose own pixels cannot be had is refused, and the page says the frame is still loading', async () => {
+    const slot = new Slot();
+    slot.present({ frame: 300, quality: 'quick' });
+    const c = capture(slot, async () => null);
+    expect(await c.x.saveFrame()).toBe(false);
+    expect(c.files.saved).toEqual([]);
+    expect(c.toasts).toEqual(['Save cancelled: the frame is still loading']);
+  });
+
+  it('a still refused because another picture replaced the stamped one says the frame changed', async () => {
+    const slot = new Slot();
+    slot.present({ frame: 300, pts: 10 });
+    const late = deferred<Picture | null>();
+    const c = capture(slot, () => late.promise);
+    const save = c.x.saveFrame();
+    slot.present({ frame: 301, pts: 10 + 1 / 30 });
+    late.resolve(null);
+    expect(await save).toBe(false);
+    expect(c.toasts).toEqual(['Save cancelled: the frame changed']);
+  });
+
+  it('before the first picture there is no receipt: nothing is asked for and nothing is saved', async () => {
+    const slot = new Slot();
+    let asked = 0;
+    const c = capture(slot, async () => {
+      asked++;
+      return new Uint8Array([1]);
+    });
+    expect(await c.x.saveFrame()).toBe(false);
+    expect([asked, c.files.saved]).toEqual([0, []]);
+    expect(c.toasts).toEqual(['Save cancelled: no frame to save yet']);
   });
 
   it('an export grab whose picture is replaced before its snapshot answers errors instead of sending it', async () => {

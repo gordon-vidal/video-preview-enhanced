@@ -86,7 +86,8 @@ function createFakeDecoderFactory(o) {
 
 /**
  * @param {any} model timing (buildTiming) plus { openMs, seekBaseMs, perFrameMs, jitterMs, cacheMs, aheadMs, drawLagMs,
- *   decodeFps, errorsAt: [{ frame, tries }], quality: { quickMs, sharpMs }, adversary: { stale, duplicate, stall,
+ *   decodeFps, errorsAt: [{ frame, tries }], quality: { quickMs, sharpMs }, preview: { atMs } (a quick still during a
+ *   seek, as the Live transcode shows one: the shown time does not move), adversary: { stale, duplicate, stall,
  *   stallMs, dropSeeked } }
  */
 function createFakeDecoder(model, rng, clock, hooks, onEvent) {
@@ -305,7 +306,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     stall(ms) { stallUntil = clock.now() + ms; },
     /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
     driftTo(k) { run.hi = Math.max(run.hi, k); p.pauseT = pics[k].t; p.shownStale = true; hooks.wake(); },
-    setVolume() {}, onExactFrame() {}, onStream() {}, thumbnail() { return false; }, thumbnailLeave() {},
+    setVolume() {}, onStream() {}, thumbnail() { return false; }, thumbnailLeave() {},
     draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
     dispose() {
       if (p.disposed) return;
@@ -437,6 +438,17 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     // An older request's reply that still arrives (adversary): it carries the old gen and must change nothing.
     if (old && adv.stale && rng() < adv.stale) later(() => deliver(old.reply, 'stale'), knob('seekBaseMs', 30) / 2);
     if (!pending.lost) later(() => hooks.wake(), ms);
+    if (model.preview && !cached && !playAfter) { const gen = p.gen; later(() => preview(gen), model.preview.atMs); }
+    hooks.wake();
+  }
+  /** media/engine.js showQuick: a still of the seek's picture on the sink while the seek is still on its way. */
+  function preview(gen) {
+    const s = pending;
+    if (!s || s.gen !== gen || p.gen !== gen || p.playing || p.hidden || p.disposed) return;
+    const pts = pics[s.k].t;
+    commit(pts, 'quick', gen);
+    note({ ev: 'picture', gen, pts, frame: frameAtOf(tm, pts), quality: 'quick', preview: true });
+    events.emit('picture', { pts, frame: frameAtOf(tm, pts), gen, quality: 'quick', width: 1280, height: 720 });
     hooks.wake();
   }
   let drawing = false;
@@ -500,7 +512,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   }
   /** The picture as the sink receives it: the port acknowledges positions by these receipts. */
   function commit(pts, quality, gen) {
-    sink.presentYuv(null, { pts, srcPts: null, frame: frameAtOf(tm, pts), width: 1280, height: 720, sourceWidth: 1280,
+    sink.presentYuv(null, { pts, srcPts: null, sourceTime: pts - tm.startT, frame: frameAtOf(tm, pts), width: 1280, height: 720, sourceWidth: 1280,
       sourceHeight: 720, rotation: 0, quality, gen });
   }
   function playTick() {

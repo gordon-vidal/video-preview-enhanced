@@ -544,7 +544,7 @@ function exportSetup(opts = {}) {
   const ctx = { clipId: 'clipA', frame: 41, t: 1.64, fps: 25 };
   const png = new Uint8Array([137, 80, 78, 71]);
   const engine = {
-    snapshot: async () => new Blob([png], { type: 'image/png' }),
+    still: async () => new Blob([png], { type: 'image/png' }),
     landFrame: async (id, k) => { ctx.frame = k; return landing(id, k); },
   };
   class ClipboardItem { constructor(items) { this.items = items; } }
@@ -561,7 +561,7 @@ function exportSetup(opts = {}) {
   const committed = (id) => {
     const c = context(id);
     return c && c.clipId === id
-      ? { sink: sinkOf(id), pts: c.frame / 25, revision: c.frame + 1, frame: c.frame, quality: 'full' }
+      ? { sink: sinkOf(id), pts: c.frame / 25, sourceTime: c.frame / 25, revision: c.frame + 1, frame: c.frame, quality: 'full' }
       : null;
   };
   /** The landing of an export request that put clip `id`'s picture on screen now on stage, labelled `frame`. */
@@ -584,7 +584,7 @@ function exportSetup(opts = {}) {
 
 test('capture: saveFrame pauses and saves the frame taken before the await', async () => {
   const { x, log, ctx, engine, png, posts } = exportSetup();
-  engine.snapshot = async () => { const b = new Blob([png]); ctx.frame = 41; return b; };
+  engine.still = async () => { const b = new Blob([png]); ctx.frame = 41; return b; };
   assert.strictEqual(await x.saveFrame(), true);
   assert.strictEqual(log.pauses, 1);
   assert.deepStrictEqual(log.before, ['save']);
@@ -595,12 +595,12 @@ test('capture: saveFrame pauses and saves the frame taken before the await', asy
   assert.deepStrictEqual([...m.data], [...png]);
   // The snapshot holds the pixels of the picture it started on: a step meanwhile does not spoil or relabel them.
   ctx.frame = 41;
-  engine.snapshot = async () => { ctx.frame = 42; return png; };
+  engine.still = async () => { ctx.frame = 42; return png; };
   assert.strictEqual(await x.saveFrame(), true);
   assert.deepStrictEqual([posts.length, posts.at(-1).frame], [2, 41]);
-  engine.snapshot = async () => null;
+  engine.still = async () => null;
   assert.strictEqual(await x.saveFrame(), false);
-  const none = exportSetup({ engine: { snapshot: null, landFrame: null } });
+  const none = exportSetup({ engine: { still: null, landFrame: null } });
   assert.strictEqual(await none.x.saveFrame(), false);
   assert.strictEqual(none.log.toasts.at(-1), 'Frames cannot be saved from this video');
   assert.strictEqual(posts.length, 2);
@@ -614,7 +614,7 @@ test('capture: save and copy read the picture on stage: they never ask for a lan
   assert.strictEqual(await x.copyFrame(), true);
   assert.strictEqual(landings, 0, 'no seek for the displayed picture');
   assert.deepStrictEqual([posts.length, log.written.length], [1, 1]);
-  engine.snapshot = async () => { ctx.frame = 50; return png; };
+  engine.still = async () => { ctx.frame = 50; return png; };
   assert.strictEqual(await x.copyFrame(), true, 'a step while the picture encodes keeps the picture taken');
   assert.strictEqual(landings, 0);
 });
@@ -632,7 +632,7 @@ test('capture: copyFrame writes a PNG ClipboardItem; View / transcoded wording',
   await v.x.copyFrame();
   assert.strictEqual(v.log.toasts.at(-1), 'View copied');
   const tr = exportSetup({ context: () => ({ clipId: 'clipA', frame: 1, t: 0, transcoded: true }) });
-  tr.engine.snapshot = async () => tr.png;
+  tr.engine.still = async () => tr.png;
   await tr.x.copyFrame();
   assert.strictEqual(tr.log.toasts.at(-1), 'Frame copied with transcoded pixels. For the original, see About.');
 });
@@ -653,7 +653,7 @@ test('capture: copyFrame falls back to saving when the clipboard refuses or is a
   await noPort.x.copyFrame();
   assert.strictEqual(noPort.posts[0].type, 'saveFrame', 'a platform without a clipboard: saved');
   const moved = exportSetup();
-  moved.engine.snapshot = async () => { moved.newSink('clipA'); return moved.png; };
+  moved.engine.still = async () => { moved.newSink('clipA'); return moved.png; };
   assert.strictEqual(await moved.x.copyFrame(), false);
   assert.deepStrictEqual(moved.log.toasts, ['Copy cancelled: the frame changed'], 'a replaced decoder spoils it');
   assert.strictEqual(moved.log.written.length, 0);
@@ -663,12 +663,12 @@ test('capture: copyFrame falls back to saving when the clipboard refuses or is a
 test('capture: a clip replaced while its picture is taken cancels the save; the mount end drops it quietly', async () => {
   const s = exportSetup();
   // The page renders each tab change (the UI render → syncClips): clipA leaves and a new clipA comes back.
-  s.engine.snapshot = async () => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); return s.png; };
+  s.engine.still = async () => { s.setTiles(['clipB']); s.x.syncClips(); s.setTiles(['clipA', 'clipB']); return s.png; };
   assert.strictEqual(await s.x.saveFrame(), false, 'another video under the same id');
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
   assert.strictEqual(s.posts.length, 0);
   let release;
-  s.engine.snapshot = () => new Promise((r) => { release = r; });
+  s.engine.still = () => new Promise((r) => { release = r; });
   const pending = s.x.copyFrame();
   await tick();
   s.life.abort();
@@ -690,7 +690,7 @@ const replaceClipA = (s) => { s.setTiles(['clipB']); s.x.syncClips(); s.newSink(
 test('capture ticket: a clip replaced while the bytes convert cancels the save; the export answers one error', async () => {
   const s = exportSetup();
   const late = lateBytes(s.png);
-  s.engine.snapshot = async () => late.pic;
+  s.engine.still = async () => late.pic;
   const save = s.x.saveFrame();
   await tick();
   replaceClipA(s);
@@ -699,7 +699,7 @@ test('capture ticket: a clip replaced while the bytes convert cancels the save; 
   assert.strictEqual(s.posts.length, 0);
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
   const late2 = lateBytes(s.png);
-  s.engine.snapshot = async () => late2.pic;
+  s.engine.still = async () => late2.pic;
   s.x.exportGrab(7, 3);
   for (let i = 0; i < 5; i++) await tick();
   replaceClipA(s);
@@ -711,7 +711,7 @@ test('capture ticket: a clip replaced while the bytes convert cancels the save; 
 test('capture ticket: copy after the mount ends while the bytes convert writes nothing', async () => {
   const s = exportSetup();
   const late = lateBytes(s.png);
-  s.engine.snapshot = async () => late.pic;
+  s.engine.still = async () => late.pic;
   const copy = s.x.copyFrame();
   await tick();
   s.life.abort();
@@ -725,7 +725,7 @@ test('capture ticket: copy after the mount ends while the bytes convert writes n
 test('capture ticket: a clipboard refusal after the clip was replaced saves no new picture', async () => {
   const s = exportSetup();
   let snaps = 0;
-  s.engine.snapshot = async () => { snaps++; return s.png; };
+  s.engine.still = async () => { snaps++; return s.png; };
   let refuse;
   s.clipWin.navigator.clipboard.write = () => new Promise((_r, j) => { refuse = () => j(new Error('NotAllowedError')); });
   const copy = s.x.copyFrame();
@@ -738,7 +738,7 @@ test('capture ticket: a clipboard refusal after the clip was replaced saves no n
   assert.deepStrictEqual(s.log.toasts, ['Copy cancelled: the frame changed']);
   const kept = exportSetup();
   let keptSnaps = 0;
-  kept.engine.snapshot = async () => { keptSnaps++; return kept.png; };
+  kept.engine.still = async () => { keptSnaps++; return kept.png; };
   kept.clipWin.navigator.clipboard.write = async () => { throw new Error('NotAllowedError'); };
   assert.strictEqual(await kept.x.copyFrame(), true);
   assert.strictEqual(keptSnaps, 1, 'the refused copy saves the picture it already has');
@@ -747,10 +747,10 @@ test('capture ticket: a clipboard refusal after the clip was replaced saves no n
 
 test('capture ticket: an exact-frame save whose old player answers null after a replacement says so; after the end it is quiet', async () => {
   const s = exportSetup();
-  s.engine.snapshot = async () => { replaceClipA(s); return null; };
+  s.engine.still = async () => { replaceClipA(s); return null; };
   assert.strictEqual(await s.x.saveFrame(), false);
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed']);
-  s.engine.snapshot = async () => { replaceClipA(s); s.life.abort(); return null; };
+  s.engine.still = async () => { replaceClipA(s); s.life.abort(); return null; };
   assert.strictEqual(await s.x.saveFrame(), false);
   assert.deepStrictEqual(s.log.toasts, ['Save cancelled: the frame changed'], 'the end first: no toast');
   assert.strictEqual(s.posts.length, 0);
@@ -761,7 +761,7 @@ test('capture ticket: an export grab keeps the clip it named, or the clip on scr
   let clock = 'clipA';
   let showFirst;
   s.engine.landFrame = (id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(s.landing(id, k)); }) : Promise.resolve(s.landing(id, k)));
-  s.engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
+  s.engine.still = async (picture) => new Uint8Array([picture.clip === 'clipB' ? 66 : 65]);
   s.x.exportGrab(1, 1);
   s.x.exportGrab(2, 2);
   s.x.exportGrab(3, 2, 'clipB');
@@ -946,11 +946,11 @@ test('capture: exportGrab shows each frame in order and answers exportFrame; err
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 4, error: Ui.SUPERSEDED_GRAB }, 'a later move replaced it');
   engine.landFrame = async (id, k) => { ctx.frame = k; return landing(id, k); };
-  engine.snapshot = async () => null;
+  engine.still = async () => null;
   x.exportGrab(3, 1);
   await x.idle();
   assert.strictEqual(posts.at(-1).error, 'no picture');
-  const noShow = exportSetup({ engine: { snapshot: engine.snapshot, landFrame: null } });
+  const noShow = exportSetup({ engine: { still: engine.still, landFrame: null } });
   noShow.x.exportGrab(4, 1);
   await noShow.x.idle();
   assert.strictEqual(noShow.posts.at(-1).error, 'cannot show frames');
@@ -963,7 +963,7 @@ test('capture: a grab names its clip; a clip the tab no longer shows, or one rep
   function ctxOf(id) { return { clipId: id || 'clipA', frame: 0, t: 0, fps: 25 }; }
   const shown = [];
   engine.landFrame = async (id, k) => { shown.push(id); return landing(id, k); };
-  engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
+  engine.still = async (picture) => new Uint8Array([picture.clip === 'clipB' ? 66 : 65]);
   x.exportGrab(1, 2, 'clipB');
   await x.idle();
   assert.deepStrictEqual(shown, ['clipB'], 'the named tile is shown, not the clock tile');
@@ -991,7 +991,7 @@ test('capture: the mount ending while an export waits for its landing or its byt
       s.ctx.frame = k;
       return Promise.resolve(s.landing(id, k));
     };
-    s.engine.snapshot = () => new Promise((r) => { release = () => r(s.png); });
+    s.engine.still = () => new Promise((r) => { release = () => r(s.png); });
     s.x.exportGrab(1, 5);
     for (let i = 0; i < 5; i++) await tick();
     s.life.abort();

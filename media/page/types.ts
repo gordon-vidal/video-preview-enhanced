@@ -7,7 +7,7 @@ import type { IPagePlatform } from '../session/contracts';
 import type { TimerPort } from '../session/PageStateStore';
 import type { ClipSpec, EngineAdapter } from '../unified-contracts';
 import type { EngineReport } from '../platform/engine-host';
-import type { CommittedPicture } from '../ui/PictureProvenance';
+import type { CommittedPicture, PictureProvenance } from '../ui/PictureProvenance';
 import type { InspectMath } from '../ui/PixelProbe';
 import type { InspectionToolHosts } from './InspectionSurface';
 import type { PageViewHandle } from '../ui/view-mount';
@@ -149,6 +149,11 @@ export type PageAdapter = Partial<EngineAdapter> &
 export interface PageEngine extends PageAdapter {
   quality(id: string): StreamQualityView | null;
   statsText(id: string): string;
+  /**
+   * The still of one stamped picture for Save, Copy and export: the host's exact picture where the shown pixels are
+   * not the file's, else the display pixels while they are still that picture's own; null when neither can be had.
+   */
+  still(picture: PictureProvenance): unknown;
 }
 
 export interface EngineHostLink {
@@ -229,7 +234,7 @@ export type CreatePlayer = (clip: ClipSpec, host: PagePort, hooks: PlayerHooks) 
 export type PagePort = InstanceType<Session['VsCodeWebviewPort']>;
 
 export interface ExactRequester {
-  grab(key: string, time: unknown, opts?: { notify?: boolean }): unknown;
+  grab(key: string, time: number, opts?: { notify?: boolean }): unknown;
   onReply(message: unknown): Promise<unknown>;
   invalidate(): void;
 }
@@ -245,7 +250,6 @@ export interface ExactModule {
     nextId(): number;
   }): ExactRequester;
   failureText(p: PageDecoder | undefined, error: unknown): string;
-  shownTime(p: PageDecoder): unknown;
   available(p: PageDecoder, cfg: PageConfig): boolean;
 }
 

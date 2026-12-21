@@ -8,7 +8,7 @@ const { createDom } = require('../host/fake-dom');
 const { runTeardownContract } = require('../lib/teardown');
 const { NullVideoSink, PresentedEmitter, RendererVideoSink } = require('../../media/dist/engine-core');
 
-const meta = (pts, o = {}) => ({ pts, srcPts: null, frame: Math.round(pts * 30), width: 64, height: 36, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'full', ...o });
+const meta = (pts, o = {}) => ({ pts, srcPts: null, sourceTime: pts, frame: Math.round(pts * 30), width: 64, height: 36, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'full', ...o });
 const frame = (t) => ({ timestamp: t * 1e6, format: 'I420', codedWidth: 64, codedHeight: 36, displayWidth: 64, displayHeight: 36, closed: false, clone() { return frame(t); }, close() { this.closed = true; } });
 const yuv = () => ({ width: 64, height: 36, data: new Uint8Array(64 * 36 * 1.5) });
 
@@ -27,7 +27,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.deepEqual([a, b, quick, sharp].map((r) => r.revision), [1, 2, 3, 4]);
     assert.deepEqual(seen, [a, b, quick, sharp], 'listeners get the receipts present() returns');
     assert.ok(a.sink > 0 && [b, quick, sharp].every((r) => r.sink === a.sink), 'one sink lifetime on every receipt');
-    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, frame: 2, width: 1920, height: 1080, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'sharp', replaces: null, sink: a.sink, revision: 4 });
+    assert.deepEqual({ ...sharp }, { pts: 2 / 30, srcPts: 2.5, sourceTime: 2 / 30, frame: 2, width: 1920, height: 1080, sourceWidth: 64, sourceHeight: 36, rotation: 0, quality: 'sharp', replaces: null, sink: a.sink, revision: 4 });
     assert.strictEqual(sink.committed(), sharp, 'the committed picture is the last receipt');
     assert.ok(Object.isFrozen(sharp), 'a receipt cannot be changed by one listener under another');
     assert.equal(quick.pts, sharp.pts, 'the sharp picture names the same time');

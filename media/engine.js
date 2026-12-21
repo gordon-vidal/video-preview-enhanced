@@ -1843,6 +1843,7 @@ function createEngine(env) {
     }
 
     rel(t) { return t - (this.startT || 0); }
+    /** The shown picture's time for the X-ray marks: never a capture's (that is the committed receipt's sourceTime). */
     shownMarkTime() {
       if (this.shownT === null) return null;
       const own = this.shownFrame && this.shownFrame.srcT;
@@ -2484,7 +2485,8 @@ function createEngine(env) {
 
     /** Puts one picture on the sink; the caller still owns (and closes) a VideoFrame. */
     present(vf, yuv, picture) {
-      const meta = { pts: picture.pts, srcPts: Number.isFinite(picture.srcPts) ? picture.srcPts : null,
+      const srcPts = Number.isFinite(picture.srcPts) ? picture.srcPts : null;
+      const meta = { pts: picture.pts, srcPts, sourceTime: this.rel(srcPts ?? picture.pts),
         frame: Number.isFinite(picture.frame) ? picture.frame : null, width: picture.width, height: picture.height,
         ...this.sourceSize(picture.width, picture.height), rotation: this.rotation || 0, quality: picture.quality,
         gen: picture.gen, ...(Number.isFinite(picture.replaces) ? { replaces: picture.replaces } : {}) };

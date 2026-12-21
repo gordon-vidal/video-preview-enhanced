@@ -7,6 +7,12 @@ export type PictureQuality = 'quick' | 'sharp' | 'full';
 export interface PresentationReceipt {
   readonly pts: number;
   readonly srcPts: number | null;
+  /**
+   * Seconds from the clip's first picture, by the source's own timestamp where the decoder has one: the time the
+   * host's exact frame of this picture is asked for. Carried here because a quick still is on screen before the
+   * decoder's shown time moves to it.
+   */
+  readonly sourceTime: number;
   readonly frame: number | null;
   /** The picture as drawn (a scaled native or Live transcode picture can be smaller than its source). */
   readonly width: number;

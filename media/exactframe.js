@@ -9,11 +9,6 @@
     return !!(player && (player.remoteStream || player.nativeLossy) && !cfg.url && !cfg.sequence);
   }
 
-  function shownTime(player) {
-    const sourceTime = player.remoteStream ? null : player.shownMarkTime?.();
-    return sourceTime ?? player.currentTime();
-  }
-
   function failureText(player, error) {
     const pixels = player?.remoteStream ? 'live-transcode pixels' : 'reduced-resolution pixels';
     return `Exact frame unavailable (${error}); showing ${pixels}`;
@@ -107,7 +102,7 @@
     return { grab, onReply, peek, invalidate, ctxOf, failed: (key) => failedKey === key, inflight: (key) => !!pending && pending.key === key };
   }
 
-  const api = { create, available, shownTime, failureText, SLOW_MS, GIVE_UP_MS };
+  const api = { create, available, failureText, SLOW_MS, GIVE_UP_MS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VpeExact = api;
 }(typeof self !== 'undefined' ? self : this));

@@ -24,6 +24,11 @@ export const committedOf = (
   return c && p?.nativeLossy ? { ...c, lossy: true } : c;
 };
 
+/** The receipt fields an exact request is made from. */
+export type ExactPicture = Pick<CommittedPicture, 'sink' | 'revision' | 'sourceTime'>;
+
+const keyOf = (c: ExactPicture): string => `${c.sink}:${c.revision}`;
+
 /** The host's exact pictures of shown frames (media/exactframe.js), one requester per clip. */
 export class ExactFrames {
   private readonly requesters = new Map<string, ExactRequester>();
@@ -42,12 +47,21 @@ export class ExactFrames {
   /** The committed picture's `sink:revision` (PictureProvenance key): sink lifetimes never repeat in the page. */
   keyOf(p: PageDecoder): string {
     const c = committedOf(p);
-    return c ? `${c.sink}:${c.revision}` : '';
+    return c ? keyOf(c) : '';
   }
 
-  grab(id: string, p: PageDecoder | null | undefined, opts?: { notify?: boolean }): unknown {
+  /**
+   * The host's exact picture of `opts.picture`, else of the picture `p` has committed now: its key and the time asked
+   * for come from that one receipt, never from the decoder's shown time (a quick still is ahead of it).
+   */
+  grab(
+    id: string,
+    p: PageDecoder | null | undefined,
+    opts: { notify?: boolean; picture?: ExactPicture } = {},
+  ): unknown {
     const X = this.deps.widgets.get('VpeExact');
-    if (!X || this.deps.disposed() || !this.usable(p) || !this.keyOf(p)) return null;
+    const of = opts.picture ?? committedOf(p);
+    if (!X || this.deps.disposed() || !this.usable(p) || !of) return null;
     let ex = this.requesters.get(id);
     if (!ex) {
       const { deps } = this;
@@ -62,7 +76,7 @@ export class ExactFrames {
       });
       this.requesters.set(id, ex);
     }
-    return ex.grab(this.keyOf(p), X.shownTime(p), opts);
+    return ex.grab(keyOf(of), of.sourceTime, opts);
   }
 
   requester(id: string): ExactRequester | undefined {

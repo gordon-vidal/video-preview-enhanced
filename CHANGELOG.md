@@ -24,6 +24,7 @@
 - **A click on the Codec X-ray strip pauses the player:** clicking the strip while a video played moved the picture but left the player playing, so the bar still showed **Pause** and playback ran on from the old place. A click now pauses and seeks there, in VS Code and in the web player.
 - **A seek made during an A–B frame export keeps its place:** while **Export Frames (A–B)…** fetched a frame, a seek could briefly jump back to the exported frame, so a skip that followed counted from there and **Play** started there. The export no longer moves the position you asked for.
 - **Frame steps and saved frames tell apart pictures less than a millisecond apart:** in a variable-frame-rate video with two pictures closer than 1 ms, Next frame skipped the second one, Previous frame could not reach the first, and a frame export could save the neighbouring picture. Each picture is now stepped to and saved as its own.
+- **Save frame and Copy frame during a Live transcode seek take the frame you see:** while a seek was still loading and its quick preview was already on screen, Save frame and Copy frame could fetch the exact picture of the place before the seek, or name the file after another frame. They now take the previewed frame's own exact picture under its own frame number. When that picture cannot be fetched while only the preview shows, nothing is saved and the player says the frame is still loading.
 
 ## 0.15.3 (2026-12-14)
 

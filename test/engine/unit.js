@@ -2362,6 +2362,36 @@ test('a paused seek whose first frame is just after an exact target shows that f
   assert.strictEqual(p.syncState().current, true, 'the picture shown is current');
 });
 
+test('a quick still commits a receipt of its own picture (its frame, its time in the source) and leaves the shown time alone', () => {
+  const decs = fakeVideoDecoders();
+  try {
+    ctx.perfNow = 100;
+    const startT = 1 / 60;
+    const target = startT + 10;
+    const p = player({ remoteStream: true, vmode: 'webcodecs', vconf: {}, amode: 'none', gen: 1, n: 600, startT,
+      seekTarget: target, pauseT: target, shownT: startT, shownStale: true, seekStartMs: 0, firstShown: true, pump: noop });
+    const r = { gen: p.gen, t: target, w: 0, h: 0, bytes: 4, arrivedMs: 0 };
+    p.quick = r;
+    p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
+    P.showQuick.call(p, { timestamp: Math.round(target * 1e6), displayWidth: 4, displayHeight: 2, close: noop }, r);
+    const c = p.committedPicture();
+    assert.deepStrictEqual([c.quality, c.frame, c.pts], ['quick', 300, target]);
+    assert.ok(Math.abs(c.sourceTime - 10) < 1e-9, `the still is 10 s into the source, not ${c.sourceTime}`);
+    assert.deepStrictEqual([p.shownT, p.currentFrame(), p.seekTarget], [startT, 0, target],
+      'the decoder still shows the picture before the seek: a capture reads the receipt, not this');
+    P.addFrame.call(p, frame(target));
+    P.tick.call(p);
+    const full = p.committedPicture();
+    assert.deepStrictEqual([full.quality, full.frame, full.pts, full.sourceTime, p.shownT], ['full', 300, target, c.sourceTime, target]);
+    const srcT = 20;
+    P.addFrame.call(p, { ...frame(target + 1 / 30), srcT });
+    p.pauseT = target + 1 / 30;
+    P.tick.call(p);
+    const native = p.committedPicture();
+    assert.deepStrictEqual([native.srcPts, native.sourceTime], [srcT, srcT - startT], 'a picture with the source\'s own timestamp is asked for by it');
+  } finally { decs.restore(); }
+});
+
 test('previewReady: on only while a quick picture of the pending seek target is on stage', async () => {
   const decs = fakeVideoDecoders();
   try {
