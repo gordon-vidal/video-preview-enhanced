@@ -312,8 +312,8 @@ export class SimSession {
         onEnd: t.onEnd === 'loop' ? 'loop' : 'off',
         abA: t.ab.a?.frame ?? null,
       },
-      decoderRate: last('setRate', 'rate') as number | null,
-      decoderLoop: last('setLoop', 'loop') as boolean | null,
+      decoderRate: last('setRate', 'rate'),
+      decoderLoop: last('setLoop', 'loop'),
     };
   }
 

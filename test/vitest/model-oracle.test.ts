@@ -123,14 +123,19 @@ ${detail}`);
   }
 }
 
-/** Runs one trace on a fresh page; throws with the operation, the reference and the page's trace on a difference. */
-async function runTrace(r: Run): Promise<void> {
+/**
+ * Runs one trace on a fresh page and returns how many settled states it compared with the reference; throws with the
+ * operation, the reference and the page's trace on a difference.
+ */
+async function runTrace(r: Run): Promise<number> {
   const alt = altOf(r.clip);
   const ref = new ReferencePlayer(r.clip, undefined, alt);
   const sim = new SimSession({ first: r.clip, alt }, r.seed);
   let disposed = false;
+  let compared = 0;
   try {
     const check = (label: string) => {
+      compared++;
       const o = sim.observe();
       const diff = mismatch(ref, o);
       if (!diff) return;
@@ -157,7 +162,7 @@ async function runTrace(r: Run): Promise<void> {
           left.heardAfter
         )
           throw new Error(`${label}: left behind ${JSON.stringify(left)}`);
-        return;
+        return compared;
       }
       if (pending && !rapid) {
         sim.settle();
@@ -201,6 +206,7 @@ async function runTrace(r: Run): Promise<void> {
     check('end');
     expect(sim.doubleAcks).toEqual([]);
     expect(sim.directMoves()).toEqual([]);
+    return compared;
   } catch (e) {
     if (e instanceof KnownIssue) throw e;
     const err = e instanceof Error ? e : new Error(String(e));
@@ -218,11 +224,8 @@ afterEach(() => {
 
 describe('routes', () => {
   it('a frame step reaches every source picture on the exact routes and a constant-rate grid on the resampled ones', () => {
-    for (const [kind, steps] of Object.entries(ROUTE_STEPS)) {
-      expect([kind, stepAdjacencyOf(kind as keyof typeof ROUTE_STEPS, { seekable: true, video: true })]).toEqual([
-        kind,
-        steps,
-      ]);
+    for (const kind of ['webcodecs', 'wasm', 'native', 'remote'] as const) {
+      expect([kind, stepAdjacencyOf(kind, { seekable: true, video: true })]).toEqual([kind, ROUTE_STEPS[kind]]);
     }
     expect(stepAdjacencyOf('wasm', { seekable: false, video: true })).toBe('unavailable');
     expect(stepAdjacencyOf('webcodecs', { seekable: true, video: false })).toBe('unavailable');
@@ -246,8 +249,10 @@ describe('exhaustive pairs', () => {
     ];
     it(`${clip.id}: ${alphabet.length}^2 pairs`, async () => {
       let seed = 1;
+      let compared = 0;
       for (const a of alphabet)
-        for (const b of alphabet) await runTrace({ clip, ops: [a, b], rapid: false, seed: seed++ });
+        for (const b of alphabet) compared += await runTrace({ clip, ops: [a, b], rapid: false, seed: seed++ });
+      expect(compared).toBeGreaterThanOrEqual(alphabet.length ** 2 * 3);
     });
   }
 });
@@ -262,7 +267,7 @@ describe('walks', () => {
           ...Array.from({ length: n }, (): Op => ({ k: 'step', n: 1 })),
           ...Array.from({ length: n }, (): Op => ({ k: 'step', n: -1 })),
         ];
-        await runTrace({ clip, ops, rapid, seed: 7 });
+        expect(await runTrace({ clip, ops, rapid, seed: 7 })).toBeGreaterThanOrEqual(rapid ? 2 : ops.length + 2);
       });
     }
   }
@@ -368,21 +373,13 @@ describe('known issues', () => {
 describe('bounds', () => {
   it('disposed while a slow seek, a step and a replacement are on their way: no timer, frame, listener or move left', async () => {
     const ops: Op[] = [{ k: 'slow', ms: 900 }, { k: 'seek', frame: 20 }, { k: 'step', n: -1 }, { k: 'dispose' }];
-    await runTrace({ clip: GAPS, ops, rapid: true, seed: 5 });
-    await runTrace({
-      clip: VFR,
-      ops: [{ k: 'slow', ms: 900 }, { k: 'replaceDecoder' }, { k: 'step', n: 5 }, { k: 'dispose' }],
-      rapid: true,
-      seed: 5,
-    });
+    expect(await runTrace({ clip: GAPS, ops, rapid: true, seed: 5 })).toBeGreaterThanOrEqual(1);
+    const replaced: Op[] = [{ k: 'slow', ms: 900 }, { k: 'replaceDecoder' }, { k: 'step', n: 5 }, { k: 'dispose' }];
+    expect(await runTrace({ clip: VFR, ops: replaced, rapid: true, seed: 5 })).toBeGreaterThanOrEqual(1);
   });
   it('a seek whose reply is lost still lands within the settle bound', async () => {
-    await runTrace({
-      clip: GAPS,
-      ops: [{ k: 'lose' }, { k: 'seek', frame: 20 }, { k: 'step', n: -1 }],
-      rapid: false,
-      seed: 3,
-    });
+    const ops: Op[] = [{ k: 'lose' }, { k: 'seek', frame: 20 }, { k: 'step', n: -1 }];
+    expect(await runTrace({ clip: GAPS, ops, rapid: false, seed: 3 })).toBe(ops.length + 2);
     expect(SETTLE_MS).toBeLessThanOrEqual(6000);
   });
 });
