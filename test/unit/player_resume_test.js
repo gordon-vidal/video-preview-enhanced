@@ -452,6 +452,72 @@ it('a quick picture on stage is never the paused picture a replacement resumes',
   assert.equal(fresh.currentFrame(), 30, 'the tab\'s request, not a provisional picture');
 });
 
+// ---- Play while a replacement opens: the paused picture lands before Play goes ----
+
+/** Every want `d` hears: its seek ('time' for a picture's own time, 'frame' for a number), Play, and the landings before it. */
+function wantsOf(d) {
+  const wants = [];
+  let landings = 0;
+  d.onPort('ack', (e) => { if (e.operation === 'position') landings++; });
+  const setWant = d.setWant;
+  d.setWant = (want, clock) => {
+    wants.push({ seek: want.pos ? (want.pos.anchor ? 'time' : 'frame') : null, playing: want.playing, landings });
+    return setWant(want, clock);
+  };
+  return wants;
+}
+
+/** At rest on 100, the decoder replaced, Play while the new one opens. */
+function playWhileOpening(r) {
+  r.pl.addTile({ id: 'A' }, r.decoder());
+  r.commit({ frame: 100 }, 'seek');
+  r.run(1000);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  const wants = wantsOf(fresh);
+  r.commit({ playing: true }, 'play');
+  return { fresh, wants };
+}
+const moving = (wants) => wants.filter((w) => w.seek || w.playing);
+
+it('at rest, replaced, Play while it opens: the seek to the paused picture goes paused, Play once it landed', () => {
+  const r = rig();
+  const { fresh, wants } = playWhileOpening(r);
+  r.run(1500);
+  assert.deepEqual(moving(wants), [
+    { seek: 'time', playing: false, landings: 0 },
+    { seek: null, playing: true, landings: 1 },
+  ]);
+  assert.equal(playedFrom(fresh), 100);
+  assert.deepEqual([r.tab.playing, fresh.isPlaying()], [true, true]);
+});
+
+it('at rest, replaced, Play while it opens, Pause before the paused picture lands: it lands and never plays', () => {
+  const r = rig();
+  const { fresh, wants } = playWhileOpening(r);
+  for (let e = 0; e < 2000 && !wants.some((w) => w.seek); e += 10) r.run(10);
+  assert.equal(fresh.portFacts().pendingSeek, true, 'its seek is on its way');
+  r.commit({ playing: false }, 'play');
+  r.run(1500);
+  assert.equal(playedFrom(fresh), null, 'never played');
+  assert.deepEqual([movesOf(fresh).seeks, fresh.currentFrame()], [1, 100]);
+});
+
+it('replaced while it plays: no picture is owed, the seek to the tab\'s frame goes with Play at once', () => {
+  const r = rig();
+  r.pl.addTile({ id: 'A' }, r.decoder());
+  r.commit({ frame: 100 }, 'seek');
+  r.run(1000);
+  r.commit({ playing: true }, 'play');
+  r.run(300);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  const wants = wantsOf(fresh);
+  r.run(1500);
+  assert.deepEqual(moving(wants), [{ seek: 'frame', playing: true, landings: 0 }]);
+  assert.equal(fresh.isPlaying(), true);
+});
+
 // ---- an oracle: random paused commands with replacements anywhere rest where the commands alone say ----
 
 it('random Seek, Next, Back with replacements anywhere rest on the picture the commands alone name (seed 59)', () => {

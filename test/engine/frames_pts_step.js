@@ -851,6 +851,58 @@ async function replaceOnLastNumber(file) {
 }
 
 /**
+ * At rest one back from the clip's last picture, replaced, Play while the new decoder opens: the new decoder puts the
+ * paused picture on screen first, then the last one. Every 16 ms display tick finds all the decoder had to give, so
+ * both pictures wait for the first draw and a clock already running by then would pass over the paused one.
+ */
+async function replacementShowsPausedPicture(file) {
+  const opened = [await open(file, { virtualClock: true }), await open(file, { virtualClock: true })];
+  const [P, Q] = opened;
+  try {
+    const refs = await P.refs();
+    const last = refs.length - 1;
+    const r = coreOn(opened);
+    const rests = async (i) => assert.ok(await r.until(() => r.settled() && shownIndex(P, refs) === i, `rests on ${i}`), `rests on ${i}`);
+    await rests(0);
+    r.core.step(last);
+    await rests(last);
+    r.core.step(-1);
+    await rests(last - 1);
+    const opening = heldOpening(Q.player);
+    r.replace({ ...Q, player: opening.port });
+    r.live = Q;
+    const q = Q.player;
+    const decoderIdle = async () => {
+      for (let ms = 0; ms < 5000 && (q.seekTarget !== null || (q.requesting && !q.eof)); ms++) await new Promise((done) => setTimeout(done, 1));
+    };
+    // Read ahead to the end first: a picture still on its way would be served from memory, not decoded for the seek.
+    await decoderIdle();
+    forget(q);
+    const shown = [];
+    q.onPresented(({ pts }) => {
+      const index = refs.findIndex((x) => Math.abs(x.t + (q.startT || 0) - pts) < near);
+      shown.push({ index, t: refs[index]?.t, playing: q.isPlaying(), pixels: index >= 0 && ncc(Q.shown.y, refs[index]) > 0.98 });
+    });
+    r.commit({ playing: true }, 'play');
+    assert.deepEqual(shown, [], 'Play came while the replacement opened');
+    opening.release();
+    for (let ticks = 0; ticks < 250 && !r.ends.length; ticks++) {
+      await Q.clock.advance(16);
+      r.core.tick(performance.now());
+      await decoderIdle();
+    }
+    assert.equal(r.ends.length, 1, 'plays to the end');
+    assert.deepEqual(shown, [
+      { index: last - 1, t: refs[last - 1].t, playing: false, pixels: true },
+      { index: last, t: refs[last].t, playing: true, pixels: true },
+    ], 'every picture the replacement put on screen, in order');
+    r.core.dispose();
+  } finally {
+    for (const X of opened) X.close();
+  }
+}
+
+/**
  * The time of the picture the host's exact-frame arguments (src/ts/exact_frame.ts) make ffmpeg select for time `t`:
  * the last picture `select` keeps, which `reverse` then puts first.
  */
@@ -910,5 +962,6 @@ async function exactFrameOfDensePictures(file, gap) {
   await c.run('Play on the first of two pictures under the last number plays on, on the second starts over: VFR H.264', () => playOnLastNumber(vfr));
   await c.run('Play, Pause on the first of two pictures under one number, replaced: the same picture: VFR H.264', () => replaceAfterPlay(vfr));
   await c.run('Back onto the first of two pictures under the last number, at rest, replaced, Play while it opens: plays on: VFR H.264', () => replaceOnLastNumber(vfr));
+  await c.run('one back from the last picture, replaced, Play while it opens: the paused picture is on screen before the last: VFR H.264', () => replacementShowsPausedPicture(vfr));
   await c.done();
 })();
