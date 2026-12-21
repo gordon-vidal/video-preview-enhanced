@@ -584,7 +584,10 @@ export class PlaybackCore {
     const start = Math.max(0, this.options.sharedFrameOf(t, cid, restart));
     if (tile.opening) {
       // An opening tile has no end yet: its restart is always the first picture.
-      tile.course.owed = Object.freeze({ seek: { anchor: pictureAnchor(0), frame: 0 }, steps: NO_STEPS });
+      tile.course.owed = Object.freeze({
+        seek: { picture: { anchor: pictureAnchor(0), frame: 0 }, land: 0 },
+        steps: NO_STEPS,
+      });
     } else {
       tile.clearEnd();
       const want = tile.queue.enqueue(
@@ -680,7 +683,8 @@ export class PlaybackCore {
   private resume(t: TabIntent, tile: TilePlayback, p: Decoder): boolean {
     const owed = tile.course.take();
     if (t.tiles.length >= 2 || !(owed || tile.restarting)) return false;
-    const at = owed?.seek ?? this.requestOf(t, tile.id, p);
+    const at = owed?.seek?.picture ?? this.requestOf(t, tile.id, p);
+    const land = owed?.seek?.land ?? 0;
     const steps = owed?.steps ?? NO_STEPS;
     const now = this.options.clock.now();
     try {
@@ -688,7 +692,7 @@ export class PlaybackCore {
       // Play after steps: the seek and the steps, in order, land paused, then it plays from where they land.
       const wants = [
         tile.queue.enqueue(
-          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { ...at, now: true } },
+          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { ...at, land, now: true } },
           now,
         ),
         ...steps.map((step) => tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step }, now)),
@@ -722,7 +726,8 @@ function startFacts(
   if (!tile.opening)
     return { playing: playingOf(p) === true, pending: seekPending(p) || tile.queue.hasPendingPos, atEnd: atEnd(p) };
   const owed = tile.course.owed;
-  const moving = !!owed && (owed.steps.length > 0 || (owed.seek !== null && owed.seek.frame < t.maxFrame));
+  const picture = owed?.seek?.picture;
+  const moving = !!owed && (owed.steps.length > 0 || (!!picture && picture.frame < t.maxFrame));
   return { playing: false, pending: moving, atEnd: t.maxFrame > 0 && t.frame >= t.maxFrame };
 }
 

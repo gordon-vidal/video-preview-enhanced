@@ -18,11 +18,11 @@ const ACK_MS = 500;
 
 function rig(model = {}) {
   const vc = createVirtualClock();
-  const r = { tab: Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: 30, maxFrame: FRAMES - 1 }), logs: [] };
+  const r = { tab: Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: 30, maxFrame: FRAMES - 1 }), logs: [], rate: 1, loop: false };
   let seq = 0;
   const pl = createPlayer({
     clock: vc, targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f, offsetOf: () => null,
-    rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+    rateNow: () => r.rate, effectiveLoop: () => r.loop, soundIdNow: () => 'A', scheduleTick() {},
     log: (m) => r.logs.push(m), timeouts: { ackMs: ACK_MS },
   });
   r.commit = (over, kind) => { r.tab = Object.freeze({ ...r.tab, ...over }); pl.setIntent(r.tab, ++seq, kind); };
@@ -202,6 +202,50 @@ it('a timeout: the seek is lost twice, the tile fails within the bound, the step
   assert.deepEqual(movesOf(fresh), { seeks: 2, steps: [] }, 'steps never apply to a picture their seek did not reach');
   assert.equal(fresh.edge.some((e) => e.op === 'play'), false);
 });
+
+for (const [name, change] of [['speed', (r) => { r.rate = r.rate === 1 ? 2 : 1; }], ['loop', (r) => { r.loop = !r.loop; }]]) {
+  it(`a timeout with the ${name} changed every 300 ms: still the seek and one retry, failed within the bound`, () => {
+    const r = rig();
+    owed(r);
+    const fresh = r.decoder();
+    r.pl.restartTile('A', fresh);
+    let seen = 0;
+    let failedAt = null;
+    const start = r.vc.now();
+    r.pl.on('error', () => { failedAt ??= r.vc.now() - start; });
+    for (let e = 10; e <= 4000; e += 10) {
+      r.run(10);
+      if (e % 300 === 0) { change(r); r.commit({}, 'prefs'); }
+      const seeks = movesOf(fresh).seeks;
+      if (seeks > seen) { seen = seeks; fresh.loseSeek(); }
+    }
+    assert.equal(movesOf(fresh).seeks, 2, 'no third seek');
+    assert.ok(failedAt !== null && failedAt <= 2 * ACK_MS + 400, `failed within the bound, not ${failedAt} ms`);
+  });
+}
+
+// ---- a seek to a label without a picture keeps the way it lands, replaced and retimed ----
+
+for (const [way, from, land, rests] of [['forward', 20, 1, 104], ['back', 200, -1, 103]]) {
+  for (const retime of [false, true]) {
+    it(`a gap at 101, seek 101 ${way}, Next, Next, replaced at once${retime ? ', retimed while it opens' : ''}: lands ${land > 0 ? '+1' : '-1'}, rests on ${rests}`, () => {
+      const r = rig({ gaps: [[101, 101]] });
+      r.pl.addTile({ id: 'A' }, r.decoder());
+      r.commit({ frame: from }, 'seek');
+      r.run(600);
+      r.commit({ frame: 101 }, 'seek');
+      r.pl.step(1);
+      r.pl.step(1);
+      const fresh = r.decoder();
+      r.pl.restartTile('A', fresh);
+      if (retime) r.commit({ frame: 101 }, 'retime');
+      r.run(1500);
+      const seek = fresh.edge.find((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+      assert.equal(seek?.land, land, `the new decoder's seek lands ${land}: ${JSON.stringify(seek)}`);
+      assert.deepEqual([r.tab.frame, fresh.currentFrame()], [rests, rests]);
+    });
+  }
+}
 
 it('a decoder without pictures to position (stepAdjacency unavailable): the moves end within the bound, none repeated', () => {
   const r = rig();

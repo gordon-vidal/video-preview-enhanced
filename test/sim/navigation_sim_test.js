@@ -165,6 +165,43 @@ for (const [name, run] of Object.entries(HIDDEN)) {
   });
 }
 
+// ---- a hide while a seek is on its way suspends it: shown again, it lands first and the steps count from it ----
+
+/** Where the decoder `p` played from after edge index `from`: the last picture before its first Play there. */
+const playedFrom = (p, from) => {
+  const edge = p.edge.slice(from);
+  const playAt = edge.findIndex((e) => e.op === 'play');
+  return playAt < 0 ? null : edge.slice(0, playAt).filter((e) => e.ev === 'picture').at(-1)?.frame ?? null;
+};
+
+const HIDDEN_SEEK = {
+  'hide, show': () => {},
+  'hide, speed 2, show': (page) => page.act('rateSet', 2),
+  'hide, speed 2, Play, show': (page) => { page.act('rateSet', 2); page.act('playPause'); },
+};
+for (const [name, between] of Object.entries(HIDDEN_SEEK)) {
+  test(`at 20, seek 100, Next twice, ${name}: the seek lands first, then +2 from 100`, () => {
+    navPage(`hidden-seek-${name}`, (page) => {
+      const p = page.player();
+      const from = p.edge.length;
+      page.act('seek', 100);
+      page.act('nextFrame');
+      page.act('nextFrame');
+      hide(page, false);
+      between(page);
+      page.advance(500);
+      hide(page, true);
+      if (page.tab().playing) {
+        page.runUntil(() => p.playing, 3000, 'plays');
+        assert.strictEqual(playedFrom(p, from), 102, `plays from 102, not ${playedFrom(p, from)}`);
+      } else {
+        page.settle();
+        assert.deepStrictEqual(restsOn(page), [102, 102]);
+      }
+    }, { start: 20 });
+  });
+}
+
 // ---- previews and obsolete landings ----
 
 test('a quick preview or an obsolete reply never consumes a move: seek 50, seek 100, Next, Next, Back, rate rests on 101', () => {
