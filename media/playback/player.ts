@@ -2,7 +2,7 @@ import { pictureAnchor, type PictureAnchor } from './anchor';
 import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
-import { NO_STEPS } from './navigation';
+import { NO_STEPS, type Navigation } from './navigation';
 import { ACK_TIMEOUT_MS, type OpRequest, type SeekPos } from './operation-queue';
 import {
   atEnd,
@@ -28,6 +28,7 @@ import {
   HOLDING_TIMEOUT_MS,
   MAX_PREROLL_ATTEMPTS,
   OPENING_TIMEOUT_MS,
+  type OwedSeek,
   TileCourse,
   TilePlayback,
 } from './tile-playback';
@@ -111,7 +112,8 @@ export class PlaybackCore {
     // A new position or an explicit seek while a decoder opens supersedes what its course owed: steps and a restart's
     // picture alike.
     if (!projected(kind) && this.tab && (kind === 'seek' || this.tab.frame !== t.frame)) {
-      for (const tile of this.tiles.values()) if (tile.opening) tile.course.owed = null;
+      for (const tile of this.tiles.values())
+        if (tile.opening) tile.course.owed = this.owedOnOpening(this.tab, t, tile);
     }
     this.tab = t;
     this.applyIntent(kind, kept);
@@ -704,6 +706,20 @@ export class PlaybackCore {
     }
     this.options.onRestored?.(tile.id, t);
     return true;
+  }
+
+  /**
+   * What a same-clip replacement still opening owes once the tab asks for a new position: the tab's request, read when
+   * it resumes, landing the way it was asked from the request before it (paused only, as every seek of a single clip).
+   * The replacement has landed nothing to measure the way from.
+   */
+  private owedOnOpening(prev: TabIntent, t: TabIntent, tile: TilePlayback): Navigation<OwedSeek> | null {
+    if (!tile.restarting || t.tiles.length >= 2 || t.playing) return null;
+    const before = this.time.decoderTarget(prev, tile.id, prev.frame);
+    const target = this.time.decoderTarget(t, tile.id, t.frame);
+    if (before === null || target === null) return null;
+    const land = Math.sign(target - before) || (tile.course.owed?.seek?.land ?? 0);
+    return land ? Object.freeze({ seek: { picture: null, land }, steps: NO_STEPS }) : null;
   }
 
   /**

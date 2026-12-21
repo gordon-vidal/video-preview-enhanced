@@ -393,4 +393,50 @@ for (const [name, start, want] of [['forward from 20 lands on 102', 20, 104], ['
   }
 }
 
+// ---- a seek asked while the replacement still opens lands the way it was asked ----
+
+// The new decoder has landed nothing: the way comes from the request before it (50 or 150), not from the decoder.
+for (const [name, start, mid, want] of [['forward from 50 lands on 102', 20, 50, 102], ['back from 150 lands on 100', 200, 150, 100]]) {
+  for (const then of ['paused', 'Play', 'retimed 35 -> 30 fps']) {
+    test(`a gap at 101: seek ${mid}, replaced, seek 101 ${name} while it opens, ${then}`, () => {
+      replacementPage(`opening-seek-${start}-${then}`, { model: () => ({ seekBaseMs: 500, openMs: 400, gaps: [[101, 101]] }) }, (page, made) => {
+        page.open().settle();
+        run(page, seek(start));
+        page.settle();
+        run(page, seek(mid));
+        replace(page);
+        page.advance(20);
+        const d = made.at(-1);
+        assert.strictEqual(d.p.firstShown, false, 'still opening');
+        run(page, seek(101));
+        if (then === 'Play') {
+          page.act('playPause');
+          page.runUntil(() => d.p.playing && Math.abs(page.tab().frame - want) > 2, 6000, 'plays on');
+          assert.strictEqual(playedFrom(d.p), want);
+          return;
+        }
+        if (then !== 'paused') for (const fps of [35, 30]) { learnRate(d, fps); page.advance(20); }
+        page.settle();
+        assert.deepStrictEqual([page.tab().frame, d.p.currentFrame()], [want, want]);
+      });
+    });
+  }
+}
+
+test('a gap at 101: seek 50, replaced, seek 101 while it opens, Next, Next: rests two pictures after 102', () => {
+  replacementPage('opening-seek-steps', { model: () => ({ seekBaseMs: 500, openMs: 400, gaps: [[101, 101]] }) }, (page, made) => {
+    page.open().settle();
+    run(page, seek(20));
+    page.settle();
+    run(page, seek(50));
+    replace(page);
+    page.advance(20);
+    const d = made.at(-1);
+    run(page, seek(101), step(1), step(1));
+    page.settle();
+    assert.deepStrictEqual([page.tab().frame, d.p.currentFrame()], [104, 104]);
+    assert.deepStrictEqual(movesOf(d.p), { seeks: 1, steps: 2 });
+  });
+});
+
 done();

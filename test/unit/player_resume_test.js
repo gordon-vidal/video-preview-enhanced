@@ -247,6 +247,38 @@ for (const [way, from, land, rests] of [['forward', 20, 1, 104], ['back', 200, -
   }
 }
 
+// ---- a seek asked while the replacement still opens: the way comes from the request before it ----
+
+for (const [way, mid, land, at, after2] of [['forward', 50, 1, 102, 104], ['back', 150, -1, 100, 103]]) {
+  for (const then of ['paused', 'Play', 'Next, Next', 'retimed']) {
+    it(`a gap at 101, seek ${mid}, replaced, seek 101 ${way} while it opens, ${then}: the new decoder's seek lands ${land > 0 ? '+1' : '-1'}`, () => {
+      const r = rig({ gaps: [[101, 101]], openMs: 400, seekBaseMs: 300 });
+      r.pl.addTile({ id: 'A' }, r.decoder());
+      r.commit({ frame: way === 'forward' ? 20 : 200 }, 'seek');
+      r.run(3000);
+      r.commit({ frame: mid }, 'seek');
+      r.run(20);
+      const fresh = r.decoder();
+      r.pl.restartTile('A', fresh);
+      r.run(20);
+      assert.equal(fresh.firstShown, false, 'still opening');
+      r.commit({ frame: 101 }, 'seek');
+      if (then === 'Play') r.commit({ playing: true }, 'play');
+      if (then === 'Next, Next') { r.pl.step(1); r.pl.step(1); }
+      if (then === 'retimed') r.commit({ frame: 101 }, 'retime');
+      r.run(then === 'Play' ? 1200 : 3000);
+      const seek = fresh.edge.find((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+      assert.equal(seek?.land, land, `the new decoder's seek lands ${land}: ${JSON.stringify(seek)}`);
+      if (then === 'Play') assert.equal(playedFrom(fresh), at);
+      else {
+        const rests = then === 'Next, Next' ? after2 : at;
+        assert.deepEqual([r.tab.frame, fresh.currentFrame()], [rests, rests]);
+        assert.deepEqual(movesOf(fresh), { seeks: 1, steps: then === 'Next, Next' ? [2] : [] });
+      }
+    });
+  }
+}
+
 /** The way the last seek a decoder heard lands. */
 const lastSeek = (d) => d.edge.findLast((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
 
