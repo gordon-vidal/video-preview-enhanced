@@ -171,10 +171,21 @@ export class TilePlayback {
     return this.lifecycle.kind === 'ended' ? this.lifecycle : null;
   }
 
-  /** A landing is newer than the picture the decoder rested on before it. */
-  land(pos: LandedPos, startT: number): void {
+  /**
+   * A landing is newer than the picture the decoder rested on before it. What it rests on now is read from the same
+   * `have`: a settled page ticks no more, so no later observation would.
+   */
+  land(pos: LandedPos, have: Have, startT: number): void {
     this.rested = null;
     this.course.confirm(pos.receipt ? { anchor: anchorOfReceipt(pos.receipt, startT), frame: pos.frame } : null);
+    this.observe(have, startT);
+  }
+
+  /** The tab counts frames anew: the pictures stay, only the frame that names them changes. */
+  renumber(frame: number): void {
+    const { course } = this;
+    if (course.confirmed) course.confirmed = { ...course.confirmed, frame };
+    if (this.rested) this.rested = { ...this.rested, frame };
   }
 
   /**
@@ -191,8 +202,10 @@ export class TilePlayback {
     if (!stage || stage.quality === 'quick' || stage.frame === null || stage.gen !== f.gen) return;
     const r = this.rested;
     const anchor = anchorOfReceipt(stage, startT);
-    if (r && r.anchor.pts === anchor.pts && r.frame === stage.frame && r.later === f.laterPicture) return;
-    this.rested = { anchor, frame: stage.frame, later: f.laterPicture };
+    const same = r?.anchor.pts === anchor.pts;
+    if (same && r.later === f.laterPicture) return;
+    // The receipt keeps the number it was drawn under: the same picture keeps the one renumber() gave it.
+    this.rested = { anchor, frame: same ? r.frame : stage.frame, later: f.laterPicture };
   }
 
   /** The decoder is replaced: what it did not land goes back to the course (an opening one never took any). */

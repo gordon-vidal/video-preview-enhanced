@@ -10,6 +10,9 @@ interface EdgeEvent {
   readonly ev?: string;
   readonly rate?: number;
   readonly loop?: boolean;
+  /** A seek's own time; a step's seek is `stepping`. */
+  readonly t?: number;
+  readonly stepping?: boolean;
   readonly gen?: number;
   readonly accepted?: boolean;
 }
@@ -259,6 +262,23 @@ export class SimSession {
 
   settle(maxMs = SETTLE_MS): void {
     this.page.settle(maxMs);
+  }
+
+  /** Lets `ms` pass on a page at rest; how many times it asked for an animation frame meanwhile. */
+  idle(ms: number): number {
+    let asked = 0;
+    for (let t = 0; t <= ms; t++) {
+      if (t) this.page.advance(1);
+      asked += this.page.leaks().frames;
+    }
+    return asked;
+  }
+
+  /** Every position the live decoder was put on, in seconds from the clip's first picture. */
+  seeks(): number[] {
+    return this.decoder()
+      .edge.filter((e) => (e.op === 'seekFrame' || e.op === 'seekTime') && !e.stepping)
+      .map((e) => e.t ?? NaN);
   }
 
   private async capture(): Promise<number | null> {
