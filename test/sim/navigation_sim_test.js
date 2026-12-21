@@ -198,6 +198,8 @@ for (const [name, between] of Object.entries(HIDDEN_SEEK)) {
         page.settle();
         assert.deepStrictEqual(restsOn(page), [102, 102]);
       }
+      const over = p.edge.slice(from).filter((e) => (e.op === 'seekFrame' || e.op === 'seekTime') && e.whilePending);
+      assert.deepStrictEqual(over, [], 'no seek over the one the decoder makes when shown');
     }, { start: 20 });
   });
 }
