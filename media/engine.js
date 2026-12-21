@@ -1352,7 +1352,14 @@ function createEngine(env) {
       if (!this.firstShown && !this.eof) return false;
       // Packets in a WebCodecs decoder don't count: its outputs and 'dequeue' events wake the page.
       if (this.queue.some((f) => f.spilling)) return false;
-      return !(this.queue.length && this.queue[0].t <= this.now() + 0.25 / (this.fps || FALLBACK_FPS));
+      const next = this.queue[0];
+      return !(next && next.t <= timeline.presentationHorizon(this.now(), timeline.presentation, { fps: this.fps, exactStep: this.exactStep() }));
+    }
+
+    /** Paused on the own time of a landed picture: only pictures up to that time are drawn (timeline.ts presentationHorizon). */
+    exactStep() {
+      const st = this.stepTo;
+      return !this.playing && this.seekTarget === null && (this.exactT === this.pauseT || (!!st && st.gen === this.gen && st.t === this.pauseT));
     }
 
     // Not (frames - 1) / (newest - oldest arrival): that read 8666x for a burst and Infinity within one ms.
@@ -1664,16 +1671,13 @@ function createEngine(env) {
       if (this.audioMayRun() && !(this.remoteStream && pipe.waitingForPicture) && !leaderHeld) this.scheduleAudio(now);
       this.pcm.trimBefore(now - 0.5);
       let show = null;
-      const st = this.stepTo;
-      const exactStep = !this.playing && this.seekTarget === null && (Math.abs(this.exactT - this.pauseT) < 1e-4
-        || (!!st && st.gen === this.gen && Math.abs(st.t - this.pauseT) < 1e-4));
       const everyFrame = this.catchUpPolicy.everyFrame(performance.now(), !!this.playing, this.whenSlow);
       // A follower never plays a gap through (media/playback/sync.ts FollowerPacer); a landing seek is always shown.
       const paced = (this.followerPacer ??= new syncPolicy.FollowerPacer()).limit({ clockT: now, shownT: this.shownT,
         active: !!this.followerClock && !!this.playing && !this.hidden && this.seekTarget === null && !this.shownStale
           && !this.epochs().marked('landing'), ms: performance.now(), rate: this.rate || 1, fps: this.fps || FALLBACK_FPS });
       const due = timeline.dueIndex(this.queue, now, timeline.presentation,
-        { fps: this.fps, limit: Math.min(limit, paced), exactStep, everyFrame: !!everyFrame });
+        { fps: this.fps, limit: Math.min(limit, paced), exactStep: this.exactStep(), everyFrame: !!everyFrame });
       if (due >= 0 && this.playing) this.retireShown();
       for (let i = 0; i <= due; i++) {
         if (show) { if (this.playing) this.keepTail(show); else this.keepBack(show); this.dropped = (this.dropped || 0) + 1; }

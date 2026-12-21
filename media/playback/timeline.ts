@@ -1,4 +1,3 @@
-import { SAME_STREAM_PTS_S } from './anchor';
 import { FALLBACK_FPS } from './frameRate';
 
 declare const timelineSecBrand: unique symbol;
@@ -72,6 +71,20 @@ interface Picture {
   spilling?: boolean;
 }
 
+/**
+ * The latest picture time a clock at `mediaNow` puts on screen. Playing or resting, a picture is due a nominal lead
+ * early; a paused exact step rests on its picture's own time, where that lead would pass on to the next picture of a
+ * dense VFR run. The draw (dueIndex) and the decoder's "a picture is still owed" (media/engine.js settled) share it:
+ * a rule of their own each left a picture the draw never takes owed for ever.
+ */
+export function presentationHorizon(
+  mediaNow: number,
+  pres: Presentation,
+  opts: { fps: number; exactStep?: boolean },
+): number {
+  return opts.exactStep ? mediaNow : mediaNow + pres.lead / (opts.fps || FALLBACK_FPS);
+}
+
 export function dueIndex(
   queue: readonly Picture[],
   mediaNow: number,
@@ -83,9 +96,7 @@ export function dueIndex(
     everyFrame?: boolean;
   },
 ): number {
-  const early = pres.lead / (opts.fps || FALLBACK_FPS);
-  // Nominal lead can pass the next picture in a dense VFR run during a paused step: the clock is on its picture's own time.
-  const due = mediaNow + (opts.exactStep ? SAME_STREAM_PTS_S : early);
+  const due = presentationHorizon(mediaNow, pres, opts);
   const threshold = Math.min(due, opts.limit ?? Infinity);
   const newest = !opts.everyFrame || (queue[queue.length - 1]?.t ?? -Infinity) > due;
   let index = -1;
