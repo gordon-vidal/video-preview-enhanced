@@ -326,6 +326,32 @@ describe('regressions', () => {
     ];
     expect(await runTrace({ clip: REPEATS, ops, rapid: false, seed: 1 })).toBeGreaterThanOrEqual(ops.length + 2);
   });
+  for (const idleMs of [0, 100, 1000]) {
+    for (const { on, back, from, ms, rests } of [
+      { on: 'the first', back: -1, from: 34 / 60, ms: 700, rests: { min: 17, max: 17 } },
+      { on: 'the last', back: 0, from: 0, ms: 300, rests: { min: 1, max: 16 } },
+    ]) {
+      it(`on ${on} of the last number's two pictures, ${idleMs} ms at rest, replaced, Play while it opens: plays from ${from}`, async () => {
+        const sim = new SimSession({ first: VFR, alt: GAPS }, 1);
+        try {
+          await sim.issue({ k: 'seek', frame: 17 }, false, VFR);
+          if (back) await sim.issue({ k: 'step', n: back }, false, VFR);
+          expect([sim.observe().k, sim.observe().tabFrame]).toEqual([17 + back, 17]);
+          expect(sim.idle(idleMs)).toBe(0);
+          await sim.issue({ k: 'replaceDecoder' }, true, VFR);
+          expect(sim.decoder().firstShown).toBe(false);
+          const { seen } = sim.play(ms, 10);
+          expect(sim.seeks()).toEqual([from]);
+          expect(seen).toContain(from);
+          expect(seen.slice(seen.indexOf(from)).filter((t) => t < from)).toEqual([]);
+          expect(sim.observe().k).toBeGreaterThanOrEqual(rests.min);
+          expect(sim.observe().k).toBeLessThanOrEqual(rests.max);
+        } finally {
+          sim.close();
+        }
+      });
+    }
+  }
 });
 
 describe('bounds', () => {

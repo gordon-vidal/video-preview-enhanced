@@ -367,8 +367,7 @@ export class PlaybackCore {
         if (o.record) {
           tile.queue.notePosition(target);
           const { course } = tile;
-          if (course.confirmed && o.renumbered && target !== null)
-            course.confirmed = { ...course.confirmed, frame: target };
+          if (o.renumbered && target !== null) tile.renumber(target);
           else if (course.confirmed && course.confirmed.frame !== target) course.confirmed = null;
         } else if (o.force || o.seek) {
           if (target === null) {
@@ -532,9 +531,9 @@ export class PlaybackCore {
     const have = p.portHave();
     const res = tile.queue.poll(have, now);
     const startT = p.portInfo()?.startT ?? 0;
-    tile.observe(have, startT);
-    if (res.ackedPos) {
-      tile.land(res.ackedPos, startT);
+    if (!res.ackedPos) tile.observe(have, startT);
+    else {
+      tile.land(res.ackedPos, have, startT);
       const { gen, frame, request, receipt } = res.ackedPos;
       this.emit('landed', { id: tile.id, gen, frame, request, receipt, settled: !tile.queue.hasPendingPos });
       if (this.tiles.get(tile.id) !== tile) return;

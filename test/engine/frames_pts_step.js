@@ -398,24 +398,17 @@ async function forwardGapWhileReplacementOpens(file) {
       commit({});
       core.addTile({ id: 'A' }, first.player);
       assert.ok(await until(() => core.state().settled && !core.state().busy, 'opened'), 'opened');
-      let held = true;
       const target = second.player;
-      const opening = new Proxy(target, {
-        get(t, k) {
-          if (k === 'portFacts') return () => ({ ...t.portFacts(), ...(held ? { presented: false } : {}) });
-          const v = Reflect.get(t, k, t);
-          return typeof v === 'function' ? v.bind(t) : v;
-        },
-      });
+      const opening = heldOpening(target);
       last = null;
       commit({ frame: early }, 'seek');
       live = second;
-      core.restartTile('A', opening);
+      core.restartTile('A', opening.port);
       core.tick(performance.now());
       commit({ frame: missing }, 'seek');
       if (play) commit({ playing: true }, 'play');
       core.tick(performance.now());
-      held = false;
+      opening.release();
       const ok = await until(
         () => last && last.index >= 0 && (play ? target.isPlaying() && target.shownT - (target.startT || 0) > refs[after].t + 0.2 : core.state().settled && !core.state().busy),
         'lands',
@@ -791,6 +784,72 @@ async function replaceAfterPlay(file) {
   }
 }
 
+/** `player` as the core sees it while it opens: it shows no picture until release(). */
+function heldOpening(player) {
+  let held = true;
+  const port = new Proxy(player, {
+    get(t, k) {
+      if (k === 'portFacts') return () => ({ ...t.portFacts(), ...(held ? { presented: false } : {}) });
+      const v = Reflect.get(t, k, t);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  return { port, release() { held = false; } };
+}
+
+/**
+ * Seek onto the clip's last picture, back one onto its sibling under the same last number, at rest (the core ticks no
+ * more, as the page's), replaced, Play while the new decoder opens: it plays on from the sibling to the last picture.
+ * On the last picture itself it starts over at 0.
+ */
+async function replaceOnLastNumber(file) {
+  for (const [back, idleMs] of [[-1, 0], [-1, 100], [0, 0]]) {
+    const what = `${back ? 'one back from' : 'on'} the last picture, ${idleMs} ms at rest`;
+    const opened = [await open(file), await open(file)];
+    const [P, Q] = opened;
+    try {
+      const refs = await P.refs();
+      const p = P.player;
+      const last = refs.length - 1;
+      const label = (i) => p.frameAt(refs[i].t + (p.startT || 0));
+      assert.deepEqual([label(last - 1), label(last)], [p.n - 1, p.n - 1], 'two pictures under the last number');
+      const r = coreOn(opened);
+      const rests = async (i) => assert.ok(await r.until(() => r.settled() && shownIndex(P, refs) === i, `rests on ${i}`), `${what}: rests on ${i}`);
+      await rests(0);
+      r.core.step(last);
+      await rests(last);
+      if (back) {
+        r.core.step(back);
+        await rests(last + back);
+      }
+      const at = last + back;
+      assert.equal(r.tab().frame, p.n - 1, `${what}: the tab is on the last number`);
+      assert.equal(p.portFacts().laterPicture, back < 0, `${what}: the retired decoder knows whether a picture follows`);
+      await new Promise((done) => setTimeout(done, idleMs));
+      const landed = [];
+      r.core.on('landed', () => landed.push(refs.findIndex((x) => Math.abs(x.t - r.core.committedOf('A').pts) < 0.00025)));
+      const opening = heldOpening(Q.player);
+      r.replace({ ...Q, player: opening.port });
+      r.live = Q;
+      const from = r.seeks.length;
+      r.commit({ playing: true }, 'play');
+      assert.equal(r.seeks.length, from, `${what}: Play came while the replacement opened`);
+      opening.release();
+      if (back) {
+        assert.ok(await r.until(() => r.ends.length === 1, 'plays to the end'), `${what}: plays to the end`);
+        assert.deepEqual([landed, shownIndex(Q, refs)], [[at], last], `${what}: resumes on ${at} and plays on to ${last}`);
+        assert.ok(ncc(Q.shown.y, refs[last]) > 0.98, `${what}: ffmpeg's last picture on screen`);
+      } else {
+        assert.ok(await r.until(() => Q.player.isPlaying() && landed.length > 0, 'starts over'), `${what}: starts over`);
+        assert.deepEqual(landed, [0], `${what}: starts over at 0`);
+      }
+      r.core.dispose();
+    } finally {
+      for (const X of opened) X.close();
+    }
+  }
+}
+
 /**
  * The time of the picture the host's exact-frame arguments (src/ts/exact_frame.ts) make ffmpeg select for time `t`:
  * the last picture `select` keeps, which `reverse` then puts first.
@@ -850,5 +909,6 @@ async function exactFrameOfDensePictures(file, gap) {
   await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));
   await c.run('Play on the first of two pictures under the last number plays on, on the second starts over: VFR H.264', () => playOnLastNumber(vfr));
   await c.run('Play, Pause on the first of two pictures under one number, replaced: the same picture: VFR H.264', () => replaceAfterPlay(vfr));
+  await c.run('Back onto the first of two pictures under the last number, at rest, replaced, Play while it opens: plays on: VFR H.264', () => replaceOnLastNumber(vfr));
   await c.done();
 })();
