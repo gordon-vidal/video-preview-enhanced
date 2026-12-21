@@ -608,8 +608,15 @@ async function denseCoreSteps(file) {
     core.on('intent', ({ frame }) => commit({ frame }, 'presentation'));
     const rests = async (index, what) => {
       const p = P.player;
-      await P.until(() => { core.tick(performance.now()); const s = core.state(); return !s.busy && s.settled && p.seekTarget === null; }, what, 8000);
+      const rested = await P.until(() => { core.tick(performance.now()); const s = core.state(); return !s.busy && s.settled && p.seekTarget === null; }, what, 8000);
+      assert.ok(rested, `${what}: the playback core never rested (decoder settled: ${p.settled()}, next queued ${p.queue[0]?.t})`);
       await expectPicture(P, refs, index, what);
+    };
+    /** The page asks for another animation frame only while a tick says busy (media/page/UnifiedPage.ts frame). */
+    const idleTicks = () => {
+      let extra = 0;
+      for (let i = 0; i < 72; i++) if (core.tick(performance.now() + i * (1000 / 60)).busy) extra++;
+      return extra;
     };
     commit({});
     core.addTile({ id: 'A' }, P.player);
@@ -622,6 +629,10 @@ async function denseCoreSteps(file) {
       at += d;
       await rests(at, `the core's step ${d > 0 ? '+' : ''}${d} to picture ${at}`);
       assert.ok(Math.abs(core.committedOf('A').pts - refs[at].t) < 1e-6, `the core's committed picture after the step to ${at}`);
+      if (at === a || at === a + 1) {
+        assert.equal(P.player.settled(), true, `paused on picture ${at}: the decoder is settled`);
+        assert.equal(idleTicks(), 0, `paused and settled on picture ${at}: no further animation frame is asked for`);
+      }
     }
     core.dispose();
   } finally {

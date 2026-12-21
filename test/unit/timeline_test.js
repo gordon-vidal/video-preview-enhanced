@@ -43,6 +43,20 @@ assert.equal(timeline.dueIndex(dense, -1, pres, { fps: 24 }), -1);
 const halfMs = [{ t: 0.4 }, { t: 0.4005 }, { t: 0.4005 + 1 / 30 }];
 assert.equal(timeline.dueIndex(halfMs, 0.4, pres, { fps: 30, exactStep: true }), 0);
 assert.equal(timeline.dueIndex(halfMs, 0.4005, pres, { fps: 30, exactStep: true }), 1);
+// One horizon for the draw and for "a picture is still owed": a picture the draw leaves is never past the horizon.
+assert.equal(timeline.presentationHorizon(0.4, pres, { fps: 30, exactStep: true }), 0.4);
+assert.equal(timeline.presentationHorizon(0.4, pres, { fps: 30 }), 0.4 + pres.lead / 30);
+for (const exactStep of [true, false]) {
+  for (const now of [0.4, 0.4005, 0.42]) {
+    const drawn = timeline.dueIndex(halfMs, now, pres, { fps: 30, exactStep });
+    const owed = halfMs.filter((p) => p.t <= timeline.presentationHorizon(now, pres, { fps: 30, exactStep })).length;
+    assert.equal(drawn + 1, owed, `at ${now} (exact step ${exactStep}) the draw takes every picture owed`);
+  }
+}
+// Pictures a microsecond apart are two pictures to an exact step.
+const oneUs = [{ t: 0.4 }, { t: 0.400001 }];
+assert.equal(timeline.dueIndex(oneUs, 0.4, pres, { fps: 30, exactStep: true }), 0);
+assert.equal(timeline.dueIndex(oneUs, 0.400001, pres, { fps: 30, exactStep: true }), 1);
 
 const pts = [0.134, 0, 0.033, 0.067, 0.067, 0.167];
 assert.deepEqual(timeline.measureRate(pts), { fps: 5 / 0.167, frames: 6 });
