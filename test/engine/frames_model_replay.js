@@ -143,10 +143,9 @@ async function neighbours(file) {
 }
 
 /**
- * The known issue replaceAfterPlay (test/vitest/model-oracle.test.ts) on real decode: Play and Pause on the first of two
- * pictures that share a frame number, then a new decoder for the same clip. Real time, so Pause may land on either
- * picture of a pair: it tries pairs until it rests on a first one. Pinned while it fails; the entry goes once the
- * replacement keeps the picture.
+ * A regression the model oracle (test/vitest/model-oracle.test.ts) found, on real decode: Play and Pause on the first
+ * of two pictures that share a frame number, then a new decoder for the same clip keeps that picture, not its frame
+ * number. Real time, so Pause may land on either picture of a pair: it tries pairs until it rests on a first one.
  */
 async function replaceAfterPlay(file) {
   const s = await session(file, 1, false);
@@ -177,8 +176,8 @@ async function replaceAfterPlay(file) {
 }
 
 /**
- * The known issue playOnLastNumber on real decode: Play on the first of the pictures under the clip's last label plays
- * on to the last picture; it starts over at 0 while the end is judged by labels.
+ * A regression the model oracle found, on real decode: Play on the first of the pictures under the clip's last label
+ * plays on to the last picture instead of starting over at 0 (the end is judged by pictures, not labels).
  */
 async function playOnLastLabel(file) {
   const s = await session(file, 0, false);
@@ -203,13 +202,7 @@ async function playOnLastLabel(file) {
   await c.run('15 -> 30 -> 60 fps with B-frames: the same', () => rateChanges(vfrB));
   await c.run('500 us neighbours: each step reaches each picture, a replacement keeps it', () => neighbours(dense));
   await c.run('1 us neighbours: the same', () => neighbours(micro));
-  await c.run('a decoder replaced after Play and Pause keeps the picture', () => replaceAfterPlay(vfr), {
-    reason: 'replaceAfterPlay: a same-clip decoder replaced after Play resumes by frame number',
-    matches: (e) => /replaced after Play and Pause on \d+: the committed picture is \d+/.test(String(e && e.message)),
-  });
-  await c.run('Play on the first picture of the last label plays on to the last picture', () => playOnLastLabel(vfr), {
-    reason: 'playOnLastNumber: Play on a picture under the last label starts over',
-    matches: (e) => /Play on \d+ goes on to \d+, not to [0-9]\b/.test(String(e && e.message)),
-  });
+  await c.run('a decoder replaced after Play and Pause keeps the picture', () => replaceAfterPlay(vfr));
+  await c.run('Play on the first picture of the last label plays on to the last picture', () => playOnLastLabel(vfr));
   await c.done();
 })().catch((e) => { console.error(e); process.exit(1); });

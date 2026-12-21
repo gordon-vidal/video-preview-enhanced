@@ -6,7 +6,7 @@
 //
 // Replay one generated trace: VPE_ORACLE_SEED=<seed> VPE_ORACLE_PATH=<path> npm run test:vitest -- model-oracle
 import fc from 'fast-check';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { stepAdjacencyOf } from '../../media/playback/decoder-port';
 import { type Op, type Pic, ReferencePlayer, type RefClip, resampled, ROUTE_STEPS } from '../lib/reference-player';
 import { type Observed, SETTLE_MS, SimSession } from './sim-session';
@@ -102,28 +102,6 @@ function mismatch(ref: ReferencePlayer, o: Observed): string | null {
 }
 
 /**
- * Current production defects this suite found, each pinned by its own failing test below; a generated trace that
- * breaks only by one of them is counted, not failed (docs/TESTING.md "Known issues (quarantined)"). Remove an entry
- * when its pinned test starts passing.
- */
-const KNOWN = {
-  playOnLastNumber:
-    'Play on a picture that shares the last frame number with a later picture starts over at 0 (player-model.ts atEnd compares frame numbers)',
-  replaceAfterPlay:
-    'a same-clip decoder replaced after Play and Pause resumes by frame number and shows the sibling picture (tile-playback.ts confirmed is history once Play)',
-} as const;
-type KnownId = keyof typeof KNOWN;
-class KnownIssue extends Error {
-  constructor(
-    readonly id: KnownId,
-    detail: string,
-  ) {
-    super(`known issue ${id}: ${KNOWN[id]}
-${detail}`);
-  }
-}
-
-/**
  * Runs one trace on a fresh page and returns how many settled states it compared with the reference; throws with the
  * operation, the reference and the page's trace on a difference.
  */
@@ -138,10 +116,7 @@ async function runTrace(r: Run): Promise<number> {
       compared++;
       const o = sim.observe();
       const diff = mismatch(ref, o);
-      if (!diff) return;
-      if (label.includes('replaceDecoder') && ref.playedOnto && ref.hasSibling() && o.tabFrame === ref.picture?.i)
-        throw new KnownIssue('replaceAfterPlay', `${label}: ${diff}`);
-      throw new Error(`${label}: ${diff}`);
+      if (diff) throw new Error(`${label}: ${diff}`);
     };
     check('open');
     let pending = false;
@@ -171,22 +146,18 @@ async function runTrace(r: Run): Promise<number> {
         check(`${label} (settled before)`);
       }
       if (op.k === 'play') {
-        const pic = ref.picture;
-        const known = (why: string) =>
-          pic && pic.i === ref.clip().frames - 1 && !ref.atLastPicture()
-            ? new KnownIssue('playOnLastNumber', why)
-            : new Error(why);
         const window = ref.playWindow(op.ms);
         const { seen } = sim.play(op.ms, 50);
         // Starting over shows the first picture once the start lands: the samples after it only go forward.
         const runOn = ref.atLastPicture() ? seen.slice(seen.findIndex((t) => t < (seen[0] ?? 0)) + 1) : seen;
         const back = runOn.findIndex((t, j) => j > 0 && t < (runOn[j - 1] ?? 0) - 1e-9);
-        if (back >= 0 && !ref.wraps()) throw known(`${label}: playback went back without a loop: ${seen.join(' ')}`);
+        if (back >= 0 && !ref.wraps())
+          throw new Error(`${label}: playback went back without a loop: ${seen.join(' ')}`);
         const o = sim.observe();
         if (o.k < 0 || o.pts !== (ref.clip().pics[o.k]?.t ?? null))
           throw new Error(`${label}: rests on no picture of the clip: ${JSON.stringify(o)}`);
         if (window && (o.k < window.lo || o.k > window.hi))
-          throw known(`${label}: rests on ${o.k}, outside ${JSON.stringify(window)} (seen ${seen.join(' ')})`);
+          throw new Error(`${label}: rests on ${o.k}, outside ${JSON.stringify(window)} (seen ${seen.join(' ')})`);
         ref.adopt(o.k);
         check(label);
         continue;
@@ -208,7 +179,6 @@ async function runTrace(r: Run): Promise<number> {
     expect(sim.directMoves()).toEqual([]);
     return compared;
   } catch (e) {
-    if (e instanceof KnownIssue) throw e;
     const err = e instanceof Error ? e : new Error(String(e));
     err.message = `${r.clip.id} ${r.rapid ? 'rapid' : 'settled'} seed ${r.seed} ops ${JSON.stringify(r.ops)}\n${err.message}\n${disposed ? '' : sim.page.traceText(30)}`;
     throw err;
@@ -312,11 +282,6 @@ function opArb(clip: RefClip): fc.Arbitrary<Op> {
 
 /** Seeded generated traces, shrunk to the smallest failing one; disposal ends some of them mid-interaction. */
 describe('generated traces', () => {
-  const known = new Map<KnownId, number>();
-  afterAll(() => {
-    if (known.size)
-      console.log(`model oracle: traces stopped by known issues: ${JSON.stringify(Object.fromEntries(known))}`);
-  });
   for (const clip of FIXTURES.filter((c) => c !== SINGLE)) {
     it(`${clip.id}: ${RUNS} traces of up to ${MAX_LEN} operations (seed ${SEED})`, async () => {
       const trace = fc.record({
@@ -327,17 +292,12 @@ describe('generated traces', () => {
       });
       await fc.assert(
         fc.asyncProperty(trace, async (t) => {
-          try {
-            await runTrace({
-              clip,
-              ops: t.dispose ? [...t.ops, { k: 'dispose' }] : t.ops,
-              rapid: t.rapid,
-              seed: t.seed,
-            });
-          } catch (e) {
-            if (!(e instanceof KnownIssue)) throw e;
-            known.set(e.id, (known.get(e.id) ?? 0) + 1);
-          }
+          await runTrace({
+            clip,
+            ops: t.dispose ? [...t.ops, { k: 'dispose' }] : t.ops,
+            rapid: t.rapid,
+            seed: t.seed,
+          });
         }),
         { seed: SEED, numRuns: RUNS, ...(PATH ? { path: PATH } : {}), endOnFailure: false },
       );
@@ -345,18 +305,18 @@ describe('generated traces', () => {
   }
 });
 
-/** The known issues, each on its smallest trace: these pass while the defect is there, then the entry goes. */
-describe('known issues', () => {
-  it(`playOnLastNumber: ${KNOWN.playOnLastNumber}`, async () => {
+/** Defects this suite found, each on its smallest trace. */
+describe('regressions', () => {
+  it('Play on a picture that shares the last frame number with a later picture plays on to the later one', async () => {
     // VFR: frame 16's picture, then Next onto 34/60 s, the first of the two pictures numbered 17 (the last number).
     const ops: Op[] = [
       { k: 'seek', frame: 16 },
       { k: 'step', n: 1 },
       { k: 'play', ms: 120 },
     ];
-    await expect(runTrace({ clip: VFR, ops, rapid: false, seed: 1 })).rejects.toMatchObject({ id: 'playOnLastNumber' });
+    expect(await runTrace({ clip: VFR, ops, rapid: false, seed: 1 })).toBeGreaterThanOrEqual(ops.length + 2);
   });
-  it(`replaceAfterPlay: ${KNOWN.replaceAfterPlay}`, async () => {
+  it('a same-clip decoder replaced after Play and Pause keeps the picture, not its frame number', async () => {
     // Repeats: Play twice from 0 rests on 6.75/30 s, the second picture numbered 6; the new decoder shows 6/30 s.
     const ops: Op[] = [
       { k: 'play', ms: 120 },
@@ -364,9 +324,7 @@ describe('known issues', () => {
       { k: 'play', ms: 120 },
       { k: 'replaceDecoder' },
     ];
-    await expect(runTrace({ clip: REPEATS, ops, rapid: false, seed: 1 })).rejects.toMatchObject({
-      id: 'replaceAfterPlay',
-    });
+    expect(await runTrace({ clip: REPEATS, ops, rapid: false, seed: 1 })).toBeGreaterThanOrEqual(ops.length + 2);
   });
 });
 
