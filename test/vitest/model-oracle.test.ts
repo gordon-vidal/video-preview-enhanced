@@ -8,7 +8,7 @@
 import fc from 'fast-check';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { stepAdjacencyOf } from '../../media/playback/decoder-port';
-import { type Op, type Pic, ReferencePlayer, type RefClip, resampled, ROUTE_STEPS } from './reference-player';
+import { type Op, type Pic, ReferencePlayer, type RefClip, resampled, ROUTE_STEPS } from '../lib/reference-player';
 import { type Observed, SETTLE_MS, SimSession } from './sim-session';
 
 const at30 = (i: number): Pic => ({ i, t: i / 30 });

@@ -3,7 +3,7 @@
 // (test/sim/page.js: fake DOM, virtual clock, FakeDecoderPort), driven by reference-player operations. It reads only
 // the boundary: session commands in, the decoder edge, the sink's receipts, the tab and posted messages out.
 import { createRequire } from 'node:module';
-import type { Op, RefClip, Settings } from './reference-player';
+import type { Op, RefClip, Settings } from '../lib/reference-player';
 
 interface EdgeEvent {
   readonly op?: string;
