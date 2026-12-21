@@ -2,9 +2,9 @@ import { factsOf } from '../playback/decoder-port';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PreviewPainter } from './ClipSurfaces';
 import { committedOf, type ExactFrames } from './ExactFrames';
-import { samePicture } from '../ui/PictureProvenance';
+import { type PictureProvenance, samePicture } from '../ui/PictureProvenance';
 import type { PageScope } from './PageScope';
-import type { PageAdapter, PageEngine, ToolHosts } from './types';
+import type { PageAdapter, PageDecoder, PageEngine, ToolHosts } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 import { isRec } from '../wire/schema';
 
@@ -21,7 +21,7 @@ export interface PageEngineDeps {
 
 /**
  * The engine the view and the session talk to: the clip catalog's current adapter, with the page's own answers
- * (sound unlock, subtitles, stats, packet index, exact frames, snapshots) over it.
+ * (sound unlock, subtitles, stats, packet index, exact frames, stills) over it.
  */
 export class PageEngineFacade {
   readonly engine: PageEngine;
@@ -77,7 +77,7 @@ export class PageEngineFacade {
       indexKeys: (id: string, dir: number) => this.deps.tools().xrayHost.indexKeys(id, dir),
       chapters: (id: string) => this.deps.tools().chaptersOf(id),
       exactFrames: (id: string, tool: string) => EXACT_TOOLS.has(tool) && exact.usable(players.get(id)),
-      snapshot: (id: string, frame: number) => this.snapshot(id, frame),
+      still: (picture: PictureProvenance) => this.still(picture),
     };
     const has = (k: string | symbol) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(own, k);
     const statsText = (id: string): string => {
@@ -104,25 +104,30 @@ export class PageEngineFacade {
     });
   }
 
-  private snapshot(id: string, frame: number): unknown {
+  private still(picture: PictureProvenance): unknown {
     const { players } = this.scope;
     const { exact } = this.deps;
+    const id = picture.clip;
     const p = players.get(id);
-    if (!exact.usable(p)) return this.adapter.snapshot(id, frame);
-    const before = committedOf(p);
-    return Promise.resolve(exact.grab(id, p)).then(
+    if (!exact.usable(p)) return this.displayed(p, picture);
+    return Promise.resolve(exact.grab(id, p, { picture })).then(
       (r: unknown) => {
         const grab = isRec(r) ? r : null;
         if (grab && grab['png']) {
+          const { frame } = picture;
           return { clipId: id, frame, width: grab['w'], height: grab['h'], mimeType: 'image/png', data: grab['png'] };
         }
-        const now = committedOf(p);
-        if (!grab || this.scope.disposed || players.get(id) !== p || !before || !now || !samePicture(before, now)) {
-          return null;
-        }
-        return this.adapter.snapshot(id, frame);
+        if (!grab || this.scope.disposed || players.get(id) !== p) return null;
+        return this.displayed(p, picture);
       },
       () => null,
     );
+  }
+
+  /** The display pixels, while they still show `picture` and are not a quick still of it. */
+  private displayed(p: PageDecoder | undefined, picture: PictureProvenance): unknown {
+    const now = committedOf(p);
+    if (!now || now.quality === 'quick' || !samePicture(picture, now)) return null;
+    return this.adapter.snapshot(picture.clip, picture.frame ?? undefined);
   }
 }

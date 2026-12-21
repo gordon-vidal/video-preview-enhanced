@@ -20,6 +20,8 @@ export interface PictureIdentity {
 /** A sink's receipt of the picture on screen (media/engine/video-sink.ts PresentationReceipt, or the frame player's). */
 export interface CommittedPicture extends PictureIdentity {
   readonly revision: number;
+  /** Seconds from the clip's first picture in its source: what the host's exact frame of this picture is asked for. */
+  readonly sourceTime: number;
   /** A nominal label for display: never an identity. */
   readonly frame: number | null;
   readonly quality: string;
@@ -39,7 +41,10 @@ export interface PictureProvenance extends PictureIdentity {
   readonly replaces: number | null;
   readonly clip: ClipId;
   readonly revision: number;
+  readonly sourceTime: number;
   readonly frame: number | null;
+  /** A quick still while a seek is on its way: its picture is named, its pixels are not the frame's yet. */
+  readonly provisional: boolean;
   readonly rotation: Rotation;
   readonly kind: PictureKind;
   /** The file's own values: a host-original picture, or lossless full-quality decoded planes at the source's size. */
@@ -62,7 +67,9 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
     pts: c.pts,
     replaces: c.replaces ?? null,
     revision: c.revision,
+    sourceTime: c.sourceTime,
     frame: c.frame,
+    provisional: c.quality === 'quick',
     rotation: rotationOf(c.rotation),
     kind,
     original,

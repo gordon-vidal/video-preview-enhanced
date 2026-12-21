@@ -359,12 +359,12 @@ export class SveltePageView implements PageViewApi {
       },
     });
 
-    const snapshot = typeof d.engine.snapshot === 'function';
     const captureEngine: CaptureEngine = {
       landFrame: (id, k, opts) => this.landFrame(id, k, opts.signal),
-      snapshot: snapshot
-        ? (id) => Promise.resolve<Still>(d.engine.snapshot(id, d.shownFrame(id))).then(pictureOf)
-        : null,
+      still:
+        typeof d.engine.snapshot === 'function'
+          ? (picture) => Promise.resolve(d.engine.still(picture) as Still | Promise<Still>).then(pictureOf)
+          : null,
     };
     this.frames = new UI.FrameCapture({
       engine: captureEngine,

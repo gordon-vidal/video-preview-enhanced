@@ -55,7 +55,9 @@ export function createFramePlayer(deps: FramePlayerDeps) {
     private readonly presented = new Set<(receipt: PortReceipt) => void>();
     private revision = 0;
     private readonly sink = nextSinkLifetime();
-    private committed: (PortReceipt & { readonly width: number; readonly height: number }) | null = null;
+    private committed:
+      | (PortReceipt & { readonly sourceTime: number; readonly width: number; readonly height: number })
+      | null = null;
     private readonly wantPort = new EnginePortAdapter(this, (ack) => this.events.emit('ack', ack));
     private readonly bitmaps = new Map<number, ImageBitmap>();
     private readonly inflight = new Set<number>();
@@ -325,7 +327,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
             sink: this.sink,
             revision: ++this.revision,
           };
-          this.committed = { ...receipt, width: bmp.width, height: bmp.height };
+          this.committed = { ...receipt, sourceTime: receipt.pts, width: bmp.width, height: bmp.height };
           for (const listener of [...this.presented]) listener(receipt);
           this.events.emit('picture', {
             pts: target / this.fps,

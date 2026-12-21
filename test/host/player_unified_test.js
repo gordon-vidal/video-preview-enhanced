@@ -1117,7 +1117,6 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
   const replies = [];
   const VpeExact = {
     available: (p) => !!(p && p.nativeLossy),
-    shownTime: () => 1.5,
     failureText: () => 'failed',
     create: (o) => ({
       grab: (key, t) => { o.post({ type: 'grabExactFrame', page: o.page, reqId: 1, t }); posts.push(key); return Promise.resolve(null); },
@@ -1145,8 +1144,9 @@ test('stream and exactFrame: the Quality variants reach pictureInfo; an exact-fr
     p.gen = 2;
     app.engine.exactFrame('A');
     const req = posted.find((m) => m.type === 'grabExactFrame');
-    assert.ok(req && req.clipId === 'A' && req.page === 7 && req.t === 1.5, `exact request ${JSON.stringify(req)}`);
     const shown = p.committedPicture();
+    assert.ok(req && req.clipId === 'A' && req.page === 7, `exact request ${JSON.stringify(req)}`);
+    assert.strictEqual(req.t, shown.sourceTime, 'the time asked for is the committed picture\'s own');
     assert.deepStrictEqual(posts, [`${shown.sink}:${shown.revision}`], 'the request names the committed picture');
     send({ type: 'exactFrame', clipId: 'A', reqId: 1, png: 'x' });
     assert.ok(replies.length === 1 && replies[0].page === 7 && replies[0].png === 'x', 'the reply, with the page id');
@@ -1632,7 +1632,6 @@ function exactFixture({ hdr = false } = {}) {
   const exact = { img: { exact: true }, w: 1280, h: 720, png: PNG, matrix: 709 };
   const VpeExact = {
     available: (p) => !!(p && p.remoteStream),
-    shownTime: (p) => p.frame / 25,
     failureText: () => 'failed',
     create: () => ({
       grab: (key, t, o) => { grabs.push([key, t, o && o.notify]); return Promise.resolve(exact); },
@@ -2718,7 +2717,7 @@ testAsync('exact frames: a late reply to a removed clip never answers the same c
   const OLD = new Uint8Array([1]);
   const NEW = new Uint8Array([2]);
   const lossy = (at) => (clip, host, hooks) => {
-    const p = Object.assign(stubPlayer(clip, host, hooks), { nativeLossy: true, gen: 1, currentTime: () => at(clip.id) });
+    const p = Object.assign(stubPlayer(clip, host, hooks), { nativeLossy: true, gen: 1, shownPts: () => at(clip.id) });
     delete p.onExactFrame;
     return p;
   };
@@ -2732,8 +2731,8 @@ testAsync('exact frames: a late reply to a removed clip never answers the same c
       assert.strictEqual(old.t, 1);
       pageAct(app, 'removeTile', 'B');
       assert.strictEqual(await first, null, 'the removed clip\'s request ends');
-      send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
       times.B = 2;
+      send({ type: 'openVideo', clipId: 'B', compare: true, clip: CLIPS[1] });
       const second = app.engine.exactFrame('B');
       const fresh = asked().at(-1);
       assert.ok(fresh !== old && fresh.t === 2, 'the reopened clip asks for its own frame');

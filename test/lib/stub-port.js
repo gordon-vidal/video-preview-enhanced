@@ -112,7 +112,8 @@ function asPort(stub) {
     const f = p.portFacts();
     if (f.shown !== null && (!seen || seen.shown !== f.shown || seen.shownCount !== f.shownCount)) {
       seen = f;
-      sink.presentYuv(null, { pts: typeof p.shownPts === 'function' ? p.shownPts() : f.shown / 30, srcPts: null, frame: f.shown, width: 0, height: 0, sourceWidth: 0,
+      const pts = typeof p.shownPts === 'function' ? p.shownPts() : f.shown / 30;
+      sink.presentYuv(null, { pts, srcPts: null, sourceTime: pts, frame: f.shown, width: 0, height: 0, sourceWidth: 0,
         sourceHeight: 0, rotation: 0, quality: 'full', gen: f.gen });
     }
     return f;

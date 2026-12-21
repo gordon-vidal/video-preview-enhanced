@@ -237,7 +237,7 @@ async function page() {
   const ctx = { setTimeout, clearTimeout, console, module: undefined };
   vm.createContext(ctx);
   vm.runInContext(`${src}\nthis.out = VpeExact;`, ctx);
-  const { create, available, shownTime, failureText } = ctx.out;
+  const { create, available, failureText } = ctx.out;
   const native = { nativeLossy: true, currentTime: () => 1.5, shownMarkTime: () => 0 };
   const live = { ...native, remoteStream: true };
   for (const player of [native, live]) {
@@ -246,10 +246,6 @@ async function page() {
     assert.ok(!available(player, { sequence: true }));
   }
   assert.ok(!available({ nativeLossy: false }, {}));
-  assert.equal(shownTime(native), 0, 'zero is a valid source timestamp');
-  assert.equal(shownTime({ ...native, shownMarkTime: () => 1.4 }), 1.4);
-  assert.equal(shownTime({ ...native, shownMarkTime: () => null }), 1.5);
-  assert.equal(shownTime(live), 1.5, 'Live transcode uses its playback clock');
   assert.equal(failureText(live, 'HDR'), 'Exact frame unavailable (HDR); showing live-transcode pixels');
   assert.equal(failureText(native, 'HDR'), 'Exact frame unavailable (HDR); showing reduced-resolution pixels');
   const posted = [];

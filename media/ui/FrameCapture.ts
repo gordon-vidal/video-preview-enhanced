@@ -49,11 +49,11 @@ export type ExportLanding =
   | { readonly kind: 'interrupted'; readonly reason: LandingInterruption };
 
 /**
- * The decoder's still of the picture on screen when it is called (null when this page's decoders have none), and the
- * playback core's landing of one export request.
+ * The still of one stamped picture (null when this page's decoders have none; a null answer when that picture's own
+ * pixels cannot be had), and the playback core's landing of one export request.
  */
 export interface CaptureEngine {
-  readonly snapshot: ((clipId: ClipId) => Picture | null | Promise<Picture | null>) | null;
+  readonly still: ((picture: PictureProvenance) => Picture | null | Promise<Picture | null>) | null;
   readonly landFrame:
     | ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => Promise<ExportLanding>)
     | null;
@@ -69,7 +69,10 @@ export interface FrameCaptureOptions {
   readonly events: { subscribe(listener: (event: PageEvent) => void): () => void };
   readonly signal: AbortSignal;
   readonly timers: Pick<Window, 'setTimeout' | 'clearTimeout'>;
-  /** The frame on screen of `clipId`, or of the clock tile without one. */
+  /**
+   * The session's position of `clipId`, or of the clock tile without one: which clip a capture takes, and the frame
+   * and time the timestamp and link copies name. A capture's own frame is its stamped picture's, never this one.
+   */
   readonly context: (clipId?: ClipId) => FrameContext | null;
   readonly tiles: () => readonly ClipId[];
   readonly toast: (text: string, ms?: number) => void;
@@ -98,12 +101,20 @@ const TIMED_OUT: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 't
 const ABORTED: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 'aborted' });
 const DROPPED: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 'dropped' });
 
+/** What a capture may read of the session's position: the clip, never a frame or a time. */
+type CaptureTarget = Pick<FrameContext, 'clipId' | 'transcoded' | 'compare'>;
+
 interface Grabbed {
+  /** The stamped picture's own label. */
   readonly frame: number;
   readonly data: Uint8Array;
-  readonly ctx: FrameContext;
+  readonly target: CaptureTarget;
   readonly ticket: CaptureTicket;
 }
+
+/** A stamp that names its frame: what a capture is taken and labelled from. */
+type Named = PictureProvenance & { readonly frame: number };
+const named = (p: PictureProvenance | null): p is Named => p !== null && p.frame !== null;
 
 /** Save, copy and export of frames, and the host's A-B export questions, through the host's files and clipboard. */
 export class FrameCapture {
@@ -167,8 +178,9 @@ export class FrameCapture {
       return true;
     }
     if (got.ticket.state() === 'ended') return false;
-    const what = got.ctx.compare ? 'View' : 'Frame';
-    if (got.ctx.transcoded) this.o.toast(`${what} copied with transcoded pixels. For the original, see About.`, 4000);
+    const what = got.target.compare ? 'View' : 'Frame';
+    if (got.target.transcoded)
+      this.o.toast(`${what} copied with transcoded pixels. For the original, see About.`, 4000);
     else this.o.toast(`${what} copied`);
     return true;
   }
@@ -240,22 +252,24 @@ export class FrameCapture {
   }
 
   /**
-   * Stamps the committed picture and starts its snapshot in one turn: nothing can show in between. Before the clip's
-   * first picture there is no stamp and the canvas is taken as it is (the clip ticket still guards a replacement).
+   * Stamps the committed picture and starts its still in one turn: nothing can show in between. The stamp is the one
+   * receipt a capture is made from: the pixels asked for, the exact frame's time and the saved name. Before the clip's
+   * first picture there is no stamp and nothing to take: 'none'.
    * `answered`: the picture an export's landing put on stage; a different picture on screen now (even one with the
    * same frame number) is never taken: 'moved'.
    */
   private take(
     clipId: ClipId,
     answered?: PictureIdentity,
-  ): { stamp: PictureProvenance | null; pic: Promise<Picture | null> } | 'moved' | null {
-    const snapshot = this.o.engine.snapshot;
+  ): { stamp: Named; pic: Promise<Picture | null> } | 'moved' | 'none' | null {
+    const { still } = this.o.engine;
     const stamp = this.o.pictures.stamp(clipId, 'display-rgb');
-    if (!snapshot) return null;
+    if (!still) return null;
     if (answered && !(stamp && samePicture(stamp, answered))) return 'moved';
+    if (!named(stamp)) return 'none';
     let pic: Promise<Picture | null>;
     try {
-      pic = Promise.resolve(snapshot(clipId));
+      pic = Promise.resolve(still(stamp));
     } catch (e) {
       pic = Promise.reject(e instanceof Error ? e : new Error(String(e)));
     }
@@ -263,36 +277,46 @@ export class FrameCapture {
   }
 
   /**
-   * The snapshot started on the stamped picture holds its pixels, so a later picture of the same clip and sink does not
-   * spoil it; a replaced decoder or clip does.
+   * Why the stamped picture gave no still, said once: only its quick still shows, or another picture replaced it.
+   * Quiet otherwise (the exact frame's own failure is already on screen).
    */
-  private kept(stamp: PictureProvenance | null): boolean {
-    return stamp === null || this.o.pictures.sameSource(stamp);
+  private refused(stamp: Named, what: string): void {
+    const now = this.o.pictures.stamp(stamp.clip, stamp.kind);
+    if (!now) return;
+    if (!samePicture(now, stamp)) this.o.toast(`${what} cancelled: the frame changed`, 2000);
+    else if (now.provisional) this.o.toast(`${what} cancelled: the frame is still loading`, 2000);
   }
 
-  /** The frame number is taken before any await: stepping meanwhile must not relabel this frame's pixels. */
+  /** The still and its name are the stamped picture's: stepping or seeking meanwhile relabels nothing. */
   private async grab(clipId: ClipId | undefined, what: string): Promise<Grabbed | null> {
-    const ctx = this.o.context(clipId);
-    if (!ctx || this.o.signal.aborted) return null;
-    if (!this.o.engine.snapshot) {
+    const target: CaptureTarget | null = this.o.context(clipId);
+    if (!target || this.o.signal.aborted) return null;
+    if (!this.o.engine.still) {
       this.o.toast('Frames cannot be saved from this video');
       return null;
     }
-    const ticket = this.clips.ticket(ctx.clipId, [this.o.signal]);
-    const taken = ticket && this.take(ctx.clipId);
-    if (!ticket || !taken || taken === 'moved') return null;
+    const ticket = this.clips.ticket(target.clipId, [this.o.signal]);
+    const taken = ticket && this.take(target.clipId);
+    if (taken === 'none') this.o.toast(`${what} cancelled: no frame to ${what.toLowerCase()} yet`, 2000);
+    if (!ticket || !taken || taken === 'moved' || taken === 'none') return null;
+    const { stamp } = taken;
     const pic = await taken.pic.catch((e: unknown) => {
       this.o.log?.(`snapshot failed: ${errText(e)}`);
       return null;
     });
-    if (!this.proceed(ticket, what) || !pic) return null;
-    if (!this.kept(taken.stamp)) {
+    if (!this.proceed(ticket, what)) return null;
+    // A later picture of the same clip and sink does not spoil a still already taken; a replaced decoder does.
+    if (!this.o.pictures.sameSource(stamp)) {
       this.o.toast(`${what} cancelled: the frame changed`, 2000);
+      return null;
+    }
+    if (!pic) {
+      this.refused(stamp, what);
       return null;
     }
     const data = await bytesOf(pic).catch(() => null);
     if (!this.proceed(ticket, what) || !data) return null;
-    return { frame: ctx.frame, data, ctx, ticket };
+    return { frame: stamp.frame, data, target, ticket };
   }
 
   private async grabForExport(
@@ -320,11 +344,11 @@ export class FrameCapture {
       if (!landing.receipt) throw new Error('no picture');
       const taken = this.take(ticket.clipId, landing.receipt);
       if (taken === 'moved') throw new Error(SUPERSEDED_GRAB);
-      if (!taken) throw new Error('no picture');
+      if (!taken || taken === 'none') throw new Error('no picture');
       const pic = await taken.pic;
       if (!go(ticket)) return;
+      if (!this.o.pictures.sameSource(taken.stamp)) throw new Error(STALE_GRAB);
       if (!pic) throw new Error('no picture');
-      if (!this.kept(taken.stamp)) throw new Error(STALE_GRAB);
       const data = await bytesOf(pic);
       if (!go(ticket)) return;
       this.o.files.answerFrame({ id, frame: landing.frame, data });
