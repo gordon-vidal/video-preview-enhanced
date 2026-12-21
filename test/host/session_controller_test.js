@@ -23,6 +23,9 @@ function setup(o = {}) {
   return { s, engine, host, clock, run: (...cmds) => { for (const c of cmds) s.execute(c); } };
 }
 
+/** The playback commands the engine was told, in order. */
+const told = (engine) => engine.callsOf('playback').map(([command]) => command);
+
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
 
@@ -38,14 +41,16 @@ test('boot: ready, the clip is opened and is the clock', () => {
   assert.deepStrictEqual(host.sentOf('tiles').pop(), { type: 'tiles', tiles: ['a'], current: 'a' });
 });
 
-test('play / pause reach the engine as a plan', () => {
+test('play / pause reach the engine as commands, once each', () => {
   const { s, engine, run } = setup();
+  engine.clear();
   run({ type: 'togglePlay' });
   assert.strictEqual(s.transport.value.playing, true);
-  assert.strictEqual(engine.last('setPlayback')[0].playing, true);
+  run({ type: 'play' });
   run({ type: 'pause' });
   assert.strictEqual(s.transport.value.playing, false);
-  assert.strictEqual(engine.last('setPlayback')[0].playing, false);
+  run({ type: 'pause' });
+  assert.deepStrictEqual(told(engine), [{ type: 'play' }, { type: 'pause' }], 'a Play while playing asks nothing');
 });
 
 test('seeks clamp to the clip; a step pauses and asks the engine for pictures, never a frame of its own', () => {
@@ -56,11 +61,11 @@ test('seeks clamp to the clip; a step pauses and asks the engine for pictures, n
   assert.strictEqual(s.transport.value.frame, 0);
   run({ type: 'play' }, { type: 'step', frames: 5 });
   assert.deepStrictEqual(now(s), [0, false], 'the frame follows the picture the engine lands on');
-  assert.strictEqual(engine.last('setPlayback')[0].steps, 5);
+  assert.deepStrictEqual(told(engine).slice(-3), [{ type: 'play' }, { type: 'pause' }, { type: 'step', frames: 5 }]);
   // Two pictures of one nominal frame (dense variable rate): the landing repeats the frame, the next step still goes.
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 5 });
   run({ type: 'step', frames: 1 });
-  assert.deepStrictEqual([s.transport.value.frame, engine.last('setPlayback')[0].steps], [5, 6]);
+  assert.deepStrictEqual([s.transport.value.frame, told(engine).pop()], [5, { type: 'step', frames: 1 }]);
   run({ type: 'skip', seconds: 2 });
   assert.strictEqual(s.transport.value.frame, 55);
   assert.ok(Math.abs(s.transport.value.time - 2.2) < 1e-9);
@@ -81,9 +86,10 @@ test('transport baseline: a frame step pauses and truncates signed half and frac
   for (const playing of [false, true]) {
     for (const [frames, steps] of [[0.5, 0], [-0.5, 0], [1.5, 1], [-1.5, -1], [5, 5], [-5, -5]]) {
       const { s, run, engine } = at(100, playing);
-      const before = engine.last('setPlayback')[0].steps;
+      engine.clear();
       run({ type: 'step', frames });
-      assert.deepStrictEqual([...now(s), engine.last('setPlayback')[0].steps - before], [100, false, steps],
+      const stepped = told(engine).filter((c) => c.type === 'step').map((c) => c.frames);
+      assert.deepStrictEqual([...now(s), stepped], [100, false, steps ? [steps] : []],
         `step ${frames} from 100, ${playing ? 'playing' : 'paused'}`);
     }
   }
@@ -128,12 +134,12 @@ test('transport baseline: explicit seeks round to a frame, keep playing and labe
   }
 });
 
-test('a seek while playing sends a new plan with the new frame', () => {
+test('a seek while playing is one seek command to the new frame', () => {
   const { engine, run } = setup();
   run({ type: 'play' });
   engine.clear();
   run({ type: 'seekFrame', frame: 100 });
-  assert.strictEqual(engine.last('setPlayback')[0].frame, 100);
+  assert.deepStrictEqual(told(engine), [{ type: 'seek', frame: 100 }]);
 });
 
 test('the clock follows the frames the decoder shows', () => {
@@ -383,12 +389,12 @@ test('A-B: set, swap when B is before A, B shown while playing (the decoder wrap
   run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'b' });
   const ab = s.transport.value.ab;
   assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.isRange], [50, 100, true]);
-  assert.strictEqual(engine.last('setPlayback')[0].loop, false);
+  assert.deepStrictEqual(told(engine).pop(), { type: 'settings' }, 'the engine reads the range anew');
 
   run({ type: 'seekFrame', frame: 60 }, { type: 'play' });
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 100 });
   assert.strictEqual(s.transport.value.frame, 100, 'B stays on screen for its whole frame');
-  assert.strictEqual(engine.last('setPlayback')[0].frame, 60, 'no seek of its own at B');
+  assert.deepStrictEqual(told(engine).slice(-2), [{ type: 'seek', frame: 60 }, { type: 'play' }], 'no seek of its own at B');
 
   run({ type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.transport.value.ab.a, null);
@@ -445,7 +451,7 @@ test('Compare: removing the clock tile keeps the moment on the next clock, clamp
   engine.clear();
   run({ type: 'removeClip', clipId: 'a' });
   assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing], ['b', 50, true], '2 s');
-  assert.strictEqual(engine.callsOf('setPlayback').length, 1, 'one plan');
+  assert.deepStrictEqual(told(engine), [{ type: 'seek', frame: 50 }], 'one seek: the new clock re-times the tiles');
   {
     const r = setup({ clips: [clip('a', { fps: 25, frames: 250 }), clip('b', { fps: 25, frames: 100 })] });
     r.run({ type: 'seekFrame', frame: 200 });
@@ -518,9 +524,8 @@ test('Compare: offsets map each tile to its own frame; the clock and sound can m
   run({ type: 'nudgeOffset', clipId: 'b', direction: 1 }, { type: 'nudgeOffset', clipId: 'b', direction: 1 });
   assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'frames', value: 2 });
   run({ type: 'seekFrame', frame: 25 });
-  const plan = engine.last('setPlayback')[0];
-  assert.deepStrictEqual([plan.frame, plan.tiles[1]], [25, { clipId: 'b', offset: { unit: 'frames', value: 2 } }],
-    'the engine maps each tile from the clock frame and its offset');
+  assert.deepStrictEqual(told(engine).slice(-3), [{ type: 'group' }, { type: 'group' }, { type: 'seek', frame: 25 }],
+    'each offset regroups the tiles; the engine maps each tile from the clock frame and its offset');
 
   run({ type: 'setOffset', clipId: 'b', offset: { unit: 'ms', value: -40.00049 } });
   assert.deepStrictEqual(s.layout.value.tiles[1].offset, { unit: 'ms', value: -40 });
@@ -624,7 +629,7 @@ test('host: decoder reload preserves position and playback intent', () => {
   host.receive({ type: 'replaceTile', oldId: 'a', newId: 'b', reload: true, clip: { fps: 30, duration: 10 } });
   assert.deepStrictEqual([s.transport.value.clockId, s.transport.value.frame, s.transport.value.playing],
     ['b', 60, true]);
-  assert.strictEqual(engine.last('setPlayback')[0].frame, 60);
+  assert.deepStrictEqual(told(engine).pop(), { type: 'seek', frame: 60 });
 
   s.execute({ type: 'pause' });
   host.receive({ type: 'replaceTile', oldId: 'b', newId: 'c', reload: true });
@@ -841,7 +846,7 @@ test('Spotlight: a drag of the main tile size never reaches the engine', () => {
   engine.clear();
   for (const ratio of [0.3, 0.5, 0.8]) run({ type: 'setHeroRatio', ratio });
   run({ type: 'setDock', dock: 'right' });
-  assert.deepStrictEqual(engine.callsOf('setPlayback'), []);
+  assert.deepStrictEqual(told(engine), []);
 });
 
 test('offsets: frames <-> ms keeps the moment and is lossless at 23.976 / 29.97', () => {
@@ -1058,9 +1063,7 @@ test('tabs: a tab is taken over in one step: one plan, one tiles message naming 
   assert.deepStrictEqual([T.clockId, T.frame, T.playing, T.rate, T.onEnd, T.maxFrame], ['b', 200, true, 1.5, 'loop', 499]);
   assert.strictEqual(s.chrome.value.capture, true);
   assert.strictEqual(s.chrome.value.toast, null);
-  const plans = engine.callsOf('setPlayback').map(([p]) => p);
-  assert.strictEqual(plans.length, 1, `one plan: ${JSON.stringify(plans)}`);
-  assert.deepStrictEqual([plans[0].clockId, plans[0].frame, plans[0].playing], ['b', 200, true]);
+  assert.deepStrictEqual(told(engine), [{ type: 'restart', frame: 200 }], 'where the tab stands, told once');
   assert.deepStrictEqual(host.sentOf('tiles'), [{ type: 'tiles', tiles: ['a', 'b'], current: 'b' }]);
 });
 
@@ -1132,13 +1135,14 @@ test('A-B: a shorter clock pulls the marks inside it', () => {
   assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.b.time, ab.isRange], [50, 74, 74 / 25, true], 'B is reachable');
 });
 
-/** An engine that reports the plan's frame back at once, as a decoder with the frame cached may. */
+/** An engine that reports the session's frame back at once while it plays, as a decoder with the frame cached may. */
 class EchoEngine extends FakeMediaEngine {
-  setPlayback(plan) {
-    super.setPlayback(plan);
-    if (this.session && plan.playing && plan.clockId) {
-      if (this.callsOf('setPlayback').length > 50) throw new Error('runaway setPlayback');
-      this.session.handlePlaybackEvent({ type: 'frame', clipId: plan.clockId, frame: plan.frame });
+  playback(command) {
+    super.playback(command);
+    const T = this.session ? this.session.transport.peek() : null;
+    if (T && T.playing && T.clockId) {
+      if (this.callsOf('playback').length > 50) throw new Error('runaway playback');
+      this.session.handlePlaybackEvent({ type: 'frame', clipId: T.clockId, frame: T.frame });
     }
   }
 }
@@ -1157,7 +1161,7 @@ test('A-B: a range with nothing between its ends never loops (no runaway with an
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 100 });
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 101 });
   assert.strictEqual(s.transport.value.frame, 101, 'plays on past the empty range');
-  assert.ok(engine.callsOf('setPlayback').length < 10);
+  assert.ok(engine.callsOf('playback').length < 10);
 
   s.execute({ type: 'clearAb' });
   s.execute({ type: 'seekFrame', frame: 0 });
@@ -1165,9 +1169,10 @@ test('A-B: a range with nothing between its ends never loops (no runaway with an
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 0 });
   s.handlePlaybackEvent({ type: 'frame', clipId: 'a', frame: 5 });
   assert.strictEqual(s.transport.value.frame, 5, 'B alone on frame 0 does not loop');
-  assert.strictEqual(engine.last('setPlayback')[0].loop, false);
   s.execute({ type: 'setOnEnd', mode: 'loop' });
-  assert.strictEqual(engine.last('setPlayback')[0].loop, true, 'Loop is not overridden by an empty range');
+  s.handlePlaybackEvent({ type: 'ended', clipId: 'a', natural: true });
+  assert.deepStrictEqual([s.transport.value.end.action, told(engine).pop()], ['loop', { type: 'restart', frame: 0 }],
+    'Loop is not overridden by an empty range');
 });
 
 test('A-B: A on the last frame does not restart the end over and over', () => {
@@ -1182,7 +1187,7 @@ test('dispose during playback stops the engine and closes every clip; a second d
   run({ type: 'play' });
   engine.clear();
   s.dispose();
-  assert.strictEqual(engine.last('setPlayback')[0].playing, false);
+  assert.deepStrictEqual(told(engine), [{ type: 'pause' }]);
   assert.strictEqual(engine.open.size, 0);
   assert.deepStrictEqual(engine.callsOf('closeClip').map((c) => c[0]).sort(), ['a', 'b']);
   engine.clear();
@@ -1290,23 +1295,19 @@ test('picture: 100 % follows the display scale', () => {
   assert.strictEqual(s.layout.value.picture.cx, 0.5, 'back to fitting: centred again');
 });
 
-test('cosmetic changes while playing send no playback commands; seeks carry a new seekId', () => {
+test('cosmetic changes while playing send no playback commands; a seek is one command, a speed change none of a seek', () => {
   const { engine, run } = setup({ clips: [clip('a'), clip('b')] });
   run({ type: 'setLayout', layout: 'split' }, { type: 'play' });
-  const id = engine.last('setPlayback')[0].seekId;
   engine.clear();
   for (const ratio of [0.1, 0.3, 0.5, 0.7, 0.9]) run({ type: 'setSplit', ratio });
   run(
     { type: 'setRailWidth', width: 300 }, { type: 'togglePanel', panel: 'speed' }, { type: 'toggleShortcuts' },
     { type: 'setViewport', size: { w: 640, h: 360 } }, { type: 'zoomBy', factor: 2 }, { type: 'setVolume', volume: 0.5 },
   );
-  assert.deepStrictEqual(engine.callsOf('setPlayback'), []);
+  assert.deepStrictEqual(told(engine), []);
   run({ type: 'seekFrame', frame: 30 });
-  const plans = engine.callsOf('setPlayback');
-  assert.strictEqual(plans.length, 1);
-  assert.deepStrictEqual([plans[0][0].seekId > id, plans[0][0].frame], [true, 30]);
   run({ type: 'setRate', rate: 2 });
-  assert.strictEqual(engine.last('setPlayback')[0].seekId, plans[0][0].seekId, 'a speed change is not a seek');
+  assert.deepStrictEqual(told(engine), [{ type: 'seek', frame: 30 }, { type: 'settings' }], 'a speed change is not a seek');
 });
 
 test('dispose: a throwing cleanup stops none of the later ones; the first error is rethrown', () => {
@@ -1318,7 +1319,7 @@ test('dispose: a throwing cleanup stops none of the later ones; the first error 
   s.dispose();
   engine.calls.length = 0;
   assert.throws(() => s2.dispose(), /unsubscribe failed/);
-  assert.strictEqual((engine.last('setPlayback') || [])[0]?.playing, false, 'playback stops');
+  assert.deepStrictEqual(told(engine), [{ type: 'pause' }], 'playback stops');
   assert.deepStrictEqual(engine.callsOf('closeClip'), [['a']], 'the clip is closed');
 });
 
@@ -1349,14 +1350,10 @@ test('the bundle exposes the session facade, VS Code and web adapters and subtit
 test('reloading the same session notifies the engine of the frame-0 discontinuity', () => {
   const { s, engine, host, run } = setup({ clips: [clip('a')] });
   run({ type: 'seekFrame', frame: 12 });
-  const beforeId = engine.last('setPlayback')[0].seekId;
   engine.clear();
   host.emit({ type: 'sessionState', clips: [clip('a')], order: ['a'], capture: false, maxVideos: 8 });
   assert.strictEqual(s.transport.value.frame, 0);
-  const plans = engine.callsOf('setPlayback');
-  assert.strictEqual(plans.length, 1);
-  assert.strictEqual(plans[0][0].frame, 0);
-  assert.ok(plans[0][0].seekId > beforeId);
+  assert.deepStrictEqual(told(engine), [{ type: 'seek', frame: 0 }]);
 });
 
 test('replaceClip with the same id clears a pending loading spinner', () => {

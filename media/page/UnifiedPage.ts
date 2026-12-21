@@ -618,9 +618,7 @@ export class UnifiedPage implements UnifiedApp {
         : 0;
     if (this.api.transport.autoplayReady(this.pendingAutoPlay && wait === 0, shown, isClock)) {
       this.pendingAutoPlay = false;
-      const ui = scope.view$();
-      const ws = ui.getState();
-      if (!S.getTab(ws).playing) ui.setState(S.togglePlay(ws));
+      this.playerSession.execute({ type: 'play' });
     } else if (wait > 0 && Number.isFinite(wait) && this.autoplayTimer === null) {
       // A paused page stops ticking: this tick asks again when the wait ends.
       this.autoplayTimer = this.clock.setTimer(() => {

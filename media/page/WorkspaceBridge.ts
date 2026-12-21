@@ -4,6 +4,7 @@ import type {
   ClipId,
   EndReason,
   PictureTransform,
+  PlaybackCommand,
   SessionCommand,
   TileMessage,
   TileOffset as SessionOffset,
@@ -59,14 +60,23 @@ export interface WorkspaceBridgeDeps {
   endFacts(clipId: string): { readonly hidden: boolean; readonly inFolder: boolean };
 }
 
-type RunOptions = { readonly as?: Exclude<CommitKind, 'retime'>; readonly kind?: CommitKind };
+/** The commit each playback command is to the playback core; a step reaches it as pictures instead. */
+const COMMIT: Readonly<Record<Exclude<PlaybackCommand['type'], 'step'>, CommitKind>> = {
+  play: 'play',
+  pause: 'play',
+  seek: 'seek',
+  restart: 'restart',
+  settings: 'prefs',
+  group: 'change',
+};
 
 const pos = (v: unknown): number => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
 /**
- * The page's workspace (WorkspaceModel) kept in step with the page session, standalone (ADR 0005): the session
- * is the truth the Svelte player drives; the bridge mirrors it into the tab the decoders, tools and probes read, and
- * commits each change of it to the playback core.
+ * The page's workspace (WorkspaceModel) as a projection of the page session, standalone (ADR 0005): the session is
+ * the truth the Svelte player drives. The bridge projects it into the tab the decoders, tools and probes read and
+ * passes each playback command the session tells, once and in order, to the playback core with that tab. A change no
+ * command came with (the decoders' own frame, the layout) only presents the tab: it moves no decoder.
  */
 export class WorkspaceBridge {
   private ws: WorkspaceState;
@@ -81,18 +91,13 @@ export class WorkspaceBridge {
   private readonly abPts = new Map<number, { pts: number; synthetic: boolean }>();
   readonly abTileMarks = new Map<number, Record<string, { rel: number; synthetic: boolean } | null>>();
   private commitNumber = 0;
-  private committed: WorkspaceState | null = null;
   private disposed = false;
   private readonly stops: (() => void)[] = [];
 
   constructor(private readonly d: WorkspaceBridgeDeps) {
     this.ws = d.initial;
     const { session } = d;
-    this.stops.push(
-      session.watchPlan(() => {
-        if (!this.depth && !this.seeding && !this.disposed) this.land();
-      }),
-    );
+    this.stops.push(session.watchPlayback((command) => this.onCommand(command)));
     const later = (): void => {
       if (!this.depth) this.land();
     };
@@ -110,7 +115,6 @@ export class WorkspaceBridge {
     } finally {
       this.depth--;
     }
-    session.take();
   }
 
   dispose(): void {
@@ -144,48 +148,39 @@ export class WorkspaceBridge {
     return offsetSeconds(S.getOffset(t, id), this.clipFps(id));
   }
 
-  /** Session commands in one landing. */
-  run(cmds: readonly SessionCommand[], o: RunOptions = {}): void {
+  /** Session commands with the clock's numbers fed first; each commits as the session tells it. */
+  run(cmds: readonly SessionCommand[]): void {
     this.inSession(() => {
       for (const c of cmds) this.d.session.execute(c);
-    }, o);
+    });
   }
 
-  inSession(fn: () => void, o: RunOptions = {}): void {
+  /** `kind`: what the tab's change is to the playback core when no command names it (a retime, an adopted workspace). */
+  inSession(fn: () => void, kind?: 'retime' | 'prefs'): void {
     this.depth++;
     try {
       this.feedClock();
-      if (o.as) this.d.session.expect(o.as);
       fn();
       if (this.depth === 1) this.feedTiles();
     } finally {
       this.depth--;
     }
-    if (this.depth === 0) this.land(o.kind);
+    if (this.depth === 0) this.land(kind);
   }
 
-  /** The page moved the workspace (autoplay, a decoder's end): the session hears the difference. */
-  setState(next: WorkspaceState, kind: 'presentation' | 'prefs' = 'prefs'): void {
+  /**
+   * The page adopts a workspace (the host's session state, another tab's tiles): the session takes its tiles, layout
+   * and clock numbers. Where the tab is and whether it plays stay the session's: they move by commands only.
+   */
+  setState(next: WorkspaceState): void {
     this.ws = next;
     if (this.compareKey(this.tab()) !== this.sessionKey) {
       this.seed();
-      this.render(kind);
+      this.render('prefs');
       return;
     }
-    const t = this.tab();
-    const { session } = this.d;
-    this.inSession(
-      () => {
-        const T = session.transport.peek();
-        if (t.frame !== T.frame) {
-          if (kind === 'presentation')
-            session.handlePlaybackEvent({ type: 'frame', clipId: T.clockId || t.tiles[0] || '', frame: t.frame });
-          else session.execute({ type: 'seekFrame', frame: t.frame });
-        }
-        if (t.playing !== T.playing) session.execute({ type: t.playing ? 'play' : 'pause' });
-      },
-      { as: kind, kind },
-    );
+    this.mirroredKey = '';
+    this.inSession(() => undefined, 'prefs');
   }
 
   syncClockMeta(): void {
@@ -196,7 +191,7 @@ export class WorkspaceBridge {
         for (const id of this.tab().tiles)
           this.d.session.handlePlaybackEvent({ type: 'clipInfo', clip: this.clipInput(id) });
       },
-      this.ws !== before ? { kind: 'retime' } : {},
+      this.ws !== before ? 'retime' : undefined,
     );
   }
 
@@ -230,7 +225,7 @@ export class WorkspaceBridge {
     const clipId = t.clockId || t.tiles[0] || '';
     const { session } = this.d;
     const before = session.transport.peek().end;
-    this.inSession(() => {
+    this.inSession(() =>
       session.handlePlaybackEvent({
         type: 'ended',
         clipId,
@@ -238,11 +233,8 @@ export class WorkspaceBridge {
         reason: this.d.transport.reportedReason(o),
         frame: t.frame,
         ...this.d.endFacts(clipId),
-      });
-      const end = session.transport.peek().end;
-      // A seek even onto the frame it is at: the decoder restarts.
-      session.expect(end && (end.action === 'range' || end.action === 'loop') ? 'restart' : 'presentation');
-    });
+      }),
+    );
     const end = session.transport.peek().end;
     return !end || end === before ? 'none' : end.action;
   }
@@ -256,7 +248,7 @@ export class WorkspaceBridge {
       this.ws = r.state;
       this.syncClock(prev);
       this.seed();
-      this.render();
+      this.render('change');
       if (r.toast) this.d.toast(r.toast);
       return;
     }
@@ -274,15 +266,14 @@ export class WorkspaceBridge {
     if (cap) this.abTileMarks.set(pts, cap.tiles);
     const v = this.d.session.transport.peek().ab;
     const end = which || (!v.a ? 'a' : !v.b ? 'b' : null);
-    this.run(
-      [end ? (which && reset ? { type: 'setAbMark', end } : { type: 'toggleAbMark', end }) : { type: 'clearAb' }],
-      { kind: 'prefs' },
-    );
+    this.run([
+      end ? (which && reset ? { type: 'setAbMark', end } : { type: 'toggleAbMark', end }) : { type: 'clearAb' },
+    ]);
   }
 
   setMarkAt(which: 'a' | 'b', frame: number): void {
     this.abPts.set(frame, { pts: frame / this.fps(), synthetic: false });
-    this.run([{ type: 'setAbMark', end: which, frame }], { kind: 'prefs' });
+    this.run([{ type: 'setAbMark', end: which, frame }]);
   }
 
   /** One range per Compare tile, or null outside Compare. */
@@ -354,16 +345,22 @@ export class WorkspaceBridge {
     };
   }
 
-  private notifyIntent(kind: CommitKind = 'change'): void {
-    if (this.disposed || (kind === 'change' && this.ws === this.committed)) return;
-    this.committed = this.ws;
-    this.d.onIntent(this.tab(), ++this.commitNumber, kind);
-  }
-
+  /** The tab to the playback core as `kind` (none: the page's own render only), then the page's render. */
   private render(kind?: CommitKind): void {
     if (this.disposed) return;
-    this.notifyIntent(kind);
+    if (kind) this.d.onIntent(this.tab(), ++this.commitNumber, kind);
     this.d.rendered();
+  }
+
+  /** A step lands after the tab it steps from; every other command commits the tab as what it is. */
+  private onCommand(command: PlaybackCommand): void {
+    // While the page seeds the session with its own tab, what the session tells is that tab coming back.
+    if (this.seeding || this.disposed || !this.pageReady) return;
+    // The session hears a new tile's numbers before the playback core hears the group.
+    if (command.type === 'group') this.feedTiles();
+    if (command.type !== 'step') return this.land(COMMIT[command.type]);
+    this.land();
+    if (!this.disposed) this.d.step(command.frames);
   }
 
   private compareKey(t: WorkTab): string {
@@ -528,24 +525,22 @@ export class WorkspaceBridge {
     return true;
   }
 
+  /** Projects the session into the tab. `kind`: the command it lands for; without one a changed tab is presented. */
   private land(kind?: CommitKind): void {
     if (this.seeding || this.disposed || !this.pageReady) return;
     const before = this.ws;
-    let compared = false;
-    let mirrored = false;
+    let seen = false;
     this.depth++;
     try {
-      compared = this.adoptCompare();
+      const compared = this.adoptCompare();
       // The session hears a new clock's rate and length first: they may move the position.
       this.feedClock();
-      mirrored = this.mirror();
+      seen = this.mirror() || compared;
     } finally {
       this.depth--;
     }
-    const intent = this.d.session.take();
-    const k = intent?.kind || kind || (compared ? 'change' : this.ws !== before ? 'presentation' : undefined);
-    if (k || mirrored || compared) this.render(k);
-    for (const frames of intent?.steps ?? []) if (!this.disposed) this.d.step(frames);
+    const k = kind ?? (this.ws !== before ? 'presentation' : undefined);
+    if (k || seen) this.render(k);
   }
 
   private seed(): void {
@@ -609,6 +604,5 @@ export class WorkspaceBridge {
     } finally {
       this.depth--;
     }
-    session.take();
   }
 }

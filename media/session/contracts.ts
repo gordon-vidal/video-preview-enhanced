@@ -258,6 +258,8 @@ export type TransportCommand =
   | { readonly type: 'play' }
   | { readonly type: 'pause' }
   | { readonly type: 'togglePlay' }
+  /** Plays from `frame`, even when it is the frame shown: the decoder stopped there. */
+  | { readonly type: 'playFrom'; readonly frame: number }
   | { readonly type: 'seekFrame'; readonly frame: number }
   | { readonly type: 'seekTime'; readonly seconds: number }
   | { readonly type: 'step'; readonly frames: number }
@@ -464,20 +466,22 @@ export interface ISessionController {
   dispose(): void;
 }
 
-export interface PlaybackPlan {
-  readonly playing: boolean;
-  readonly rate: number;
-  /** The decoder starts over by itself (Loop with no looping A-B range). */
-  readonly loop: boolean;
-  readonly clockId: ClipId | null;
-  /** Counts discontinuous seeks: the engine moves to `frame` only when this changed since its last plan. */
-  readonly seekId: number;
-  /** The clock frame of the last seek (or of the plan's start); the engine's own playback runs on from it. */
-  readonly frame: number;
-  /** Pictures stepped so far, signed: the engine steps the difference from the picture it shows, after any new seek. */
-  readonly steps: number;
-  readonly tiles: readonly { readonly clipId: ClipId; readonly offset: TileOffset }[];
-}
+/**
+ * What the session asks of playback, told once each in the order asked. Rate, Loop, the range and the tiles are read
+ * from the session's views when `settings` or `group` says they changed.
+ */
+export type PlaybackCommand =
+  | { readonly type: 'play' }
+  | { readonly type: 'pause' }
+  /** An explicit seek to a clock frame: it supersedes every step before it, even onto the frame shown. */
+  | { readonly type: 'seek'; readonly frame: number }
+  /** Seeks and plays, even from the frame shown: the decoder stopped there by itself. */
+  | { readonly type: 'restart'; readonly frame: number }
+  /** Pictures from the one shown or landing, signed; paused. */
+  | { readonly type: 'step'; readonly frames: number }
+  | { readonly type: 'settings' }
+  /** The tiles, their order, their offsets or the clock tile changed, with no seek of its own. */
+  | { readonly type: 'group' };
 
 export interface AudioRouting {
   readonly source: ClipId | null;
@@ -540,7 +544,7 @@ export interface IMediaEngine {
   clips(): readonly ClipInfo[];
   openClip(clip: ClipInfo): void;
   closeClip(clipId: ClipId): void;
-  setPlayback(plan: PlaybackPlan): void;
+  playback(command: PlaybackCommand): void;
   setAudioRouting(routing: AudioRouting): void;
   renderTile(surface: RenderSurface, clipId: ClipId, spec: TileRenderSpec): void;
   readonly thumbnails: IThumbnailProvider | null;

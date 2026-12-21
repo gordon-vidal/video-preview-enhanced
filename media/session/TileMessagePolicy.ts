@@ -1,25 +1,17 @@
 import type { TileMessage } from './contracts';
 
 /** The page's workspace (media/page/WorkspaceModel.ts), as a Compare tile message moves it. */
-export interface TileStateApi<
-  W,
-  T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean },
-> {
+export interface TileStateApi<W, T extends { readonly tiles: readonly string[]; readonly capture: boolean }> {
   getTab(ws: W): T;
   removeTile(ws: W, clipId: string): { state: W; toast?: string };
   replaceTile(ws: W, oldId: string, newId: string): W;
   replaceVideo(ws: W, clipId: string): W;
-  seekFrame(ws: W, frame: number): W;
-  togglePlay(ws: W): W;
   toggleCapture(ws: W): { state: W };
   openVideo(ws: W, clipId: string, opts: { label: string; forceNewTab?: boolean }): { state: W; toast: string };
 }
 
 /** The pure half of a Compare tile message: the next workspace and the toast that says so. */
-export function applyTileMessage<
-  W,
-  T extends { readonly tiles: readonly string[]; readonly capture: boolean; readonly playing: boolean },
->(
+export function applyTileMessage<W, T extends { readonly tiles: readonly string[]; readonly capture: boolean }>(
   S: TileStateApi<W, T>,
   ws: W,
   msg: TileMessage,
@@ -31,12 +23,8 @@ export function applyTileMessage<
     return { state: r.state, toast: r.state === ws ? '' : r.toast || 'Removed from Compare' };
   }
   if (msg.type === 'replaceTile') {
-    const { oldId, clip, autoPlay } = msg.event;
-    let next = S.replaceTile(ws, oldId, clip.id);
-    if (autoPlay && next !== ws) {
-      next = S.seekFrame(next, 0);
-      if (!S.getTab(next).playing) next = S.togglePlay(next);
-    }
+    const { oldId, clip } = msg.event;
+    const next = S.replaceTile(ws, oldId, clip.id);
     return { state: next, toast: next === ws ? '' : `Replaced with ${nameOf(clip.id)}` };
   }
   const { clip, compare } = msg.event;

@@ -106,7 +106,7 @@ export interface PageViewApi {
   readonly probeMenu: ProbeContextMenu;
   render(): void;
   getState(): WorkspaceState;
-  setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void;
+  setState(next: WorkspaceState): void;
   getPrefs(): ViewPrefs | null;
   onAudioBlocked(clipId: string, blocked: boolean): void;
   onTileMessage(message: SessionModule.TileMessage): void;

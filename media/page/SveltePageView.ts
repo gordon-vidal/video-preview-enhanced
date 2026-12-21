@@ -432,8 +432,8 @@ export class SveltePageView implements PageViewApi {
     return this.bridge.getState();
   }
 
-  setState(next: WorkspaceState, kind?: 'presentation' | 'prefs'): void {
-    this.bridge.setState(next, kind);
+  setState(next: WorkspaceState): void {
+    this.bridge.setState(next);
   }
 
   getPrefs() {
@@ -869,7 +869,7 @@ export class SveltePageView implements PageViewApi {
       text: `Playback stopped at ${at}: the video could not be played past this point. The file may be damaged or incomplete.`,
       action: {
         label: 'Retry',
-        run: () => this.bridge.run([{ type: 'seekFrame', frame: f }, { type: 'play' }], { as: 'restart' }),
+        run: () => this.bridge.run([{ type: 'playFrom', frame: f }]),
         close: true,
         title: `Try again to play from ${at}`,
       },
@@ -911,7 +911,7 @@ export class SveltePageView implements PageViewApi {
   }
 
   private adoptFolder(carry: FolderCarry | null, fromAutoNext: boolean): void {
-    if (carry && carry.onEnd) this.bridge.run([{ type: 'setOnEnd', mode: carry.onEnd }], { kind: 'prefs' });
+    if (carry && carry.onEnd) this.bridge.run([{ type: 'setOnEnd', mode: carry.onEnd }]);
     if (this.rail && carry && carry.rail) this.rail.adopt(carry.rail);
     if (fromAutoNext) this.bridge.run([{ type: 'seekFrame', frame: 0 }, { type: 'play' }]);
   }
@@ -934,7 +934,7 @@ export class SveltePageView implements PageViewApi {
         const prefs: { volume?: number; rate?: number } = {};
         if (p.volume !== undefined) prefs.volume = p.volume;
         if (p.rate !== undefined) prefs.rate = this.d.ui.clampRate(p.rate);
-        this.bridge.inSession(() => this.d.session.handleHostEvent({ type: 'prefs', prefs }), { kind: 'prefs' });
+        this.bridge.inSession(() => this.d.session.handleHostEvent({ type: 'prefs', prefs }));
         if (p.subSize !== undefined || p.subBg !== undefined)
           this.subsSettings.applyShared({ sizePct: p.subSize, background: p.subBg });
         return;
@@ -1057,7 +1057,7 @@ export class SveltePageView implements PageViewApi {
         { type: 'showToast', text: `${this.d.ui.muteFeedback(this.d.session.transport.peek())} [M]` },
         { type: 'toggleMute' },
       ]),
-    loop: (): void => this.bridge.run([{ type: 'toggleLoop' }], { kind: 'prefs' }),
+    loop: (): void => this.bridge.run([{ type: 'toggleLoop' }]),
     fullscreen: (): void => this.bridge.run([{ type: 'toggleFullscreen' }]),
     setA: (): void => this.bridge.markAb('a'),
     setB: (): void => this.bridge.markAb('b'),

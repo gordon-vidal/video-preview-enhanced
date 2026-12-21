@@ -53,7 +53,7 @@ const VFR_CLIPS = [{ name: 'vfr_h264.mp4', codec: H264, vfr: true }, { name: 'vf
 function makeClip(dir, clip) {
   const file = path.join(dir, clip.name);
   const ff = process.env.VPE_FFMPEG || 'ffmpeg';
-  const input = clip.vfr ? VFR : ['-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', clip.vf || NUMBERED];
+  const input = clip.input || (clip.vfr ? VFR : ['-f', 'lavfi', '-i', `color=c=gray:s=320x180:r=${FPS}:d=${FRAMES / FPS}`, '-vf', clip.vf || NUMBERED]);
   const r = spawnSync(ff, ['-v', 'error', '-y', ...input, ...clip.codec, file], { windowsHide: true, encoding: 'utf8' });
   if (r.error || r.status !== 0) throw new Error(`${ff} could not make ${clip.name}: ${r.error ? r.error.message : r.stderr}`);
   return file;

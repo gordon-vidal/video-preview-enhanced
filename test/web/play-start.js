@@ -182,3 +182,5 @@ async function main() {
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web play start: ${e && e.stack || e}`); process.exitCode = 1; });
 }
+
+module.exports = { watchTimecode };

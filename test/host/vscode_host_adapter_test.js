@@ -163,7 +163,7 @@ test('dispose: nothing goes out or comes in afterwards; unsubscribe stops one li
 test('a session over it: host messages drive Compare, its commands reach the wire once', () => {
   const p = port({});
   const host = new VsCodeHostAdapter({ port: p, ready: 'page' });
-  const s = new SessionController({ engine: new PageMediaEngineAdapter({ setAudioRouting: () => {}, planChanged: () => {} }), host, scheduler: createVirtualClock() });
+  const s = new SessionController({ engine: new PageMediaEngineAdapter({ setAudioRouting: () => {}, playback: () => {} }), host, scheduler: createVirtualClock() });
   host.receive({ type: 'sessionState', clips: [{ clipId: 'a', label: 'a.mp4', fps: 25, frames: 250 }], order: ['a'], capture: false, maxVideos: 8 });
   host.receive({ type: 'openVideo', clipId: 'b', label: 'b.mp4', clip: { fps: 25, frames: 250 }, compare: true });
   assert.deepStrictEqual(s.layout.value.tiles.map((t) => t.clipId), ['a', 'b']);
