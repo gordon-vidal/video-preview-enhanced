@@ -12,8 +12,6 @@ export type { PageRootMessage, PageRootType, StreamQuality, StreamVariant, WireC
 export type { HostRouteTargets } from './VsCodeHostRoute';
 export { PageMediaEngineAdapter } from './PageMediaEngineAdapter';
 export type {
-  PageCommitKind,
-  PagePlaybackIntent,
   PageEngineCapabilities,
   PageEngineSink,
   PageTranscodeSource,

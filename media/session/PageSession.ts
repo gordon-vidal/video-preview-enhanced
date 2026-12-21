@@ -9,6 +9,7 @@ import type {
   ISessionController,
   LayoutView,
   PlatformCapabilities,
+  PlaybackCommand,
   PlaybackEvent,
   SessionCommand,
   TabSnapshot,
@@ -16,12 +17,7 @@ import type {
   TransportView,
 } from './contracts';
 import type { INoticeCenter } from './NoticeCenter';
-import {
-  PageMediaEngineAdapter,
-  type PageCommitKind,
-  type PageEngineCapabilities,
-  type PagePlaybackIntent,
-} from './PageMediaEngineAdapter';
+import { PageMediaEngineAdapter, type PageEngineCapabilities } from './PageMediaEngineAdapter';
 import { SessionController } from './SessionController';
 
 export interface PageAudioSink {
@@ -69,12 +65,12 @@ export interface PageSessionDeps {
   readonly capabilities?: PageEngineCapabilities;
 }
 
-/** The session of a page whose playback path takes commits: built by the page's composition root, lent to its view. */
+/** The session of a page whose playback path takes commands: built by the page's composition root, lent to its view. */
 export class PageSession implements ISessionController {
   private readonly controller: SessionController;
   private readonly engine: PageMediaEngineAdapter;
   private readonly host: IMessageHost;
-  private planListener: (() => void) | null = null;
+  private playbackListener: ((command: PlaybackCommand) => void) | null = null;
   private disposed = false;
 
   constructor(deps: PageSessionDeps) {
@@ -82,7 +78,7 @@ export class PageSession implements ISessionController {
     this.engine = new PageMediaEngineAdapter({
       unlockAudio: () => deps.audio.unlockAudio(),
       setAudioRouting: (routing) => deps.audio.setAudioRouting(routing),
-      planChanged: () => this.planListener?.(),
+      playback: (command) => this.playbackListener?.(command),
       ...deps.capabilities,
     });
     this.controller = new SessionController({ engine: this.engine, host: deps.host, scheduler: deps.scheduler });
@@ -122,29 +118,20 @@ export class PageSession implements ISessionController {
     return this.disposed ? null : this.host.receive(message);
   }
 
-  /** One view at a time hears that the playback plan changed. */
-  watchPlan(listener: () => void): () => void {
+  /** One view at a time hears what the session asks of playback, each command once and in order. */
+  watchPlayback(listener: (command: PlaybackCommand) => void): () => void {
     if (this.disposed) return () => undefined;
-    if (this.planListener) throw new Error('PageSession: a view already watches the plan');
-    this.planListener = listener;
+    if (this.playbackListener) throw new Error('PageSession: a view already watches playback');
+    this.playbackListener = listener;
     return () => {
-      if (this.planListener === listener) this.planListener = null;
+      if (this.playbackListener === listener) this.playbackListener = null;
     };
-  }
-
-  /** Dropped at the next `take()` when no plan change arrives first. */
-  expect(kind: PageCommitKind): void {
-    this.engine.expect(kind);
-  }
-
-  take(): PagePlaybackIntent | null {
-    return this.engine.take();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.planListener = null;
+    this.playbackListener = null;
     try {
       this.controller.dispose();
     } finally {

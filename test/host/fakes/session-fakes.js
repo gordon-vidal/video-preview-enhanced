@@ -29,7 +29,7 @@ class FakeMediaEngine {
   clips() { return [...this.open.values()]; }
   openClip(c) { this.open.set(c.id, c); this.calls.push({ method: 'openClip', args: [c.id] }); }
   closeClip(id) { this.open.delete(id); this.calls.push({ method: 'closeClip', args: [id] }); }
-  setPlayback(plan) { this.calls.push({ method: 'setPlayback', args: [plan] }); }
+  playback(command) { this.calls.push({ method: 'playback', args: [command] }); }
   unlockAudio() { this.calls.push({ method: 'unlockAudio', args: [] }); }
   setAudioRouting(r) { this.calls.push({ method: 'setAudioRouting', args: [r] }); }
   renderTile(surface, id, spec) { this.calls.push({ method: 'renderTile', args: [surface, id, spec] }); }

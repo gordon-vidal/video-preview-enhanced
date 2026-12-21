@@ -20,8 +20,8 @@ import type {
   LayoutView,
   PanelId,
   PlatformCapabilities,
+  PlaybackCommand,
   PlaybackEvent,
-  PlaybackPlan,
   SessionCommand,
   SessionDeps,
   Size,
@@ -69,14 +69,11 @@ export class SessionController implements ISessionController {
   private readonly lifetime = new Lifetime();
   private readonly blockedAudio = signal<ReadonlySet<ClipId>>(new Set());
   private readonly engineClips = new Set<ClipId>();
-  /** Bumped by every discontinuous seek (PlaybackPlan.seekId). */
-  private readonly seekId = signal(0);
-  /** Pictures stepped so far (PlaybackPlan.steps). */
-  private readonly steps = signal(0);
-  /** Steps asked so far, each counted once: +1 then -1 leaves `steps` as it was, never this. */
-  private readonly stepCount = signal(0);
-  /** `stepCount` at the last seek: steps after it may still be landing, so a seek onto the frame shown is news. */
-  private seekStepCount = 0;
+  /** Told to the engine in this order, before the views that changed with them are heard. */
+  private readonly outbox: PlaybackCommand[] = [];
+  private entered = 0;
+  /** A step since the last seek may still be landing: a seek onto the frame shown is news. */
+  private stepped = false;
   private readonly lastEnd = signal<EndView | null>(null);
   private endSeq = 0;
 
@@ -113,7 +110,7 @@ export class SessionController implements ISessionController {
     lifetime.onEnd(() => this.clock.dispose());
     lifetime.onEnd(() => this.engineClips.clear());
     lifetime.onEnd(() => releaseAll([...this.engineClips].map((id) => () => this.engine.closeClip(id))));
-    lifetime.onEnd(() => this.engine.setPlayback({ ...this.plan(), playing: false }));
+    lifetime.onEnd(() => this.engine.playback({ type: 'pause' }));
 
     this.transport = computed(() => {
       const c = this.compare.clock.value;
@@ -189,34 +186,12 @@ export class SessionController implements ISessionController {
         available: this.available,
       });
     });
-    // Only what the engine plays from: split drags, rail resizes and panels must not reach it.
-    const playbackKey = computed(() => {
-      const s = this.compare.view.value;
-      const p = this.prefs.prefs.value;
-      void this.ab.view.value;
-      return JSON.stringify([
-        this.clock.playing.value,
-        p.rate,
-        p.onEnd === 'loop' && !this.ab.loops(),
-        s.clockId,
-        this.seekId.value,
-        this.stepCount.value,
-        s.tiles.map((c) => [c.id, s.offsets[c.id] ?? IN_STEP]),
-      ]);
-    });
-
     const audioKey = computed(() => {
       const p = this.prefs.prefs.value;
       return `${this.compare.view.value.soundId ?? ''}|${p.volume}|${p.muted ? 1 : 0}`;
     });
 
     lifetime.onEnd(effect(() => this.syncEngineClips(this.compare.view.value.tiles)));
-    lifetime.onEnd(
-      effect(() => {
-        void playbackKey.value;
-        untracked(() => this.engine.setPlayback(this.plan()));
-      }),
-    );
     lifetime.onEnd(
       effect(() => {
         void audioKey.value;
@@ -242,23 +217,23 @@ export class SessionController implements ISessionController {
 
   execute(command: SessionCommand): void {
     if (this.disposed) return;
-    batch(() => this.run(command));
+    this.enter(() => this.run(command));
   }
 
   handleHostEvent(event: HostEvent): void {
     if (this.disposed) return;
     const checked = checkedHostEvent(event);
-    if (checked) batch(() => this.onHost(checked));
+    if (checked) this.enter(() => this.onHost(checked));
   }
 
   handlePlaybackEvent(event: PlaybackEvent): void {
     if (this.disposed) return;
-    batch(() => this.onPlayback(event));
+    this.enter(() => this.onPlayback(event));
   }
 
   adoptTab(tab: TabSnapshot): void {
     if (this.disposed) return;
-    batch(() => this.adopt(tab));
+    this.enter(() => this.adopt(tab));
   }
 
   dispose(): void {
@@ -269,38 +244,69 @@ export class SessionController implements ISessionController {
     return this.lifetime.ended;
   }
 
+  /**
+   * The one way in. What `fn` asks of playback is told inside the batch, before any view that changed with it is
+   * heard; only the outermost entry tells, so one made while it tells queues behind what it has left.
+   */
+  private enter(fn: () => void): void {
+    batch(() => {
+      this.entered++;
+      try {
+        fn();
+        if (this.entered > 1) return;
+        for (let next = this.outbox.shift(); next; next = this.outbox.shift()) this.engine.playback(next);
+      } finally {
+        if (--this.entered === 0) this.outbox.length = 0;
+      }
+    });
+  }
+
+  private tell(command: PlaybackCommand): void {
+    this.outbox.push(command);
+  }
+
+  private setPlaying(on: boolean): void {
+    if (on ? this.clock.play() : this.clock.pause()) this.tell({ type: on ? 'play' : 'pause' });
+  }
+
   private run(cmd: SessionCommand): void {
     switch (cmd.type) {
       case 'play':
-        this.clock.play();
+        this.setPlaying(true);
         return;
       case 'pause':
-        this.clock.pause();
+        this.setPlaying(false);
         return;
       case 'togglePlay':
-        this.clock.togglePlay();
+        this.setPlaying(!this.clock.playing.peek());
+        return;
+      case 'playFrom':
+        this.restart(cmd.frame);
         return;
       case 'seekFrame':
-        this.afterSeek(this.clock.seekFrame(cmd.frame));
+        this.sought(this.clock.seekFrame(cmd.frame));
         return;
       case 'seekTime':
-        this.afterSeek(this.clock.seekTime(cmd.seconds));
+        this.sought(this.clock.seekTime(cmd.seconds));
         return;
       case 'step': {
+        this.setPlaying(false);
         const frames = this.clock.step(cmd.frames);
         if (frames === 0) return;
-        this.steps.value += frames;
-        this.stepCount.value++;
+        this.stepped = true;
+        this.tell({ type: 'step', frames });
         return;
       }
       case 'skip':
-        this.afterSeek(this.clock.skip(cmd.seconds));
+        this.sought(this.clock.skip(cmd.seconds));
         return;
       case 'setRate':
         this.clock.setRate(cmd.rate);
+        this.tell({ type: 'settings' });
         return;
       case 'stepRatePreset':
         this.clock.stepRatePreset(cmd.direction);
+        this.tell({ type: 'settings' });
         this.toast(`${this.prefs.prefs.peek().rate}×`);
         return;
       case 'setVolume':
@@ -317,10 +323,14 @@ export class SessionController implements ISessionController {
         else this.clock.toggleMute();
         return;
       case 'setOnEnd':
-        if (cmd.mode !== 'next' || this.available.nextInFolder) this.clock.setOnEnd(cmd.mode);
+        if (cmd.mode !== 'next' || this.available.nextInFolder) {
+          this.clock.setOnEnd(cmd.mode);
+          this.tell({ type: 'settings' });
+        }
         return;
       case 'toggleLoop':
         this.clock.toggleLoop();
+        this.tell({ type: 'settings' });
         this.toast(this.prefs.prefs.peek().onEnd === 'loop' ? 'Loop on' : 'Loop off');
         return;
       case 'toggleAbMark':
@@ -332,6 +342,7 @@ export class SessionController implements ISessionController {
       case 'clearAb':
         if (this.ab.isSet()) {
           this.ab.clear();
+          this.tell({ type: 'settings' });
           this.toast(AB_CLEARED_TOAST);
         }
         return;
@@ -352,10 +363,10 @@ export class SessionController implements ISessionController {
           this.send({ type: 'replaceVideo', oldId: cmd.clipId, exclude: this.compare.ids() });
         return;
       case 'moveTile':
-        if (this.compare.move(cmd.from, cmd.to)) this.tellOrder();
+        if (this.compare.move(cmd.from, cmd.to)) this.reordered();
         return;
       case 'swapSides':
-        if (this.compare.swapSides()) this.tellOrder();
+        if (this.compare.swapSides()) this.reordered();
         return;
       case 'setLayout':
         this.compare.setLayout(cmd.layout);
@@ -379,16 +390,16 @@ export class SessionController implements ISessionController {
         this.compare.setSound(cmd.clipId);
         return;
       case 'setOffset':
-        this.compare.setOffset(cmd.clipId, cmd.offset);
+        this.regrouped(this.compare.setOffset(cmd.clipId, cmd.offset));
         return;
       case 'nudgeOffset':
-        this.compare.nudgeOffset(cmd.clipId, cmd.direction);
+        this.regrouped(this.compare.nudgeOffset(cmd.clipId, cmd.direction));
         return;
       case 'resetOffset':
-        this.compare.resetOffset(cmd.clipId);
+        this.regrouped(this.compare.resetOffset(cmd.clipId));
         return;
       case 'setOffsetUnit':
-        this.compare.setOffsetUnit(cmd.clipId, cmd.unit, this.clock.fps());
+        this.regrouped(this.compare.setOffsetUnit(cmd.clipId, cmd.unit, this.clock.fps()));
         return;
       case 'toggleSyncMode':
         this.compare.toggleSyncMode();
@@ -524,6 +535,7 @@ export class SessionController implements ISessionController {
         : this.clock.frame.peek();
     if (reset) this.ab.set(end, frame, this.clock.fps());
     else this.ab.toggle(end, frame, this.clock.fps());
+    this.tell({ type: 'settings' });
     if (at !== undefined) return;
     const { a, b } = this.ab.view.peek();
     if (a && b) this.toast(`A–B range ${formatClock(a.time)} – ${formatClock(b.time)} (loop and export)`);
@@ -532,9 +544,14 @@ export class SessionController implements ISessionController {
     else this.toast(AB_CLEARED_TOAST);
   }
 
-  private tellOrder(): void {
+  private reordered(): void {
     const s = this.compare.view.peek();
     this.send({ type: 'tileOrder', order: s.tiles.map((c) => c.id), current: s.clockId });
+    this.tell({ type: 'group' });
+  }
+
+  private regrouped(changed: boolean): void {
+    if (changed) this.tell({ type: 'group' });
   }
 
   private addClip(clip: ClipInput): void {
@@ -592,6 +609,10 @@ export class SessionController implements ISessionController {
     this.lastEnd.value = null;
     // Taking a tab says nothing: a toast it raised is not news.
     this.ui.toasts.dismiss();
+    // The engine hears where the tab stands once, not each step of taking it.
+    this.outbox.length = 0;
+    const frame = this.clock.frame.peek();
+    if (t.clockId) this.tell(this.clock.playing.peek() ? { type: 'restart', frame } : { type: 'seek', frame });
   }
 
   private onHost(e: HostEvent): void {
@@ -600,7 +621,7 @@ export class SessionController implements ISessionController {
         this.ab.clear();
         this.compare.load(e.clips, e.order, e.maxVideos);
         this.clock.resetForClock(false);
-        this.seekId.value++;
+        this.seekTold();
         this.ui.setCapture(e.capture);
         return;
       case 'openVideo':
@@ -609,14 +630,16 @@ export class SessionController implements ISessionController {
         return;
       case 'replaceTile': {
         const before = this.compare.ids().join(',');
-        this.withClock(e.reload ? 'retime' : 'reset', () => this.compare.replace(e.oldId, e.clip, e.reload));
+        // Replace and play is one restart: it names the new tiles itself.
+        this.withClock(
+          e.reload ? 'retime' : 'reset',
+          () => this.compare.replace(e.oldId, e.clip, e.reload),
+          !e.autoPlay,
+        );
         // A reload of the same id is a new decoder: its old wait is over.
         if (e.clip.id === e.oldId) this.clock.retainWaiting(this.compare.ids(), [e.oldId]);
         if (this.compare.ids().join(',') === before) return;
-        if (e.autoPlay) {
-          this.afterSeek(this.clock.seekFrame(0));
-          this.clock.play();
-        }
+        if (e.autoPlay) this.restart(0);
         this.toast(`Replaced with ${e.clip.name}`);
         return;
       }
@@ -641,13 +664,19 @@ export class SessionController implements ISessionController {
       case 'fullscreen':
         this.ui.setFullscreen(e.active);
         return;
-      case 'goto':
-        if (e.clipId !== undefined) this.withClock('retime', () => this.compare.setClock(e.clipId ?? ''));
-        this.clock.pause();
-        this.afterSeek(this.clock.seekFrame(e.frame));
+      case 'goto': {
+        // One seek for the clock tile, the pause and the frame; a link to where the page stands only pauses.
+        const clock = this.compare.clock.peek();
+        if (e.clipId !== undefined) this.withClock('retime', () => this.compare.setClock(e.clipId ?? ''), false);
+        const paused = this.clock.pause();
+        const moved = this.clock.seekFrame(e.frame) !== null || this.compare.clock.peek() !== clock;
+        if (moved || this.stepped) this.seekTold();
+        else if (paused) this.tell({ type: 'pause' });
         return;
+      }
       case 'prefs':
         this.prefs.update(e.prefs);
+        if (e.prefs.rate !== undefined || e.prefs.onEnd !== undefined) this.tell({ type: 'settings' });
         if (e.prefs.picture !== undefined && this.prefs.prefs.peek().picture !== this.picture.mode()) {
           this.picture.setMode(this.prefs.prefs.peek().picture);
         }
@@ -731,9 +760,9 @@ export class SessionController implements ISessionController {
     let frame: number;
     if (d.action === 'range' || d.action === 'loop') {
       frame = d.action === 'range' ? d.frame : 0;
-      this.afterSeek(this.clock.seekFrame(frame), true);
-      this.clock.play();
+      this.restart(frame);
     } else {
+      // The decoder stopped by itself: nothing to tell it.
       this.clock.pause();
       if (d.action === 'stopped') {
         if (e.frame !== undefined) this.clock.onClockFrame(e.frame);
@@ -743,7 +772,9 @@ export class SessionController implements ISessionController {
     this.lastEnd.value = { seq: ++this.endSeq, action: d.action, frame };
   }
 
-  private withClock<T>(change: ClockChange, fn: () => T): T {
+  /** `announce`: false when the caller tells one command for all it does. */
+  private withClock<T>(change: ClockChange, fn: () => T, announce = true): T {
+    const tiles = this.compare.ids().join('\n');
     const before = this.compare.clock.peek();
     const out = fn();
     const after = this.compare.clock.peek();
@@ -752,35 +783,32 @@ export class SessionController implements ISessionController {
       if (change === 'retime' && before && after) {
         this.clock.retime(before.fps);
         this.ab.retime(this.clock.fps(), this.clock.maxFrame());
-        this.seekId.value++;
-      } else {
-        this.ab.clear();
-        this.clock.resetForClock(false);
+        if (announce) this.seekTold();
+        return out;
       }
+      this.ab.clear();
+      this.clock.resetForClock(false);
     }
+    this.regrouped(announce && this.compare.ids().join('\n') !== tiles);
     return out;
   }
 
-  private afterSeek(frame: number | null, force = false): void {
-    const count = this.stepCount.peek();
-    if (frame === null && !force && count === this.seekStepCount) return;
-    this.seekStepCount = count;
-    this.seekId.value++;
+  /** `frame`: where the clock moved to, null when it already stood there. */
+  private sought(frame: number | null): void {
+    if (frame !== null || this.stepped) this.seekTold();
   }
 
-  private plan(): PlaybackPlan {
-    const s = this.compare.view.peek();
-    const p = this.prefs.prefs.peek();
-    return {
-      playing: this.clock.playing.peek(),
-      rate: p.rate,
-      loop: p.onEnd === 'loop' && !this.ab.loops(),
-      clockId: s.clockId,
-      seekId: this.seekId.peek(),
-      steps: this.steps.peek(),
-      frame: this.clock.frame.peek(),
-      tiles: s.tiles.map((c) => ({ clipId: c.id, offset: s.offsets[c.id] ?? IN_STEP })),
-    };
+  private seekTold(): void {
+    this.stepped = false;
+    this.tell({ type: 'seek', frame: this.clock.frame.peek() });
+  }
+
+  private restart(frame: number): void {
+    if (!this.compare.clock.peek() || !Number.isFinite(frame)) return;
+    this.clock.seekFrame(frame);
+    this.clock.play();
+    this.stepped = false;
+    this.tell({ type: 'restart', frame: this.clock.frame.peek() });
   }
 
   private syncEngineClips(tiles: readonly ClipInfo[]): void {

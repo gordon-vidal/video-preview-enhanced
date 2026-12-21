@@ -15,7 +15,7 @@ import type {
   OnEndMode,
   PictureMode,
   PlaybackEvent,
-  PlaybackPlan,
+  PlaybackCommand,
   SessionCommand,
   StoredValue,
   TimerHandle,
@@ -109,18 +109,15 @@ function testScheduler() {
   };
 }
 
-/** One picture per frame: a step lands `steps` frames from the last seek or landing, reported as the decoder would. */
+/** One picture per frame: a step lands its frames from the last seek or landing, reported as the decoder would. */
 function fakeEngine(liveTranscode: boolean, landed: (event: PlaybackEvent) => void): IMediaEngine {
   const open = new Map<ClipId, ClipInfo>();
-  let last: PlaybackPlan | null = null;
   let at = 0;
-  const setPlayback = (plan: PlaybackPlan): void => {
-    const prev = last;
-    last = plan;
-    if (!prev || plan.seekId !== prev.seekId) at = plan.frame;
-    const clock = plan.clockId === null ? undefined : open.get(plan.clockId);
-    if (!prev || !clock || plan.steps === prev.steps) return;
-    at = Math.max(0, Math.min(clock.frames - 1, at + plan.steps - prev.steps));
+  const playback = (command: PlaybackCommand): void => {
+    if (command.type === 'seek' || command.type === 'restart') at = command.frame;
+    const [clock] = open.values();
+    if (command.type !== 'step' || !clock) return;
+    at = Math.max(0, Math.min(clock.frames - 1, at + command.frames));
     landed({ type: 'frame', clipId: clock.id, frame: at });
   };
   const transcode: ITranscodeController | null = liveTranscode ? { status: () => null, setResolution: () => {} } : null;
@@ -133,7 +130,7 @@ function fakeEngine(liveTranscode: boolean, landed: (event: PlaybackEvent) => vo
     closeClip: (id) => {
       open.delete(id);
     },
-    setPlayback,
+    playback,
     setAudioRouting: () => {},
     renderTile: () => {},
     thumbnails: null,
