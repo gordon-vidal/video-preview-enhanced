@@ -104,12 +104,8 @@ const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs 
   const tiles = ['A', 'B', 'C'];
   assert.deepEqual(tiles.map((id) => Y.leaderOf(tiles, 'B', id)), ['B', null, 'B']);
   assert.deepEqual(['A'].map((id) => Y.leaderOf(['A'], 'A', id)), [null], 'a single video runs on its own');
-  const dec = { A: {}, B: {}, C: {} };
-  assert.deepEqual(tiles.map((id) => s.follow(dec[id], Y.leaderOf(tiles, 'A', id))), [false, true, true]);
-  assert.deepEqual(tiles.map((id) => s.follow(dec[id], Y.leaderOf(tiles, 'A', id))), [false, false, false], 'idempotent');
-  // Switch the clock to C: only A and C change role.
-  assert.deepEqual(tiles.map((id) => s.follow(dec[id], Y.leaderOf(tiles, 'C', id))), [true, true, true]);
-  assert.deepEqual(tiles.map((id) => s.follow(dec[id], Y.leaderOf(tiles, 'C', id))), [false, false, false]);
+  // Switch the clock to C: every tile's leader changes.
+  assert.deepEqual(tiles.map((id) => Y.leaderOf(tiles, 'C', id)), ['C', 'C', null]);
   assert.deepEqual(s.setup(tiles, 'A'), { tilesChanged: true });
   assert.equal(s.setup(tiles, 'A'), null, 'nothing changed');
   assert.deepEqual(s.setup(tiles, 'C'), { tilesChanged: false }, 'a clock switch keeps the loop flags');

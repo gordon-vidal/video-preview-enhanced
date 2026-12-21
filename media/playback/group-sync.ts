@@ -81,20 +81,6 @@ export class GroupSync {
     };
   }
 
-  syncFollowers(t: TabIntent): void {
-    for (const id of t.tiles) {
-      const p = this.host.tiles.portOf(id);
-      if (!p) continue;
-      const want = syncApi.leaderOf(t.tiles, t.clockId, id);
-      if (!this.core.follow(p, want)) continue;
-      try {
-        p.setFollowerMode(want ? this.followerClock(id, p) : null);
-      } catch (err) {
-        this.host.options.log(`decoder ${id} follow: ${String(err)}`);
-      }
-    }
-  }
-
   holdLagging(t: TabIntent, playing: boolean, now?: number): void {
     const { options, tiles } = this.host;
     const cid = tabClockId(t);

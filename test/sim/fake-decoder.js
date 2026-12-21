@@ -13,6 +13,8 @@ const { NullVideoSink } = require('../../media/dist/engine-core');
 const PAUSED_AHEAD_S = 1; // media/engine.js keeps decoding about a second ahead of a paused picture
 const DECODE_TRIES = 3; // media/engine.js decodeError: stop after three failures at one spot
 const PLAY_AHEAD = 8; // pictures decoded ahead while playing (the engine's queue)
+/** media/playback/decoder-port.ts DecoderPort: the moves a Want turns into. */
+const MOVES = new Set(['play', 'pause', 'seekFrame', 'seekTime', 'stepFrame', 'setRate', 'setLoop', 'setHidden', 'setFollowerMode']);
 
 /**
  * The pictures of a clip. Frame numbers are the nominal rate's (media/engine.js frameAt), pictures may be missing
@@ -95,7 +97,16 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   const pics = tm.pics;
   const lastPic = pics.length - 1;
   const edge = [];
-  const note = (e) => { const x = { at: clock.now(), id: clip.id, ...e }; edge.push(x); if (onEvent) onEvent(x); };
+  /** Moves asked from outside the decoder's own setWant() or tick(), where its EnginePortAdapter makes them. */
+  const direct = [];
+  let adapting = 0;
+  const adapt = (fn) => { adapting++; try { fn(); } finally { adapting--; } };
+  const note = (e) => {
+    const x = { at: clock.now(), id: clip.id, ...e };
+    if (!adapting && MOVES.has(e.op)) direct.push(e.op);
+    edge.push(x);
+    if (onEvent) onEvent(x);
+  };
   /** Decoded pictures around the shown one (indices into pics): the engine's queue and step-back cache. */
   let run = { lo: -1, hi: -1 };
   /** The seek on its way: { gen, k, readyAt, playAfter, quality } */
@@ -115,7 +126,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   const sink = new NullVideoSink((e) => { throw e; });
   let audioSuspended = model.audioSuspended === true;
   const p = {
-    clip, edge, timing: tm,
+    clip, edge, direct, timing: tm,
     meta: /** @type {any} */ (model.lengthLateMs ? { size: 1e6 } : { duration: tm.duration, size: 1e6 }),
     fps: 0, n: 0, info: { video: { codec: 'h264', width: 1280, height: 720 } },
     vmode: /** @type {string | undefined} */ (undefined),
@@ -183,7 +194,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       return { kind: 'fake', startT: tm.startT, duration: tm.duration, fps: tm.fps, frames: tm.frames, width: 1280,
         height: 720, hasAudio: !model.noAudio, lossy: !!model.quality, stepAdjacency: 'exact' };
     },
-    setWant(want, followerClock) { wantPort.setWant(want, followerClock); hooks.wake(); },
+    setWant(want, followerClock) { adapt(() => wantPort.setWant(want, followerClock)); hooks.wake(); },
     portHave() { return wantPort.have(); },
     onPort: events.on,
     onPresented: (listener) => sink.onPresented(listener),
@@ -309,7 +320,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       p.requesting = false;
     },
     tick(now, range) {
-      wantPort.reconcile(p.vmode !== undefined);
+      adapt(() => wantPort.reconcile(p.vmode !== undefined));
       if (p.disposed || p.vmode === undefined) return;
       void now;
       // media/engine.js tick: the A–B range in the clip's own seconds; B shows for its whole frame, then A.

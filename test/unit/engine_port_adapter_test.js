@@ -514,6 +514,39 @@ check('14. a retried step moves once', () => {
   assert.equal(res.ackedPos.receipt, d.last);
 });
 
+// 15. A decoder still opening keeps the latest Want: its rate, Loop and follower clock reach it at once, its
+//     visibility, position and play state once it is open (an unopened engine drops a hide), each once.
+check('15. a decoder still opening takes its settings at once, the rest once open', () => {
+  const d = handDecoder();
+  const moves = [];
+  for (const k of ['setRate', 'setLoop', 'setHidden', 'setFollowerMode', 'play', 'pause']) {
+    const inner = d[k];
+    d[k] = (...args) => { moves.push([k, ...args]); return inner(...args); };
+  }
+  const acks = [];
+  const a = new EnginePortAdapter(d, ({ receipt, ...e }) => acks.push(e));
+  const clock = () => 0;
+  const opening = { playing: true, rate: 1.5, loop: true, follow: 'A', hidden: true };
+  a.setWant({ ...opening, gen: 1, pos: { frame: 4, gen: 1 } }, clock);
+  assert.deepEqual(moves, [['setRate', 1.5], ['setLoop', true], ['setFollowerMode', clock]], 'settings while it opens');
+  a.reconcile(false);
+  a.setWant({ ...opening, rate: 2, gen: 2, pos: { frame: 8, gen: 2 } }, clock);
+  a.reconcile(false);
+  assert.deepEqual(moves.slice(3), [['setRate', 2]], 'only what the latest Want changed');
+  assert.deepEqual([d.seeks, acks], [[], []], 'no position, no acknowledgement before it opens');
+  moves.length = 0;
+  a.reconcile(true);
+  assert.deepEqual(moves, [['setHidden', true], ['play']], 'open: hidden, then its play state');
+  assert.deepEqual([d.seeks, acks], [[], [{ operation: 'controls', gen: 2 }]], 'hidden: the controls, no position');
+  moves.length = 0;
+  a.setWant({ ...opening, rate: 2, hidden: false, playing: false, gen: 3, pos: { frame: 8, gen: 2 } }, clock);
+  assert.deepEqual(moves, [['setHidden', false], ['pause']], 'shown: the position is sent paused');
+  assert.deepEqual(d.seeks, [8], 'the latest position, once');
+  d.present(8);
+  a.reconcile(true);
+  assert.deepEqual(acks.slice(1), [{ operation: 'position', gen: 2, frame: 8 }, { operation: 'controls', gen: 3 }]);
+});
+
 (async () => {
   // 10. Disposal mid-request: the receipt subscription ends with the adapter and a late picture acknowledges nothing.
   const dom = createDom('<!doctype html><body></body>');

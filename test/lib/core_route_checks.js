@@ -81,8 +81,9 @@ async function runCoreRouteChecks(label, route) {
   assert.equal(errors[0].id, 'A', at('for the tile'));
   assert.equal(core.state().phase, 'error', at('the tile shows the failure'));
   assert.equal(decoderPort.factsOf(b).playing, false, at('the failed port is paused'));
+  assert.deepEqual(bCalls, { setWant: 1, tick: 1 }, at('one last Want pauses the failed port'));
   await run(10);
-  assert.deepEqual(bCalls, { setWant: 0, tick: 1 }, at('the failed port is driven no more'));
+  assert.deepEqual(bCalls, { setWant: 1, tick: 1 }, at('the failed port is driven no more'));
   b.tick = originalTick;
   b.close();
   show(mid);

@@ -184,7 +184,11 @@ export interface DecoderLoopRange {
   readonly end: number;
 }
 
-export interface DecoderPort {
+/**
+ * What the playback core and the page ask of a decoder. Every position and transport decision (play, pause, seek,
+ * step, rate, Loop, follower clock, visibility) goes through setWant, and the decoder answers in portHave.
+ */
+export interface Decoder {
   /** A newer snapshot supersedes a queued one. The follower clock yields tile-local absolute PTS in seconds. */
   setWant(want: Want, followerClock?: FollowerClock): void;
   portHave(): Have;
@@ -193,10 +197,24 @@ export interface DecoderPort {
   onPort<K extends keyof DecoderEvents>(event: K, cb: (e: DecoderEvents[K]) => void): () => void;
   canServe(target: ServeTarget): CanServeResult;
   setOutputSize(width: number, height: number, o: { when: OutputSizeWhen }): boolean;
-  setHidden(hidden: boolean): void;
   /** idempotent */
   close(): void;
   tick(now: number, range?: DecoderLoopRange | null): void;
+  frameSeekTime(frame: number): number;
+  syncState(): TileSync;
+  holdAt(pts: number): void;
+  /** Whether the Compare group this tile sounds for plays at real time (sync.ts GroupCadence); optional: no sound. */
+  setGroupGate?(realTime: boolean): void;
+  now(): number;
+  rel(pts: number): number;
+}
+
+/**
+ * The whole contract a decoder implements (ADR 0007): the Decoder its callers see, and the moves its own
+ * EnginePortAdapter turns a Want into.
+ */
+export interface DecoderPort extends Decoder {
+  setHidden(hidden: boolean): void;
   play(): void;
   pause(): void;
   seekFrame(frame: number, stepping?: boolean, land?: number): void;
@@ -205,17 +223,8 @@ export interface DecoderPort {
   stepFrame(steps: number): boolean;
   setRate(rate: number): void;
   setLoop(loop: boolean): void;
-  frameSeekTime(frame: number): number;
-  syncState(): TileSync;
   setFollowerMode(clock: FollowerClock | null): void;
-  holdAt(pts: number): void;
-  /** Whether the Compare group this tile sounds for plays at real time (sync.ts GroupCadence); optional: no sound. */
-  setGroupGate?(realTime: boolean): void;
-  now(): number;
-  rel(pts: number): number;
 }
-
-export type Decoder = DecoderPort;
 
 /** Native ffmpeg resamples onto avg_frame_rate, the remote routes seek on their output grid (Live and Direct Stream). */
 export function stepAdjacencyOf(kind: DecoderKind, o: { seekable: boolean; video: boolean }): StepAdjacency {

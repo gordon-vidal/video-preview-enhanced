@@ -293,7 +293,6 @@ export interface Sample {
 export function createSync({ clock }: { clock: Clock }) {
   let setupKey: string | null = null;
   const corrected = new Map<string, number>();
-  const roles = new WeakMap<object, string | null>();
   const stalls = new Map<object, { mark: string; since: number }>();
   let lockClock: object | null = null;
   let lockGen = -1;
@@ -319,12 +318,6 @@ export function createSync({ clock }: { clock: Clock }) {
     },
     invalidate() {
       setupKey = null;
-    },
-
-    follow(decoder: object, leader: string | null) {
-      if ((roles.get(decoder) ?? null) === leader) return false;
-      roles.set(decoder, leader);
-      return true;
     },
 
     correct(id: string, target: number, shown: number) {
