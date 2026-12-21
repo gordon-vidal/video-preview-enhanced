@@ -1,4 +1,3 @@
-import { SAME_STREAM_PTS_S } from '../playback/anchor';
 import type { ClipId } from '../session/contracts';
 
 /**
@@ -8,12 +7,14 @@ import type { ClipId } from '../session/contracts';
 export type PictureKind = 'display-rgb' | 'decoded-planes' | 'host-original';
 
 /**
- * Which picture of which sink: the sink's lifetime and the picture's presentation time. A same-picture refinement
- * (quick to sharp) keeps both; two VFR pictures that share a nominal frame number never do.
+ * Which picture of which sink: the sink's lifetime and the time its decoder gave the picture. A sharp still of a
+ * picture names it in `replaces`; two VFR pictures that share a nominal frame number never share a time.
  */
 export interface PictureIdentity {
   readonly sink: number;
   readonly pts: number;
+  /** The `pts` of the picture this one refines (media/engine/video-sink.ts PresentationReceipt). */
+  readonly replaces?: number | null;
 }
 
 /** A sink's receipt of the picture on screen (media/engine/video-sink.ts PresentationReceipt, or the frame player's). */
@@ -35,6 +36,7 @@ export type Rotation = 0 | 90 | 180 | 270;
 
 /** Which committed picture a read came from, and what its values are. */
 export interface PictureProvenance extends PictureIdentity {
+  readonly replaces: number | null;
   readonly clip: ClipId;
   readonly revision: number;
   readonly frame: number | null;
@@ -58,6 +60,7 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
     clip,
     sink: c.sink,
     pts: c.pts,
+    replaces: c.replaces ?? null,
     revision: c.revision,
     frame: c.frame,
     rotation: rotationOf(c.rotation),
@@ -71,12 +74,15 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
 export const sameCommit = (a: PictureProvenance, b: PictureProvenance): boolean =>
   a.clip === b.clip && a.sink === b.sink && a.revision === b.revision;
 
+/** The time of the logical picture a receipt shows: the picture it refines, else its own. */
+const pictureTime = (p: PictureIdentity): number => p.replaces ?? p.pts;
+
 /**
- * The same picture of the same sink, whatever its revision: a sharp still of it bumps revision, never its time. One
- * sink's times are one decoder's own, so a VFR picture half a millisecond on is another picture.
+ * The same logical picture of the same sink, whatever its revision: a redraw, or a sharp still that names it. One
+ * sink's times are one decoder's own and are compared exactly, so a VFR picture a microsecond on is another picture.
  */
 export const samePicture = (a: PictureIdentity, b: PictureIdentity): boolean =>
-  a.sink === b.sink && Math.abs(a.pts - b.pts) <= SAME_STREAM_PTS_S;
+  a.sink === b.sink && pictureTime(a) === pictureTime(b);
 
 /** The same clip and sink: a later picture of it, not a replacement. */
 export const sameSource = (a: PictureProvenance, b: PictureProvenance): boolean =>

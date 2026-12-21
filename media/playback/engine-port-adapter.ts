@@ -1,4 +1,4 @@
-import { anchorOfReceipt, PICTURE_PTS_SLACK_S, SAME_STREAM_PTS_S, samePicture } from './anchor';
+import { anchorOfReceipt, PICTURE_PTS_SLACK_S, samePicture } from './anchor';
 import type { AckEvent, DecoderPort, FollowerClock, Gen, Have, PortReceipt, Want, WantPosition } from './decoder-port';
 
 type DecoderControls = Pick<
@@ -37,7 +37,7 @@ interface PendingPosition extends WantPosition {
 
 /** Receipts of one sink name its pictures exactly; a base from an earlier decoder may be rounded differently. */
 const samePts = (a: PortReceipt, b: PortReceipt) =>
-  Math.abs(a.pts - b.pts) <= (a.sink === b.sink ? SAME_STREAM_PTS_S : PICTURE_PTS_SLACK_S);
+  a.sink === b.sink ? a.pts === b.pts : Math.abs(a.pts - b.pts) <= PICTURE_PTS_SLACK_S;
 
 /** Whether a settled, non-quick picture on stage answers `pending` while its decoder is in generation `gen`. */
 function answers(pending: PendingPosition, stage: PortReceipt, gen: Gen, startT: number): boolean {

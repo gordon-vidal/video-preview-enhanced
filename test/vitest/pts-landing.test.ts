@@ -12,6 +12,8 @@ const KEYS = new Set([0, 15, 45, 75]);
 /** 30 fps on a 1/60000 timebase with picture 13 half a millisecond after picture 12 (0.400000 and 0.400500 s). */
 const DENSE = Array.from({ length: 30 }, (_, i) => (i < 13 ? i * 2000 : i * 2000 - 1970) / 60000);
 const DENSE_KEYS = new Set([0, 13]);
+/** 30 fps on a microsecond timebase with picture 13 one microsecond after picture 12 (0.400000 and 0.400001 s). */
+const MICRO = Array.from({ length: 30 }, (_, i) => (i === 12 ? 400000 : i === 13 ? 400001 : i * 33333) / 1e6);
 
 type Resolve = (pts: readonly number[], keys: Set<number>, t: number) => number;
 
@@ -108,11 +110,18 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
   it('takes a rounded or one-ulp-off picture time as that picture, not the one before', () => {
     const pts = (77 * 1001) / 60000 + 0.0123;
     const next = (78 * 1001) / 60000 + 0.0123;
-    for (const t of [pts, pts - 2 ** -48, pts + 2 ** -48, pts - 0.9 * PTS_SLACK_S]) {
+    for (const t of [pts, pts - 2 ** -48, pts - 0.9 * PTS_SLACK_S]) {
       const l = PtsLanding.cover(t, 0);
       expect(l.offer(pts - 1001 / 60000)).toEqual({ kind: 'wait' });
       expect(l.offer(pts)).toEqual({ kind: 'show', picture: 'this', clockTo: pts });
     }
+    // One ulp past it: held until the next picture shows that none nearer follows.
+    const past = PtsLanding.cover(pts + 2 ** -48, 0);
+    expect([pts - 1001 / 60000, pts, next].map((t) => past.offer(t))).toEqual([
+      { kind: 'wait' },
+      { kind: 'wait' },
+      { kind: 'show', picture: 'held' },
+    ]);
     // Rounded up past it: held until the next picture shows that none nearer follows.
     const up = PtsLanding.cover(Math.round(pts * 1000) / 1000, 0);
     expect(up.goal).toEqual({ kind: 'cover', t: 1.297 });
@@ -127,12 +136,17 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
   it('counts pictures in presentation order from a decode that starts before the picture stepped from', () => {
     const l = PtsLanding.step(1, 2, 0);
     expect(l.seekAt).toBe(1);
-    expect([0.9, 1, 1 + 2 ** -40, 1.1, 1.2].map((t) => l.offer(t))).toEqual([
-      { kind: 'wait' },
+    expect([0.9, 1, 1.1, 1.2].map((t) => l.offer(t))).toEqual([
       { kind: 'wait' },
       { kind: 'wait' },
       { kind: 'wait' },
       { kind: 'show', picture: 'this', clockTo: 1.2 },
+    ]);
+    // The decoder's own times are exact: any later time, however near, is another picture.
+    const next = PtsLanding.step(1, 1, 0);
+    expect([1, 1 + 2 ** -40].map((t) => next.offer(t))).toEqual([
+      { kind: 'wait' },
+      { kind: 'show', picture: 'this', clockTo: 1 + 2 ** -40 },
     ]);
   });
 
@@ -140,7 +154,7 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     const l = PtsLanding.step(2, -2, 0);
     expect(l.seekAt).toBeLessThan(2);
     expect(l.keep).toBe(2);
-    expect([1.7, 1.8, 1.9, 2 - 2 ** -40].map((t) => l.offer(t))).toEqual([
+    expect([1.7, 1.8, 1.9, 2].map((t) => l.offer(t))).toEqual([
       { kind: 'wait', back: true },
       { kind: 'wait', back: true },
       { kind: 'wait', back: true },
@@ -199,6 +213,31 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     expect([12, 13].map((i) => cover(DENSE[i] ?? 0))).toEqual([12, 13]);
     expect(cover((DENSE[13] ?? 0) + 0.01)).toBe(13);
     expect([11, 14].map((i) => cover(Math.round((DENSE[i] ?? 0) * 1000) / 1000))).toEqual([11, 14]);
+  });
+
+  it('steps through two pictures a microsecond apart one at a time, forward and back, across their keyframe', () => {
+    expect([MICRO[12], MICRO[13]]).toEqual([0.4, 0.400001]);
+    const walk = (from: number, k: number, n: number): number[] => {
+      const at = [from];
+      for (let i = 0; i < n; i++) at.push(land(MICRO, DENSE_KEYS, PtsLanding.step(MICRO[at[i] ?? 0] ?? 0, k, 0)).index);
+      return at;
+    };
+    expect(walk(10, 1, 4)).toEqual([10, 11, 12, 13, 14]);
+    expect(walk(14, -1, 4)).toEqual([14, 13, 12, 11, 10]);
+    expect(walk(11, 2, 2)).toEqual([11, 13, 15]);
+    expect(walk(15, -2, 2)).toEqual([15, 13, 11]);
+  });
+
+  it('covers the exact time of each of two pictures a microsecond apart with that picture, in a decode and in the queue', () => {
+    const cover = (t: number) => land(MICRO, new Set([0]), PtsLanding.cover(t, 0)).index;
+    expect([11, 12, 13, 14].map((i) => cover(MICRO[i] ?? 0))).toEqual([11, 12, 13, 14]);
+    const queue = MICRO.slice(10, 16).map((t) => ({ t }));
+    expect([12, 13].map((i) => pictureCovering(queue, MICRO[i] ?? 0)?.t)).toEqual([MICRO[12], MICRO[13]]);
+    expect([11, 12, 13].map((i) => pictureAfter(queue, MICRO[i] ?? 0, 1)?.t)).toEqual([
+      MICRO[12],
+      MICRO[13],
+      MICRO[14],
+    ]);
   });
 
   it('a zero step covers the picture stepped from', () => {

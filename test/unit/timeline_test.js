@@ -58,6 +58,15 @@ const oneUs = [{ t: 0.4 }, { t: 0.400001 }];
 assert.equal(timeline.dueIndex(oneUs, 0.4, pres, { fps: 30, exactStep: true }), 0);
 assert.equal(timeline.dueIndex(oneUs, 0.400001, pres, { fps: 30, exactStep: true }), 1);
 
+// A counted time is the same number from any keyframe on the frame grid; off the grid it is a plain count on.
+for (const fps of [30, 25, ntsc]) {
+  for (const key of [12, 90, 250]) {
+    for (let n = key; n < key + 120; n++) assert.equal(timeline.countedTime(key / fps, n - key, fps), timeline.countedTime(0, n, fps), `${fps} fps, picture ${n} from keyframe ${key}`);
+  }
+}
+assert.equal(timeline.countedTime(0.4005, 2, 30), 0.4005 + 2 / 30);
+assert.equal(timeline.countedTime(1, 3, 0), 1 + 3 / 30, 'no rate yet: the fallback rate');
+
 const pts = [0.134, 0, 0.033, 0.067, 0.067, 0.167];
 assert.deepEqual(timeline.measureRate(pts), { fps: 5 / 0.167, frames: 6 });
 assert.deepEqual(pts, [0.134, 0, 0.033, 0.067, 0.067, 0.167]);

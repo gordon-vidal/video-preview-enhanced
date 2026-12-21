@@ -108,6 +108,18 @@ export function dueIndex(
   return index;
 }
 
+/**
+ * The time the engine gives picture `count` of a decode that starts at `base`, in a stream without presentation
+ * times. Counted on the frame grid whenever `base` is on it, so a picture gets the same number whichever keyframe its
+ * decode started at: `base + count / fps` differs in its last bit between two bases, and a decoder's own times are
+ * compared exactly.
+ */
+export function countedTime(base: number, count: number, fps: number): number {
+  const rate = fps || FALLBACK_FPS;
+  const slot = Math.round(base * rate);
+  return Math.abs(base * rate - slot) < 1e-6 ? (slot + count) / rate : base + count / rate;
+}
+
 export function measureRate(pts: readonly number[]): { fps: number; frames: number } | undefined {
   const sorted = [...pts].sort((x, y) => x - y);
   const deltas = [];

@@ -21,9 +21,16 @@ export interface PresentationReceipt {
   readonly sink: number;
   /** Rises by one with every presentation of this sink. */
   readonly revision: number;
+  /**
+   * The `pts` of the picture of this sink that this presentation refines (a sharp still of it); null for a picture of
+   * its own. The refined picture stays the same logical picture: nothing compares times within a tolerance to tell.
+   */
+  readonly replaces: number | null;
 }
 
-export type PresentationMeta = Omit<PresentationReceipt, 'revision' | 'sink'>;
+export type PresentationMeta = Omit<PresentationReceipt, 'revision' | 'sink' | 'replaces'> & {
+  readonly replaces?: number;
+};
 
 const LIFETIMES = Symbol.for('vpe.sinkLifetimes');
 
@@ -103,7 +110,12 @@ export class PresentedEmitter {
 
   emit(meta: PresentationMeta): PresentationReceipt {
     this.revision += 1;
-    const receipt: PresentationReceipt = Object.freeze({ ...meta, sink: this.lifetime, revision: this.revision });
+    const receipt: PresentationReceipt = Object.freeze({
+      ...meta,
+      replaces: meta.replaces ?? null,
+      sink: this.lifetime,
+      revision: this.revision,
+    });
     this.last = receipt;
     for (const entry of this.entries) {
       // A listener removed by an earlier one in this emit is not called.

@@ -11,14 +11,19 @@ const { ncc } = require('../lib/frames');
 const { makeStepping } = require('../media/make_heavy_media');
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('../sim/fake-decoder');
+const { spawnSync } = require('node:child_process');
+const { exactFrameArgs } = require('../../src/exact_frame');
 
 const c = checks('engine frames: PTS-ordered steps and paused landing');
+
+/** How near a shown time is its picture's: under half the gap between the two nearest pictures of the clip under test. */
+let near = 0.00025;
 
 async function expectPicture(P, refs, index, what) {
   const p = P.player;
   const t = refs[index].t + (p.startT || 0);
-  const settled = await P.until(() => p.seekTarget === null && Math.abs(p.shownT - t) < 0.00025, what, 6000);
-  const at = refs.findIndex((r) => Math.abs(r.t + (p.startT || 0) - p.shownT) < 0.00025);
+  const settled = await P.until(() => p.seekTarget === null && Math.abs(p.shownT - t) < near, what, 6000);
+  const at = refs.findIndex((r) => Math.abs(r.t + (p.startT || 0) - p.shownT) < near);
   assert.ok(settled, `${what}: expected picture ${index}, shown ${at} (${p.shownT})`);
   assert.ok(ncc(P.shown.y, refs[index]) > 0.98, `${what}: the picture on screen is not ffmpeg's picture ${index}`);
 }
@@ -562,16 +567,24 @@ async function anchoredLanding(file) {
   }
 }
 
+/** The index of the picture at 0.400000 s of a clip whose next picture is `gap` seconds after it. */
+function denseAt(refs, gap) {
+  const a = refs.findIndex((r) => Math.abs(r.t - 0.4) < 2.5e-7);
+  assert.ok(a > 2 && Math.abs(refs[a + 1].t - 0.4 - gap) < 2.5e-7, `pictures ${a} and ${a + 1} are ${gap * 1e6} microseconds apart`);
+  return a;
+}
+
 /**
- * Two pictures half a millisecond apart (0.400000 and 0.400500 s): Next and Back show each of them, on the decoder
- * alone (cold and from memory) and through the playback core, and a paused seek to either one's own time shows it.
+ * Two pictures `gap` seconds apart (0.400000 s and half a millisecond or a microsecond later): Next and Back show
+ * each of them, on the decoder alone (cold and from memory) and through the playback core, and a paused seek to either
+ * one's own time shows it.
  */
-async function denseSteps(file) {
+async function denseSteps(file, gap) {
   const P = await open(file, { virtualClock: true });
   try {
+    near = gap / 4;
     const refs = await P.refs();
-    const a = refs.findIndex((r) => Math.abs(r.t - 0.4) < 1e-6);
-    assert.ok(a > 2 && Math.abs(refs[a + 1].t - 0.4005) < 1e-6, `pictures ${a} and ${a + 1} are half a millisecond apart`);
+    const a = denseAt(refs, gap);
     for (const cold of [true, false]) {
       await steps(P, refs, a - 2, [1, 1, 1, 1, -1, -1, -1, -1], cold);
       await steps(P, refs, a - 1, [2, -2, 3, -1, -1], cold);
@@ -586,17 +599,19 @@ async function denseSteps(file) {
       await expectPicture(P, refs, index, `the same seek again stays on picture ${index}`);
     }
   } finally {
+    near = 0.00025;
     P.close();
   }
 }
 
-/** The playback core's Next and Back over the two pictures half a millisecond apart: each step lands one picture on. */
-async function denseCoreSteps(file) {
+/** The playback core's Next and Back over the two pictures `gap` seconds apart: each step lands one picture on. */
+async function denseCoreSteps(file, gap) {
   const P = await open(file);
   const { createPlayer, clock } = globalThis.VpePlayback;
   try {
+    near = gap / 4;
     const refs = await P.refs();
-    const a = refs.findIndex((r) => Math.abs(r.t - 0.4) < 1e-6);
+    const a = denseAt(refs, gap);
     let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: P.fps, maxFrame: refs.length - 1 });
     let seq = 0;
     const core = createPlayer({
@@ -628,7 +643,7 @@ async function denseCoreSteps(file) {
       core.step(d);
       at += d;
       await rests(at, `the core's step ${d > 0 ? '+' : ''}${d} to picture ${at}`);
-      assert.ok(Math.abs(core.committedOf('A').pts - refs[at].t) < 1e-6, `the core's committed picture after the step to ${at}`);
+      assert.ok(Math.abs(core.committedOf('A').pts - refs[at].t) < near, `the core's committed picture after the step to ${at}`);
       if (at === a || at === a + 1) {
         assert.equal(P.player.settled(), true, `paused on picture ${at}: the decoder is settled`);
         assert.equal(idleTicks(), 0, `paused and settled on picture ${at}: no further animation frame is asked for`);
@@ -636,14 +651,54 @@ async function denseCoreSteps(file) {
     }
     core.dispose();
   } finally {
+    near = 0.00025;
+    P.close();
+  }
+}
+
+/**
+ * The time of the picture the host's exact-frame arguments (src/ts/exact_frame.ts) make ffmpeg select for time `t`:
+ * the last picture `select` keeps, which `reverse` then puts first.
+ */
+function exactPictureTime(file, t) {
+  const a = exactFrameArgs(file, t);
+  const vf = a[a.indexOf('-vf') + 1];
+  const head = a.slice(0, a.indexOf('-frames:v'));
+  head[head.indexOf('error')] = 'info';
+  const r = spawnSync(process.env.VPE_FFMPEG || 'ffmpeg', [...head, '-vf', `${vf.slice(0, vf.indexOf(')') + 1)},showinfo`, '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true });
+  const kept = [...String(r.stderr).matchAll(/pts_time:([\d.]+)/g)].at(-1);
+  assert.ok(kept, `ffmpeg selected a picture for ${t} s: ${String(r.stderr).slice(-200)}`);
+  return (a.includes('-ss') ? Number(a[a.indexOf('-ss') + 1]) : 0) + Number(kept[1]);
+}
+
+/**
+ * Characterization of the host's exact frame on dense VFR: it adds 500 microseconds to the asked time and cuts it to
+ * four decimals, so of two pictures less than that apart the later one answers for both.
+ */
+async function exactFrameOfDensePictures(file, gap) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const a = denseAt(refs, gap);
+    const answered = (i) => exactPictureTime(file, refs[i].t);
+    const at = (t) => refs.findIndex((r) => Math.abs(r.t - t) < gap / 4);
+    assert.deepEqual([a - 1, a + 2].map((i) => at(answered(i))), [a - 1, a + 2], 'a picture with no near neighbour answers for itself');
+    assert.equal(at(answered(a + 1)), a + 1, 'the later of the two answers for itself');
+    assert.equal(at(answered(a)), a + 1, 'the later of the two also answers for the earlier one');
+  } finally {
     P.close();
   }
 }
 
 (async () => {
-  const { vfr, vfrB, dense } = makeStepping();
-  await c.run('two pictures half a millisecond apart, steps and paused seeks: VFR H.264', () => denseSteps(dense));
-  await c.run('two pictures half a millisecond apart through the playback core: VFR H.264', () => denseCoreSteps(dense));
+  const { vfr, vfrB, dense, micro } = makeStepping();
+  for (const [apart, file, gap] of [['half a millisecond', dense, 0.0005], ['a microsecond', micro, 0.000001]]) {
+    await c.run(`the host's exact frame of two pictures ${apart} apart (characterization)`, () => exactFrameOfDensePictures(file, gap));
+  }
+  for (const [apart, file, gap] of [['half a millisecond', dense, 0.0005], ['a microsecond', micro, 0.000001]]) {
+    await c.run(`two pictures ${apart} apart, steps and paused seeks: VFR H.264`, () => denseSteps(file, gap));
+    await c.run(`two pictures ${apart} apart through the playback core: VFR H.264`, () => denseCoreSteps(file, gap));
+  }
   const xvid = path.join(ROOT, 'test', 'media', 'cases', 's_xvid.avi');
   for (const [name, file] of [['VFR H.264', vfr], ['VFR H.264 with B-frames', vfrB], ['MPEG-4 Part 2', xvid]]) {
     await c.run(`exact steps: ${name}`, () => stepJourney(file));

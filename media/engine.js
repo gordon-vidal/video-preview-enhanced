@@ -7,7 +7,7 @@ const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
 const { timeline, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
-  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS, PtsLanding, pictureAfter, pictureCovering, SAME_STREAM_PTS_S } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS, PtsLanding, pictureAfter, pictureCovering, coveredBack, PICTURE_PTS_SLACK_S } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -395,7 +395,7 @@ function createEngine(env) {
           wake();
           if (!this.epochs().decoderLive(token) || vf.timestamp % 2 !== 0) { vf.close(); return; }
           let t = vf.timestamp / 2e6;
-          if (this.noPts) t = (this.ptsBase || 0) + this.outCount / (this.fps || FALLBACK_FPS);
+          if (this.noPts) t = timeline.countedTime(this.ptsBase || 0, this.outCount, this.fps);
           this.outCount++;
           if (!(t <= this.vOutT)) this.vOutT = t;
           const fr = { t, vf, bytes: frameBytes({ vf }) };
@@ -755,7 +755,7 @@ function createEngine(env) {
             log(`decode: ${e.message}`);
           }
         } else if (it.kind === 'yuv') {
-          const t = it.t === null ? (this.lastT || 0) + 1 / (this.fps || FALLBACK_FPS) : it.t;
+          const t = it.t === null ? timeline.countedTime(this.lastT || 0, 1, this.fps) : it.t;
           this.trackTs(t);
           this.addFrame({ t, yuv: it, bytes: it.data.byteLength });
         }
@@ -1330,7 +1330,7 @@ function createEngine(env) {
       const frame = 'frame' in target ? target.frame : this.frameAt(target.pts);
       const at = (t) => typeof t === 'number' && this.frameAt(t) === frame;
       const mid = (this.startT || 0) + this.frameSeekTime(frame);
-      const kept = !!this.frames && this.shownT !== null && at(this.frames.reachBack(this.prevOf(this.shownT, null), mid));
+      const kept = !!this.frames && this.shownT !== null && at(this.frames.reachBack(this.prevOf(this.shownT, null), (t, prevT) => coveredBack(mid, t, prevT)));
       if (at(this.shownT) || this.queue.some((f) => at(f.t)) || kept) return { cost: 'cached', ms: 0 };
       if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
       return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };
@@ -2354,7 +2354,7 @@ function createEngine(env) {
         const next = this.queue.find((x) => this.frameAt(x.t) >= want);
         if (next && next.t > t) t = next.t;
       }
-      if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
+      if (!force && this.queue.length && t >= this.queue[0].t - PICTURE_PTS_SLACK_S && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
         // The time may name the picture on screen: the next one can be less than its rounding slack away.
         const shown = cover && this.shownT !== null && this.shownT < this.queue[0].t ? { t: this.shownT } : null;
         const at = cover ? pictureCovering(shown ? [shown, ...this.queue] : this.queue, t) : null;
@@ -2368,7 +2368,7 @@ function createEngine(env) {
           return;
         }
       }
-      if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT - 1e-4
+      if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT
         && this.stepBack({ to: t }, this.shownT) !== null) return;
       this.seekAbs(t);
       this.seekLand = land;
@@ -2476,7 +2476,7 @@ function createEngine(env) {
     // nonRefUsed, not nonRef: a batch the worker skipped in can still arrive after skipping is turned off.
     linkFrame(fr) {
       const run = this.decodeRun;
-      const linked = run && run.gen === this.gen && !this.nonRefUsed && !this.fast && !this.skipping && run.t < fr.t - 1e-4;
+      const linked = run && run.gen === this.gen && !this.nonRefUsed && !this.fast && !this.skipping && run.t < fr.t;
       fr.prevT = linked ? run.t : undefined;
       if (!run || run.gen !== this.gen || run.t < fr.t) this.decodeRun = { gen: this.gen, t: fr.t };
       else this.decodeRun = null;
@@ -2487,7 +2487,7 @@ function createEngine(env) {
       const meta = { pts: picture.pts, srcPts: Number.isFinite(picture.srcPts) ? picture.srcPts : null,
         frame: Number.isFinite(picture.frame) ? picture.frame : null, width: picture.width, height: picture.height,
         ...this.sourceSize(picture.width, picture.height), rotation: this.rotation || 0, quality: picture.quality,
-        gen: picture.gen };
+        gen: picture.gen, ...(Number.isFinite(picture.replaces) ? { replaces: picture.replaces } : {}) };
       const sink = this.videoSink();
       return vf ? sink.presentVideoFrame(vf, meta) : sink.presentYuv(yuv, meta);
     }
@@ -2590,8 +2590,7 @@ function createEngine(env) {
     passTo(t) {
       this.lookAt(t, 1);
       const n = this.shownT;
-      if (!this.playing && n !== null && n < t - 1e-4 && !this.queue.some((x) => Math.abs(x.t - n) < 1e-4)
-        && !this.frames?.has(n)) {
+      if (!this.playing && n !== null && n < t && !this.queue.some((x) => x.t === n) && !this.frames?.has(n)) {
         const sf = this.shownFrame;
         const ls = this.lastShown;
         if (sf && sf.t === n && sf.yuv) this.keepBack(sf);
@@ -2601,13 +2600,13 @@ function createEngine(env) {
           if (vf) this.keepBack({ t: n, prevT: ls.prevT, vf, bytes: frameBytes({ vf }) });
         }
       }
-      while (this.queue.length > 1 && this.queue[1].t <= t + SAME_STREAM_PTS_S) this.keepBack(this.queue.shift());
+      while (this.queue.length > 1 && this.queue[1].t <= t) this.keepBack(this.queue.shift());
     }
 
     /** The frame N at `base` back in the queue when a step back from it needs it again; false if it cannot be. */
     restoreShown(base) {
-      if (this.shownT === null || Math.abs(this.shownT - base) >= 1e-4) return null;
-      if (this.queue.some((x) => Math.abs(x.t - this.shownT) < 1e-4)) return null;
+      if (this.shownT === null || this.shownT !== base) return null;
+      if (this.queue.some((x) => x.t === this.shownT)) return null;
       const kept = this.frames?.get(this.shownT);
       if (kept) return kept;
       const sf = this.shownFrame;
@@ -2630,7 +2629,9 @@ function createEngine(env) {
       const restore = this.restoreShown(base);
       if (restore === false) return null;
       const prevT = this.prevOf(base, restore);
-      const moved = want.to !== undefined ? store.backTo(prevT, want.to) : store.back(prevT, want.steps);
+      // A time from elsewhere names the nearest picture within its rounding slack: `base` itself is no step back.
+      const reached = (t, before) => coveredBack(want.to, t, before);
+      const moved = want.to === undefined ? store.back(prevT, want.steps) : reached(base, prevT) ? null : store.backTo(prevT, reached);
       if (!moved) {
         if (restore && restore.vf) restore.vf.close();
         return null;
@@ -2648,7 +2649,7 @@ function createEngine(env) {
     }
 
     prevOf(base, restore) {
-      const at = (x) => x && Math.abs(x.t - base) < 1e-4;
+      const at = (x) => x && x.t === base;
       const kept = this.frames?.prevOf(base);
       if (kept !== undefined) return kept;
       if (at(restore)) return restore.prevT;
