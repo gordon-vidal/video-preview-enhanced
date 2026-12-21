@@ -5,6 +5,7 @@
 // move: intent (workspace commits, view actions), realised state (the tab and loading marks) and the decoder edge
 // (fake.edge).
 const fs = require('fs');
+const assert = require('assert');
 const path = require('path');
 const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
@@ -284,6 +285,9 @@ function withPage(name, o, fn) {
   const page = createPage(o);
   try {
     fn(page);
+    // The page reaches a decoder's transport through its Want alone (media/playback/decoder-port.ts Decoder).
+    const direct = page.factory.made.flatMap((p) => p.direct.map((op) => `${p.clip.id}.${op}`));
+    assert.deepStrictEqual(direct, [], 'moves asked of a decoder outside its Want');
   } catch (e) {
     let file = '';
     try { file = page.dump(name); } catch { /* no test/out */ }

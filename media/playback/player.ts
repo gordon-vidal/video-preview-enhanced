@@ -62,7 +62,6 @@ export class PlaybackCore {
   private readonly group: GroupSync;
   private readonly join: GroupJoin;
   private readonly syncCore: syncApi.Sync;
-  private readonly applied = new WeakMap<Decoder, { rate?: number; loop?: boolean }>();
   private readonly ackTimeoutMs: number;
   private readonly listeners: { [K in keyof Events]: Set<(event: Events[K]) => void> } = {
     state: new Set(),
@@ -89,7 +88,7 @@ export class PlaybackCore {
         sendWant: (tile, want) => this.sendWant(tile, want),
         restoreTile: (id) => this.restoreTile(id),
         failTile: (id, p, error) => this.failTile(id, p, error),
-        applySettings: (p, t) => this.applySettings(p, t),
+        standBy: (t, tile, now) => this.standBy(t, tile, now),
         reconcile: (t, o) => this.reconcile(t, o),
       },
       {
@@ -129,17 +128,13 @@ export class PlaybackCore {
     this.hidden = next;
     const t = this.tab;
     const now = this.options.clock.now();
-    for (const tile of this.tiles.values()) {
-      const p = tile.port;
-      if (!p) continue;
-      if (t && tile.lifecycle.kind === 'running') {
-        const want = tile.queue.enqueue(
-          this.controlsOf(t, tile.id, t.playing && !this.tiles.failed(tabClockId(t))),
-          now,
-        );
-        if (want) this.sendWant(tile, want);
-      } else {
-        p.setHidden(next);
+    // A hidden page may never tick: each decoder hears it now. Before the first intent, its first Want says it.
+    if (t) {
+      const playing = t.playing && !this.tiles.failed(tabClockId(t));
+      for (const tile of this.tiles.values()) {
+        if (!tile.port) continue;
+        if (tile.lifecycle.kind !== 'running') this.standBy(t, tile, now);
+        else this.send(tile, this.controlsOf(t, tile.id, playing && t.tiles.includes(tile.id)), now);
       }
     }
     this.options.scheduleTick();
@@ -315,7 +310,7 @@ export class PlaybackCore {
     const tab = this.tab;
     if (!tab || id !== tabClockId(tab)) return;
     const now = this.options.clock.now();
-    for (const [other, port] of this.tiles.visible(tab)) {
+    for (const [other] of this.tiles.visible(tab)) {
       if (other === id) continue;
       const ot = this.tiles.get(other);
       try {
@@ -323,7 +318,6 @@ export class PlaybackCore {
           const w = ot.queue.enqueue(this.controlsOf(tab, other, false), now);
           if (w) this.sendWant(ot, w);
         }
-        port.pause();
       } catch (error) {
         this.emit('error', { id: other, error });
       }
@@ -357,7 +351,6 @@ export class PlaybackCore {
     const clockId = tabClockId(t);
     const playing = !this.tiles.failed(clockId) && (o.playing ?? t.playing);
     const now = o.now ?? this.options.clock.now();
-    if (!o.tick) this.group.syncFollowers(t);
     for (const id of o.ids || t.tiles) {
       const tile = this.tiles.get(id);
       const p = tile?.port;
@@ -525,7 +518,6 @@ export class PlaybackCore {
     if (want.pos && !want.pos.step && !want.pos.anchor) tile.course.owed = null;
     if (want.playing) tile.course.confirmed = null;
     p.setWant(want, want.follow !== null ? this.group.followerClock(tile.id, p) : undefined);
-    this.syncCore.follow(p, want.follow);
     // A decoder may apply a want before setWant returns: its acknowledgement is read now, not a frame later.
     this.pollTile(tile, this.options.clock.now());
   }
@@ -565,8 +557,10 @@ export class PlaybackCore {
     this.dropTile(id);
     const failed = this.newTile(id, null, new TileCourse());
     failed.lifecycle = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
+    const t = this.tab;
     try {
-      p.pause();
+      // Its queue went with the tile: one last Want stops its sound.
+      if (t) p.setWant({ gen: ++this.wantGen, pos: null, ...this.controlsOf(t, id, false), follow: null });
     } catch {
       /* Keep the original error. */
     }
@@ -623,23 +617,24 @@ export class PlaybackCore {
     return reason !== 'error' && (!this.tab?.playing || (!!p && tile.queue.unapplied(p.portHave())));
   }
 
-  private applySettings(p: Decoder, t: TabIntent): void {
+  /**
+   * The controls of a tile the reconcile does not drive (opening, joining, parked or ended): paused, or playing once it
+   * joins, at the rate, Loop, leader and visibility asked now. Only a change is sent, and a preroll on its way stays.
+   */
+  private standBy(t: TabIntent, tile: TilePlayback, now: number): void {
+    const lc = tile.lifecycle;
+    const want = this.send(tile, this.controlsOf(t, tile.id, lc.kind === 'joining'), now);
+    if (want && lc.kind === 'joining' && tile.lifecycle === lc) tile.lifecycle = { ...lc, gen: want.gen };
+  }
+
+  private send(tile: TilePlayback, controls: Omit<OpRequest, 'pos'>, now: number): Want | null {
     try {
-      const settings = this.applied.get(p) ?? {};
-      this.applied.set(p, settings);
-      const rate = this.options.rateNow();
-      if (settings.rate !== rate) {
-        p.setRate(rate);
-        settings.rate = rate;
-      }
-      const loop = this.options.effectiveLoop(t);
-      const now = factsOf(p).loop;
-      if (settings.loop !== loop || (now !== null && now !== loop)) {
-        p.setLoop(loop);
-        settings.loop = loop;
-      }
-    } catch (error) {
-      this.options.log(String(error));
+      const want = tile.queue.enqueue(controls, now);
+      if (want) this.sendWant(tile, want);
+      return want;
+    } catch (err) {
+      this.options.log(`decoder ${tile.id}: ${String(err)}`);
+      return null;
     }
   }
 
@@ -677,19 +672,10 @@ export class PlaybackCore {
     const onTarget = fresh && target !== null && f.shown === target && !f.pendingSeek && !f.stale;
     if (onTarget) {
       tile.queue.notePosition(target);
-      if (joining) this.playOnTarget(tab, tile);
+      if (joining) this.send(tile, this.controlsOf(tab, id, tab.playing), this.options.clock.now());
     }
     this.reconcile(tab, { force: !onTarget, ids: [id] });
     this.options.onRestored?.(id, tab);
-  }
-
-  private playOnTarget(tab: TabIntent, tile: TilePlayback): void {
-    try {
-      const w = tile.queue.enqueue(this.controlsOf(tab, tile.id, tab.playing), this.options.clock.now());
-      if (w) this.sendWant(tile, w);
-    } catch (err) {
-      this.options.log(`decoder ${tile.id}: ${String(err)}`);
-    }
   }
 
   /**

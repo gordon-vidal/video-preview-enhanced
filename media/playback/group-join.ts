@@ -1,6 +1,6 @@
 import { factsOf, type Decoder, type Want } from './decoder-port';
 import type { OpRequest } from './operation-queue';
-import { playingOf, presented, type Options, type Reconcile, type TabIntent, type TileSet } from './player-model';
+import { presented, type Options, type Reconcile, type TabIntent, type TileSet } from './player-model';
 import * as syncApi from './sync';
 import type { TabTime } from './tab-time';
 import { JoinTimings, type TilePlayback } from './tile-playback';
@@ -15,7 +15,7 @@ export interface JoinHost {
   sendWant(tile: TilePlayback, want: Want): void;
   restoreTile(id: string): void;
   failTile(id: string, p: Decoder, error: unknown): void;
-  applySettings(p: Decoder, t: TabIntent): void;
+  standBy(t: TabIntent, tile: TilePlayback, now: number): void;
   reconcile(t: TabIntent, o: Reconcile): void;
 }
 
@@ -106,10 +106,10 @@ export class GroupJoin {
   positionTile(t: TabIntent, tile: TilePlayback, now: number): void {
     const p = tile.port;
     if (!p) return;
+    if (tile.waiting) this.host.standBy(t, tile, now);
     const lc = tile.lifecycle;
 
     if (lc.kind === 'opening') {
-      this.host.applySettings(p, t);
       if (this.canJoinGroup(t, tile)) {
         if (presented(p) && !factsOf(p).pendingSeek) {
           this.preroll(t, tile, now, 0);
@@ -123,7 +123,7 @@ export class GroupJoin {
         if (lc.retries < 1) {
           this.options.log(`decoder ${tile.id}: opening timed out, retrying once`);
           tile.lifecycle = { ...lc, since: now, retries: lc.retries + 1 };
-          if (factsOf(p).ready) p.seekFrame(0);
+          if (factsOf(p).ready) this.askFirstPicture(t, tile, now);
         } else {
           this.options.log(`decoder ${tile.id}: opening timed out after retry, marking failed`);
           this.host.failTile(tile.id, p, new Error(`Decoder ${tile.id} timed out while opening`));
@@ -258,18 +258,24 @@ export class GroupJoin {
 
   /** Paused outside the group: until its range comes ('waiting-range') or the group pauses ('behind'). */
   private park(t: TabIntent, tile: TilePlayback, now: number, lifecycle: TilePlayback['lifecycle']): void {
-    const p = tile.port!;
     tile.queue.cancel();
     tile.lifecycle = lifecycle;
     if (lifecycle.kind === 'behind')
       this.options.log(`decoder ${tile.id}: too slow to keep up with group playback, marking behind`);
+    this.host.standBy(t, tile, now);
+  }
+
+  /** A decoder that opened without a picture is asked for its first one. */
+  private askFirstPicture(t: TabIntent, tile: TilePlayback, now: number): void {
     try {
-      const w = tile.queue.enqueue({ ...this.host.controlsOf(t, tile.id, false), pos: null }, now);
-      if (w) this.host.sendWant(tile, w);
+      const want = tile.queue.enqueue(
+        { ...this.host.controlsOf(t, tile.id, false), pos: { frame: 0, now: true } },
+        now,
+      );
+      if (want) this.host.sendWant(tile, want);
     } catch (err) {
-      this.options.log(`decoder ${tile.id} ${lifecycle.kind}: ${String(err)}`);
+      this.options.log(`decoder ${tile.id} opening: ${String(err)}`);
     }
-    if (playingOf(p) === true) p.pause();
   }
 
   private joinGroup(t: TabIntent, tile: TilePlayback, now: number, retries = 0): void {

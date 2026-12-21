@@ -73,6 +73,8 @@ export class EnginePortAdapter {
   private appliedPos: Gen | null = null;
   private landed: PortReceipt | null = null;
   private stage: PortReceipt | null = null;
+  /** The visibility the decoder was last told. */
+  private hidden = false;
   private opened = false;
   private seekable = true;
   private closed = false;
@@ -101,6 +103,7 @@ export class EnginePortAdapter {
     if (steps !== undefined && !(Number.isSafeInteger(steps) && steps !== 0)) throw new RangeError('Invalid step');
     this.request = { want, clock: want.follow === null ? null : (clock ?? null) };
     if (this.opened) this.reconcile(true, this.seekable);
+    else this.configure(this.request, false);
   }
 
   have(): Have {
@@ -118,18 +121,11 @@ export class EnginePortAdapter {
     }
     const request = this.request;
     if (!request || !open) return;
-    const { want, clock } = request;
+    const { want } = request;
     const d = this.decoder;
     if (want.pos && !seekable) throw new Error('Decoder position is unavailable for this source');
 
-    const previous = this.configured;
-    if (previous?.want.gen !== want.gen) {
-      if (previous ? previous.want.hidden !== want.hidden : want.hidden) d.setHidden(want.hidden);
-      if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
-      if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
-      if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
-      this.configured = request;
-    }
+    this.configure(request, true);
 
     let landed = false;
     const pos = want.pos;
@@ -165,6 +161,25 @@ export class EnginePortAdapter {
       this.controls = want.gen;
       this.ack({ operation: 'controls', gen: want.gen });
     }
+  }
+
+  /**
+   * The rate, Loop and follower clock reach a decoder still opening, as the latest Want names them. Its visibility
+   * waits until it is open: an unopened engine drops a hide.
+   */
+  private configure(request: Request, open: boolean): void {
+    const { want, clock } = request;
+    const d = this.decoder;
+    if (open && this.hidden !== want.hidden) {
+      this.hidden = want.hidden;
+      d.setHidden(want.hidden);
+    }
+    const previous = this.configured;
+    if (previous?.want.gen === want.gen) return;
+    if (!previous || previous.want.rate !== want.rate) d.setRate(want.rate);
+    if (!previous || previous.want.loop !== want.loop) d.setLoop(want.loop);
+    if (previous?.want.follow !== want.follow || (clock && previous?.clock !== clock)) d.setFollowerMode(clock);
+    this.configured = request;
   }
 
   private send(pos: WantPosition): PendingPosition {

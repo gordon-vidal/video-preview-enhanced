@@ -747,8 +747,6 @@ export class UnifiedPage implements UnifiedApp {
     // Shown again: the shares before the decoders read on; hidden: after they stopped.
     if (!hidden) this.syncBudgets();
     this.playback.setHidden(hidden);
-    for (const p of this.players.values())
-      if (p && typeof p.setHidden === 'function' && typeof p.setWant !== 'function') p.setHidden(hidden);
     if (hidden) this.syncBudgets();
   }
 

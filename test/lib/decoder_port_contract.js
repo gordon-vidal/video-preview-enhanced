@@ -25,6 +25,9 @@ const SYNC_TYPES = {
   current: 'boolean',
 };
 const COSTS = ['cached', 'packets', 'decode', 'restart'];
+/** media/playback/decoder-port.ts Decoder: what the playback core and the page may ask of a decoder. */
+const CALLER_VIEW = ['setWant', 'portHave', 'portFacts', 'portInfo', 'onPort', 'canServe', 'setOutputSize', 'close', 'tick',
+  'frameSeekTime', 'syncState', 'holdAt', 'setGroupGate', 'now', 'rel'];
 
 const typeOf = (v) => (v === null ? 'null' : typeof v);
 function shape(obj, types, what) {
@@ -172,6 +175,67 @@ async function runDecoderPortContract(label, makePort) {
       assert.ok(r.ms === undefined || r.ms >= 0, at('canServe ms'));
     }
     assert.strictEqual(typeof port.setOutputSize(640, 360, { when: 'next-seek' }), 'boolean', at('setOutputSize'));
+
+    // ---- the callers' route (Decoder): the playback core and the page hold this view, which has no move. Every
+    //      position and transport decision is a Want, answered in portHave() ----
+    const view = Object.fromEntries(CALLER_VIEW.filter((m) => typeof port[m] === 'function').map((m) => [m, port[m].bind(port)]));
+    let wantGen = 5000;
+    /** Sends a Want for `over`, with a new position on `frame` when given; returns its generation. */
+    const ask = (over = {}, frame) => {
+      const gen = ++wantGen;
+      view.setWant({ ...still, ...over, gen, pos: frame === undefined ? null : { frame, gen } });
+      return gen;
+    };
+    const applied = () => view.portHave().applied;
+    const positionAcks = (gen) => acks.filter((e) => e.operation === 'position' && e.gen === gen);
+    /** A paused position Want lands on its frame, acknowledged once with that picture's receipt. */
+    const wantLands = async (frame, what) => {
+      const cost = view.canServe({ frame }).cost;
+      const gen = ask({}, frame);
+      const inline = applied().pos === gen;
+      await h.until(() => applied().pos === gen, at(`${what}: acknowledged`), 10000);
+      const landed = view.portHave().landed;
+      assert.ok(landed && landed.frame === frame && landed.quality !== 'quick', at(`${what}: its receipt ${JSON.stringify(landed)}`));
+      assert.deepStrictEqual(positionAcks(gen).map((e) => e.frame), [frame], at(`${what}: one acknowledgement`));
+      await h.until(settledOn(frame), at(`${what}: shows ${frame}`), 10000);
+      assert.strictEqual(applied().controls, gen, at(`${what}: its controls acknowledged`));
+      routes.push(`${what} (${cost}): ${inline ? 'inline' : 'delayed'}`);
+    };
+    const routes = [];
+    await wantLands(k, 'a Want for the picture on stage');
+    await wantLands(k + 1, 'a Want for a neighbour');
+    await wantLands(k > frames / 2 ? 1 : frames - 2, 'a Want for a far picture');
+    // Stale: a Want superseded before it landed is never acknowledged; the latest one is.
+    const stale = ask({}, Math.floor(frames / 5));
+    const latest = ask({}, k);
+    await h.until(() => applied().pos === latest, at('the latest Want lands'), 10000);
+    await h.until(settledOn(k), at('the latest Want shows its picture'), 10000);
+    assert.deepStrictEqual(positionAcks(stale), [], at('a superseded Want is never acknowledged'));
+    // Hidden: the controls apply, the position waits (no outcome) until a Want shows the decoder again.
+    const q = Math.floor(frames / 4);
+    const hidden = ask({ hidden: true }, q);
+    await h.until(() => applied().controls === hidden && !facts().busy, at('a hidden Want: applied, and the decoder rests'), 5000);
+    await h.wait(200);
+    assert.notStrictEqual(applied().pos, hidden, at('a hidden Want lands no position'));
+    view.setWant({ ...still, gen: ++wantGen, pos: { frame: q, gen: hidden } });
+    await h.until(() => applied().pos === hidden, at('shown again: the position lands'), 10000);
+    await h.until(settledOn(q), at('shown again: its picture'), 10000);
+    // Play, pause and the end, as Wants.
+    const playing = ask({ playing: true });
+    await h.until(() => facts().playing === true && facts().frame > q + 2, at('a playing Want: frames advance'), 10000);
+    assert.strictEqual(applied().controls, playing, at('a playing Want: acknowledged'));
+    const pausedGen = ask({ playing: false });
+    assert.strictEqual(facts().playing, false, at('a paused Want: paused at once'));
+    assert.strictEqual(applied().controls, pausedGen, at('a paused Want: acknowledged'));
+    await h.until(() => !facts().busy, at('a paused Want: settles'), 10000);
+    await wantLands(Math.max(0, frames - 10), 'a Want near the end');
+    const wantEnds = events.end.length;
+    ask({ playing: true });
+    await h.until(() => events.end.length > wantEnds, at('a playing Want with Loop off: an end event'), 10000);
+    assert.strictEqual(events.end[events.end.length - 1].reason, 'natural', at('a playing Want with Loop off: a natural end'));
+    assert.strictEqual(facts().playing, false, at('a playing Want with Loop off: paused at the end'));
+    await wantLands(k, 'a Want back to the middle');
+    console.log(`  ${label}: ${routes.join('; ')}`);
 
     // ---- hidden: rests, and shown again presents its frame anew, also with a seek still on its way ----
     for (const [target, inFlight] of [[k, false], [Math.floor(frames / 4), true]]) {
