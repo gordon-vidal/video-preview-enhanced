@@ -39,6 +39,10 @@ assert.equal(timeline.dueIndex(dense, 0, pres, { fps: 24, everyFrame: true }), 1
 assert.equal(timeline.dueIndex([dense[0], { ...dense[1], spilling: true }, dense[2]], 1, pres, { fps: 24 }), 0);
 assert.equal(timeline.dueIndex(dense, 1, pres, { fps: 24, limit: 0 }), 0);
 assert.equal(timeline.dueIndex(dense, -1, pres, { fps: 24 }), -1);
+// Two pictures half a millisecond apart: an exact step draws its own picture, not the one after it.
+const halfMs = [{ t: 0.4 }, { t: 0.4005 }, { t: 0.4005 + 1 / 30 }];
+assert.equal(timeline.dueIndex(halfMs, 0.4, pres, { fps: 30, exactStep: true }), 0);
+assert.equal(timeline.dueIndex(halfMs, 0.4005, pres, { fps: 30, exactStep: true }), 1);
 
 const pts = [0.134, 0, 0.033, 0.067, 0.067, 0.167];
 assert.deepEqual(timeline.measureRate(pts), { fps: 5 / 0.167, frames: 6 });

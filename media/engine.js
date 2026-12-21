@@ -7,7 +7,7 @@ const { GLRenderer, matrixBySize } = VpeGlRenderer;
 const { taggedMatrix, h264Config, hdrLabel, toWebAudio, AUDIO_CODECS, speedText,
   nv12ToI420 } = VpeCodecUtils;
 const { timeline, transport, clock: clockApi, decoderPort, EnginePortAdapter, AudioOutput, MediaClock, PcmQueue, keepInOrder,
-  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS, PtsLanding, pictureAfter } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
+  SharedAudioContext, TransportFsm, slowTilePolicy, audioDemand, sync: syncPolicy, FALLBACK_FPS, PtsLanding, pictureAfter, pictureCovering, SAME_STREAM_PTS_S } = /** @type {{ VpePlayback: typeof import('./playback/index') }} */ (/** @type {any} */ (globalThis)).VpePlayback;
 const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
@@ -2351,13 +2351,18 @@ function createEngine(env) {
         if (next && next.t > t) t = next.t;
       }
       if (!force && this.queue.length && t >= this.queue[0].t - 1e-3 && t <= this.queue[this.queue.length - 1].t && (this.shownT === null || t >= this.shownT)) {
-        this.passTo(t);
-        if (cover) t = this.queue[0].t;
-        this.shownStale = true;
-        this.pauseT = t;
-        this.jumpTo(t);
-        if (cover) this.landGoal(t);
-        return;
+        // The time may name the picture on screen: the next one can be less than its rounding slack away.
+        const shown = cover && this.shownT !== null && this.shownT < this.queue[0].t ? { t: this.shownT } : null;
+        const at = cover ? pictureCovering(shown ? [shown, ...this.queue] : this.queue, t) : null;
+        if (!shown || at !== shown) {
+          this.passTo(at ? at.t : t);
+          if (cover) t = this.queue[0].t;
+          this.shownStale = true;
+          this.pauseT = t;
+          this.jumpTo(t);
+          if (cover) this.landGoal(t);
+          return;
+        }
       }
       if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT - 1e-4
         && this.stepBack({ to: t }, this.shownT) !== null) return;
@@ -2592,7 +2597,7 @@ function createEngine(env) {
           if (vf) this.keepBack({ t: n, prevT: ls.prevT, vf, bytes: frameBytes({ vf }) });
         }
       }
-      while (this.queue.length > 1 && this.queue[1].t <= t + 1e-3) this.keepBack(this.queue.shift());
+      while (this.queue.length > 1 && this.queue[1].t <= t + SAME_STREAM_PTS_S) this.keepBack(this.queue.shift());
     }
 
     /** The frame N at `base` back in the queue when a step back from it needs it again; false if it cannot be. */

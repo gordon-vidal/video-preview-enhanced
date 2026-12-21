@@ -4,8 +4,17 @@ export interface PictureAnchor {
   readonly pts: number;
 }
 
-/** Both the start PTS and the picture PTS can be rounded to milliseconds. */
+/**
+ * A time from elsewhere (another decoder, a saved anchor, a seek target): both the start PTS and the picture PTS can
+ * be rounded to milliseconds.
+ */
 export const PICTURE_PTS_SLACK_S = 1e-3;
+
+/**
+ * Two timestamps one decoder gave its own pictures: only float rounding separates the same picture's. VFR pictures
+ * can be closer than a millisecond, so PICTURE_PTS_SLACK_S would merge two of them.
+ */
+export const SAME_STREAM_PTS_S = 1e-6;
 
 export function pictureAnchor(pts: number): PictureAnchor {
   if (!Number.isFinite(pts)) throw new RangeError('Invalid picture time');

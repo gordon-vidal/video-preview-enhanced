@@ -49,7 +49,13 @@ function makeStepping(out = DEFAULT_OUT) {
     '-f', 'lavfi', '-i', 'testsrc2=s=192x108:r=24:d=21',
     ...X264, '-g', '240', '-sc_threshold', '0', file,
   ]));
-  return { vfr, vfrB, longGop };
+  // 30 fps on a 1/60000 timebase, picture 13 only half a millisecond after picture 12 (0.400000 and 0.400500 s).
+  const dense = cached(out, 'vfr-dense.mp4', (file) => ff([
+    '-f', 'lavfi', '-i', 'testsrc2=s=192x108:r=30:d=2',
+    '-vf', String.raw`settb=1/60000,setpts=if(gte(N\,13)\,N*2000-1970\,N*2000)`,
+    '-fps_mode', 'passthrough', '-enc_time_base', '1/60000', ...X264, '-g', '30', '-video_track_timescale', '60000', file,
+  ]));
+  return { vfr, vfrB, longGop, dense };
 }
 
 function makeFaults(out, valid) {

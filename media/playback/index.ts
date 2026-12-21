@@ -1,4 +1,5 @@
 export type { PictureAnchor } from './anchor';
+export { SAME_STREAM_PTS_S } from './anchor';
 export * as clock from './clock';
 export * as decoderPort from './decoder-port';
 export * as pictureGeometry from './picture-geometry';
@@ -8,7 +9,7 @@ export * as timeline from './timeline';
 export * as transport from './transport';
 export { FALLBACK_FPS } from './frameRate';
 export { createPlayer, PlaybackCore, presented } from './player';
-export { PtsLanding, pictureAfter } from './pts-landing';
+export { PtsLanding, pictureAfter, pictureCovering } from './pts-landing';
 export type { CommitKind, FrameRequest, Player, PlayerState, TabIntent } from './player';
 export { landFrame, type FrameInterruption, type FrameLanding } from './frame-landing';
 export { OperationQueue, ACK_TIMEOUT_MS } from './operation-queue';
