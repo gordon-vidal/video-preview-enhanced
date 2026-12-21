@@ -687,20 +687,23 @@ export class PlaybackCore {
   private resume(t: TabIntent, tile: TilePlayback, p: Decoder): boolean {
     const owed = tile.course.take();
     if (t.tiles.length >= 2 || !(owed || tile.restarting)) return false;
-    const at = owed?.seek?.picture ?? this.requestOf(t, tile.id, p);
+    const picture = owed?.seek?.picture;
+    const at = picture ?? this.requestOf(t, tile.id, p);
     const land = owed?.seek?.land ?? 0;
     const steps = owed?.steps ?? NO_STEPS;
     const now = this.options.clock.now();
     try {
       tile.clearEnd();
-      // Play after steps: the seek and the steps, in order, land paused, then it plays from where they land.
+      // Play after an owed picture or steps: they land paused, in order, then it plays from there. A clock already
+      // running at the picture's own time can pass over it to a neighbour less than a tick later before the first draw.
+      const playAfter = t.playing && (!!picture || steps.length > 0);
       const wants = [
         tile.queue.enqueue(
-          { ...this.controlsOf(t, tile.id, t.playing && !steps.length), pos: { ...at, land, now: true } },
+          { ...this.controlsOf(t, tile.id, t.playing && !playAfter), pos: { ...at, land, now: true } },
           now,
         ),
         ...steps.map((step) => tile.queue.enqueue({ ...this.controlsOf(t, tile.id, false), step }, now)),
-        steps.length && t.playing ? tile.queue.enqueue(this.controlsOf(t, tile.id, true), now) : null,
+        playAfter ? tile.queue.enqueue(this.controlsOf(t, tile.id, true), now) : null,
       ];
       for (const want of wants) if (want) this.dispatchWant(tile, want);
     } catch (err) {
