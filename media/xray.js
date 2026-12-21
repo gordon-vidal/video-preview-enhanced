@@ -5,8 +5,8 @@
 // eslint-disable-next-line no-unused-vars
 /**
  * `parts`: draw into the owner's canvas, legend and tip and hover `hoverTarget` (the strip), instead of building #xray
- * above `ui.seek`; `keys: false`: the owner routes Shift+X, { } and PageUp / PageDown; `onChapters` hears the chapter
- * starts (seconds from the clip start) whenever they change.
+ * above `ui.seek`; `onChapters` hears the chapter starts (seconds from the clip start) whenever they change. The decoder
+ * (`getPlayer`) is only read: a click on the strip asks `seek(seconds from the clip start)`, the owner's paused seek.
  */
 function createXray(env) {
   const { cfg, getPlayer, fmtTime, toast, log } = env;
@@ -144,7 +144,7 @@ function createXray(env) {
   /** An indexKeys() still waiting hears that its index will not come. */
   function endPending(s) {
     const q = s.pending;
-    if (!q || !q.done) return;
+    if (!q) return;
     s.pending = null;
     q.done(false);
   }
@@ -584,13 +584,10 @@ function createXray(env) {
   }, bound);
   box.addEventListener('mouseleave', () => { tip.hidden = true; hoverX = -1; lastHead = NaN; redraw(); }, bound);
   box.addEventListener('click', (e) => {
-    const p = player();
-    if (!p) return;
+    if (!player()) return;
     const r = box.getBoundingClientRect();
     const i = hit(e.clientX - r.left, true);
-    p.pause();
-    if (i >= 0) p.seekTime(st.opts[i] - startT());
-    else p.seekTime(Math.max(0, xToT(e.clientX - r.left)));
+    env.seek(i >= 0 ? st.opts[i] - startT() : Math.max(0, xToT(e.clientX - r.left)));
   }, bound);
   box.addEventListener('dblclick', (e) => { e.preventDefault(); setView(null); }, bound);
   box.addEventListener('wheel', (e) => {
@@ -608,16 +605,6 @@ function createXray(env) {
     const f = Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.002)));
     setView([c - (c - a) * f, c + (b - c) * f]);
   }, { passive: false, signal: life.signal });
-
-  function stepKey(dir) {
-    const p = player();
-    if (!p) { toast('Keyframe steps need the built-in decoder engine'); return; }
-    if (st.failed) { toast('No keyframe index for this file'); return; }
-    endPending(st);
-    st.pending = { dir, at: curAbs(), t: performance.now() };
-    startIndex();
-    runPending();
-  }
 
   /**
    * Indexes the parts of the file that hold the keyframe before (dir -1) or after (dir 1) the shown picture, without
@@ -666,12 +653,7 @@ function createXray(env) {
       return;
     }
     s.pending = null;
-    if (q.done) { q.done(true); return; }
-    if (found === null) { toast(q.dir > 0 ? 'No later keyframe' : 'No earlier keyframe'); return; }
-    s.p.pause();
-    s.p.seekTime(found - startT());
-    const fn = frameNo(found);
-    toast(`Keyframe${fn ? ` #${fn}` : ''} · ${fmtTime(found - startT())}`);
+    q.done(true);
   }
 
   function chapters() {
@@ -680,23 +662,6 @@ function createXray(env) {
     const c = (p.info && p.info.chapters && p.info.chapters.length ? p.info.chapters : st && st.chapters) || [];
     return c;
   }
-  function stepChapter(dir) {
-    const p = player();
-    const ch = chapters();
-    if (!p || !ch.length) { toast('No chapters in this file'); return; }
-    const t0 = startT();
-    const cur = p.currentTime();
-    let target = null;
-    if (dir > 0) target = ch.find((c) => c.start - t0 > cur + 0.05);
-    else {
-      for (let i = ch.length - 1; i >= 0; i--) if (ch[i].start - t0 < cur - 1) { target = ch[i]; break; }
-    }
-    if (!target) { if (dir < 0) { p.seekTime(0); toast('Start'); } else toast('Last chapter'); return; }
-    p.seekTime(Math.max(0, target.start - t0));
-    const n = ch.indexOf(target) + 1;
-    toast(`Chapter ${n}/${ch.length}${target.title ? `: ${target.title}` : ''}`);
-  }
-
   let chapSig = '';
   function renderChapters() {
     const ch = chapters();
@@ -746,22 +711,6 @@ function createXray(env) {
     toast(shown ? 'Codec X-ray on (Shift+X)' : 'Codec X-ray off');
   }
 
-  if (env.keys !== false) document.addEventListener('keydown', (e) => {
-    // AltGr (Ctrl+Alt on Windows) types { } on many layouts: still the keyframe keys.
-    const altGr = !!(e.getModifierState && e.getModifierState('AltGraph'));
-    if (!getPlayer() || (ui.rate && e.target === ui.rate) || (typeof VpeModes !== 'undefined' && VpeModes.ownsKey(e)) || e.metaKey || (!altGr && (e.ctrlKey || e.altKey))) return;
-    let handled = true;
-    switch (e.key) {
-      case 'X': if (e.shiftKey) toggle(); else handled = false; break;
-      case '{': stepKey(-1); break;
-      case '}': stepKey(1); break;
-      case 'PageUp': stepChapter(-1); break;
-      case 'PageDown': stepChapter(1); break;
-      default: handled = false;
-    }
-    if (handled) e.preventDefault();
-  }, bound);
-
   const chapterTicks = () => { if (player()) renderChapters(); };
   /** The strip, its chapter row, its listeners and its worker go: a remount makes its own. */
   function dispose() {
@@ -780,5 +729,5 @@ function createXray(env) {
     ticks.remove();
     document.body.classList.remove('xray');
   }
-  return { toggle, stepKey, indexKeys, stepChapter, chapterTicks, dispose, isShown: () => shown, _state: () => st };
+  return { toggle, indexKeys, chapterTicks, dispose, isShown: () => shown, _state: () => st };
 }

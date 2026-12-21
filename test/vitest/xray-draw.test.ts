@@ -122,7 +122,6 @@ function rig() {
   const xr = createXray({
     cfg: { engine: {} },
     parts: { hoverTarget: strip, canvas, legend: new FakeEl(), tip: new FakeEl() },
-    keys: false,
     getPlayer: () => player,
     fmtTime: String,
     toast: () => {},

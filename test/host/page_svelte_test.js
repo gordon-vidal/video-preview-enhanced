@@ -288,7 +288,7 @@ test('native inspection: only the scopes and X-ray of the Svelte overlays draw, 
     const strip = inspection.createXray(parts);
     assert.equal(xray.made.length, 1);
     assert.equal(xray.made[0].parts, parts, 'X-ray draws into the strip the Svelte bar lends');
-    assert.equal(xray.made[0].keys, false, 'the controller routes Shift+X: xray.js hears no keys');
+    assert.equal(typeof xray.made[0].seek, 'function', 'a click on the strip is the page\'s paused seek');
     assert.equal(xray.made[0].ui, undefined, 'no seek row of its own');
     xray.made[0].onChapters([{ start: 2, title: 'Two' }]);
     assert.deepEqual(inspection.chapters.value, [{ start: 2, title: 'Two' }]);
