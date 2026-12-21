@@ -500,6 +500,39 @@ function controllablePort(opts = {}) {
     return { rate: 2, playing: true };
   });
 
+  // Play while a paused seek is on its way, hidden or not, plays from where that seek lands: the seek is never dropped.
+  for (const hidden of [true, false]) {
+    const label = hidden ? 'confirm 20, seek 100, hide, Play, show' : 'confirm 20, seek 100, Play';
+    q = fresh();
+    const to20 = q.enqueue({ ...baseControls, pos: { frame: 20 } }, 0);
+    q.poll(answered(to20, receipt(20)), 5);
+    const to100 = q.enqueue({ ...baseControls, pos: { frame: 100, land: 1 } }, 10);
+    if (hidden) q.enqueue({ ...baseControls, hidden: true }, 20);
+    const play = q.enqueue({ ...baseControls, hidden, playing: true }, 30);
+    assert.equal(play, null, `${label}: Play waits for seek 100 on its way, which stays in flight`);
+    assert.equal(q.inFlightGen.pos, to100.pos.gen, `${label}: seek 100 still in flight`);
+    assert.deepEqual(q.remaining(), { seek: { frame: 100, land: 1 }, steps: [] }, `${label}: a replacement owes 100 (+1)`);
+    const shown = hidden ? q.enqueue({ ...baseControls, playing: true }, 5000) : to100;
+    assert.deepEqual([shown.pos, shown.playing, shown.hidden], [to100.pos, false, false], `${label}: seek 100 still on its way`);
+    const plays = q.poll(answered(shown, receipt(100)), 5010);
+    assert.equal(plays.ackedPos.frame, 100, `${label}: 100 lands`);
+    assert.deepEqual([plays.dispatch.playing, plays.dispatch.pos], [true, null], `${label}: then plays from 100`);
+  }
+
+  // Hidden with no poll at all (a hidden page draws no frames): shown again, the deadline starts at the show.
+  for (const retried of [false, true]) {
+    q = fresh();
+    const lost = { ...haveOf(null, null), landed: null };
+    q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+    if (retried) assert.ok(q.poll(lost, 1000).retried, 'the first retry');
+    q.enqueue({ ...baseControls, hidden: true }, 1100);
+    q.enqueue(baseControls, 16100);
+    const atShow = q.poll(lost, 16100);
+    assert.deepEqual([atShow.retried, atShow.timedOut], [false, false], `retries ${+retried}: nothing at the show itself`);
+    const later = q.poll(lost, 17100);
+    assert.equal(retried ? later.timedOut : later.retried, true, `retries ${+retried}: a bound after the show`);
+  }
+
   // A controls change on the way to a position never renews its deadline nor its one retry.
   const attempts = (label, change) => {
     q = fresh();

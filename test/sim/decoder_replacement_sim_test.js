@@ -261,6 +261,31 @@ for (const [name, order] of [['hide, replace, show', ['hide', 'replace', 'show']
   });
 }
 
+// Play while hidden waits for the seek on its way: a gap at 101, so seek 101 forward lands on 102 on any decoder.
+for (const order of [['hide', 'play', 'replace', 'show'], ['hide', 'play', 'show', 'replace']]) {
+  test(`at 20, a slow seek 101 over a gap, ${order.join(', ')}: plays from 102, never from 20`, () => {
+    replacementPage(`hidden-play-${order.join('-')}`, { model: () => ({ seekBaseMs: 1000, gaps: [[101, 101]] }) }, (page, made) => {
+      page.open().settle();
+      run(page, seek(20));
+      page.settle();
+      run(page, seek(101));
+      for (const o of order) {
+        if (o === 'replace') replace(page);
+        else if (o === 'play') page.act('playPause');
+        else visible(page, o === 'show');
+        page.advance(20);
+      }
+      const p = made.at(-1).p;
+      page.runUntil(() => p.playing && page.tab().frame > 104, 4000, 'plays on');
+      // A replacement plays with its seek (a playing seek): it plays from the first picture after that seek.
+      const seekAt = p.edge.findLastIndex((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+      const first = p.edge.slice(seekAt + 1).find((e) => e.ev === 'picture');
+      assert.ok(seekAt >= 0 && p.edge.slice(seekAt).some((e) => e.op === 'play'), 'seeks, then plays');
+      assert.strictEqual(first?.frame, 102, `plays from 102, not ${first?.frame}`);
+    });
+  });
+}
+
 // ---- metadata retimes while a replacement opens ----
 
 /** The decoder learns a rate: what media/engine.js reports while it measures the stream, and the page hears. */
