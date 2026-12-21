@@ -37,12 +37,13 @@ const META: PresentationMeta = {
   gen: 1,
 };
 
-/** A VFR clip: pictures 12a and 12b both carry the nominal frame number 12. */
+/** A VFR clip: pictures 12a, 12b and 12c (half a millisecond after 12a) all carry the nominal frame number 12. */
 const PICS = {
   f40: { pts: 40 / 30, frame: 40 },
   f41: { pts: 41 / 30, frame: 41 },
   f12a: { pts: 0.4, frame: 12 },
   f12b: { pts: 0.42, frame: 12 },
+  f12c: { pts: 0.4005, frame: 12 },
 } as const;
 type Pic = keyof typeof PICS;
 
@@ -156,9 +157,13 @@ describe('the picture identity (sink and presentation time)', () => {
     const sharp = stage.receipt();
     stage.show('f12b');
     const other = stage.receipt();
-    expect([quick.frame, sharp.frame, other.frame]).toEqual([12, 12, 12]);
+    stage.show('f12c');
+    const dense = stage.receipt();
+    expect([quick.frame, sharp.frame, other.frame, dense.frame]).toEqual([12, 12, 12, 12]);
     expect(samePicture(quick, sharp)).toBe(true);
     expect(samePicture(quick, other)).toBe(false);
+    expect(samePicture(quick, dense)).toBe(false);
+    expect(samePicture(quick, { ...quick, pts: quick.pts + 2 ** -50 })).toBe(true);
     expect(samePicture(quick, { ...quick, sink: quick.sink + 1 })).toBe(false);
   });
 });
@@ -247,13 +252,16 @@ describe('export: the snapshot is taken only of the answered picture', () => {
     expect(c.files.answers.map(view)).toEqual([{ id: 5, frame: 12, pixels: marker('f12a') }]);
   });
 
-  it('VFR: another picture with the same frame number on screen is rejected', async () => {
+  it.each([
+    ['a nominal frame apart', 'f12b'],
+    ['half a millisecond apart', 'f12c'],
+  ] as const)('VFR: another picture with the same frame number on screen is rejected (%s)', async (_what, next) => {
     const stage = new Stage();
     stage.show('f12a');
     const c = capture(stage, {
       land: async () => {
         const answered: ExportLanding = { kind: 'landed', frame: 12, receipt: stage.receipt() };
-        queueMicrotask(() => stage.show('f12b'));
+        queueMicrotask(() => stage.show(next));
         return answered;
       },
     });

@@ -1,4 +1,4 @@
-import { PICTURE_PTS_SLACK_S } from '../playback/anchor';
+import { SAME_STREAM_PTS_S } from '../playback/anchor';
 import type { ClipId } from '../session/contracts';
 
 /**
@@ -71,9 +71,12 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
 export const sameCommit = (a: PictureProvenance, b: PictureProvenance): boolean =>
   a.clip === b.clip && a.sink === b.sink && a.revision === b.revision;
 
-/** The same picture of the same sink, whatever its revision: a sharp still of it bumps revision, never its time. */
+/**
+ * The same picture of the same sink, whatever its revision: a sharp still of it bumps revision, never its time. One
+ * sink's times are one decoder's own, so a VFR picture half a millisecond on is another picture.
+ */
 export const samePicture = (a: PictureIdentity, b: PictureIdentity): boolean =>
-  a.sink === b.sink && Math.abs(a.pts - b.pts) <= PICTURE_PTS_SLACK_S;
+  a.sink === b.sink && Math.abs(a.pts - b.pts) <= SAME_STREAM_PTS_S;
 
 /** The same clip and sink: a later picture of it, not a replacement. */
 export const sameSource = (a: PictureProvenance, b: PictureProvenance): boolean =>

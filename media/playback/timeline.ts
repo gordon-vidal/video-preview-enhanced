@@ -1,3 +1,4 @@
+import { SAME_STREAM_PTS_S } from './anchor';
 import { FALLBACK_FPS } from './frameRate';
 
 declare const timelineSecBrand: unique symbol;
@@ -83,8 +84,8 @@ export function dueIndex(
   },
 ): number {
   const early = pres.lead / (opts.fps || FALLBACK_FPS);
-  // Nominal lead can pass the next picture in a dense VFR run during a paused step.
-  const due = mediaNow + (opts.exactStep ? Math.min(early, 1e-3) : early);
+  // Nominal lead can pass the next picture in a dense VFR run during a paused step: the clock is on its picture's own time.
+  const due = mediaNow + (opts.exactStep ? SAME_STREAM_PTS_S : early);
   const threshold = Math.min(due, opts.limit ?? Infinity);
   const newest = !opts.everyFrame || (queue[queue.length - 1]?.t ?? -Infinity) > due;
   let index = -1;

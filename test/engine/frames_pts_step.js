@@ -562,8 +562,77 @@ async function anchoredLanding(file) {
   }
 }
 
+/**
+ * Two pictures half a millisecond apart (0.400000 and 0.400500 s): Next and Back show each of them, on the decoder
+ * alone (cold and from memory) and through the playback core, and a paused seek to either one's own time shows it.
+ */
+async function denseSteps(file) {
+  const P = await open(file, { virtualClock: true });
+  try {
+    const refs = await P.refs();
+    const a = refs.findIndex((r) => Math.abs(r.t - 0.4) < 1e-6);
+    assert.ok(a > 2 && Math.abs(refs[a + 1].t - 0.4005) < 1e-6, `pictures ${a} and ${a + 1} are half a millisecond apart`);
+    for (const cold of [true, false]) {
+      await steps(P, refs, a - 2, [1, 1, 1, 1, -1, -1, -1, -1], cold);
+      await steps(P, refs, a - 1, [2, -2, 3, -1, -1], cold);
+    }
+    for (const index of [a, a + 1]) {
+      P.pause();
+      P.player.seekTime(0);
+      await expectPicture(P, refs, 0, 'home');
+      P.player.seekTime(refs[index].t);
+      await expectPicture(P, refs, index, `paused seek to the own time of picture ${index}`);
+      P.player.seekTime(refs[index].t);
+      await expectPicture(P, refs, index, `the same seek again stays on picture ${index}`);
+    }
+  } finally {
+    P.close();
+  }
+}
+
+/** The playback core's Next and Back over the two pictures half a millisecond apart: each step lands one picture on. */
+async function denseCoreSteps(file) {
+  const P = await open(file);
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  try {
+    const refs = await P.refs();
+    const a = refs.findIndex((r) => Math.abs(r.t - 0.4) < 1e-6);
+    let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: P.fps, maxFrame: refs.length - 1 });
+    let seq = 0;
+    const core = createPlayer({
+      clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+      offsetOf: () => null, rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+      log() {},
+    });
+    const commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+    core.on('intent', ({ frame }) => commit({ frame }, 'presentation'));
+    const rests = async (index, what) => {
+      const p = P.player;
+      await P.until(() => { core.tick(performance.now()); const s = core.state(); return !s.busy && s.settled && p.seekTarget === null; }, what, 8000);
+      await expectPicture(P, refs, index, what);
+    };
+    commit({});
+    core.addTile({ id: 'A' }, P.player);
+    await rests(0, 'opened');
+    core.step(a - 2);
+    await rests(a - 2, `+${a - 2}`);
+    let at = a - 2;
+    for (const d of [1, 1, 1, 1, -1, -1, -1, -1]) {
+      core.step(d);
+      at += d;
+      await rests(at, `the core's step ${d > 0 ? '+' : ''}${d} to picture ${at}`);
+      assert.ok(Math.abs(core.committedOf('A').pts - refs[at].t) < 1e-6, `the core's committed picture after the step to ${at}`);
+    }
+    core.dispose();
+  } finally {
+    P.close();
+  }
+}
+
 (async () => {
-  const { vfr, vfrB } = makeStepping();
+  const { vfr, vfrB, dense } = makeStepping();
+  await c.run('two pictures half a millisecond apart, steps and paused seeks: VFR H.264', () => denseSteps(dense));
+  await c.run('two pictures half a millisecond apart through the playback core: VFR H.264', () => denseCoreSteps(dense));
   const xvid = path.join(ROOT, 'test', 'media', 'cases', 's_xvid.avi');
   for (const [name, file] of [['VFR H.264', vfr], ['VFR H.264 with B-frames', vfrB], ['MPEG-4 Part 2', xvid]]) {
     await c.run(`exact steps: ${name}`, () => stepJourney(file));
