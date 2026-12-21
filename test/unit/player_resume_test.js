@@ -148,7 +148,7 @@ it('no redraw: a decoder already on the base picture lands it without a new pict
   const d = inlineDecoder(0);
   r.pl.restartTile('A', d);
   r.run(600);
-  assert.deepEqual(d.ops, [['seekFrame', 0], ['step', 2], ['play', 2]]);
+  assert.deepEqual(d.ops, [['seek', 0], ['step', 2], ['play', 2]], 'the picture the old decoder showed, by its time');
 });
 
 it('hidden while the new decoder opens, then shown: nothing moves while hidden, then 100, +2, Play once', () => {
@@ -367,6 +367,89 @@ it('a replacement that steps on a resampled grid (native ffmpeg) says so, and he
   assert.equal(fresh.portInfo().stepAdjacency, 'resampled', 'the capability is the decoder\'s to tell');
   assert.deepEqual(movesOf(fresh), { seeks: 1, steps: [2] });
   assert.equal(playedFrom(fresh), 102, 'on this clip the grid is the picture list: the same picture');
+});
+
+// ---- Play, then Pause on the first of two pictures under one number (dense VFR), then the decoder replaced ----
+
+/** A picture half a frame after each of 60..120: two to a number, the second on its midpoint, where a seek by it lands. */
+const DENSE = { dense: [[60, 120]], denseAt: 0.5 };
+const firstOfPair = (t) => Number.isInteger(Math.round(t * 30 * 1e6) / 1e6) && t * 30 >= 60 && t * 30 <= 120;
+
+/** Plays from 40 and pauses as soon as the decoder shows the first picture of a pair; returns that picture's time. */
+function pauseOnFirstOfPair(r, first) {
+  r.commit({ frame: 40 }, 'seek');
+  r.run(600);
+  r.commit({ playing: true }, 'play');
+  for (let e = 0; e < 4000 && !(first.isPlaying() && firstOfPair(first.syncState().shownT)); e += 10) r.run(10);
+  const at = first.syncState().shownT;
+  assert.ok(firstOfPair(at), `playing reached the first picture of a pair: ${at}`);
+  r.commit({ playing: false }, 'play');
+  r.run(600);
+  assert.equal(first.syncState().shownT, at, 'paused on it');
+  return at;
+}
+
+it('Play, Pause on the first of two pictures under one number, replaced: the new decoder rests on that picture, not its sibling', () => {
+  const r = rig(DENSE);
+  const first = r.decoder();
+  r.pl.addTile({ id: 'A' }, first);
+  const at = pauseOnFirstOfPair(r, first);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  r.run(1500);
+  assert.equal(fresh.syncState().shownT, at, `the same picture (${at}), not ${fresh.syncState().shownT}`);
+  assert.ok(Math.abs(r.pl.committedOf('A').pts - at) < 1e-9, 'and the core confirmed it');
+  assert.equal(fresh.isPlaying(), false, 'still paused');
+});
+
+it('Play, Pause on the first of a pair, Next, replaced before Next lands: the step counts from the paused picture', () => {
+  const r = rig({ ...DENSE, cacheMs: 300 });
+  const first = r.decoder();
+  r.pl.addTile({ id: 'A' }, first);
+  const at = pauseOnFirstOfPair(r, first);
+  r.pl.step(1);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  r.run(1500);
+  assert.equal(fresh.syncState().shownT, at + 0.5 / 30, `one picture after ${at}: ${fresh.syncState().shownT}`);
+});
+
+it('Play, Pause on the first of a pair, replaced, a seek while it opens: the seek supersedes the paused picture', () => {
+  const r = rig({ ...DENSE, openMs: 400 });
+  const first = r.decoder();
+  r.pl.addTile({ id: 'A' }, first);
+  pauseOnFirstOfPair(r, first);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  r.run(20);
+  r.commit({ frame: 30 }, 'seek');
+  r.run(1500);
+  assert.deepEqual([r.tab.frame, fresh.currentFrame()], [30, 30]);
+});
+
+it('Play, Pause on the first of a pair, replaced twice: each replacement rests on that picture', () => {
+  const r = rig(DENSE);
+  const first = r.decoder();
+  r.pl.addTile({ id: 'A' }, first);
+  const at = pauseOnFirstOfPair(r, first);
+  r.pl.restartTile('A', r.decoder());
+  r.run(30);
+  const last = r.decoder();
+  r.pl.restartTile('A', last);
+  r.run(1500);
+  assert.equal(last.syncState().shownT, at);
+});
+
+it('a quick picture on stage is never the paused picture a replacement resumes', () => {
+  const r = rig({ ...DENSE, quality: { quickMs: 10, sharpMs: 100000 } });
+  const first = r.decoder();
+  r.pl.addTile({ id: 'A' }, first);
+  r.commit({ frame: 30 }, 'seek');
+  r.run(600);
+  const fresh = r.decoder();
+  r.pl.restartTile('A', fresh);
+  r.run(600);
+  assert.equal(fresh.currentFrame(), 30, 'the tab\'s request, not a provisional picture');
 });
 
 // ---- an oracle: random paused commands with replacements anywhere rest where the commands alone say ----

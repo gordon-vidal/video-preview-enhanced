@@ -104,9 +104,10 @@ export const seekPending = (p: Decoder) => factsOf(p).pendingSeek;
 export const decoderBusy = (p: Decoder) => factsOf(p).busy;
 export const playingOf = (p: Decoder) => factsOf(p).playing;
 export const frameOf = (p: Decoder) => factsOf(p).frame;
+/** On the last frame number with no later picture known: two pictures can share that number (dense VFR). */
 export const atEnd = (p: Decoder) => {
   const f = factsOf(p);
-  return f.frames > 1 && f.frame >= f.frames - 1;
+  return f.frames > 1 && f.frame >= f.frames - 1 && !f.laterPicture;
 };
 export const tabClockId = (t: TabIntent): string => clockIdOf(t.tiles, t.clockId) ?? '';
 

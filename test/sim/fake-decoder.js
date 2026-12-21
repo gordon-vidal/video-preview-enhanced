@@ -20,7 +20,8 @@ const MOVES = new Set(['play', 'pause', 'seekFrame', 'seekTime', 'stepFrame', 's
  * The pictures of a clip. Frame numbers are the nominal rate's (media/engine.js frameAt), pictures may be missing
  * (gaps, a slower VFR segment) or end early (dataEndsAt).
  * @param {any} m { fps, ntsc, frames, startT, msRound, gaps: [[from, to]], vfr: [{ from, to, every }], gop, audioExtraS,
- *   dataEndsAt, noAudio, dense: [[from, to]] (a second picture 3/4 of a frame after each: two pictures, one number) }
+ *   dataEndsAt, noAudio, dense: [[from, to]] (a second picture `denseAt` (default 3/4) of a frame after each: two pictures,
+ *   one number; at 1/2 the second covers the number's midpoint, where a seek by the number lands) }
  */
 function buildTiming(m) {
   const fps = m.ntsc ? (m.ntsc === true ? 30 : m.ntsc) * 1000 / 1001 : m.fps || 30;
@@ -30,6 +31,7 @@ function buildTiming(m) {
   const gaps = m.gaps || [];
   const vfr = m.vfr || [];
   const dense = m.dense || [];
+  const denseAt = m.denseAt ?? 0.75;
   const dataEnd = Number.isFinite(m.dataEndsAt) ? m.dataEndsAt : frames;
   /** @type {{ t: number, i: number, key: boolean }[]} */
   const pics = [];
@@ -40,7 +42,7 @@ function buildTiming(m) {
     let t = startT + i / fps;
     if (m.msRound) t = Math.round(t * 1000) / 1000;
     pics.push({ t, i, key: i % gop === 0 || !pics.length });
-    if (dense.some(([a, b]) => i >= a && i <= b)) pics.push({ t: t + 0.75 / fps, i, key: false });
+    if (dense.some(([a, b]) => i >= a && i <= b)) pics.push({ t: t + denseAt / fps, i, key: false });
   }
   const duration = frames / fps;
   // Data that ends early ends the sound there too.
@@ -187,7 +189,8 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         shownCount: p.shownCount, op: p.op, frame, frames: p.n, playing: p.playing, phase: p.playbackPhase(), pendingSeek,
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
-        busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing, loop: p.loop,
+        busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing,
+        laterPicture: p.shownK >= 0 && run.hi > p.shownK, loop: p.loop,
       };
     },
     portInfo() {

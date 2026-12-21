@@ -113,6 +113,7 @@ export class EnginePortAdapter {
       facts: this.decoder.portFacts(),
       applied: { controls: this.controls, pos: this.appliedPos },
       landed: this.landed,
+      stage: this.stage,
     };
   }
 

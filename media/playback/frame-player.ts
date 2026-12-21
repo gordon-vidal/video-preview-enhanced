@@ -452,6 +452,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         busy,
         waitingPicture,
         previewReady: false,
+        laterPicture: presented && this.shown + 1 < this.n,
         loop: this.loopOn(),
       };
     }

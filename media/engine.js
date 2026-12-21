@@ -1253,6 +1253,8 @@ function createEngine(env) {
         stale: !!this.shownStale && this.vmode !== 'none', loop: this.loop,
         owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
         busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: timeline.previewReady(this),
+        // Every decoded picture passes lastT: one past the shown one exists, wherever it is kept now.
+        laterPicture: this.shownT !== null && this.lastT > this.shownT,
       };
     }
 
@@ -1278,7 +1280,7 @@ function createEngine(env) {
       wake();
     }
     portHave() {
-      return this.wantPort?.have() ?? { facts: this.portFacts(), applied: { controls: null, pos: null }, landed: null };
+      return this.wantPort?.have() ?? { facts: this.portFacts(), applied: { controls: null, pos: null }, landed: null, stage: null };
     }
 
     onPort(event, cb) { return this.ports().on(event, cb); }

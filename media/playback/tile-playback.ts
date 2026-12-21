@@ -1,6 +1,6 @@
 import { anchorOfReceipt, type PictureAnchor } from './anchor';
 import { IDLE, navigate, type Navigation } from './navigation';
-import type { Decoder, DecoderKind, Gen } from './decoder-port';
+import type { Decoder, DecoderKind, Gen, Have } from './decoder-port';
 import { ACK_TIMEOUT_MS, OperationQueue, type LandedPos, type SeekPos } from './operation-queue';
 import { JOIN_LATENCY_MS, JoinTiming } from './sync';
 import type { TileFrame, TimelineSec } from './timeline';
@@ -48,6 +48,8 @@ export type TileLifecycle =
 interface Picture {
   readonly anchor: PictureAnchor;
   readonly frame: number;
+  /** Its decoder knew a later picture: on the last frame number, Play plays on to it (unset: none known). */
+  readonly later?: boolean;
 }
 
 /**
@@ -79,12 +81,15 @@ export class TileCourse {
     this.owed = navigate(this.owed ?? IDLE, { kind: 'step', steps: k });
   }
 
-  /** A retired decoder's moves not landed, in order: steps count from the picture confirmed last. */
-  reclaim(left: Navigation<SeekPos>): void {
+  /**
+   * A retired decoder's moves not landed, in order: steps count from the picture it rested on paused, else the one
+   * confirmed last.
+   */
+  reclaim(left: Navigation<SeekPos>, rested: Picture | null): void {
     const seek = left.seek;
     const owed: OwedSeek = seek
       ? { picture: seek.anchor ? { anchor: seek.anchor, frame: seek.frame } : null, land: seek.land ?? 0 }
-      : { picture: this.confirmed, land: 0 };
+      : { picture: rested ?? this.confirmed, land: 0 };
     this.owed = Object.freeze({ seek: owed, steps: left.steps });
   }
 
@@ -108,6 +113,8 @@ export interface TileOptions {
 export class TilePlayback {
   lifecycle: TileLifecycle;
   readonly queue: OperationQueue;
+  /** The settled, non-quick picture the decoder shows paused with no move on its way; null while it plays. */
+  private rested: Picture | null = null;
 
   constructor(
     readonly id: string,
@@ -164,13 +171,33 @@ export class TilePlayback {
     return this.lifecycle.kind === 'ended' ? this.lifecycle : null;
   }
 
+  /** A landing is newer than the picture the decoder rested on before it. */
   land(pos: LandedPos, startT: number): void {
+    this.rested = null;
     this.course.confirm(pos.receipt ? { anchor: anchorOfReceipt(pos.receipt, startT), frame: pos.frame } : null);
+  }
+
+  /**
+   * What the decoder shows paused: a replacement resumes it, a picture no landing confirmed after Play and Pause
+   * included. A move on its way keeps the picture it counts from.
+   */
+  observe(have: Have, startT: number): void {
+    const { facts: f, stage } = have;
+    if (f.playing !== false) {
+      this.rested = null;
+      return;
+    }
+    if (this.queue.hasPendingPos || f.pendingSeek || f.stale) return;
+    if (!stage || stage.quality === 'quick' || stage.frame === null || stage.gen !== f.gen) return;
+    const r = this.rested;
+    const anchor = anchorOfReceipt(stage, startT);
+    if (r && r.anchor.pts === anchor.pts && r.frame === stage.frame && r.later === f.laterPicture) return;
+    this.rested = { anchor, frame: stage.frame, later: f.laterPicture };
   }
 
   /** The decoder is replaced: what it did not land goes back to the course (an opening one never took any). */
   retire(): TileCourse {
-    if (!this.opening) this.course.reclaim(this.queue.remaining());
+    if (!this.opening) this.course.reclaim(this.queue.remaining(), this.rested);
     return this.course;
   }
 
