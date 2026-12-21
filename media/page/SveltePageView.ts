@@ -1,6 +1,5 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, FrameLanding, TabIntent } from '../playback/index';
-import { offsetFrames } from '../playback/timeline';
 import type {
   FolderCarry,
   IPagePlatform,
@@ -46,7 +45,6 @@ import type { PageToHost } from '../wire/pageToHost';
 import { SessionProbeControls, StageProbeContextMenu } from './ProbeAdapters';
 import type { SeekJumps, StepSizeValue, SvelteLifecycleError, SvelteSources } from './SvelteShell';
 import { WorkspaceBridge } from './WorkspaceBridge';
-import { WorkspaceModel } from './WorkspaceModel';
 import { TILE_KEYS } from '../wire/tileKeys';
 
 /** media/dist/webview-ui.js (media/ui/index.ts), as the standalone view uses it. */
@@ -1006,20 +1004,10 @@ export class SveltePageView implements PageViewApi {
     else this.actions.skip(dir * Number(v));
   }
 
-  /** The tab follows the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
-  private async landFrame(id: string, k: number, signal: AbortSignal): Promise<FrameLanding> {
+  /** The landing moves no session clock: the playback core reports the frame it confirms once no newer move waits. */
+  private landFrame(id: string, k: number, signal: AbortSignal): Promise<FrameLanding> {
     this.setPlaying(false);
-    const landing = await this.d.landFrame(id, k, signal);
-    const t = this.tab();
-    if (landing.kind !== 'landed' || this.disposed || signal.aborted || !t.tiles.includes(id)) return landing;
-    const f = landing.frame;
-    const off = WorkspaceModel.getOffset(t, id);
-    const r = this.bridge.clipFps(id);
-    const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
-    this.bridge.inSession(() =>
-      this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
-    );
-    return landing;
+    return this.d.landFrame(id, k, signal);
   }
 
   private readonly actions = {

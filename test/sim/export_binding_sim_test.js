@@ -53,6 +53,8 @@ test('an export frame nobody interrupts answers the picture of that frame', asyn
     page.send({ type: 'exportGrab', id: 1, frame: 40 });
     await until(page, () => replies(page).length > 0);
     assert.deepEqual(oneAnswer(page, 1, 40), { frame: 40, shown: 40 });
+    page.settle();
+    assert.deepEqual([page.bar().frame, page.player('A').shownK], [40, 40], 'the clock follows the picture left on stage');
   });
 });
 
@@ -103,5 +105,62 @@ test('Save of the displayed picture never seeks', async () => {
     assert.equal(saved.length, 1, 'one save');
     assert.deepEqual([saved[0].frame, shownIn(saved[0].data)], [70, 70]);
     assert.equal(seeks(p), before, 'no seek');
+  });
+});
+
+/** Every frame the session clock holds from now on, in order (the bar's clock, the base of skip and Play). */
+function clockTrace(page) {
+  const frames = [];
+  const off = page.app.playerSession.transport.subscribe((t) => { if (frames.at(-1) !== t.frame) frames.push(t.frame); });
+  return { frames, off };
+}
+
+/** Export 40 on its way, then the user's seek to 100, up to the turn the export answered with its picture still on stage. */
+async function exportLandsUnderSeek(page) {
+  page.open().settle();
+  page.send({ type: 'exportGrab', id: 5, frame: 40 });
+  await flush();
+  const clock = clockTrace(page);
+  page.act('seek', 100);
+  await until(page, () => replies(page).length > 0);
+  assert.deepEqual(oneAnswer(page, 5, 40), { frame: 40, shown: 40 }, 'the export answers its own picture');
+  assert.equal(page.player('A').shownK, 40, 'its picture is on stage, the seek to 100 still on its way');
+  return clock;
+}
+
+test('export 40 landing under a seek to 100: the session clock stays on 100, never 40', async () => {
+  await withPage(async (page) => {
+    const clock = await exportLandsUnderSeek(page);
+    page.settle();
+    clock.off();
+    assert.deepEqual(clock.frames, [0, 100], 'the whole clock trace');
+    assert.equal(page.player('A').shownK, 100);
+  });
+});
+
+test('export 40 landing under a seek to 100, then skip 1 s: lands on 130, never 70', async () => {
+  await withPage(async (page) => {
+    const clock = await exportLandsUnderSeek(page);
+    page.act('skip', 1);
+    page.settle();
+    clock.off();
+    assert.deepEqual(clock.frames, [0, 100, 130], 'the whole clock trace');
+    assert.equal(page.player('A').shownK, 130);
+  });
+});
+
+test('export 40 landing under a seek to 100, then Play: plays from 100, never 40', async () => {
+  await withPage(async (page) => {
+    const clock = await exportLandsUnderSeek(page);
+    const p = page.player('A');
+    const from = p.edge.length;
+    page.act('playPause');
+    page.runUntil(() => p.isPlaying() && page.tab().frame > 100, 4000, 'plays on');
+    page.act('playPause');
+    page.settle();
+    clock.off();
+    assert.deepEqual(clock.frames.filter((f) => f < 100), [0], `the clock never rolls back: ${clock.frames.slice(0, 6)}`);
+    const moves = p.edge.slice(from).filter((e) => e.op === 'seekFrame' || e.op === 'seekTime').map((e) => e.frame);
+    assert.deepEqual(moves.filter((f) => f < 100), [], `no seek back to the export's frame: ${moves}`);
   });
 });
