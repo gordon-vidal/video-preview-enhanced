@@ -11,7 +11,7 @@ import { committedOf } from '../../media/page/ExactFrames';
 import { InspectionSurface, type ExactPicture, type ProbePlayer } from '../../media/page/InspectionSurface';
 import type { ClipId, ExportFrameAnswer, IPageFiles, PageEvent } from '../../media/session/contracts';
 import type { InspectionControls, InspectionView } from '../../media/session/HostPorts';
-import { FrameCapture, STALE_GRAB, type Picture } from '../../media/ui/FrameCapture';
+import { FIRST_PICTURE_WAIT_MS, FrameCapture, STALE_GRAB, type Picture } from '../../media/ui/FrameCapture';
 import {
   type CommittedPicture,
   displayToSource,
@@ -136,7 +136,11 @@ class Files implements IPageFiles {
   }
 }
 
-function capture(slot: Slot, still: (picture: PictureProvenance) => Promise<Picture | null>) {
+function capture(
+  slot: Slot,
+  still: (picture: PictureProvenance) => Promise<Picture | null>,
+  signal = new AbortController().signal,
+) {
   const files = new Files();
   const toasts: string[] = [];
   let emit: (e: PageEvent) => void = () => {};
@@ -151,7 +155,7 @@ function capture(slot: Slot, still: (picture: PictureProvenance) => Promise<Pict
         return () => {};
       },
     },
-    signal: new AbortController().signal,
+    signal,
     timers: globalThis,
     // The session's own position: never a capture's frame.
     context: () => ({ clipId: 'a', frame: 77, t: 77 / 25, fps: 25 }),
@@ -241,16 +245,64 @@ describe('FrameCapture through the boundary', () => {
     expect(c.toasts).toEqual(['Save cancelled: the frame changed']);
   });
 
-  it('before the first picture there is no receipt: nothing is asked for and nothing is saved', async () => {
-    const slot = new Slot();
-    let asked = 0;
-    const c = capture(slot, async () => {
-      asked++;
-      return new Uint8Array([1]);
-    });
-    expect(await c.x.saveFrame()).toBe(false);
-    expect([asked, c.files.saved]).toEqual([0, []]);
-    expect(c.toasts).toEqual(['Save cancelled: no frame to save yet']);
+  it('Save pressed just before the first picture waits for it and saves that picture', async () => {
+    vi.useFakeTimers();
+    try {
+      const slot = new Slot();
+      const asked: PictureProvenance[] = [];
+      const c = capture(slot, async (picture) => {
+        asked.push(picture);
+        return new Uint8Array([1]);
+      });
+      const save = c.x.saveFrame();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(asked).toEqual([]);
+      slot.present({ frame: 0 });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await save).toBe(true);
+      expect([asked.length, c.files.saved, c.toasts]).toEqual([1, [0], []]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('no picture ever shows: after the wait nothing is asked for or saved, and the page says so', async () => {
+    vi.useFakeTimers();
+    try {
+      const slot = new Slot();
+      let asked = 0;
+      const c = capture(slot, async () => {
+        asked++;
+        return new Uint8Array([1]);
+      });
+      const save = c.x.saveFrame();
+      await vi.advanceTimersByTimeAsync(FIRST_PICTURE_WAIT_MS - 100);
+      expect(c.toasts).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await save).toBe(false);
+      expect([asked, c.files.saved]).toEqual([0, []]);
+      expect(c.toasts).toEqual(['Save cancelled: no frame to save yet']);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the page closes while Save waits for the first picture: the wait ends and leaves no timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const slot = new Slot();
+      const life = new AbortController();
+      const c = capture(slot, async () => new Uint8Array([1]), life.signal);
+      const save = c.x.saveFrame();
+      await vi.advanceTimersByTimeAsync(100);
+      life.abort();
+      expect(await save).toBe(false);
+      expect([vi.getTimerCount(), c.files.saved, c.toasts]).toEqual([0, [], []]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an export grab whose picture is replaced before its snapshot answers errors instead of sending it', async () => {

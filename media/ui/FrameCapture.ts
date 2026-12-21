@@ -12,6 +12,9 @@ import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
 import { type PictureBoundary, type PictureIdentity, type PictureProvenance, samePicture } from './PictureProvenance';
 
 export const EXPORT_FRAME_TIMEOUT_MS = 20000;
+/** How long Save and Copy pressed before a clip's first picture wait for it, and how often they look. */
+export const FIRST_PICTURE_WAIT_MS = 3000;
+const FIRST_PICTURE_POLL_MS = 25;
 /** The answer for a grab whose clip was replaced or closed while it waited: never another clip's picture. */
 export const STALE_GRAB = 'the video changed';
 /** The answer for an export frame a later seek or step replaced before its own picture was taken. */
@@ -254,7 +257,7 @@ export class FrameCapture {
   /**
    * Stamps the committed picture and starts its still in one turn: nothing can show in between. The stamp is the one
    * receipt a capture is made from: the pixels asked for, the exact frame's time and the saved name. Before the clip's
-   * first picture there is no stamp and nothing to take: 'none'.
+   * first picture there is no stamp and nothing to take yet: 'none'.
    * `answered`: the picture an export's landing put on stage; a different picture on screen now (even one with the
    * same frame number) is never taken: 'moved'.
    */
@@ -287,6 +290,33 @@ export class FrameCapture {
     else if (now.provisional) this.o.toast(`${what} cancelled: the frame is still loading`, 2000);
   }
 
+  /**
+   * Resolves once the ticket's clip has a committed picture, the ticket is no longer live, or FIRST_PICTURE_WAIT_MS
+   * passed. It looks through the read boundary instead of listening to one decoder: the clip's decoder can be replaced
+   * while it waits, and the first picture is then the new decoder's.
+   */
+  private firstPicture(ticket: CaptureTicket): Promise<void> {
+    const { timers, pictures, signal } = this.o;
+    return new Promise((resolve) => {
+      let waited = 0;
+      let timer: number | undefined;
+      const end = (): void => {
+        timers.clearTimeout(timer);
+        signal.removeEventListener('abort', end);
+        resolve();
+      };
+      const look = (): void => {
+        if (!ticket.live() || waited >= FIRST_PICTURE_WAIT_MS || pictures.stamp(ticket.clipId, 'display-rgb')) end();
+        else {
+          waited += FIRST_PICTURE_POLL_MS;
+          timer = timers.setTimeout(look, FIRST_PICTURE_POLL_MS);
+        }
+      };
+      signal.addEventListener('abort', end, { once: true });
+      look();
+    });
+  }
+
   /** The still and its name are the stamped picture's: stepping or seeking meanwhile relabels nothing. */
   private async grab(clipId: ClipId | undefined, what: string): Promise<Grabbed | null> {
     const target: CaptureTarget | null = this.o.context(clipId);
@@ -296,9 +326,15 @@ export class FrameCapture {
       return null;
     }
     const ticket = this.clips.ticket(target.clipId, [this.o.signal]);
-    const taken = ticket && this.take(target.clipId);
+    if (!ticket) return null;
+    let taken = this.take(target.clipId);
+    if (taken === 'none') {
+      await this.firstPicture(ticket);
+      if (!this.proceed(ticket, what)) return null;
+      taken = this.take(target.clipId);
+    }
     if (taken === 'none') this.o.toast(`${what} cancelled: no frame to ${what.toLowerCase()} yet`, 2000);
-    if (!ticket || !taken || taken === 'moved' || taken === 'none') return null;
+    if (!taken || taken === 'moved' || taken === 'none') return null;
     const { stamp } = taken;
     const pic = await taken.pic.catch((e: unknown) => {
       this.o.log?.(`snapshot failed: ${errText(e)}`);
