@@ -189,17 +189,6 @@ export class ReferencePlayer {
     return this.k >= 0 && this.k === this.cur.pics.length - 1;
   }
 
-  /** The picture shown came from playing, not from a seek or step that landed on it. */
-  get playedOnto(): boolean {
-    return this.fromPlay;
-  }
-
-  /** Another picture with the shown picture's frame number. */
-  hasSibling(): boolean {
-    const p = this.picture;
-    return !!p && this.cur.pics.filter((x) => x.i === p.i).length > 1;
-  }
-
   /**
    * Where `ms` of playing at the current rate may rest: Play starts between the shown picture's time and the next
    * picture's (a pause stops the clock inside a picture's slot), or over from the first picture on the last one; a
