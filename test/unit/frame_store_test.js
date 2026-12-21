@@ -9,6 +9,10 @@ const { runTeardownContract } = require('../lib/teardown');
 const {
   DEFAULT_FRAME_STORE_POLICY, FrameStore, PlayingTail, frameBytes, resolveFrameBudget,
 } = require('../../media/dist/engine-core');
+const { coveredBack } = require('../../media/dist/playback-core');
+
+/** The engine's rule for a walk back to a time (media/engine.js stepBack): the picture the time covers. */
+const upTo = (target) => (t, prevT) => coveredBack(target, t, prevT);
 
 /** VideoFrames whose closes are counted: `open` is what is still live, `twice` what closed more than once. */
 function ledger() {
@@ -198,7 +202,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     await s.finishCopies((t) => Math.round(t * 30) === 1);
     assert.deepEqual(times(s.store.back(3 / 30, 2)), [2, 3], 'after the copies: from memory');
     assert.equal(s.store.back(3 / 30, 3), null, 'frame 1 failed: no chain across it');
-    assert.equal(s.store.backTo(3 / 30, 0), null);
+    assert.equal(s.store.backTo(3 / 30, upTo(0)), null);
     assert.equal(s.store.back(0, 1)?.[0].t, 0, 'frame 0 still kept on its own');
   });
 
@@ -212,11 +216,27 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     assert.equal(s.store.back(14 / 30, 3), null, '13 starts a run: nothing before it');
     assert.equal(s.store.back(12 / 30, 1), null, '12 was never decoded');
     s.store.put(s.ram(12)); // decoded later in a run 11 -> 12: still no link 12 -> 13 claimed
-    assert.deepEqual(times(s.store.backTo(12 / 30, 10 / 30)), [10, 11, 12]);
+    assert.deepEqual(times(s.store.backTo(12 / 30, upTo(10 / 30))), [10, 11, 12]);
     assert.equal(s.store.back(14 / 30, 3), null);
     s.store.put(s.ram(13)); // a later run proves 12 -> 13
     assert.deepEqual(times(s.store.back(14 / 30, 5)), [10, 11, 12, 13, 14]);
-    assert.equal(Math.round(s.store.reachBack(13 / 30, 11 / 30) * 30), 11);
+    assert.equal(Math.round(s.store.reachBack(13 / 30, upTo(11 / 30)) * 30), 11);
+  });
+
+  await test('pictures a microsecond apart are two pictures: each is kept, found and stepped back to', () => {
+    const { store } = make();
+    const at = (t, prevT, v) => ({ t, prevT, yuv: { width: 4, height: 4, data: new Uint8Array(24).fill(v) } });
+    for (const fr of [at(0.366663, undefined, 11), at(0.4, 0.366663, 12), at(0.400001, 0.4, 13), at(0.433329, 0.400001, 14)]) store.put(fr);
+    assert.equal(store.stats().frames, 4, 'neither neighbour replaces the other');
+    assert.deepEqual([0.4, 0.400001].map((t) => store.get(t).yuv.data[0]), [12, 13], 'each time finds its own picture');
+    assert.deepEqual([store.prevOf(0.400001), store.prevOf(0.4)], [0.4, 0.366663]);
+    assert.deepEqual(store.back(0.400001, 2).map((f) => f.t), [0.4, 0.400001], 'two steps back from the picture after them');
+    assert.deepEqual(store.back(0.4, 1).map((f) => f.t), [0.4], 'one step back from the later neighbour');
+    assert.equal(store.has(0.4000005), false, 'a time between them is neither');
+    const back = (to) => store.backTo(0.433329, upTo(to)).map((f) => f.t);
+    assert.deepEqual([back(0.400001), back(0.4)], [[0.400001, 0.433329], [0.4, 0.400001, 0.433329]], 'a walk back to either one\'s own time');
+    assert.deepEqual(back(0.4000004), [0.4, 0.400001, 0.433329], 'a time between them covers the earlier one');
+    assert.equal(store.reachBack(0.433329, upTo(0.39)), 0.366663, 'the picture before both');
   });
 
   await test('a direction flip keeps both sides and reverses the eviction priority without flushing', () => {
@@ -330,13 +350,13 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     for (let i = 0; i <= 3; i++) s.store.put(s.ram(i, i === 0));
     s.store.put({ t: 10 / 30, yuv: s.ram(10).yuv }); // a new run after a seek: no predecessor
     s.store.put(s.ram(11));
-    assert.equal(Math.round(s.store.reachBack(11 / 30, 10 / 30) * 30), 10);
-    assert.equal(s.store.reachBack(11 / 30, 2 / 30), null, '2 is kept but not linked to 11');
-    assert.equal(Math.round(s.store.reachBack(3 / 30, 1 / 30) * 30), 1);
+    assert.equal(Math.round(s.store.reachBack(11 / 30, upTo(10 / 30)) * 30), 10);
+    assert.equal(s.store.reachBack(11 / 30, upTo(2 / 30)), null, '2 is kept but not linked to 11');
+    assert.equal(Math.round(s.store.reachBack(3 / 30, upTo(1 / 30)) * 30), 1);
     s.store.setBudget(24 * 5);
     s.store.setPlayhead(0, -1);
     s.store.put(s.ram(5, true));
-    assert.ok(!s.store.has(11 / 30) || s.store.reachBack(11 / 30, 1 / 30) === null);
+    assert.ok(!s.store.has(11 / 30) || s.store.reachBack(11 / 30, upTo(1 / 30)) === null);
   });
 
   await test('teardown contract: dispose mid-copy, a late copy result, double dispose, remount', async () => {

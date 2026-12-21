@@ -37,13 +37,17 @@ const META: PresentationMeta = {
   gen: 1,
 };
 
-/** A VFR clip: pictures 12a, 12b and 12c (half a millisecond after 12a) all carry the nominal frame number 12. */
+/**
+ * A VFR clip: pictures 12a, 12b, 12c (half a millisecond after 12a) and 12d (a microsecond after 12a) all carry the
+ * nominal frame number 12.
+ */
 const PICS = {
   f40: { pts: 40 / 30, frame: 40 },
   f41: { pts: 41 / 30, frame: 41 },
   f12a: { pts: 0.4, frame: 12 },
   f12b: { pts: 0.42, frame: 12 },
   f12c: { pts: 0.4005, frame: 12 },
+  f12d: { pts: 0.400001, frame: 12 },
 } as const;
 type Pic = keyof typeof PICS;
 
@@ -163,7 +167,11 @@ describe('the picture identity (sink and presentation time)', () => {
     expect(samePicture(quick, sharp)).toBe(true);
     expect(samePicture(quick, other)).toBe(false);
     expect(samePicture(quick, dense)).toBe(false);
-    expect(samePicture(quick, { ...quick, pts: quick.pts + 2 ** -50 })).toBe(true);
+    stage.show('f12d');
+    expect(samePicture(quick, stage.receipt())).toBe(false);
+    const redrawn: PortReceipt = { ...quick, revision: quick.revision + 7 };
+    expect(samePicture(quick, redrawn)).toBe(true);
+    expect(samePicture({ ...sharp, pts: sharp.pts + 1e-7, replaces: quick.pts }, quick)).toBe(true);
     expect(samePicture(quick, { ...quick, sink: quick.sink + 1 })).toBe(false);
   });
 });
@@ -255,6 +263,7 @@ describe('export: the snapshot is taken only of the answered picture', () => {
   it.each([
     ['a nominal frame apart', 'f12b'],
     ['half a millisecond apart', 'f12c'],
+    ['a microsecond apart', 'f12d'],
   ] as const)('VFR: another picture with the same frame number on screen is rejected (%s)', async (_what, next) => {
     const stage = new Stage();
     stage.show('f12a');

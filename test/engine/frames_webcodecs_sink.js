@@ -117,9 +117,11 @@ async function journey(P, w) {
         assert.equal(p.portHave().applied.pos, null);
         const quick = receipts[receipts.length - 1];
         assert.equal(quick.quality, 'quick');
-        present(null, {}, { pts: quick.pts, frame: 40, gen: quick.gen, quality: 'sharp', width: quick.width, height: quick.height });
+        present(null, {}, { pts: quick.pts, frame: 40, gen: quick.gen, quality: 'sharp', replaces: quick.pts, width: quick.width, height: quick.height });
         assert.ok(await P.until(() => acks.length === 1, 'acknowledged on the sharp picture', 2000), 'acknowledged');
         assert.equal(acks[0].onStage.quality, 'sharp');
+        assert.equal(acks[0].onStage.replaces, quick.pts, 'the sharp still\'s receipt names the picture it refines');
+        assert.equal(quick.replaces, null, 'a picture of its own refines none');
         assert.deepEqual([acks[0].gen, acks[0].frame], [1, 40]);
         assert.ok(acks[0].onStage.revision > sent && acks[0].onStage.gen === p.portFacts().gen,
           'by a picture of the seek\'s own decoder generation, presented after it was sent');

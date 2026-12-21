@@ -57,9 +57,9 @@ function handDecoder() {
     onPresented(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     get listeners() { return listeners.size; },
     /** Counts every picture, as the simulator's decoder does: a count alone cannot tell quick from sharp. */
-    present(frame, quality = 'full', gen = d.facts.gen) {
+    present(frame, quality = 'full', gen = d.facts.gen, pts = ptsOf(frame)) {
       Object.assign(d.facts, { shown: frame, frame, presented: true, shownCount: d.facts.shownCount + 1 });
-      const receipt = Object.freeze({ pts: ptsOf(frame), frame, quality, gen, revision: ++revision });
+      const receipt = Object.freeze({ pts, frame, quality, gen, revision: ++revision });
       d.last = receipt;
       for (const fn of [...listeners]) fn(receipt);
     },
@@ -437,6 +437,17 @@ check('13. rate, loop and hidden keep a step in flight', () => {
   d.flush();
   tick();
   assert.deepEqual([d.steps, acks], [[1], [{ operation: 'position', gen: 1, frame: 11 }]]);
+});
+check('13. a step from memory to a picture a microsecond after its base is answered by that picture', () => {
+  const { d, a, acks, tick } = rig();
+  // Two pictures of one nominal frame, a microsecond apart: the decoder's own times tell them apart.
+  d.present(12, 'full', d.facts.gen, START_T + 0.4);
+  d.onStep = () => { d.facts.stale = true; };
+  a.setWant(stepWant(1, 1));
+  d.facts.stale = false;
+  d.present(12, 'full', d.facts.gen, START_T + 0.400001);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 1, frame: 12 }], 'the picture a microsecond on is a move');
 });
 check('13. a step from memory is never answered by its base, even redrawn by a later decode', () => {
   const { d, a, acks, tick } = rig();

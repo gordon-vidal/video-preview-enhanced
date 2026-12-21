@@ -2852,6 +2852,28 @@ function fakeVideoDecoders() {
 }
 const videoFrame = (t) => ({ timestamp: Math.round(t * 2e6), closed: false, close() { this.closed = true; } });
 
+test('a stream without presentation times: a picture gets the same time whichever keyframe its decode started at', () => {
+  const decs = fakeVideoDecoders();
+  try {
+    for (const fps of [30, 25, 24000 / 1001]) {
+      const seen = [];
+      const p = player({ vmode: 'webcodecs', noPts: true, fps, noSpill: true, addFrame(fr) { seen.push(fr.t); } });
+      P.makeVideoDecoder.call(p);
+      /** The times of pictures `from`..`to` in a decode that starts at keyframe `key` (its DTS on the frame grid). */
+      const decode = (key, from, to) => {
+        seen.length = 0;
+        Object.assign(p, { ptsBase: key / fps, outCount: 0 });
+        for (let n = key; n <= to; n++) decs.made[0].cb.output(videoFrame(0));
+        return seen.slice(from - key);
+      };
+      const played = decode(0, 290, 300);
+      for (const key of [12, 90, 250, 290]) {
+        assert.deepStrictEqual(decode(key, 290, 300), played, `${fps} fps: pictures 290-300 decoded from keyframe ${key} and from the start`);
+      }
+    }
+  } finally { decs.restore(); }
+});
+
 test('epoch: restartLoop bumps the presentation gen for followers without restarting the idle worker or the loop cache', () => {
   const p = player({ eof: true, playing: true, shownT: 9.9, pauseT: 0, amode: 'none' });
   const cache = { video: [frame(0.1), frame(0)], audio: [{ t: 0, dur: 0.5, src: 'played' }], ready: false };

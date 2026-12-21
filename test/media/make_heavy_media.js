@@ -55,7 +55,13 @@ function makeStepping(out = DEFAULT_OUT) {
     '-vf', String.raw`settb=1/60000,setpts=if(gte(N\,13)\,N*2000-1970\,N*2000)`,
     '-fps_mode', 'passthrough', '-enc_time_base', '1/60000', ...X264, '-g', '30', '-video_track_timescale', '60000', file,
   ]));
-  return { vfr, vfrB, longGop, dense };
+  // The same on a microsecond timebase, picture 13 one microsecond after picture 12 (0.400000 and 0.400001 s).
+  const micro = cached(out, 'vfr-micro.mp4', (file) => ff([
+    '-f', 'lavfi', '-i', 'testsrc2=s=192x108:r=30:d=2',
+    '-vf', String.raw`settb=1/1000000,setpts=if(eq(N\,12)\,400000\,if(eq(N\,13)\,400001\,N*33333))`,
+    '-fps_mode', 'passthrough', '-enc_time_base', '1/1000000', ...X264, '-g', '30', '-video_track_timescale', '1000000', file,
+  ]));
+  return { vfr, vfrB, longGop, dense, micro };
 }
 
 function makeFaults(out, valid) {

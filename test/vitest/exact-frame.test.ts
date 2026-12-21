@@ -172,6 +172,37 @@ describe('exactFrameArgs', () => {
     expect(exactFrameArgs('f.mp4', Number.NaN)).toEqual(a);
   });
 
+  /**
+   * The picture the arguments select among `pts`: ffmpeg counts time from the `-ss` point in the stream's own ticks
+   * (whole microseconds here), `select` keeps the pictures up to its limit and `reverse` puts the last of them first.
+   * test/engine/frames_pts_step.js checks real ffmpeg against the dense cases.
+   */
+  const answered = (t: number, pts: readonly number[]): number | undefined => {
+    const a = exactFrameArgs('f.mp4', t);
+    const ss = a.includes('-ss') ? Number(a[a.indexOf('-ss') + 1]) : 0;
+    const limit = Number(/^select=lte\(t\\,([\d.]+)\)/.exec(a[a.indexOf('-vf') + 1] ?? '')?.[1]);
+    const us = (x: number): number => Math.round(x * 1e6);
+    return pts.filter((p) => us(p) - us(ss) <= us(limit)).at(-1);
+  };
+  const CFR = Array.from({ length: 30 }, (_, i) => i / 30);
+
+  it('answers the asked picture, also for its time rounded to a millisecond, when pictures are a millisecond or more apart', () => {
+    for (const i of [1, 11, 12, 13, 29]) {
+      const own = CFR[i] ?? 0;
+      expect([answered(own, CFR), answered(Math.round(own * 1000) / 1000, CFR)]).toEqual([own, own]);
+    }
+    expect(answered(0.4, [0.366, 0.4, 0.401, 0.434])).toBe(0.4);
+  });
+
+  it('characterization: of two pictures less than half a millisecond apart, the later one answers for both', () => {
+    // The asked time gets 500 microseconds added and is cut to four decimals: every picture up to there is kept.
+    const dense = [0.366667, 0.4, 0.4005, 0.433833];
+    expect([0.4, 0.4004, 0.4005].map((t) => answered(t, dense))).toEqual([0.4005, 0.4005, 0.4005]);
+    const micro = [0.366663, 0.4, 0.400001, 0.466662];
+    expect([0.4, 0.400001].map((t) => answered(t, micro))).toEqual([0.400001, 0.400001]);
+    expect([0.366667, 0.433833].map((t) => answered(t, dense))).toEqual([0.366667, 0.433833]);
+  });
+
   it('takes the stream index from the video, then the options', () => {
     const map = (a: string[]): string | undefined => a[a.indexOf('-map') + 1];
     expect(map(exactFrameArgs('f.mp4', 1, { index: 3 }))).toBe('0:3');

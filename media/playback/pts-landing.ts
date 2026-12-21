@@ -1,11 +1,11 @@
-import { PICTURE_PTS_SLACK_S as PTS_SLACK_S, SAME_STREAM_PTS_S as SAME_S } from './anchor';
+import { PICTURE_PTS_SLACK_S as PTS_SLACK_S } from './anchor';
 
 /**
  * Where a paused seek lands, by presentation time only (never by a provisional frame rate):
  * `cover` shows the last picture with pts <= t (the first picture when t is before all of them), or the next one when
  * t is its time rounded down to a millisecond;
  * `step` shows the |steps|-th picture after (steps > 0) or before (steps < 0) the one at `from`, a time the decoder
- * gave one of its own pictures: a picture half a millisecond from it is another picture.
+ * gave one of its own pictures. Those are compared exactly: a picture a microsecond from it is another picture.
  */
 export type PtsGoal =
   | { readonly kind: 'cover'; readonly t: number }
@@ -38,7 +38,7 @@ export function pictureAfter<F extends TimedPicture>(
   steps: number,
 ): F | undefined {
   let seen = 0;
-  for (const p of pictures) if (p.t > from + SAME_S && ++seen === steps) return p;
+  for (const p of pictures) if (p.t > from && ++seen === steps) return p;
   return undefined;
 }
 
@@ -50,11 +50,19 @@ function roundedDownFrom(t: number, next: number, held: number): boolean {
   return next - t <= PTS_SLACK_S && t - held > next - t;
 }
 
+/**
+ * Walking back from later pictures: whether the one at `t`, whose proven predecessor is at `prevT`, is the picture a
+ * time `target` covers. False while that cannot be told (a picture just after the time, its predecessor unknown).
+ */
+export function coveredBack(target: number, t: number, prevT: number | undefined): boolean {
+  return t <= target || (prevT !== undefined && roundedDownFrom(target, t, prevT));
+}
+
 /** The picture a time `t` covers among pictures in presentation order (PtsGoal `cover`), or undefined of none. */
 export function pictureCovering<F extends TimedPicture>(pictures: readonly F[], t: number): F | undefined {
   let held: F | undefined;
   for (const p of pictures) {
-    if (p.t <= t + SAME_S) held = p;
+    if (p.t <= t) held = p;
     else return held && !roundedDownFrom(t, p.t, held.t) ? held : p;
   }
   return held;
@@ -102,10 +110,10 @@ export class PtsLanding {
     const g = this.goal;
     if (g.kind === 'cover') return this.cover(g.t, t);
     if (g.steps > 0) {
-      if (t > g.from + SAME_S && ++this.seen >= g.steps) return { kind: 'show', picture: 'this', clockTo: t };
+      if (t > g.from && ++this.seen >= g.steps) return { kind: 'show', picture: 'this', clockTo: t };
       return { kind: 'wait' };
     }
-    if (t < g.from - SAME_S) {
+    if (t < g.from) {
       this.run.push(t);
       if (this.run.length > this.keep) this.run.shift();
       return { kind: 'wait', back: true };
@@ -114,7 +122,7 @@ export class PtsLanding {
   }
 
   private cover(target: number, t: number): PtsVerdict {
-    if (Math.abs(t - target) <= SAME_S) return { kind: 'show', picture: 'this', clockTo: t };
+    if (t === target) return { kind: 'show', picture: 'this', clockTo: t };
     if (t < target) {
       this.heldT = t;
       return { kind: 'wait' };

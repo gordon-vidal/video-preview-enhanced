@@ -6,15 +6,10 @@ export interface PictureAnchor {
 
 /**
  * A time from elsewhere (another decoder, a saved anchor, a seek target): both the start PTS and the picture PTS can
- * be rounded to milliseconds.
+ * be rounded to milliseconds, so it names the nearest picture within this slack. Never for two times one decoder gave
+ * its own pictures: those are compared exactly (VFR pictures can be a microsecond apart).
  */
 export const PICTURE_PTS_SLACK_S = 1e-3;
-
-/**
- * Two timestamps one decoder gave its own pictures: only float rounding separates the same picture's. VFR pictures
- * can be closer than a millisecond, so PICTURE_PTS_SLACK_S would merge two of them.
- */
-export const SAME_STREAM_PTS_S = 1e-6;
 
 export function pictureAnchor(pts: number): PictureAnchor {
   if (!Number.isFinite(pts)) throw new RangeError('Invalid picture time');
@@ -26,6 +21,7 @@ export function anchorOfReceipt(receipt: { readonly pts: number }, startT: numbe
   return pictureAnchor(receipt.pts - startT);
 }
 
+/** Two anchors from different decoders or sessions; pictures of one sink are told apart by their own times. */
 export function samePicture(a: PictureAnchor, b: PictureAnchor): boolean {
   return Math.abs(a.pts - b.pts) <= PICTURE_PTS_SLACK_S;
 }

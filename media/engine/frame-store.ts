@@ -12,14 +12,18 @@ import type {
   YuvBacking,
 } from './types';
 
-const SAME_T = 1e-4;
-
 export const DEFAULT_FRAME_STORE_POLICY: FrameStorePolicy = {
   maxGpuFrames: 6,
   copyConcurrency: 3,
   budgetBytes: Infinity,
   trailWeight: 2,
 };
+
+/**
+ * Whether a walk back has reached its picture: the one at `t`, whose proven predecessor is at `prevT`. The store knows
+ * its pictures' own times only; what a seek target from elsewhere covers is the caller's rule.
+ */
+type BackReached = (t: number, prevT: number | undefined) => boolean;
 
 export interface FrameStoreOptions {
   readonly clock: TimerClock;
@@ -81,7 +85,7 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     }
     let at = this.search(fr.t);
     const old = this.entries[at];
-    if (old && Math.abs(old.t - fr.t) <= SAME_T) {
+    if (old && old.t === fr.t) {
       if (sizeOf(old.vf, old.frame) !== sizeOf(vf, fr)) {
         this.remove(old);
         at = this.search(fr.t);
@@ -131,10 +135,9 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     return this.find(t) !== null;
   }
 
-  /** The time the linked steps back from predecessor `prevT` land on at or before `t`; null if the chain breaks first. */
-  reachBack(prevT: number | undefined, t: number): number | null {
-    const run = this.walk(prevT, (e) => e.t <= t + SAME_T);
-    return run && run.length && run[0]!.t <= t + SAME_T ? run[0]!.t : null;
+  /** The time of the first picture `reached` accepts on the linked steps back from predecessor `prevT`; null if the chain breaks first. */
+  reachBack(prevT: number | undefined, reached: BackReached): number | null {
+    return this.walk(prevT, (e) => reached(e.t, e.prevT))?.[0]?.t ?? null;
   }
 
   /** The proven predecessor of the picture kept at `t`. */
@@ -155,10 +158,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     return run && run.length === steps ? this.checkout(run) : null;
   }
 
-  /** The linked pictures back from predecessor `prevT` to the one at or before `t`, oldest first; null if the chain breaks. */
-  backTo(prevT: number | undefined, t: number): F[] | null {
-    const run = this.walk(prevT, (e) => e.t <= t + SAME_T);
-    return run && run.length && run[0]!.t <= t + SAME_T ? this.checkout(run) : null;
+  /** The linked pictures back from predecessor `prevT` to the first one `reached` accepts, oldest first; null if the chain breaks. */
+  backTo(prevT: number | undefined, reached: BackReached): F[] | null {
+    const run = this.walk(prevT, (e) => reached(e.t, e.prevT));
+    return run ? this.checkout(run) : null;
   }
 
   /** True while a kept memory picture uses `buf`: the renderer must not hand it back to the decoder. */
@@ -223,10 +226,10 @@ export class FrameStore<F extends StoredFrame = StoredFrame> {
     this.copying.clear();
   }
 
+  /** A picture's time is the decoder's own for it: another one a microsecond away is another picture. */
   private find(t: number): Entry<F> | null {
-    const i = this.search(t - SAME_T);
-    const e = this.entries[i];
-    return e && Math.abs(e.t - t) <= SAME_T ? e : null;
+    const e = this.entries[this.search(t)];
+    return e && e.t === t ? e : null;
   }
 
   /** The first index whose time is >= t. */
