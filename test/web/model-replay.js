@@ -172,7 +172,8 @@ function denseTrace(p, file, other) {
       for (let i = 0; i < 4; i++) await d.step(step(-1), `Previous ${i + 1}`);
     }],
     ['held steps land on the second neighbour, and Save frame names it', async () => {
-      await d.burst([step(1), step(1), step(-1)], 'held Next, Next, Previous');
+      await d.burst([step(1), step(1), step(1), step(-1)], 'held Next, Next, Next, Previous');
+      assert.strictEqual(ref.index, 13, 'the second neighbour is picture 13');
       await d.save('on the second neighbour');
     }],
   ];
