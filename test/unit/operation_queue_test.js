@@ -53,6 +53,32 @@ const haveOf = (pos, controls, shown = 0) => ({
   q.dispose();
 }
 
+// ---- A seek's logical request is fixed when it is asked: landed with its receipt, pending, or superseded ----
+{
+  let g = 0;
+  const q = new OperationQueue({ nextGen: () => ++g, holdMaxMs: 8000, ackTimeoutMs: 5000 });
+  const w1 = q.enqueue({ ...baseControls, pos: { frame: 10 } }, 0);
+  const sent = q.lastRequest;
+  assert.equal(q.status(sent), 'pending', 'on its way');
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 40 } }, 10), null);
+  const held = q.lastRequest;
+  assert.notEqual(held, sent, 'a held seek has its own request before it is sent');
+  assert.equal(q.status(held), 'pending', 'held');
+  q.enqueue({ ...baseControls, step: 1 }, 20);
+  assert.equal(q.status(held), 'pending', 'a step after it keeps it');
+  assert.equal(q.enqueue({ ...baseControls, pos: { frame: 100 } }, 30), null);
+  const later = q.lastRequest;
+  assert.equal(q.status(held), 'superseded', 'a later seek replaced it before it was sent');
+  const receipt = { pts: 10 / 30, frame: 10, quality: 'full', gen: 1, sink: 3, revision: 2 };
+  const landed = q.poll({ ...haveOf(w1.pos.gen, w1.gen, 10), landed: receipt }, 40);
+  assert.deepEqual(q.status(sent), { gen: w1.pos.gen, request: sent, frame: 10, receipt }, 'landed, with its receipt');
+  assert.equal(landed.dispatch.pos.request, later, 'the replacing seek goes out under its own request');
+  assert.equal(q.status(later), 'pending');
+  q.cancel();
+  assert.equal(q.status(later), 'superseded', 'cancelled: it never lands');
+  q.dispose();
+}
+
 // ---- ADR 0007 Rule 4: every waiting state has a bounded time limit and an explicit exit ----
 function makeCore(vc, timeouts) {
   const errors = [];

@@ -140,7 +140,7 @@ function capture(slot: Slot, snapshot: (id: ClipId) => Promise<Picture | null>) 
   const toasts: string[] = [];
   let emit: (e: PageEvent) => void = () => {};
   const x = new FrameCapture({
-    engine: { snapshot, landFrame: async (_id, k) => k },
+    engine: { snapshot, landFrame: async (_id, k) => ({ kind: 'landed', frame: k, receipt: slot.sink.committed() }) },
     pictures: new PictureReads(() => slot.sink.committed()),
     files,
     clipboard: null,

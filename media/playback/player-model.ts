@@ -1,5 +1,5 @@
 import type { Clock } from './clock';
-import { factsOf, type Decoder, type DecoderPhase as Phase } from './decoder-port';
+import { factsOf, type Decoder, type DecoderPhase as Phase, type PortReceipt } from './decoder-port';
 import { clockIdOf } from './sync';
 import type { TilePlayback } from './tile-playback';
 import type * as timeline from './timeline';
@@ -81,8 +81,18 @@ export interface Events {
   state: PlayerState;
   discontinuity: { id: string; target: number };
   ended: { id: string; info?: EndInfo };
-  /** `settled`: nothing more is pending for the tile, so `frame` is where its requests ended. */
-  landed: { id: string; gen: number; frame: number; settled: boolean };
+  /**
+   * `request`: the logical request it answers (requestFrame's), with the receipt of the picture it put on stage (null: a
+   * port without pictures). `settled`: nothing more is pending for the tile, so `frame` is where its requests ended.
+   */
+  landed: {
+    id: string;
+    gen: number;
+    frame: number;
+    request: number | null;
+    receipt: PortReceipt | null;
+    settled: boolean;
+  };
   /** The tile's decoder left the core: removed, restarted, failed or disposed. */
   dropped: { id: string };
   intent: { frame: number; id: string };

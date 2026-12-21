@@ -1,5 +1,5 @@
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
-import type { CommitKind, TabIntent } from '../playback/index';
+import type { CommitKind, FrameLanding, TabIntent } from '../playback/index';
 import { offsetFrames } from '../playback/timeline';
 import type {
   FolderCarry,
@@ -88,8 +88,8 @@ export interface SveltePageViewDeps {
   onChange(ws: WorkspaceState): void;
   onIntent(tab: TabIntent, commit: number, kind: CommitKind): void;
   step(k: number): void;
-  /** Puts a tile on its own frame through the playback core: the frame its landing showed, or null. */
-  landFrame(clipId: string, frame: number, signal: AbortSignal): Promise<number | null>;
+  /** Puts a tile on its own frame through the playback core: that request's landing and picture, or its interruption. */
+  landFrame(clipId: string, frame: number, signal: AbortSignal): Promise<FrameLanding>;
   /** The frame each tile shows (realised playback), else its target. */
   shownFrame(clipId: string): number;
   /** True once the clip's decoder showed a picture. */
@@ -1007,18 +1007,19 @@ export class SveltePageView implements PageViewApi {
   }
 
   /** The tab follows the frame the decoder really presented: VFR or gapped video can land on a neighbour. */
-  private async landFrame(id: string, k: number, signal: AbortSignal): Promise<number | null> {
+  private async landFrame(id: string, k: number, signal: AbortSignal): Promise<FrameLanding> {
     this.setPlaying(false);
-    const f = await this.d.landFrame(id, k, signal);
+    const landing = await this.d.landFrame(id, k, signal);
     const t = this.tab();
-    if (f === null || this.disposed || signal.aborted || !t.tiles.includes(id)) return f;
+    if (landing.kind !== 'landed' || this.disposed || signal.aborted || !t.tiles.includes(id)) return landing;
+    const f = landing.frame;
     const off = WorkspaceModel.getOffset(t, id);
     const r = this.bridge.clipFps(id);
     const frame = Math.round(((f - offsetFrames(off, r)) / r) * (t.fps || this.bridge.fps()));
     this.bridge.inSession(() =>
       this.d.session.handlePlaybackEvent({ type: 'frame', clipId: t.clockId || t.tiles[0] || '', frame }),
     );
-    return f;
+    return landing;
   }
 
   private readonly actions = {

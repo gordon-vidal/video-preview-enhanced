@@ -1,5 +1,5 @@
 import { pictureAnchor, type PictureAnchor } from './anchor';
-import { factsOf, type Decoder, type Gen, type Want } from './decoder-port';
+import { factsOf, type Decoder, type Gen, type PortReceipt, type Want } from './decoder-port';
 import { GroupJoin } from './group-join';
 import { GroupSync } from './group-sync';
 import { NO_STEPS, type Navigation } from './navigation';
@@ -37,7 +37,11 @@ import * as transport from './transport';
 export { presented } from './player-model';
 export type { CommitKind, Options, PlayerState, TabIntent } from './player-model';
 
-export type FrameRequest = { readonly kind: 'landed'; readonly frame: number } | { readonly kind: 'sent' | 'waiting' };
+/** landed: the receipt that answered it (null: a port without pictures); sent: its logical request, to wait for. */
+export type FrameRequest =
+  | { readonly kind: 'landed'; readonly frame: number; readonly receipt: PortReceipt | null }
+  | { readonly kind: 'sent'; readonly request: number }
+  | { readonly kind: 'waiting' };
 
 /** The tab's frame follows the decoders (a landing) or is renumbered (a retime): nothing to seek, nothing superseded. */
 const projected = (kind: CommitKind): boolean => kind === 'presentation' || kind === 'retime';
@@ -233,9 +237,10 @@ export class PlaybackCore {
   };
 
   /**
-   * Paused, puts one tile on its own `frame` through its operation queue, as any seek: a 'landed' of the tile that
-   * leaves nothing pending answers it. 'landed' here: the tile already shows that landing; 'waiting': ask again once
-   * the tile runs paused; null: no live tile.
+   * Paused, puts one tile on its own `frame` through its operation queue, as any seek. 'sent': the 'landed' event
+   * naming its request answers it, and requestPending turns false when a later move superseded it; 'landed' here: the tile
+   * already shows that landing, or its decoder landed it before this returned; 'waiting': ask again once the tile runs
+   * paused; null: no live tile.
    */
   requestFrame = (id: string, frame: number): FrameRequest | null => {
     const t = this.tab;
@@ -244,8 +249,10 @@ export class PlaybackCore {
     if (!t || !tile || !p || tile.failed || !t.tiles.includes(id)) return null;
     if (t.playing || tile.waiting) return { kind: 'waiting' };
     const k = Math.max(0, Math.round(frame));
-    if (tile.course.confirmed?.frame === k && !tile.queue.hasPendingPos && !seekPending(p))
-      return { kind: 'landed', frame: k };
+    const last = tile.queue.landed;
+    if (last && last.frame === k && tile.course.confirmed?.frame === k && !tile.queue.hasPendingPos && !seekPending(p))
+      return { kind: 'landed', frame: k, receipt: last.receipt };
+    let request: number;
     try {
       tile.clearEnd();
       const want = tile.queue.enqueue(
@@ -253,14 +260,21 @@ export class PlaybackCore {
         this.options.clock.now(),
         seekPending(p),
       );
+      request = tile.queue.lastRequest;
       if (want) this.dispatchWant(tile, want);
     } catch (err) {
       this.options.log(`decoder ${id}: ${String(err)}`);
       return null;
     }
     this.options.scheduleTick();
-    return { kind: 'sent' };
+    // A tile dropped meanwhile disposed its queue: nothing of it is pending.
+    const now = tile.queue.status(request);
+    if (typeof now === 'object') return { kind: 'landed', frame: now.frame, receipt: now.receipt };
+    return now === 'pending' ? { kind: 'sent', request } : null;
   };
+
+  /** Whether a request requestFrame sent is still on its way: false once it landed, or a later move superseded it. */
+  requestPending = (id: string, request: number): boolean => this.tiles.get(id)?.queue.status(request) === 'pending';
 
   /** The picture the tile's last landed position showed, relative to its clip's first one. */
   committedOf = (id: string): PictureAnchor | null => this.tiles.get(id)?.course.confirmed?.anchor ?? null;
@@ -526,8 +540,8 @@ export class PlaybackCore {
     const res = tile.queue.poll(p.portHave(), now);
     if (res.ackedPos) {
       tile.land(res.ackedPos, p.portInfo()?.startT ?? 0);
-      const { gen, frame } = res.ackedPos;
-      this.emit('landed', { id: tile.id, gen, frame, settled: !tile.queue.hasPendingPos });
+      const { gen, frame, request, receipt } = res.ackedPos;
+      this.emit('landed', { id: tile.id, gen, frame, request, receipt, settled: !tile.queue.hasPendingPos });
       if (this.tiles.get(tile.id) !== tile) return;
     }
     if (res.dispatch) {

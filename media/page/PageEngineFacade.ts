@@ -2,7 +2,7 @@ import { factsOf } from '../playback/decoder-port';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PreviewPainter } from './ClipSurfaces';
 import { committedOf, type ExactFrames } from './ExactFrames';
-import { samePictureFrame } from '../ui/PictureProvenance';
+import { samePicture } from '../ui/PictureProvenance';
 import type { PageScope } from './PageScope';
 import type { PageAdapter, PageEngine, ToolHosts } from './types';
 import type { WidgetLookup } from './WidgetLookup';
@@ -117,14 +117,7 @@ export class PageEngineFacade {
           return { clipId: id, frame, width: grab['w'], height: grab['h'], mimeType: 'image/png', data: grab['png'] };
         }
         const now = committedOf(p);
-        if (
-          !grab ||
-          this.scope.disposed ||
-          players.get(id) !== p ||
-          !before ||
-          !now ||
-          !samePictureFrame(before, now)
-        ) {
+        if (!grab || this.scope.disposed || players.get(id) !== p || !before || !now || !samePicture(before, now)) {
           return null;
         }
         return this.adapter.snapshot(id, frame);

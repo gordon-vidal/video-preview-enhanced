@@ -10,7 +10,7 @@ export { FALLBACK_FPS } from './frameRate';
 export { createPlayer, PlaybackCore, presented } from './player';
 export { PtsLanding, pictureAfter } from './pts-landing';
 export type { CommitKind, FrameRequest, Player, PlayerState, TabIntent } from './player';
-export { landFrame } from './frame-landing';
+export { landFrame, type FrameInterruption, type FrameLanding } from './frame-landing';
 export { OperationQueue, ACK_TIMEOUT_MS } from './operation-queue';
 export type { OpPollResult, OpRequest } from './operation-queue';
 export { OPENING_TIMEOUT_MS, HOLDING_TIMEOUT_MS, MAX_PREROLL_ATTEMPTS } from './tile-playback';
