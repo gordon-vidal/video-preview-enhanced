@@ -41,7 +41,7 @@
   function create(env) {
     const {
       G, S, W, cfg, doc, win, players, clockIdOf, toast, log,
-      getUi, getAdapter, isDisposed, scheduleTick, grabExact, pictureKeyOf, exactUsable, pictures,
+      getUi, getAdapter, isDisposed, scheduleTick, grabExact, pictureKeyOf, exactUsable, pictures, seekPaused,
     } = env;
 
     function svelteElOf(/** @type {string} */ id) {
@@ -180,10 +180,9 @@
         const seek = elOf('seek');
         if (typeof create !== 'function' || !seek || !seek.parentElement) return null;
         try {
-          // The controller routes Shift+X, { } and the chapter keys here: xray.js must not hear them again.
           xr = create({
-            cfg, ui: { seek, tip: elOf('tip'), rate: elOf('rate') }, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock,
-            toast: xrayToast, log: (/** @type {any} */ s) => log(s), keys: false,
+            cfg, ui: { seek, tip: elOf('tip') }, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock,
+            toast: xrayToast, log: (/** @type {any} */ s) => log(s), seek: seekPaused,
           });
         } catch (err) {
           log(`xray: ${err && /** @type {any} */ (err).message || err}`);
@@ -198,7 +197,7 @@
         const el = (/** @type {string} */ tag) => doc.createElement(tag);
         try {
           xr = create({
-            cfg, parts: { hoverTarget: el('div'), canvas: el('canvas'), legend: el('div'), tip: el('div') }, keys: false,
+            cfg, parts: { hoverTarget: el('div'), canvas: el('canvas'), legend: el('div'), tip: el('div') }, seek: seekPaused,
             getPlayer: () => clockPlayerNow(), fmtTime: fmtClock, toast: xrayToast, log: (/** @type {any} */ s) => log(s),
           });
         } catch (err) {
@@ -228,7 +227,7 @@
           let mine = null;
           try {
             mine = xr = create({
-              cfg, parts, keys: false, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock, toast: xrayToast,
+              cfg, parts, seek: seekPaused, getPlayer: () => clockPlayerNow(), fmtTime: fmtClock, toast: xrayToast,
               log: (/** @type {any} */ s) => log(s), ...(onChapters ? { onChapters } : {}),
             });
           } catch (err) {

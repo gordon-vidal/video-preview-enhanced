@@ -365,6 +365,10 @@ export class UnifiedPage implements UnifiedApp {
       pictureKeyOf: (p: PageDecoder) => exact.keyOf(p),
       exactUsable: (p: PageDecoder | null | undefined) => exact.usable(p),
       pictures: this.pictures,
+      seekPaused: (seconds: number) => {
+        this.playerSession.execute({ type: 'pause' });
+        this.playerSession.execute({ type: 'seekTime', seconds });
+      },
     });
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());

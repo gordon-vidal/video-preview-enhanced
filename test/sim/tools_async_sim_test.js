@@ -229,7 +229,7 @@ test('X-ray in parts: it draws into the lent strip, adds nothing to the page and
     const keysBefore = page.doc._listeners?.get('keydown')?.length ?? 0;
     const chapters = [];
     const xr = realXray(page)({
-      parts, keys: false, getPlayer: () => null, fmtTime: String, toast: () => {}, log: () => {}, onChapters: (l) => chapters.push(l),
+      parts, getPlayer: () => null, fmtTime: String, toast: () => {}, log: () => {}, onChapters: (l) => chapters.push(l),
     });
     xr.toggle(true);
     await flush();
