@@ -67,6 +67,11 @@ export interface DecoderFacts {
   waitingPicture: boolean;
   /** A quick low-resolution picture of the pending seek's target is on stage; the exact one is still owed. */
   previewReady: boolean;
+  /**
+   * A picture after the shown one is known to exist (decoded or queued). False when none is known, not proof of the
+   * end: dense VFR can give the last frame number two pictures, and only the second is the clip's last.
+   */
+  laterPicture: boolean;
   loop: boolean | null;
 }
 
@@ -156,6 +161,8 @@ export interface Have {
   readonly applied: { readonly controls: Gen | null; readonly pos: Gen | null };
   /** The receipt that answered `applied.pos`: null before one, or for a source without pictures. */
   readonly landed: PortReceipt | null;
+  /** The receipt of the picture on stage now, a quick one included: null before one. */
+  readonly stage: PortReceipt | null;
 }
 
 export type AckEvent =
@@ -249,6 +256,7 @@ const UNKNOWN: DecoderFacts = Object.freeze({
   busy: false,
   waitingPicture: false,
   previewReady: false,
+  laterPicture: false,
   loop: null,
 });
 

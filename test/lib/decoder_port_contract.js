@@ -13,7 +13,7 @@ const FACT_TYPES = {
   gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
   shownCount: 'number', op: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
   pendingSeek: 'boolean', stale: 'boolean', owesFrame: 'boolean', busy: 'boolean', waitingPicture: 'boolean',
-  previewReady: 'boolean', loop: 'boolean|null',
+  previewReady: 'boolean', laterPicture: 'boolean', loop: 'boolean|null',
 };
 const INFO_TYPES = {
   kind: 'string', startT: 'number', duration: 'number|null', fps: 'number', frames: 'number', width: 'number',

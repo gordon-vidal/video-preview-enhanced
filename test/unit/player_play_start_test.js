@@ -271,6 +271,74 @@ it('fake decoder: a paused seek that fails, then a seek elsewhere, then Play, pl
   assert.ok(r.playing() && r.tab.frame > 120, `plays on from 120: ${r.tab.frame}`);
 });
 
+// ---- two pictures under the last frame number (dense VFR): the first of them is not the end ----
+
+/** The last label holds two pictures, the second 3/4 of a frame after the first. */
+const DENSE_END = { dense: [[290, LAST]] };
+const FIRST_OF_LAST = LAST / 30;
+const SECOND_OF_LAST = (LAST + 0.75) / 30;
+const pts = (r) => r.port.syncState().shownT;
+
+it('fake decoder: paused on the first of two pictures under the last number, Play plays on to the second, not from 0', async () => {
+  const r = fakeRig(DENSE_END);
+  const before = await restOn(r, LAST);
+  assert.equal(pts(r), FIRST_OF_LAST, 'rests on the first picture of the last number');
+  // Once it decoded ahead: before then no later picture is known, and Play starts over as at any last number.
+  await r.run(400);
+  assert.equal(r.port.portFacts().laterPicture, true, 'the second picture is decoded');
+  r.commit({ playing: true }, 'play');
+  await r.run(600);
+  assert.deepEqual(r.moves().slice(before), [], 'Play moved nowhere');
+  assert.deepEqual(r.playedFrom(), [LAST], 'plays once, from the first picture of the last number');
+  assert.equal(pts(r), SECOND_OF_LAST, 'played on to the second picture');
+  assert.deepEqual(r.ends.map((e) => transport.reportedReason(e)), ['natural'], 'and ended there');
+});
+
+it('fake decoder: stepped onto the second of two pictures under the last number, Play starts over at 0 once', async () => {
+  const r = fakeRig(DENSE_END);
+  await restOn(r, LAST);
+  r.pl.step(1);
+  await r.run(400);
+  assert.equal(pts(r), SECOND_OF_LAST, 'the step lands on the last picture');
+  const before = r.moves().length;
+  r.commit({ playing: true }, 'play');
+  await r.run(300);
+  assert.deepEqual(r.moves().slice(before), ['seek 0'], 'one move, to 0');
+  assert.ok(r.playing() && r.tab.frame < 30, `plays from the start: ${r.tab.frame}`);
+});
+
+it('fake decoder: a natural end on the second of two pictures under the last number, Play starts over at 0 once', async () => {
+  const r = fakeRig(DENSE_END);
+  await restOn(r, 280);
+  r.commit({ playing: true }, 'play');
+  await r.run(1200);
+  assert.deepEqual(r.ends.map((e) => e.natural), [true], 'one natural end');
+  assert.equal(pts(r), SECOND_OF_LAST, 'ended on the last picture');
+  const before = r.moves().length;
+  r.commit({ playing: true }, 'play');
+  await r.run(300);
+  assert.deepEqual(r.moves().slice(before), ['seek 0'], 'one move, to 0');
+});
+
+for (const [on, steps, from] of [['first', 0, FIRST_OF_LAST], ['second', 1, 0]]) {
+  it(`fake decoder: on the ${on} of two pictures under the last number, replaced, Play while it opens: plays ${from ? 'on' : 'from 0'}`, async () => {
+    const r = fakeRig(DENSE_END);
+    await restOn(r, LAST);
+    if (steps) r.pl.step(steps);
+    await r.run(400);
+    assert.equal(pts(r), steps ? SECOND_OF_LAST : FIRST_OF_LAST);
+    const fresh = r.decoder();
+    r.pl.restartTile('A', fresh);
+    r.port = fresh;
+    r.commit({ playing: true }, 'play');
+    await r.run(600);
+    const seeks = fresh.edge.filter((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+    assert.deepEqual(seeks.map((e) => e.t), [from], `the new decoder is put on ${from} s once`);
+    assert.equal(r.plays(), 1, 'and plays');
+    if (from) assert.equal(pts(r), SECOND_OF_LAST, 'on to the second picture');
+  });
+}
+
 it('fake decoder: at the last picture, Back, Play, then the decoder replaced while it waits: the new one plays on from 298', async () => {
   const r = fakeRig({ cacheMs: 150 });
   await restOn(r, LAST);

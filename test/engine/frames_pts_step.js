@@ -657,6 +657,141 @@ async function denseCoreSteps(file, gap) {
 }
 
 /**
+ * The playback core over the real decoders `opened` of one clip, the tab as the page commits it (the session's end
+ * pauses on the frame), counting frames at the first decoder's nominal rate. `seeks` records every seek the decoders
+ * hear, as a frame number or (by time) in seconds.
+ */
+function coreOn(opened) {
+  const { createPlayer, clock } = globalThis.VpePlayback;
+  const first = opened[0].player;
+  const r = { live: opened[0], ends: [], seeks: [] };
+  let tab = Object.freeze({ frame: 0, playing: false, tiles: ['A'], clockId: 'A', fps: opened[0].fps, maxFrame: first.n - 1 });
+  let seq = 0;
+  const core = createPlayer({
+    clock: clock.createSystemClock(), targetOf: (t, _id, f = t.frame) => f, sharedFrameOf: (_t, _id, f) => f,
+    offsetOf: () => null, rateNow: () => 1, effectiveLoop: () => false, soundIdNow: () => 'A', scheduleTick() {},
+    log() {},
+  });
+  r.core = core;
+  r.commit = (over, kind) => { tab = Object.freeze({ ...tab, ...over }); core.setIntent(tab, ++seq, kind); };
+  r.tab = () => tab;
+  core.on('intent', ({ frame }) => r.commit({ frame }, 'presentation'));
+  core.on('ended', ({ info }) => { r.ends.push(info); r.commit({ playing: false }, 'play'); });
+  for (const P of opened) {
+    P.onEnded = (info) => { if (r.live === P) core.onEnded('A', info); };
+    const p = P.player;
+    let inFrame = false;
+    const seekTime = p.seekTime.bind(p);
+    p.seekTime = (t, ...a) => { if (!inFrame && r.live === P) r.seeks.push(`${t} s`); return seekTime(t, ...a); };
+    const seekFrame = p.seekFrame.bind(p);
+    p.seekFrame = (f, ...a) => {
+      if (r.live === P) r.seeks.push(f);
+      inFrame = true;
+      try { return seekFrame(f, ...a); } finally { inFrame = false; }
+    };
+  }
+  r.until = (fn, what, ms = 10000) => r.live.until(() => { core.tick(performance.now()); return fn(); }, what, ms);
+  r.settled = () => { const s = core.state(); return s.settled && !s.busy && r.live.player.seekTarget === null; };
+  r.replace = (P) => { r.live = P; core.restartTile('A', P.player); };
+  r.commit({});
+  core.addTile({ id: 'A' }, first);
+  return r;
+}
+
+/** The index in `refs` of the picture `P` shows, by its own time (-1: none of them). */
+const shownIndex = (P, refs) => refs.findIndex((x) => Math.abs(x.t + (P.player.startT || 0) - P.player.shownT) < 0.00025);
+
+/**
+ * The last frame number names the clip's last two pictures (its 60 fps run): Play on the first of them plays on to the
+ * second, and only on the second (stepped onto it, or after a natural end) starts over at 0.
+ */
+async function playOnLastNumber(file) {
+  for (const how of ['paused on the first of them', 'stepped onto the second', 'a natural end on the second']) {
+    const P = await open(file);
+    try {
+      const refs = await P.refs();
+      const p = P.player;
+      const last = refs.length - 1;
+      const label = (i) => p.frameAt(refs[i].t + (p.startT || 0));
+      assert.deepEqual([label(last - 2), label(last - 1), label(last)], [p.n - 2, p.n - 1, p.n - 1], 'two pictures under the last number');
+      const r = coreOn([P]);
+      assert.ok(await r.until(r.settled, 'opened'), 'opened');
+      if (how.startsWith('a natural end')) {
+        r.commit({ frame: label(last - 20) }, 'seek');
+        assert.ok(await r.until(r.settled, 'rests near the end'), 'rests near the end');
+        r.commit({ playing: true }, 'play');
+        assert.ok(await r.until(() => r.ends.length === 1, 'the natural end'), 'ends');
+      } else {
+        r.commit({ frame: label(last - 4) }, 'seek');
+        assert.ok(await r.until(r.settled, 'rests near the end'), 'rests near the end');
+        const to = how.startsWith('paused') ? last - 1 : last;
+        r.core.step(to - shownIndex(P, refs));
+        assert.ok(await r.until(() => r.settled() && shownIndex(P, refs) === to, `steps to ${to}`), `steps to ${to}`);
+      }
+      const at = shownIndex(P, refs);
+      assert.equal(at, how.startsWith('paused') ? last - 1 : last, `${how}: rests on ${at}`);
+      assert.ok(ncc(P.shown.y, refs[at]) > 0.98, `${how}: ffmpeg's picture ${at} on screen`);
+      if (at < last) assert.ok(await r.until(() => p.portFacts().laterPicture, 'the last picture decoded'), `${how}: a later picture is known`);
+      else assert.equal(p.portFacts().laterPicture, false, `${how}: no later picture is known`);
+      const from = r.seeks.length;
+      const ends = r.ends.length;
+      r.commit({ playing: true }, 'play');
+      if (at < last) {
+        assert.ok(await r.until(() => r.ends.length > ends, 'plays on to the end'), `${how}: plays on and ends`);
+        assert.deepEqual(r.seeks.slice(from), [], `${how}: Play moved nowhere`);
+        assert.equal(shownIndex(P, refs), last, `${how}: played on to the last picture`);
+        assert.ok(ncc(P.shown.y, refs[last]) > 0.98, `${how}: ffmpeg's last picture on screen`);
+      } else {
+        assert.ok(await r.until(() => p.isPlaying() && r.seeks.length > from, 'starts over'), `${how}: starts over`);
+        assert.deepEqual(r.seeks.slice(from), [0], `${how}: one seek, to 0`);
+      }
+      r.core.dispose();
+    } finally {
+      P.close();
+    }
+  }
+}
+
+/**
+ * Play, then Pause on the first of two pictures under one number (the 60 fps run, its second on the number's
+ * midpoint), then the decoder replaced for the same clip: the new one rests on that picture, not on its sibling.
+ */
+async function replaceAfterPlay(file) {
+  const opened = [await open(file), await open(file)];
+  const [P, Q] = opened;
+  try {
+    const refs = await P.refs();
+    const p = P.player;
+    const label = (i) => p.frameAt(refs[i].t + (p.startT || 0));
+    const firstOfPair = (i) => i >= 0 && i + 1 < refs.length && label(i) === label(i + 1);
+    const sixty = refs.findIndex((x) => x.t >= 2.5);
+    assert.ok(firstOfPair(sixty) || firstOfPair(sixty + 1), 'the 60 fps run gives a number two pictures');
+    const r = coreOn(opened);
+    assert.ok(await r.until(r.settled, 'opened'), 'opened');
+    let at = -1;
+    for (let attempt = 0; attempt < 8 && !firstOfPair(at); attempt++) {
+      r.commit({ frame: label(sixty - 4) }, 'seek');
+      assert.ok(await r.until(r.settled, 'rests before the run'), 'rests before the run');
+      r.commit({ playing: true }, 'play');
+      assert.ok(await r.until(() => p.isPlaying() && firstOfPair(shownIndex(P, refs)) && shownIndex(P, refs) > sixty, 'plays into the run'), 'plays into the run');
+      r.commit({ playing: false }, 'play');
+      assert.ok(await r.until(r.settled, 'paused'), 'paused');
+      at = shownIndex(P, refs);
+    }
+    assert.ok(firstOfPair(at), `paused on the first of a pair: ${at}`);
+    assert.equal(r.core.committedOf('A'), null, 'no landing confirmed the paused picture');
+    r.replace(Q);
+    assert.ok(await r.until(() => r.settled() && Q.player.shownT !== null && shownIndex(Q, refs) >= 0, 'the replacement rests'), 'the replacement rests');
+    assert.equal(shownIndex(Q, refs), at, `the replacement rests on picture ${at} (${refs[at].t}), not ${shownIndex(Q, refs)}`);
+    assert.ok(ncc(Q.shown.y, refs[at]) > 0.98, `ffmpeg's picture ${at} on screen`);
+    assert.equal(Q.player.isPlaying(), false, 'still paused');
+    r.core.dispose();
+  } finally {
+    for (const X of opened) X.close();
+  }
+}
+
+/**
  * The time of the picture the host's exact-frame arguments (src/ts/exact_frame.ts) make ffmpeg select for time `t`:
  * the last picture `select` keeps, which `reverse` then puts first.
  */
@@ -713,5 +848,7 @@ async function exactFrameOfDensePictures(file, gap) {
   await c.run('an interrupted seek with steps and a rate change: VFR H.264', () => interruptedSeek(vfr));
   await c.run('cold step back from a keyframe the demuxer seeks to: MPEG-4 Part 2', () => coldBackFromKeyframe(xvid));
   await c.run('an exact time at the end under a provisional rate: VFR H.264', () => exactEnd(vfr));
+  await c.run('Play on the first of two pictures under the last number plays on, on the second starts over: VFR H.264', () => playOnLastNumber(vfr));
+  await c.run('Play, Pause on the first of two pictures under one number, replaced: the same picture: VFR H.264', () => replaceAfterPlay(vfr));
   await c.done();
 })();

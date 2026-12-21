@@ -29,7 +29,8 @@ function stubFacts(frame, ready = true, over = {}) {
   return {
     gen: 0, ready, presented: ready, shown: ready ? frame : null, shownCount: ready ? 1 : 0, frame, frames: 0,
     playing, phase: !ready ? 'loading' : playing ? 'playing' : 'paused', pendingSeek: false, stale: false,
-    owesFrame: !ready, busy: !ready || playing, waitingPicture: false, previewReady: false, loop: null, ...over,
+    owesFrame: !ready, busy: !ready || playing, waitingPicture: false, previewReady: false, laterPicture: false, loop: null,
+    ...over,
   };
 }
 
@@ -82,6 +83,7 @@ function fieldFacts(p) {
     busy,
     waitingPicture: !!p.waitPic,
     previewReady: false,
+    laterPicture: false,
     loop: typeof p.loop === 'boolean' ? p.loop : null,
   };
 }

@@ -529,9 +529,12 @@ export class PlaybackCore {
   private pollTile(tile: TilePlayback, now: number): void {
     const p = tile.port;
     if (!p || tile.waiting || tile.failed || this.tiles.get(tile.id) !== tile) return;
-    const res = tile.queue.poll(p.portHave(), now);
+    const have = p.portHave();
+    const res = tile.queue.poll(have, now);
+    const startT = p.portInfo()?.startT ?? 0;
+    tile.observe(have, startT);
     if (res.ackedPos) {
-      tile.land(res.ackedPos, p.portInfo()?.startT ?? 0);
+      tile.land(res.ackedPos, startT);
       const { gen, frame, request, receipt } = res.ackedPos;
       this.emit('landed', { id: tile.id, gen, frame, request, receipt, settled: !tile.queue.hasPendingPos });
       if (this.tiles.get(tile.id) !== tile) return;
@@ -744,7 +747,7 @@ function startFacts(
   const owed = tile.course.owed;
   const picture = owed?.seek?.picture;
   const moving = !!owed && (owed.steps.length > 0 || (!!picture && picture.frame < t.maxFrame));
-  return { playing: false, pending: moving, atEnd: t.maxFrame > 0 && t.frame >= t.maxFrame };
+  return { playing: false, pending: moving, atEnd: t.maxFrame > 0 && t.frame >= t.maxFrame && !picture?.later };
 }
 
 export function createPlayer(options: Options): PlaybackCore {
