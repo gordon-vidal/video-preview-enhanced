@@ -36,6 +36,7 @@ export class LocalFileHost implements WebHost {
   private playedAt: number | null = null;
   private restoreAt: number | null = null;
   private next = 0;
+  private filled = false;
   // Per load: the page saves its place under the clip id, so an id from an earlier load must never name a new file.
   private readonly load = randomId();
 
@@ -49,9 +50,11 @@ export class LocalFileHost implements WebHost {
     this.post = post;
   }
 
-  /** Only the shown clip's position is read; nothing the page says is answered, kept or passed on. */
+  /** The shown clip's position is read and fullscreen is answered; nothing else the page says is kept or passed on. */
   onPageMessage(message: unknown): void {
-    if (!isRec(message) || message['type'] !== 'pos') return;
+    if (!isRec(message)) return;
+    if (message['type'] === 'fullscreen') this.toggleFilled();
+    if (message['type'] !== 'pos') return;
     const t = message['t'];
     const played = this.played;
     if (
@@ -65,6 +68,14 @@ export class LocalFileHost implements WebHost {
     ) {
       this.playedAt = t;
     }
+  }
+
+  /** The player asks, the host decides: here the page's own window is the whole of it (site.css, body.maxi). */
+  private toggleFilled(): void {
+    if (!this.post) return;
+    this.filled = !this.filled;
+    const state: HostToPage<'fullscreen'> = { type: 'fullscreen', active: this.filled };
+    this.post(state);
   }
 
   onEngineReport(clipId: string, report: EngineReport): void {

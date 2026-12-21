@@ -19,6 +19,36 @@ const SITE_HEADER = `<header class="vpe-site"><span class="vpe-site-brand">Video
 <nav aria-label="Site"><a href="./" aria-current="page">Frame by frame</a><a href="${MARKETPLACE}" target="_blank" rel="noopener">VS Code</a></nav></header>
 `;
 
+const REPOSITORY = 'https://github.com/gordon-vidal/video-preview-enhanced';
+const TITLE = 'Frame-by-frame video player online | Video Preview Enhanced';
+const DESCRIPTION = 'Step through a video one frame at a time in your browser. Zoomable frame ruler, A–B loop and PNG frame export for MP4, MOV, MKV, WebM and more. Files stay on your device.';
+// No canonical, og:url or og:image: they need the site's public address, which is not settled.
+const APP = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Video Preview Enhanced',
+  description: DESCRIPTION,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'Any',
+  browserRequirements: 'Requires JavaScript, WebAssembly and WebGL. Uses WebCodecs where available.',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  license: `${REPOSITORY}/blob/main/LICENSE`,
+  sameAs: REPOSITORY,
+  featureList: ['Frame-by-frame stepping', 'Zoomable detail ruler', 'Go to time or frame', 'A–B loop', 'Save frame as PNG'],
+};
+const HEAD = `<title>${TITLE}</title>
+<meta name="description" content="${DESCRIPTION}">
+<meta name="theme-color" content="#121214">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Video Preview Enhanced">
+<meta property="og:title" content="${TITLE}">
+<meta property="og:description" content="${DESCRIPTION}">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">${JSON.stringify(APP).replace(/</g, '\\u003c')}</script>
+<link rel="stylesheet" href="site.css">
+</head>`;
+
 /**
  * @param {string} page
  * @param {string} find
@@ -33,7 +63,7 @@ function replaceOnce(page, find, replace) {
 
 /**
  * The page's document: the extension's own builder with site-root URLs, the web's engine config and theme, the site
- * header above the player, the site's stylesheet, then the start script.
+ * header, the home page (apps/web/src/home.html) around the player, the site's stylesheet, then the start script.
  * @param {string} root
  * @param {string} loader
  * @returns {string}
@@ -57,8 +87,10 @@ function indexHtml(root, loader) {
   });
   // On <html>: player.css derives its :root tokens from --vpe-fg there, so the theme must be set where they resolve.
   const themed = replaceOnce(page, '<html lang="en">', '<html lang="en" class="vpe-theme-web-dark">');
-  const styled = replaceOnce(themed, '</head>', '<link rel="stylesheet" href="site.css">\n</head>');
-  const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${SITE_HEADER}<div id="vpe-svelte"></div>`);
+  const styled = replaceOnce(themed, '</head>', HEAD);
+  const home = fs.readFileSync(path.join(root, 'apps', 'web', 'src', 'home.html'), 'utf8')
+    .replaceAll('{{MARKETPLACE}}', MARKETPLACE).replaceAll('{{REPOSITORY}}', REPOSITORY);
+  const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${SITE_HEADER}${home}`);
   return replaceOnce(headed, '</body>', '<script src="main.js"></script>\n</body>');
 }
 
