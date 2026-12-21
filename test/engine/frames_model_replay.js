@@ -6,24 +6,15 @@
 // committed receipt is the reference's picture by its own time, and the luma on screen is ffmpeg's picture there.
 //   node test/run.js engine --grep frames_model_replay
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { open, checks } = require('./harness');
 const { ncc } = require('../lib/frames');
+const { loadTs } = require('../lib/load-ts');
 const { makeStepping } = require('../media/make_heavy_media');
 
 const c = checks('engine model replay: the reference player on real decode');
 
-/** test/lib/reference-player.ts, compiled as the harness compiles fake-webcodecs.ts. */
-function referencePlayer() {
-  const sourcefile = path.join(__dirname, '..', 'lib', 'reference-player.ts');
-  const { code } = require('esbuild').transformSync(fs.readFileSync(sourcefile, 'utf8'), { sourcefile, loader: 'ts', format: 'cjs', target: 'es2022' });
-  const m = { exports: {} };
-  vm.compileFunction(code, ['module', 'exports'], { filename: sourcefile })(m, m.exports);
-  return m.exports;
-}
-const { ReferencePlayer } = referencePlayer();
+const { ReferencePlayer } = loadTs(path.join(__dirname, '..', 'lib', 'reference-player.ts'));
 
 /** The clip as the reference sees it: ffmpeg's pictures in presentation order, numbered by their order. */
 const refClip = (name, refs) => ({ id: name, fps: 30, frames: refs.length, pics: refs.map((r, i) => ({ i, t: r.t })) });

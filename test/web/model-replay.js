@@ -14,8 +14,8 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { buildWeb } = require('../../tools/build-web');
+const { loadTs } = require('../lib/load-ts');
 const { removeTempDir } = require('../lib/remove-temp-dir');
 const { NUMBERED, VFR_CLIPS, chooseFile, makeClip, playwright, runCase } = require('./local-session');
 
@@ -30,15 +30,7 @@ const DENSE = {
   codec: H264,
 };
 
-/** test/lib/reference-player.ts, compiled as test/engine/harness.js compiles its TypeScript. */
-function referencePlayer() {
-  const sourcefile = path.join(__dirname, '..', 'lib', 'reference-player.ts');
-  const { code } = require('esbuild').transformSync(fs.readFileSync(sourcefile, 'utf8'), { sourcefile, loader: 'ts', format: 'cjs', target: 'es2022' });
-  const m = { exports: {} };
-  vm.compileFunction(code, ['module', 'exports'], { filename: sourcefile })(m, m.exports);
-  return m.exports;
-}
-const { ReferencePlayer } = referencePlayer();
+const { ReferencePlayer } = loadTs(path.join(__dirname, '..', 'lib', 'reference-player.ts'));
 
 /** ffprobe's pictures of `file` in presentation order: the reference's clip, numbered by order (the pixels' numbers). */
 function probeClip(file) {
