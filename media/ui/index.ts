@@ -20,5 +20,5 @@ export {
 } from './playerText';
 export { PictureReads } from './PictureProvenance';
 export { InspectionTools, STATS_MS } from './InspectionTools';
-export { EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, fmtStamp } from './FrameCapture';
+export { EXPORT_FRAME_TIMEOUT_MS, FrameCapture, STALE_GRAB, SUPERSEDED_GRAB, fmtStamp } from './FrameCapture';
 export { SubtitleView } from './SubtitleView';

@@ -1,3 +1,4 @@
+import { PICTURE_PTS_SLACK_S } from '../playback/anchor';
 import type { ClipId } from '../session/contracts';
 
 /**
@@ -6,10 +7,19 @@ import type { ClipId } from '../session/contracts';
  */
 export type PictureKind = 'display-rgb' | 'decoded-planes' | 'host-original';
 
-/** A sink's receipt of the picture on screen (media/engine/video-sink.ts PresentationReceipt, or the frame player's). */
-export interface CommittedPicture {
+/**
+ * Which picture of which sink: the sink's lifetime and the picture's presentation time. A same-picture refinement
+ * (quick to sharp) keeps both; two VFR pictures that share a nominal frame number never do.
+ */
+export interface PictureIdentity {
   readonly sink: number;
+  readonly pts: number;
+}
+
+/** A sink's receipt of the picture on screen (media/engine/video-sink.ts PresentationReceipt, or the frame player's). */
+export interface CommittedPicture extends PictureIdentity {
   readonly revision: number;
+  /** A nominal label for display: never an identity. */
   readonly frame: number | null;
   readonly quality: string;
   readonly width?: number;
@@ -24,9 +34,8 @@ export interface CommittedPicture {
 export type Rotation = 0 | 90 | 180 | 270;
 
 /** Which committed picture a read came from, and what its values are. */
-export interface PictureProvenance {
+export interface PictureProvenance extends PictureIdentity {
   readonly clip: ClipId;
-  readonly sink: number;
   readonly revision: number;
   readonly frame: number | null;
   readonly rotation: Rotation;
@@ -48,6 +57,7 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
   return Object.freeze({
     clip,
     sink: c.sink,
+    pts: c.pts,
     revision: c.revision,
     frame: c.frame,
     rotation: rotationOf(c.rotation),
@@ -61,11 +71,9 @@ export function provenanceOf(clip: ClipId, c: CommittedPicture, kind: PictureKin
 export const sameCommit = (a: PictureProvenance, b: PictureProvenance): boolean =>
   a.clip === b.clip && a.sink === b.sink && a.revision === b.revision;
 
-/** Same sink and displayed frame: a same-frame quality upgrade (sharp still) bumps revision without changing frame. */
-export const samePictureFrame = (
-  a: Pick<CommittedPicture, 'sink' | 'revision' | 'frame'>,
-  b: Pick<CommittedPicture, 'sink' | 'revision' | 'frame'>,
-): boolean => a.sink === b.sink && (a.frame !== null ? a.frame === b.frame : a.revision === b.revision);
+/** The same picture of the same sink, whatever its revision: a sharp still of it bumps revision, never its time. */
+export const samePicture = (a: PictureIdentity, b: PictureIdentity): boolean =>
+  a.sink === b.sink && Math.abs(a.pts - b.pts) <= PICTURE_PTS_SLACK_S;
 
 /** The same clip and sink: a later picture of it, not a replacement. */
 export const sameSource = (a: PictureProvenance, b: PictureProvenance): boolean =>

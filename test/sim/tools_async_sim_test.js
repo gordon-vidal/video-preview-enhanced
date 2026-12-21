@@ -159,7 +159,9 @@ test('an export grab names its clip: in Compare it grabs that tile, not the cloc
   await withPage({ clips: [A, B], tiles: ['A', 'B'] }, async (page) => {
     page.open().settle();
     page.send({ type: 'exportGrab', id: 3, frame: 30, clipId: 'B' });
-    for (let i = 0; i < 10 && !replies(page, 3).length; i++) { await flush(); page.advance(200); }
+    // Short steps let the answer run between animation frames, as on a real page: the group puts B back on the tab's
+    // frame a frame after the export landed it, and a snapshot taken after that is refused.
+    for (let i = 0; i < 400 && !replies(page, 3).length; i++) { await flush(); page.advance(5); }
     const [got] = replies(page, 3);
     assert.ok(got && got.data, `a picture: ${JSON.stringify(got)}`);
     assert.equal(got.data[got.data.length - 1], 'B'.charCodeAt(0), 'from B');

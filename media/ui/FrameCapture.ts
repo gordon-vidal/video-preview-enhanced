@@ -9,11 +9,13 @@ import type {
 } from '../session/contracts';
 import { fireAndLog } from '../session/release';
 import { type CaptureTicket, ClipGenerations } from './CaptureTicket';
-import { samePictureFrame, type PictureBoundary, type PictureProvenance } from './PictureProvenance';
+import { type PictureBoundary, type PictureIdentity, type PictureProvenance, samePicture } from './PictureProvenance';
 
 export const EXPORT_FRAME_TIMEOUT_MS = 20000;
 /** The answer for a grab whose clip was replaced or closed while it waited: never another clip's picture. */
 export const STALE_GRAB = 'the video changed';
+/** The answer for an export frame a later seek or step replaced before its own picture was taken. */
+export const SUPERSEDED_GRAB = 'the frame was moved before it was taken';
 
 /** m:ss.mmm, or h:mm:ss.mmm from an hour. */
 export function fmtStamp(t: number): string {
@@ -38,11 +40,22 @@ export interface FrameContext {
 
 export type Picture = Uint8Array | ArrayBuffer | { arrayBuffer(): Promise<ArrayBuffer> };
 
-/** The decoder's still (null when this page's decoders have none) and the playback core's exact-frame landing. */
+/** Why an export frame's landing never answered (media/playback/frame-landing.ts), or that it took too long. */
+export type LandingInterruption = 'superseded' | 'aborted' | 'dropped' | 'timed-out';
+
+/** The landing of one export request: its frame and the picture that answered it, or why none did. */
+export type ExportLanding =
+  | { readonly kind: 'landed'; readonly frame: number; readonly receipt: PictureIdentity | null }
+  | { readonly kind: 'interrupted'; readonly reason: LandingInterruption };
+
+/**
+ * The decoder's still of the picture on screen when it is called (null when this page's decoders have none), and the
+ * playback core's landing of one export request.
+ */
 export interface CaptureEngine {
   readonly snapshot: ((clipId: ClipId) => Picture | null | Promise<Picture | null>) | null;
   readonly landFrame:
-    | ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => number | null | Promise<number | null>)
+    | ((clipId: ClipId, frame: number, o: { readonly signal: AbortSignal }) => Promise<ExportLanding>)
     | null;
 }
 
@@ -73,12 +86,17 @@ export interface FrameCaptureOptions {
 
 const errText = (e: unknown): string => String((e as { message?: unknown } | null)?.message || e);
 
+/** A copy of its own: a producer that reuses its buffer later never changes the bytes taken. */
 async function bytesOf(x: Picture): Promise<Uint8Array> {
-  if (x instanceof Uint8Array) return x;
-  if (x instanceof ArrayBuffer) return new Uint8Array(x);
+  if (x instanceof Uint8Array) return x.slice();
+  if (x instanceof ArrayBuffer) return new Uint8Array(x.slice(0));
   if (x && typeof x.arrayBuffer === 'function') return new Uint8Array(await x.arrayBuffer());
   throw new Error('no picture');
 }
+
+const TIMED_OUT: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 'timed-out' });
+const ABORTED: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 'aborted' });
+const DROPPED: ExportLanding = Object.freeze({ kind: 'interrupted', reason: 'dropped' });
 
 interface Grabbed {
   readonly frame: number;
@@ -224,11 +242,17 @@ export class FrameCapture {
   /**
    * Stamps the committed picture and starts its snapshot in one turn: nothing can show in between. Before the clip's
    * first picture there is no stamp and the canvas is taken as it is (the clip ticket still guards a replacement).
+   * `answered`: the picture an export's landing put on stage; a different picture on screen now (even one with the
+   * same frame number) is never taken: 'moved'.
    */
-  private take(clipId: ClipId): { stamp: PictureProvenance | null; pic: Promise<Picture | null> } | null {
+  private take(
+    clipId: ClipId,
+    answered?: PictureIdentity,
+  ): { stamp: PictureProvenance | null; pic: Promise<Picture | null> } | 'moved' | null {
     const snapshot = this.o.engine.snapshot;
     const stamp = this.o.pictures.stamp(clipId, 'display-rgb');
     if (!snapshot) return null;
+    if (answered && !(stamp && samePicture(stamp, answered))) return 'moved';
     let pic: Promise<Picture | null>;
     try {
       pic = Promise.resolve(snapshot(clipId));
@@ -238,10 +262,12 @@ export class FrameCapture {
     return { stamp, pic };
   }
 
-  private holds(stamp: PictureProvenance | null): boolean {
-    if (stamp === null) return true;
-    const now = this.o.pictures.stamp(stamp.clip, stamp.kind);
-    return !!now && now.clip === stamp.clip && samePictureFrame(stamp, now);
+  /**
+   * The snapshot started on the stamped picture holds its pixels, so a later picture of the same clip and sink does not
+   * spoil it; a replaced decoder or clip does.
+   */
+  private kept(stamp: PictureProvenance | null): boolean {
+    return stamp === null || this.o.pictures.sameSource(stamp);
   }
 
   /** The frame number is taken before any await: stepping meanwhile must not relabel this frame's pixels. */
@@ -254,13 +280,13 @@ export class FrameCapture {
     }
     const ticket = this.clips.ticket(ctx.clipId, [this.o.signal]);
     const taken = ticket && this.take(ctx.clipId);
-    if (!ticket || !taken) return null;
+    if (!ticket || !taken || taken === 'moved') return null;
     const pic = await taken.pic.catch((e: unknown) => {
       this.o.log?.(`snapshot failed: ${errText(e)}`);
       return null;
     });
     if (!this.proceed(ticket, what) || !pic) return null;
-    if (!this.holds(taken.stamp)) {
+    if (!this.kept(taken.stamp)) {
       this.o.toast(`${what} cancelled: the frame changed`, 2000);
       return null;
     }
@@ -285,28 +311,33 @@ export class FrameCapture {
       if (!ticket) throw new Error(named ? STALE_GRAB : 'no video');
       if (!go(ticket)) return;
       this.o.beforeSnapshot?.('export');
-      const shown = await this.landFrame(ticket.clipId, k, signal);
+      const landing = await this.landFrame(ticket.clipId, k, signal);
       if (!go(ticket)) return;
-      if (shown === null) throw new Error(`frame ${k + 1} did not show`);
-      const taken = this.take(ticket.clipId);
+      if (landing.kind === 'interrupted') {
+        if (landing.reason === 'aborted') return;
+        throw new Error(landing.reason === 'superseded' ? SUPERSEDED_GRAB : `frame ${k + 1} did not show`);
+      }
+      if (!landing.receipt) throw new Error('no picture');
+      const taken = this.take(ticket.clipId, landing.receipt);
+      if (taken === 'moved') throw new Error(SUPERSEDED_GRAB);
       if (!taken) throw new Error('no picture');
       const pic = await taken.pic;
       if (!go(ticket)) return;
       if (!pic) throw new Error('no picture');
-      if (!this.holds(taken.stamp)) throw new Error(STALE_GRAB);
+      if (!this.kept(taken.stamp)) throw new Error(STALE_GRAB);
       const data = await bytesOf(pic);
       if (!go(ticket)) return;
-      this.o.files.answerFrame({ id, frame: shown, data });
+      this.o.files.answerFrame({ id, frame: landing.frame, data });
     } catch (e) {
       if (!signal.aborted && !this.o.signal.aborted) this.o.files.answerFrame({ id, frame: k, error: errText(e) });
     }
   }
 
   /**
-   * Resolves the frame on screen (VFR may land on a neighbour), or null after EXPORT_FRAME_TIMEOUT_MS. The landing's own
-   * signal ends with the answer: a timed-out wait leaves nothing listening behind it.
+   * Resolves this request's landing, or its interruption: timed out after EXPORT_FRAME_TIMEOUT_MS, aborted, or dropped
+   * when the landing failed. The landing's own signal ends with the answer: a timed-out wait leaves nothing listening.
    */
-  private landFrame(clipId: ClipId, k: number, signal: AbortSignal): Promise<number | null> {
+  private landFrame(clipId: ClipId, k: number, signal: AbortSignal): Promise<ExportLanding> {
     this.o.pause(clipId);
     const land = this.o.engine.landFrame;
     if (!land) return Promise.reject(new Error('cannot show frames'));
@@ -314,23 +345,20 @@ export class FrameCapture {
     const wait = new AbortController();
     return new Promise((resolve) => {
       let done = false;
-      const finish = (f: number | null): void => {
+      const finish = (answer: ExportLanding): void => {
         if (done) return;
         done = true;
         timers.clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
         wait.abort();
-        resolve(f);
+        resolve(answer);
       };
-      const cancel = (): void => finish(null);
-      const timer = timers.setTimeout(() => finish(null), EXPORT_FRAME_TIMEOUT_MS);
+      const cancel = (): void => finish(ABORTED);
+      const timer = timers.setTimeout(() => finish(TIMED_OUT), EXPORT_FRAME_TIMEOUT_MS);
       signal.addEventListener('abort', cancel, { once: true });
       Promise.resolve()
         .then(() => land(clipId, k, { signal: wait.signal }))
-        .then(
-          (f) => finish(typeof f === 'number' ? f : null),
-          () => finish(null),
-        );
+        .then(finish, () => finish(DROPPED));
     });
   }
 }

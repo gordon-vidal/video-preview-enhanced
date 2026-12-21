@@ -8,6 +8,7 @@ const Session = require('../../media/dist/session-core');
 const Ui = require('../../media/dist/webview-ui');
 const { createFakePlatform } = require('../../tools/mockup/fake-platform');
 const { createDom } = require('./fake-dom');
+const { watchTeardown } = require('../lib/teardown');
 
 const T0 = Date.now();
 let count = 0;
@@ -544,7 +545,7 @@ function exportSetup(opts = {}) {
   const png = new Uint8Array([137, 80, 78, 71]);
   const engine = {
     snapshot: async () => new Blob([png], { type: 'image/png' }),
-    landFrame: async (_id, k) => { ctx.frame = k; return k; },
+    landFrame: async (id, k) => { ctx.frame = k; return landing(id, k); },
   };
   class ClipboardItem { constructor(items) { this.items = items; } }
   const clipWin = { ClipboardItem, navigator: { clipboard: { write: async (items) => { log.written.push(items); } } } };
@@ -559,8 +560,12 @@ function exportSetup(opts = {}) {
   const sinkOf = (id) => sinks.get(id) || (sinks.set(id, nextSink++), sinks.get(id));
   const committed = (id) => {
     const c = context(id);
-    return c && c.clipId === id ? { sink: sinkOf(id), revision: c.frame + 1, frame: c.frame, quality: 'full' } : null;
+    return c && c.clipId === id
+      ? { sink: sinkOf(id), pts: c.frame / 25, revision: c.frame + 1, frame: c.frame, quality: 'full' }
+      : null;
   };
+  /** The landing of an export request that put clip `id`'s picture on screen now on stage, labelled `frame`. */
+  function landing(id, frame) { return { kind: 'landed', frame, receipt: committed(id) }; }
   const x = new Ui.FrameCapture({
     engine, files: platform.files, clipboard: platform.clipboard, events: platform, signal: life.signal, timers: dom.win,
     pictures: new Ui.PictureReads(committed),
@@ -571,7 +576,7 @@ function exportSetup(opts = {}) {
     ...opts,
   });
   return {
-    ...dom, x, log, ctx, engine, png, range, platform, life, clipWin, posts: platform.log,
+    ...dom, x, log, ctx, engine, png, range, platform, life, clipWin, posts: platform.log, landing,
     setTiles: (t) => { tiles = t; },
     newSink: (id) => { sinks.set(id, nextSink++); },
   };
@@ -588,28 +593,29 @@ test('capture: saveFrame pauses and saves the frame taken before the await', asy
   assert.strictEqual(m.type, 'saveFrame');
   assert.strictEqual(m.frame, 41);
   assert.deepStrictEqual([...m.data], [...png]);
+  // The snapshot holds the pixels of the picture it started on: a step meanwhile does not spoil or relabel them.
+  ctx.frame = 41;
   engine.snapshot = async () => { ctx.frame = 42; return png; };
-  assert.strictEqual(await x.saveFrame(), false);
-  assert.strictEqual(log.toasts.at(-1), 'Save cancelled: the frame changed');
+  assert.strictEqual(await x.saveFrame(), true);
+  assert.deepStrictEqual([posts.length, posts.at(-1).frame], [2, 41]);
   engine.snapshot = async () => null;
   assert.strictEqual(await x.saveFrame(), false);
   const none = exportSetup({ engine: { snapshot: null, landFrame: null } });
   assert.strictEqual(await none.x.saveFrame(), false);
   assert.strictEqual(none.log.toasts.at(-1), 'Frames cannot be saved from this video');
-  assert.strictEqual(posts.length, 1);
+  assert.strictEqual(posts.length, 2);
 });
 
 test('capture: save and copy read the picture on stage: they never ask for a landing', async () => {
-  const { x, engine, ctx, png, posts, log } = exportSetup();
+  const { x, engine, ctx, png, posts, log, landing } = exportSetup();
   let landings = 0;
-  engine.landFrame = async (_id, k) => { landings++; return k; };
+  engine.landFrame = async (id, k) => { landings++; return landing(id, k); };
   assert.strictEqual(await x.saveFrame(), true);
   assert.strictEqual(await x.copyFrame(), true);
   assert.strictEqual(landings, 0, 'no seek for the displayed picture');
   assert.deepStrictEqual([posts.length, log.written.length], [1, 1]);
   engine.snapshot = async () => { ctx.frame = 50; return png; };
-  assert.strictEqual(await x.copyFrame(), false);
-  assert.strictEqual(log.toasts.at(-1), 'Copy cancelled: the frame changed');
+  assert.strictEqual(await x.copyFrame(), true, 'a step while the picture encodes keeps the picture taken');
   assert.strictEqual(landings, 0);
 });
 
@@ -647,9 +653,9 @@ test('capture: copyFrame falls back to saving when the clipboard refuses or is a
   await noPort.x.copyFrame();
   assert.strictEqual(noPort.posts[0].type, 'saveFrame', 'a platform without a clipboard: saved');
   const moved = exportSetup();
-  moved.engine.snapshot = async () => { moved.ctx.frame = 99; return moved.png; };
+  moved.engine.snapshot = async () => { moved.newSink('clipA'); return moved.png; };
   assert.strictEqual(await moved.x.copyFrame(), false);
-  assert.deepStrictEqual(moved.log.toasts, ['Copy cancelled: the frame changed']);
+  assert.deepStrictEqual(moved.log.toasts, ['Copy cancelled: the frame changed'], 'a replaced decoder spoils it');
   assert.strictEqual(moved.log.written.length, 0);
   assert.strictEqual(moved.posts.length, 0);
 });
@@ -754,7 +760,7 @@ test('capture ticket: an export grab keeps the clip it named, or the clip on scr
   const s = exportSetup({ context: (id) => ({ clipId: id || clock, frame: 0, t: 0, fps: 25 }) });
   let clock = 'clipA';
   let showFirst;
-  s.engine.landFrame = (_id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(k); }) : k);
+  s.engine.landFrame = (id, k) => (k === 1 ? new Promise((r) => { showFirst = () => r(s.landing(id, k)); }) : Promise.resolve(s.landing(id, k)));
   s.engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
   s.x.exportGrab(1, 1);
   s.x.exportGrab(2, 2);
@@ -920,9 +926,9 @@ test('capture: Compare sends one clip range per tile (no page-side refusal: the 
 });
 
 test('capture: exportGrab shows each frame in order and answers exportFrame; errors are answered', async () => {
-  const { x, log, engine, png, platform, posts } = exportSetup();
+  const { x, log, engine, png, platform, posts, ctx, landing } = exportSetup();
   const order = [];
-  engine.landFrame = async (_id, k) => { order.push(k); return k === 7 ? 8 : k; };
+  engine.landFrame = async (id, k) => { order.push(k); const f = k === 7 ? 8 : k; ctx.frame = f; return landing(id, f); };
   platform.fire({ type: 'exportGrab', id: 1, frame: 3, clipId: null });
   platform.fire({ type: 'exportGrab', id: 1, frame: 7, clipId: null });
   await x.idle();
@@ -931,11 +937,15 @@ test('capture: exportGrab shows each frame in order and answers exportFrame; err
   assert.deepStrictEqual([...posts[0].data], [...png]);
   assert.ok(log.pauses >= 2);
   assert.deepStrictEqual(log.before, ['export', 'export']);
-  engine.landFrame = async () => null;
+  engine.landFrame = async () => ({ kind: 'interrupted', reason: 'dropped' });
   x.exportGrab(2, 4);
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 4, error: 'frame 5 did not show' });
-  engine.landFrame = async (_id, k) => k;
+  engine.landFrame = async () => ({ kind: 'interrupted', reason: 'superseded' });
+  x.exportGrab(2, 4);
+  await x.idle();
+  assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 4, error: Ui.SUPERSEDED_GRAB }, 'a later move replaced it');
+  engine.landFrame = async (id, k) => { ctx.frame = k; return landing(id, k); };
   engine.snapshot = async () => null;
   x.exportGrab(3, 1);
   await x.idle();
@@ -947,12 +957,12 @@ test('capture: exportGrab shows each frame in order and answers exportFrame; err
 });
 
 test('capture: a grab names its clip; a clip the tab no longer shows, or one replaced meanwhile, answers an error', async () => {
-  const { x, engine, posts, setTiles, ctx } = exportSetup({
+  const { x, engine, posts, setTiles, ctx, landing } = exportSetup({
     context: (id) => ({ ...ctxOf(id) }),
   });
   function ctxOf(id) { return { clipId: id || 'clipA', frame: 0, t: 0, fps: 25 }; }
   const shown = [];
-  engine.landFrame = async (id, k) => { shown.push(id); return k; };
+  engine.landFrame = async (id, k) => { shown.push(id); return landing(id, k); };
   engine.snapshot = async (id) => new Uint8Array([id === 'clipB' ? 66 : 65]);
   x.exportGrab(1, 2, 'clipB');
   await x.idle();
@@ -961,15 +971,40 @@ test('capture: a grab names its clip; a clip the tab no longer shows, or one rep
   x.exportGrab(2, 2, 'clipZ');
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 2, frame: 2, error: Ui.STALE_GRAB }, 'not in the tab: no other clip\'s picture');
-  engine.landFrame = async (id, k) => { setTiles(['clipA', 'clipC']); return k; };
+  engine.landFrame = async (id, k) => { setTiles(['clipA', 'clipC']); return landing(id, k); };
   x.exportGrab(3, 2, 'clipB');
   await x.idle();
   assert.deepStrictEqual(posts.at(-1), { type: 'exportFrame', id: 3, frame: 2, error: Ui.STALE_GRAB }, 'replaced while it showed');
   assert.strictEqual(ctx.clipId, 'clipA');
 });
 
+test('capture: the mount ending while an export waits for its landing or its bytes releases everything', async () => {
+  for (const stage of ['landing', 'bytes']) {
+    const dom = createDom('<div id="stage"></div>');
+    const watch = watchTeardown(dom);
+    const s = exportSetup({ timers: dom.win });
+    let landSignal = null;
+    let release = () => {};
+    s.engine.landFrame = (id, k, { signal }) => {
+      landSignal = signal;
+      if (stage === 'landing') return new Promise(() => {});
+      s.ctx.frame = k;
+      return Promise.resolve(s.landing(id, k));
+    };
+    s.engine.snapshot = () => new Promise((r) => { release = () => r(s.png); });
+    s.x.exportGrab(1, 5);
+    for (let i = 0; i < 5; i++) await tick();
+    s.life.abort();
+    release();
+    await s.x.idle();
+    assert.deepStrictEqual(s.posts, [], `${stage}: no answer after the end`);
+    assert.strictEqual(landSignal.aborted, true, `${stage}: the landing was told to stop`);
+    watch.assertClean(`${stage}: nothing left on the page`);
+  }
+});
+
 test('capture: a frame that never shows times out after 20 s; cancel and the mount end abort quietly', async () => {
-  const { x, engine, timers, platform, posts, life } = exportSetup();
+  const { x, engine, timers, platform, posts, life, landing } = exportSetup();
   let waited = null;
   engine.landFrame = (_id, _k, { signal }) => { waited = signal; return new Promise(() => {}); };
   x.exportGrab(1, 5);
@@ -989,7 +1024,7 @@ test('capture: a frame that never shows times out after 20 s; cancel and the mou
   await x.idle();
   assert.strictEqual(seen.aborted, true, 'the engine saw the abort');
   assert.strictEqual(posts.length, 1);
-  engine.landFrame = async (_id, k) => k;
+  engine.landFrame = async (id, k) => landing(id, k);
   x.exportGrab(3, 2);
   await x.idle();
   assert.strictEqual(posts.at(-1).id, 3);

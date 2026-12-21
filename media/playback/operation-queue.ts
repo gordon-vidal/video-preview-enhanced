@@ -52,6 +52,14 @@ export interface OpPollResult {
   readonly timedOut: boolean;
 }
 
+/** A seek waiting to be sent: its logical request is fixed when it is asked, so a later seek visibly supersedes it. */
+interface HeldSeek extends SeekPos {
+  readonly request: number;
+}
+
+/** Where a logical request stands: landed (with its receipt), still on its way, or superseded and never to land. */
+export type RequestStatus = LandedPos | 'pending' | 'superseded';
+
 interface InFlight {
   readonly want: Want;
   readonly sentAt: number;
@@ -83,7 +91,7 @@ export class OperationQueue {
   private acknowledgedPos: LandedPos | null = null;
   private inFlight: InFlight | null = null;
   /** The moves not sent yet. */
-  private nav: Navigation<SeekPos> = IDLE;
+  private nav: Navigation<HeldSeek> = IDLE;
   /** Since when a held seek waits for the move in flight. */
   private heldSince = 0;
   /** The picture the last move landed on while more were held: the next step counts from it. */
@@ -118,6 +126,22 @@ export class OperationQueue {
 
   get landedFrame(): number | null {
     return this.acknowledgedPos?.frame ?? null;
+  }
+
+  /** The last landed position, with the receipt that answered it. */
+  get landed(): LandedPos | null {
+    return this.acknowledgedPos;
+  }
+
+  /** The logical request asked last: right after enqueue of a seek, that seek's. */
+  get lastRequest(): number {
+    return this.requests;
+  }
+
+  /** Whether `request` landed (the latest landing), is held or on its way, or was superseded or cancelled. */
+  status(request: number): RequestStatus {
+    if (this.acknowledgedPos?.request === request) return this.acknowledgedPos;
+    return this.nav.seek?.request === request || this.unlanded()?.request === request ? 'pending' : 'superseded';
   }
 
   get lastRequestedFrame(): number | null {
@@ -159,7 +183,10 @@ export class OperationQueue {
 
   /** The seek held behind the move in flight, as asked: where it goes, the way it lands, its picture. */
   get heldSeek(): SeekPos | null {
-    return this.nav.seek;
+    const held = this.nav.seek;
+    if (!held) return null;
+    const { request: _asked, ...seek } = held;
+    return seek;
   }
 
   get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
@@ -196,7 +223,7 @@ export class OperationQueue {
     }
     const before = this.nav;
     if (req.step !== undefined) this.nav = navigate(before, { kind: 'step', steps: req.step });
-    else if (req.pos) this.nav = navigate(before, { kind: 'seek', seek: req.pos });
+    else if (req.pos) this.nav = navigate(before, { kind: 'seek', seek: { ...req.pos, request: ++this.requests } });
     if (idle(before) && !idle(this.nav)) this.from = null;
     if (req.pos && !before.seek) this.heldSince = now;
     this.controls = controlsOf(req);
@@ -333,12 +360,11 @@ export class OperationQueue {
     return pos && this.acknowledgedPos?.gen !== pos.gen ? pos : null;
   }
 
-  private seekTo(pos: SeekPos): (gen: Gen) => WantPosition {
-    const request = ++this.requests;
+  private seekTo(pos: HeldSeek): (gen: Gen) => WantPosition {
     return (gen) => ({
       frame: pos.frame,
       gen,
-      request,
+      request: pos.request,
       ...(pos.land ? { land: pos.land } : {}),
       ...(pos.anchor ? { anchor: pos.anchor } : {}),
     });
