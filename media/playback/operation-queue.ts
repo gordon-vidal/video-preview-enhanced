@@ -273,17 +273,19 @@ export class OperationQueue {
   /**
    * The controls asked last go at once, paused while Play waits for the steps (a show or a rate change never waits for
    * them). A paused move on its way keeps its generation: the decoder never hears it twice, and the moves after it
-   * count from where it lands, and it keeps its deadline and its one retry. A hide suspends it, never drops it; a
-   * playing seek is not carried into a pause, which the decoder must apply at once.
+   * count from where it lands, and it keeps its deadline and its one retry. A hide suspends it, never drops it, and
+   * Play waits for it as for the steps; a playing seek is not carried into a pause, which the decoder must apply at
+   * once.
    */
   private sendControls(c: Controls, now: number): Want | null {
-    const unlanded = this.unlanded();
-    this.owed = c.playing && (this.nav.steps.length > 0 || !!unlanded?.step);
+    const cur = this.inFlight;
+    const unlanded = cur?.want.playing ? null : this.unlanded();
+    this.owed = c.playing && (this.nav.steps.length > 0 || !!unlanded);
     const want = this.owed ? { ...c, playing: false } : c;
     if (this.sent && sameControls(this.sent, want)) return null;
-    const cur = this.inFlight;
-    if (unlanded && cur && !want.playing && !cur.want.playing)
-      return this.dispatch(want, cur.sentAt, cur.retries, () => unlanded);
+    // A hidden page may never poll: the wait of a move kept over a hide starts again at the show.
+    if (unlanded && cur && !want.playing)
+      return this.dispatch(want, cur.want.hidden ? now : cur.sentAt, cur.retries, () => unlanded);
     return this.dispatch(want, now, 0, null);
   }
 

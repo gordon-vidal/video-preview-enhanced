@@ -204,6 +204,20 @@ for (const [name, between] of Object.entries(HIDDEN_SEEK)) {
   });
 }
 
+test('at 20, a slow seek 100, hide, Play, show: plays from 100, never from 20', () => {
+  navPage('hidden-seek-play', (page) => {
+    const p = page.player();
+    const from = p.edge.length;
+    page.act('seek', 100);
+    hide(page, false);
+    page.act('playPause');
+    page.advance(100);
+    hide(page, true);
+    page.runUntil(() => p.playing, 4000, 'plays');
+    assert.strictEqual(playedFrom(p, from), 100, `plays from 100, not ${playedFrom(p, from)}`);
+  }, { start: 20, model: { seekBaseMs: 1000 } });
+});
+
 // ---- previews and obsolete landings ----
 
 test('a quick preview or an obsolete reply never consumes a move: seek 50, seek 100, Next, Next, Back, rate rests on 101', () => {
