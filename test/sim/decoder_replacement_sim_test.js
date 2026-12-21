@@ -286,6 +286,55 @@ for (const order of [['hide', 'play', 'replace', 'show'], ['hide', 'play', 'show
   });
 }
 
+/** The first picture a decoder showed after its last seek, once it played: where Play started. */
+const playedFrom = (p) => {
+  const seekAt = p.edge.findLastIndex((e) => e.op === 'seekFrame' || (e.op === 'seekTime' && !e.stepping));
+  assert.ok(seekAt >= 0 && p.edge.slice(seekAt).some((e) => e.op === 'play'), 'seeks, then plays');
+  return p.edge.slice(seekAt + 1).find((e) => e.ev === 'picture')?.frame;
+};
+
+// A seek held behind another keeps the way it lands when Play sends it at once: a gap at 101, forward lands on 102.
+for (const replaced of [false, true]) {
+  test(`at 20, seek 50, seek 101 held over a gap, Play${replaced ? ', replaced' : ''}: plays from 102`, () => {
+    replacementPage(`held-play-${replaced}`, { model: () => ({ seekBaseMs: 1000, gaps: [[101, 101]] }) }, (page, made) => {
+      page.open().settle();
+      run(page, seek(20));
+      page.settle();
+      run(page, seek(50), seek(101));
+      page.act('playPause');
+      if (replaced) replace(page);
+      page.advance(20);
+      const p = made.at(-1).p;
+      page.runUntil(() => p.playing && page.tab().frame > 104, 4000, 'plays on');
+      assert.strictEqual(playedFrom(p), 102);
+    });
+  });
+}
+
+// A speed change keeps a replacement's playing seek on its way: the next replacement still owes it.
+for (const change of [['rateSet', 2], ['loop']]) {
+  test(`at 20, a slow seek 101 over a gap, Play, replaced, ${change[0]}, replaced: plays from 102`, () => {
+    replacementPage(`playing-seek-${change[0]}`, { model: () => ({ seekBaseMs: 1000, gaps: [[101, 101]] }) }, (page, made) => {
+      page.open().settle();
+      run(page, seek(20));
+      page.settle();
+      run(page, seek(101));
+      page.act('playPause');
+      replace(page);
+      const first = made.at(-1).p;
+      page.runUntil(() => first.edge.some((e) => e.op === 'play'), 2000, 'the replacement plays with its seek');
+      assert.ok(!first.edge.some((e) => e.ev === 'picture' && e.frame > 20), 'that seek is still on its way');
+      page.act(...change);
+      page.advance(20);
+      replace(page);
+      page.advance(20);
+      const p = made.at(-1).p;
+      page.runUntil(() => p.playing && page.tab().frame > 104, 4000, 'plays on');
+      assert.strictEqual(playedFrom(p), 102);
+    });
+  });
+}
+
 // ---- metadata retimes while a replacement opens ----
 
 /** The decoder learns a rate: what media/engine.js reports while it measures the stream, and the page hears. */

@@ -157,9 +157,9 @@ export class OperationQueue {
     return appendSteps(appendStep(NO_STEPS, this.unlanded()?.step?.steps ?? 0), this.nav.steps);
   }
 
-  /** The seek held behind the move in flight. */
-  get heldFrame(): number | null {
-    return this.nav.seek?.frame ?? null;
+  /** The seek held behind the move in flight, as asked: where it goes, the way it lands, its picture. */
+  get heldSeek(): SeekPos | null {
+    return this.nav.seek;
   }
 
   get inFlightGen(): { readonly controls: Gen | null; readonly pos: Gen | null } {
@@ -274,18 +274,19 @@ export class OperationQueue {
    * The controls asked last go at once, paused while Play waits for the steps (a show or a rate change never waits for
    * them). A paused move on its way keeps its generation: the decoder never hears it twice, and the moves after it
    * count from where it lands, and it keeps its deadline and its one retry. A hide suspends it, never drops it, and
-   * Play waits for it as for the steps; a playing seek is not carried into a pause, which the decoder must apply at
-   * once.
+   * Play waits for it as for the steps. A playing seek rides along while Play stays asked; it is not carried into a
+   * pause, which the decoder must apply at once.
    */
   private sendControls(c: Controls, now: number): Want | null {
     const cur = this.inFlight;
-    const unlanded = cur?.want.playing ? null : this.unlanded();
-    this.owed = c.playing && (this.nav.steps.length > 0 || !!unlanded);
+    const pos = this.unlanded();
+    const playingSeek = !!cur?.want.playing;
+    this.owed = c.playing && (this.nav.steps.length > 0 || (!!pos && !playingSeek));
     const want = this.owed ? { ...c, playing: false } : c;
     if (this.sent && sameControls(this.sent, want)) return null;
+    const unlanded = playingSeek && !want.playing ? null : pos;
     // A hidden page may never poll: the wait of a move kept over a hide starts again at the show.
-    if (unlanded && cur && !want.playing)
-      return this.dispatch(want, cur.want.hidden ? now : cur.sentAt, cur.retries, () => unlanded);
+    if (unlanded && cur) return this.dispatch(want, cur.want.hidden ? now : cur.sentAt, cur.retries, () => unlanded);
     return this.dispatch(want, now, 0, null);
   }
 
