@@ -238,6 +238,29 @@ test('the page disposed while the new decoder opens with moves owed: no timer, f
   });
 });
 
+// ---- a hide while a seek is on its way: the replacement still owes that seek, then the steps ----
+
+const visible = (page, v) => page.send({ type: 'setVisible', visible: v });
+for (const [name, order] of [['hide, replace, show', ['hide', 'replace', 'show']], ['hide, show, replace', ['hide', 'show', 'replace']]]) {
+  test(`at 20, seek 100, Next, Next, ${name}: rests on 102`, () => {
+    replacementPage(`hidden-replace-${name}`, {}, (page, made) => {
+      page.open().settle();
+      run(page, seek(20));
+      page.settle();
+      run(page, seek(100), step(1), step(1));
+      for (const o of order) {
+        if (o === 'replace') replace(page);
+        else visible(page, o === 'show');
+        page.advance(20);
+      }
+      page.settle();
+      const p = made.at(-1).p;
+      assert.deepStrictEqual([page.tab().frame, p.currentFrame()], [102, 102]);
+      assert.deepStrictEqual(movesOf(p), { seeks: 1, steps: 2 });
+    });
+  });
+}
+
 // ---- metadata retimes while a replacement opens ----
 
 /** The decoder learns a rate: what media/engine.js reports while it measures the stream, and the page hears. */
@@ -273,5 +296,27 @@ test('a cold open measured 35 -> 60 -> 30 fps before its first picture: Seek 60,
     assert.deepStrictEqual([page.tab().fps, page.tab().frame, d.p.currentFrame()], [30, asked + 2, asked + 2]);
   });
 });
+
+// ---- a seek to a label without a picture keeps the way it lands across a replacement ----
+
+// Steps count pictures: two after 102 is 104, two after 100 (101 has none) is 103.
+for (const [name, start, want] of [['forward from 20 lands on 102', 20, 104], ['back from 200 lands on 100', 200, 103]]) {
+  for (const retime of [false, true]) {
+    test(`a gap at 101: seek 101 ${name}, Next, Next, replaced at once${retime ? ', retimed 35 -> 30 fps while it opens' : ''}: rests on ${want}`, () => {
+      replacementPage(`gap-land-${start}-${retime}`, { model: () => ({ seekBaseMs: 200, openMs: 300, gaps: [[101, 101]] }) }, (page, made) => {
+        page.open().settle();
+        run(page, seek(start));
+        page.settle();
+        run(page, seek(101), step(1), step(1));
+        replace(page);
+        const d = made.at(-1);
+        if (retime) for (const fps of [35, 30]) { learnRate(d, fps); page.advance(20); }
+        page.settle();
+        assert.deepStrictEqual([page.tab().frame, d.p.currentFrame()], [want, want]);
+        assert.deepStrictEqual(movesOf(d.p), { seeks: 1, steps: 2 });
+      });
+    });
+  }
+}
 
 done();

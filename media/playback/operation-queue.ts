@@ -273,7 +273,7 @@ export class OperationQueue {
   /**
    * The controls asked last go at once, paused while Play waits for the steps (a show or a rate change never waits for
    * them). A paused move on its way keeps its generation: the decoder never hears it twice, and the moves after it
-   * count from where it lands. A hidden decoder re-seeks by itself when shown, so only a step is carried over a hide; a
+   * count from where it lands, and it keeps its deadline and its one retry. A hide suspends it, never drops it; a
    * playing seek is not carried into a pause, which the decoder must apply at once.
    */
   private sendControls(c: Controls, now: number): Want | null {
@@ -281,8 +281,10 @@ export class OperationQueue {
     this.owed = c.playing && (this.nav.steps.length > 0 || !!unlanded?.step);
     const want = this.owed ? { ...c, playing: false } : c;
     if (this.sent && sameControls(this.sent, want)) return null;
-    const keep = unlanded && !want.playing && !this.inFlight?.want.playing && (!!unlanded.step || !want.hidden);
-    return this.dispatch(want, now, 0, keep ? () => unlanded : null);
+    const cur = this.inFlight;
+    if (unlanded && cur && !want.playing && !cur.want.playing)
+      return this.dispatch(want, cur.sentAt, cur.retries, () => unlanded);
+    return this.dispatch(want, now, 0, null);
   }
 
   /** The acknowledgements of the attempt in flight: a landing names its receipt. */

@@ -470,6 +470,85 @@ function controllablePort(opts = {}) {
   const late = q.poll(answered(gone, receipt(11)), 20);
   assert.deepEqual([late.ackedPos, late.dispatch], [null, null], 'nothing after dispose');
 
+  // A hide while a seek is on its way suspends that seek, never drops it: shown again (or replaced), it lands first and
+  // the steps held behind it count from it, not from the picture confirmed before it.
+  const hiddenSeek = (label, between) => {
+    q = fresh();
+    const to20 = q.enqueue({ ...baseControls, pos: { frame: 20 } }, 0);
+    q.poll(answered(to20, receipt(20)), 5);
+    const to100 = q.enqueue({ ...baseControls, pos: { frame: 100, land: 1 } }, 10);
+    q.enqueue(step(1), 20);
+    q.enqueue(step(1), 30);
+    const hide = q.enqueue({ ...baseControls, hidden: true }, 40);
+    assert.equal(hide.pos, to100.pos, `${label}: the hide carries seek 100 on its way`);
+    assert.deepEqual(q.remaining(), { seek: { frame: 100, land: 1 }, steps: [2] }, `${label}: a replacement owes 100 (+1), then +2`);
+    const last = between(hide);
+    const show = q.enqueue({ ...baseControls, ...last }, 5000);
+    assert.equal(show.pos, to100.pos, `${label}: shown, seek 100 is still the one on its way`);
+    assert.equal(show.playing, false, `${label}: paused until the steps land`);
+    const plus2 = q.poll(answered(show, receipt(100)), 5010).dispatch;
+    assert.deepEqual([plus2.pos.step.steps, plus2.pos.step.from.frame], [2, 100], `${label}: +2 from 100`);
+    const after = q.poll(answered(plus2, receipt(102)), 5020).dispatch;
+    if (last.playing) assert.deepEqual([after.playing, after.pos], [true, null], `${label}: then plays from 102`);
+  };
+  hiddenSeek('confirm 20, seek 100, Next twice, hide, show', () => ({}));
+  hiddenSeek('confirm 20, seek 100, Next twice, hide, speed 2, Play, show', () => {
+    const hidden = { ...baseControls, hidden: true };
+    const faster = q.enqueue({ ...hidden, rate: 2 }, 100);
+    assert.notEqual(faster.pos, null, 'a rate change while hidden keeps the seek');
+    q.enqueue({ ...hidden, rate: 2, playing: true }, 200);
+    return { rate: 2, playing: true };
+  });
+
+  // A controls change on the way to a position never renews its deadline nor its one retry.
+  const attempts = (label, change) => {
+    q = fresh();
+    const lost = { ...haveOf(null, null), landed: null };
+    const first = q.enqueue({ ...baseControls, pos: { frame: 100, land: -1 } }, 0);
+    const gens = new Set([first.pos.gen]);
+    let timedOut = null;
+    let flip = false;
+    for (let at = 10; at <= 6000 && timedOut === null; at += 10) {
+      if (at % 300 === 0) {
+        flip = !flip;
+        const w = q.enqueue({ ...baseControls, ...change(flip) }, at);
+        if (w?.pos) gens.add(w.pos.gen);
+      }
+      const res = q.poll(lost, at);
+      if (res.dispatch?.pos) gens.add(res.dispatch.pos.gen);
+      if (res.timedOut) timedOut = at;
+    }
+    assert.equal(gens.size, 2, `${label}: the seek and its one retry, no third attempt`);
+    assert.ok(timedOut !== null && timedOut <= 2000, `${label}: times out at the bound (2 x 1000 ms), not ${timedOut}`);
+  };
+  attempts('rate changes every 300 ms', (flip) => ({ rate: flip ? 2 : 1 }));
+  attempts('loop changes every 300 ms', (flip) => ({ loop: flip }));
+  {
+    q = fresh();
+    const lost = { ...haveOf(null, null), landed: null };
+    const s = q.enqueue(step(1), 0);
+    q.enqueue({ ...baseControls, rate: 2 }, 900);
+    const again = q.poll(lost, 1000);
+    assert.ok(again.retried && again.dispatch.pos.step, 'a step retried at 1000 ms despite a rate change at 900');
+    assert.equal(again.dispatch.pos.request, s.pos.request);
+    q.enqueue({ ...baseControls, rate: 1 }, 1900);
+    assert.equal(q.poll(lost, 2000).timedOut, true, 'and times out at 2000 ms');
+  }
+  {
+    // Hidden time does not count; once shown, the deadline runs from the show and rate changes do not renew it.
+    q = fresh();
+    const lost = { ...haveOf(null, null), landed: null };
+    q.enqueue({ ...baseControls, pos: { frame: 100 } }, 0);
+    q.enqueue({ ...baseControls, hidden: true }, 100);
+    for (const at of [1000, 5000, 9000]) assert.equal(q.poll(lost, at).dispatch, null, `hidden, no retry (${at} ms)`);
+    q.enqueue(baseControls, 9010);
+    q.enqueue({ ...baseControls, rate: 2 }, 9500);
+    const again = q.poll(lost, 10010);
+    assert.ok(again.retried, 'retried a bound after the show');
+    q.enqueue({ ...baseControls, rate: 1 }, 10500);
+    assert.equal(q.poll(lost, 11010).timedOut, true, 'and times out a bound later');
+  }
+
   assert.throws(() => fresh().enqueue(step(1.5), 0), RangeError);
   assert.throws(() => fresh().enqueue(step(1, { playing: true }), 0), RangeError);
 }

@@ -51,17 +51,23 @@ interface Picture {
 }
 
 /**
+ * A seek owed to the next decoder: the picture to put it on (null: the tab's request, read when it resumes) and, for a
+ * label without a picture of its own, the way the seek asked lands (+1 the next picture, -1 the one before).
+ */
+export interface OwedSeek {
+  readonly picture: Picture | null;
+  readonly land: number;
+}
+
+/**
  * One clip's course through its tile, across the decoders it is given: a decoder replaced for the same clip hands back
  * the moves it did not land and the next one resumes them once. A new clip in the tile is a new course.
  */
 export class TileCourse {
   /** The picture the last landed position showed; history once Play or a newer request replaces it. */
   confirmed: Picture | null = null;
-  /**
-   * What the next decoder owes: a picture to put it on (null: the tab's request, read when it resumes), then the steps.
-   * Null: nothing beyond the tab's request.
-   */
-  owed: Navigation<Picture> | null = null;
+  /** What the next decoder owes: a seek, then the steps. Null: nothing beyond the tab's request. */
+  owed: Navigation<OwedSeek> | null = null;
 
   confirm(picture: Picture | null): void {
     this.confirmed = picture;
@@ -76,12 +82,14 @@ export class TileCourse {
   /** A retired decoder's moves not landed, in order: steps count from the picture confirmed last. */
   reclaim(left: Navigation<SeekPos>): void {
     const seek = left.seek;
-    const from = seek ? (seek.anchor ? { anchor: seek.anchor, frame: seek.frame } : null) : this.confirmed;
-    this.owed = Object.freeze({ seek: from, steps: left.steps });
+    const owed: OwedSeek = seek
+      ? { picture: seek.anchor ? { anchor: seek.anchor, frame: seek.frame } : null, land: seek.land ?? 0 }
+      : { picture: this.confirmed, land: 0 };
+    this.owed = Object.freeze({ seek: owed, steps: left.steps });
   }
 
   /** The owed movement, handed to a decoder once. */
-  take(): Navigation<Picture> | null {
+  take(): Navigation<OwedSeek> | null {
     const owed = this.owed;
     this.owed = null;
     return owed;

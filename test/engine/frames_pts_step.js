@@ -258,12 +258,23 @@ async function resumeAfterReplacement(file) {
   const label = (t) => Math.floor(t * fps + 1e-6);
   const fifteen = refs.findIndex((r) => r.t >= 0.5);
   const sixty = refs.findIndex((r) => r.t >= 2.5);
-  for (const [where, i] of [['labels without pictures (15 fps)', fifteen + 2], ['two pictures to a label (60 fps)', sixty + 7]]) {
-    const plain = await seekStepsPlay(file, refs, label(refs[i].t), null);
+  // A label with no picture of its own (15 fps pictures take every other label): a seek forward to it lands on the
+  // next picture, replaced or not.
+  const missing = Math.round(refs[fifteen + 1].t * fps) + 1;
+  const after = fifteen + 2;
+  assert.equal(Math.round(refs[after].t * fps), missing + 1, `label ${missing} has no picture`);
+  const at = [
+    ['labels without pictures (15 fps)', label(refs[fifteen + 2].t), null],
+    [`a label without a picture (${missing}, 15 fps)`, missing, after],
+    ['two pictures to a label (60 fps)', label(refs[sixty + 7].t), null],
+  ];
+  for (const [where, frame, lands] of at) {
+    const plain = await seekStepsPlay(file, refs, frame, null);
     assert.ok(plain.seekLanded >= 0 && plain.index === plain.seekLanded + 2, `${where}: uninterrupted, two pictures after the seek's`);
+    if (lands !== null) assert.equal(plain.seekLanded, lands, `${where}: uninterrupted, the seek forward lands on the next picture`);
     assert.ok(plain.pixels, `${where}: uninterrupted, ffmpeg's picture ${plain.index} on screen`);
     for (const when of ['at once', 'once the seek landed']) {
-      const got = await seekStepsPlay(file, refs, label(refs[i].t), when);
+      const got = await seekStepsPlay(file, refs, frame, when);
       assert.ok(got.replaced, `${where}, replaced ${when}: the new decoder confirmed it`);
       assert.equal(got.index, plain.index, `${where}, replaced ${when}: resumes on picture ${plain.index} (${refs[plain.index].t}), not ${got.index}`);
       assert.ok(got.pixels, `${where}, replaced ${when}: ffmpeg's picture ${got.index} on screen`);
