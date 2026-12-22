@@ -65,7 +65,7 @@ Hover over the seek bar to see the picture at that moment, and drag to scrub thr
 ## Under the hood
 
 - **Three decoders, picked automatically per file:** VS Code's hardware WebCodecs GPU decoder (8-bit H.264 and VP8 in any container), a **sandboxed LGPL FFmpeg WebAssembly build (`libav.js`)** for everything else out of the box, and **optional native FFmpeg** (**Video Preview: Set Up Optional ffmpeg**, no admin rights) for GPU-accelerated 4K / 10-bit / HDR / ProRes and live streaming.
-- **Decode directly, never convert to temp files:** reads files in blocks on demand (1 MB local, 4 MB remote) — no waiting for a full conversion before playback starts, and no temp cache written to disk.
+- **Decode directly, never convert to temp files:** reads files in blocks on demand (1 MB local, 256 KB over Remote-SSH, 4 MB for URLs) — no waiting for a full conversion before playback starts, and no temp cache written to disk.
 - **Low-latency live transcode with warm seeks:** hardware GPU decode → scale → low-latency H.264 stream into WebCodecs with adaptive quality, a 64 MB local compressed cache for instant backward seeks and steps, and a warm standby encoder that skips FFmpeg/GPU startup on paused jumps.
 - **Low-overhead by design:** native frames are sized to your actual player view (growing to full resolution the moment you zoom or go fullscreen), hidden tabs stop decoding, and the render loop rests completely while paused.
 - Live or encrypted HLS and DASH streams need FFmpeg.
