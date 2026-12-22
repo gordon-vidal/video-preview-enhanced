@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// The assembled static web app (tools/build-web.js) in headless Chromium: the precision page's composition. The site
-// header holds destinations only (no button, file action, file name or setting) and is the same element for element
+// The player's page (/frame-by-frame-player, tools/build-web.js) in headless Chromium: its composition. The site
+// header holds destinations only, the wordmark's link to the landing page first (no button, file action, file name or setting) and is the same element for element
 // empty, loaded and after a file that cannot play. Below it, the player's file bar: empty, one Open video… action
 // centred over the stage, reached by Tab right after the header's links; loaded, the file's name beside Open video…, the
-// button whole inside the window and the name cut short first at 420×720 and at 1280×800, with no page scrollbar either
-// way. The shared transport (one Next frame, Previous frame and Play button on the page) steps and plays real numbered
+// button whole inside the window and the name cut short first at 420×720 and at 1280×800, and one viewport holds the whole
+// player either way. The reading sections below it scroll with the browser's own keys, and opening a file comes back up;
+// F fills the window and gives it back. The shared transport (one Next frame, Previous frame and Play button on the page) steps and plays real numbered
 // pictures (test/web/local-session.js reads the number off the screen). A cancelled chooser keeps the clip at its
 // frame; a file that cannot play keeps it too, with a dismissible status inside the file bar. pagehide removes the bar.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/precision-page.js [--no-build]
@@ -14,15 +15,16 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildWeb } = require('../../tools/build-web');
+const { buildWeb, PLAYER } = require('../../tools/build-web');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { CLIPS, ORIGIN, chooseFile, makeClip, playwright, runCase } = require('./local-session');
+const { CLIPS, ORIGIN, assertOneViewport, chooseFile, makeClip, playwright, runCase } = require('./local-session');
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 420, height: 720 };
 const LONG_NAME = 'a-rather-long-export-name-for-the-client-review-cut-final-final-v12.mp4';
 const DESTINATIONS = [
-  { text: 'Frame by frame', href: `${ORIGIN}/`, current: 'page' },
+  { text: 'VEK Player', href: `${ORIGIN}/`, current: null },
+  { text: 'Frame by frame', href: `${ORIGIN}${PLAYER}`, current: 'page' },
   { text: 'VS Code', href: 'https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced', current: null },
 ];
 
@@ -36,7 +38,7 @@ function header(p) {
       count: head.length,
       html: h.outerHTML,
       text: h.innerText.replace(/\s+/g, ' ').trim(),
-      links: [...h.querySelectorAll('nav a')].map((a) => ({ text: a.textContent, href: a.href, current: a.getAttribute('aria-current') })),
+      links: [...h.querySelectorAll('a')].map((a) => ({ text: a.textContent, href: a.href, current: a.getAttribute('aria-current') })),
       controls: [...h.querySelectorAll('button, input, select, textarea, [role="button"], [role="status"]')].map((e) => e.outerHTML),
       holdsPlayer: !!h.querySelector('.vpe-web-file, #vpe-svelte'),
     };
@@ -50,7 +52,7 @@ async function sameHeader(p, seen, state) {
   assert.deepStrictEqual(h.links, DESTINATIONS, `${state}: the header's links are the destinations`);
   assert.deepStrictEqual(h.controls, [], `${state}: no control or status in the header`);
   assert.strictEqual(h.holdsPlayer, false, `${state}: the file bar and the player are outside the header`);
-  assert.strictEqual(h.text, 'Video Preview Enhanced Frame by frame VS Code', `${state}: the header says nothing else`);
+  assert.strictEqual(h.text, 'VEK Player Frame by frame VS Code', `${state}: the header says nothing else`);
   if (seen.html === undefined) seen.html = h.html;
   else assert.strictEqual(h.html, seen.html, `${state}: the header changed with the player's state`);
 }
@@ -63,7 +65,6 @@ function layout(p) {
     const open = [...document.querySelectorAll('button')].filter((b) => b.textContent === 'Open video…');
     return {
       view: { width: innerWidth, height: innerHeight },
-      scroll: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
       state: document.querySelector('.vpe-web-file')?.dataset.state,
       openCount: open.length,
       open: box(open[0]),
@@ -87,7 +88,7 @@ async function at(p, size) {
   await p.page.setViewportSize(size);
   await p.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const l = await layout(p);
-  assert.ok(l.scroll.width <= l.view.width && l.scroll.height <= l.view.height, `${size.width}×${size.height}: the page scrolls (${l.scroll.width}×${l.scroll.height})`);
+  await assertOneViewport(p, `${size.width}×${size.height}`, { full: l.state === 'loaded' });
   assert.strictEqual(l.openCount, 1, 'one Open video… button');
   inside(l.open, l.view, `${size.width}×${size.height}: Open video…`);
   assert.ok(l.player.top >= l.header.bottom - 0.5, 'the player starts below the header');
@@ -126,12 +127,25 @@ function pageChecks(file, broken) {
       assert.ok(await p.page.getByText('never uploaded').isVisible(), 'the empty stage says the file stays here');
       await p.page.evaluate(() => { document.activeElement?.blur(); });
       const focused = [];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         await p.page.keyboard.press('Tab');
         focused.push(await p.page.evaluate(() => document.activeElement?.textContent));
       }
-      assert.deepStrictEqual(focused, ['Frame by frame', 'VS Code', 'Open video…'], 'Tab order: the destinations, then Open video…');
+      assert.deepStrictEqual(focused, ['VEK Player', 'Frame by frame', 'VS Code', 'Open video…'], 'Tab order: the destinations, then Open video…');
       await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }).then((c) => c.setFiles([])), p.page.keyboard.press('Enter')]);
+    }],
+    ['empty: End and Home scroll the reading sections; opening a file from down there comes back to the player', async () => {
+      await p.page.evaluate(() => { document.activeElement?.blur(); });
+      await p.page.keyboard.press('End');
+      await p.page.waitForFunction(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, null, { timeout: 5000 });
+      inside(await p.page.locator('.vpe-foot').evaluate((el) => el.getBoundingClientRect().toJSON()), WIDE, 'the footer');
+      await p.page.keyboard.press('Home');
+      await p.page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 });
+      await p.page.keyboard.press('End');
+      await p.page.waitForFunction(() => scrollY > innerHeight, null, { timeout: 5000 });
+      // The input itself: a click on the button would scroll it into view first.
+      await p.page.locator('input[type=file]').setInputFiles(file);
+      await p.page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 });
     }],
     ['loaded: frame 0, the file bar names the file beside Open video…, the header is unchanged', async () => {
       await chooseFile(p, file);
@@ -162,7 +176,7 @@ function pageChecks(file, broken) {
       }
       await p.settledAt(a, 'paused');
     }],
-    ['loaded at 420×720 and 1280×800: Open video… whole, the name cut first, the transport in view, no page scrollbar', async () => {
+    ['loaded at 420×720 and 1280×800: Open video… whole, the name cut first, the whole player in one viewport', async () => {
       for (const size of [NARROW, WIDE]) {
         const l = await at(p, size);
         const next = await p.button('Next frame').boundingBox();
@@ -172,6 +186,20 @@ function pageChecks(file, broken) {
         if (size === NARROW) assert.ok(l.nameCut && l.name.width > 0, `${size.width}×${size.height}: the long name is not cut short before the button: ${JSON.stringify(l.name)}`);
       }
       await sameHeader(p, seen, 'resized');
+    }],
+    ['F fills the window with the player, header and sections gone, and gives it back', async () => {
+      const page = () => p.page.evaluate(() => {
+        const f = document.querySelector('.vpe-web-frame').getBoundingClientRect();
+        return { fills: f.left === 0 && f.top === 0 && f.width === innerWidth && f.height === innerHeight, around: [...document.querySelectorAll('header, .vpe-band, .vpe-foot')].filter((e) => e.getClientRects().length).length };
+      });
+      const before = await page();
+      assert.ok(!before.fills && before.around > 2, `before F: ${JSON.stringify(before)}`);
+      await p.page.keyboard.press('f');
+      await p.page.waitForFunction(() => document.body.classList.contains('maxi'), null, { timeout: 5000 });
+      assert.deepStrictEqual(await page(), { fills: true, around: 0 });
+      await p.page.keyboard.press('f');
+      await p.page.waitForFunction(() => !document.body.classList.contains('maxi'), null, { timeout: 5000 });
+      await at(p, WIDE);
     }],
     ['a cancelled chooser keeps the clip at its frame', async () => {
       const n = Math.round((await p.clock()).now * 30) + 3;

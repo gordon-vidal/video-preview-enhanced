@@ -9,7 +9,7 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json',
-  '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml',
 };
 
 /** @param {string} file @returns {string} */
@@ -44,11 +44,17 @@ function headersFor(rules, urlPath) {
   return out;
 }
 
-/** @param {string} dir @param {string} urlPath @returns {string | null} the file a URL path names, or null outside `dir` */
+/**
+ * The file a URL path names, or null outside `dir`. As on Cloudflare, /name/ is name/index.html and /name is name.html;
+ * /name with only a folder behind it, which Cloudflare redirects to /name/, names no file here.
+ * @param {string} dir @param {string} urlPath @returns {string | null}
+ */
 function fileUnder(dir, urlPath) {
-  const file = path.resolve(dir, `.${urlPath === '/' ? '/index.html' : urlPath}`);
+  const file = path.resolve(dir, `.${urlPath.endsWith('/') ? `${urlPath}index.html` : urlPath}`);
   const rel = path.relative(dir, file);
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? file : null;
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  const isFile = (/** @type {string} */ f) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
+  return !path.extname(file) && !isFile(file) && isFile(`${file}.html`) ? `${file}.html` : file;
 }
 
 /**

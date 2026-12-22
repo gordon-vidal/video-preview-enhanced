@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// The assembled static web app (tools/build-web.js) in headless Chromium: it starts on its own, with no editor host,
+// The assembled static site (tools/build-web.js) in headless Chromium. The landing page at / loads clean with no script
+// and no player file, links to the player, and names itself (canonical, description, Open Graph, JSON-LD) as
+// sitemap.xml and robots.txt do. The player at /frame-by-frame-player starts on its own, with no editor host,
 // mounts the page, the head's four early decoder fetches all finish with HTTP 200 and a complete body, every staged
 // file is served, no request leaves the site and apps/web/public/_headers applies. It proves the decoder's files
 // arrive, not that a decoder starts (W2a opens a file). Each fault case (a missing start script, page bundle or
@@ -11,7 +13,7 @@
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildWeb, OUT } = require('../../tools/build-web');
+const { buildWeb, OUT, PLAYER, SITE } = require('../../tools/build-web');
 const { walk } = require('../../tools/host-js');
 const { bindSafePort } = require('../twin/unsafe-ports');
 const { createSiteServer } = require('../../tools/static-site');
@@ -19,7 +21,7 @@ const { createSiteServer } = require('../../tools/static-site');
 const ROOT = path.resolve(__dirname, '..', '..');
 const START_MS = 20000;
 const EARLY_MS = 20000;
-const EARLY = [/^media\/decoder-worker\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.js$/, /^media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.wasm$/];
+const EARLY = [/^\/media\/decoder-worker\.js$/, /^\/media\/libav-vpe\/libav-[\d.]+-vpe\.js$/, /^\/media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.js$/, /^\/media\/libav-vpe\/libav-[\d.]+-vpe\.wasm\.wasm$/];
 
 /**
  * The site's files as a static host serves them; `served` records every path asked for. `faults` (changed per case)
@@ -84,7 +86,7 @@ function earlyProbe() {
 }
 
 /** One page load against the server's current faults: what started, what was mounted and how the early fetches ended. */
-async function load(browser, origin, served, earlyMs) {
+async function load(browser, origin, served, earlyMs, route = PLAYER) {
   const page = await browser.newPage();
   await page.addInitScript(earlyProbe);
   const errors = [];
@@ -96,7 +98,7 @@ async function load(browser, origin, served, earlyMs) {
   page.on('response', (r) => { if (r.status() >= 400) failed.push(`${r.url()} (HTTP ${r.status()})`); });
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith(origin) && !/^(blob|data):/.test(u)) offsite.push(u); });
   try {
-    const main = await page.goto(`${origin}/`, { waitUntil: 'load' });
+    const main = await page.goto(`${origin}${route}`, { waitUntil: 'load' });
     const started = Date.now();
     await page.waitForFunction(() => ['ready', 'failed'].includes(document.documentElement.dataset.vpeWeb), null, { timeout: START_MS }).catch(() => {});
     const start = await page.evaluate(() => ({ state: document.documentElement.dataset.vpeWeb || null, error: document.documentElement.dataset.vpeWebError || null }));
@@ -171,6 +173,95 @@ function checksOf(r, earlyMs) {
   };
 }
 
+/** What a page's head says about itself, and every link on it. */
+function headOf(page) {
+  return page.evaluate(() => {
+    const meta = (name) => document.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.getAttribute('content') ?? null;
+    const graph = JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent || '{}')['@graph'] || [];
+    return {
+      title: document.title, h1: document.querySelectorAll('h1').length,
+      canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((l) => l.getAttribute('href')),
+      description: meta('description'), ogUrl: meta('og:url'), ogTitle: meta('og:title'), ogDescription: meta('og:description'),
+      types: graph.map((x) => x['@type']), appUrl: graph.find((x) => /Application$/.test(x['@type']))?.url,
+      links: [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')),
+      current: [...document.querySelectorAll('header a[aria-current="page"]')].map((a) => a.getAttribute('href')),
+      buttons: document.querySelectorAll('button, [role="button"], input').length,
+      scripts: [...document.scripts].filter((s) => s.type !== 'application/ld+json').length,
+    };
+  });
+}
+
+/** @returns {Record<string, () => void>} */
+function headChecks(h, route, types) {
+  return {
+    [`${route} names itself: one h1, title, description, canonical, Open Graph and JSON-LD`]: () => {
+      const address = `${SITE}${route}`;
+      assert.deepStrictEqual([h.h1, h.canonical, h.ogUrl, h.current], [1, [address], address, [route]]);
+      assert.ok(h.title && h.description, 'a title and a description');
+      assert.deepStrictEqual([h.ogTitle, h.ogDescription], [h.title, h.description]);
+      assert.deepStrictEqual([h.types, h.appUrl], [types, `${SITE}${PLAYER}`]);
+    },
+  };
+}
+
+/** The landing page, sitemap.xml and robots.txt. */
+async function landingChecks(browser, origin, served) {
+  served.length = 0;
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.push(`console: ${m.text()}`); });
+  page.on('requestfailed', (r) => errors.push(`${r.url()} (${r.failure()?.errorText})`));
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.url()} (HTTP ${r.status()})`); });
+  page.on('request', (r) => { if (!r.url().startsWith(origin)) errors.push(`offsite: ${r.url()}`); });
+  try {
+    await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+    const files = [...served];
+    const h = await headOf(page);
+    const cta = await page.getByRole('link', { name: 'Open the frame-by-frame player' }).boundingBox();
+    const local = await Promise.all([...new Set(h.links.filter((u) => u.startsWith('/')))].map(async (u) => [u, (await page.request.get(`${origin}${u}`)).status()]));
+    const sideways = [];
+    for (const width of [360, 820, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (wide > width) sideways.push(`${wide} > ${width}`);
+    }
+    const sitemap = await page.request.get(`${origin}/sitemap.xml`);
+    const robots = await page.request.get(`${origin}/robots.txt`);
+    const texts = [await sitemap.text(), await robots.text()];
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('link', { name: 'Open the frame-by-frame player' }).click();
+    const reached = await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: START_MS })
+      .then(() => new URL(page.url()).pathname, (e) => String(e.message));
+    return {
+      'the landing page loads with no error, warning, failed or offsite request': () => assert.deepStrictEqual(errors, []),
+      'the landing page loads no script and no player file': () => {
+        assert.strictEqual(h.scripts, 0);
+        assert.ok(files.includes('/site.css') && files.includes('/landing.css'), `served: ${files.join(', ')}`);
+        assert.deepStrictEqual(files.filter((f) => f.startsWith('/media/') || f.endsWith('.js')), []);
+      },
+      ...headChecks(h, '/', ['WebSite', 'SoftwareApplication']),
+      'the landing page\'s first screen links to the player, which starts there': () => {
+        assert.ok(cta && cta.y + cta.height <= 900, `the main link: ${JSON.stringify(cta)}`);
+        assert.strictEqual(reached, PLAYER);
+      },
+      'every control on the landing page is a link that goes somewhere': () => {
+        assert.strictEqual(h.buttons, 0);
+        assert.deepStrictEqual(h.links.filter((u) => !u || !/^(\/|https:\/\/)/.test(u)), []);
+        assert.deepStrictEqual(local.filter(([, s]) => s !== 200), []);
+      },
+      'the landing page never scrolls sideways': () => assert.deepStrictEqual(sideways, []),
+      'sitemap.xml lists both pages and robots.txt names it': () => {
+        assert.match(sitemap.headers()['content-type'], /xml/);
+        assert.deepStrictEqual([...texts[0].matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [`${SITE}/`, `${SITE}${PLAYER}`]);
+        assert.ok(texts[1].includes(`Sitemap: ${SITE}/sitemap.xml`) && !/^Disallow: *\//m.test(texts[1]), texts[1]);
+      },
+    };
+  } finally {
+    await page.close();
+  }
+}
+
 /** @returns {string[]} the names of the checks that failed, each printed with its reason */
 function run(checks, only, indent = '  ') {
   const failed = [];
@@ -198,9 +289,16 @@ async function main() {
     const origin = `http://127.0.0.1:${port}`;
     const { chromium } = playwright();
     browser = await chromium.launch({ headless: true, args: ['--disable-audio-output'] });
-    console.log('the built site');
+    console.log('the landing page');
+    problems.push(...run(await landingChecks(browser, origin, site.served)));
+    site.reset();
+    console.log('the player');
     const r = await load(browser, origin, site.served, EARLY_MS);
-    problems.push(...run(checksOf(r, EARLY_MS)));
+    problems.push(...run({ ...checksOf(r, EARLY_MS), ...headChecks(await headOf(r.page), PLAYER, ['WebApplication', 'FAQPage']) }));
+    const slash = await load(browser, origin, site.served, EARLY_MS, `${PLAYER}/`);
+    console.log('the player at the address with a trailing slash');
+    problems.push(...run(checksOf(slash, EARLY_MS)));
+    await slash.page.close();
     const pages = files.filter((f) => f !== '_headers');
     const results = await Promise.all(pages.map(async (f) => [f, (await r.page.request.get(`${origin}/${f}`)).status()]));
     problems.push(...run({ [`every staged file is served (${pages.length})`]: () => assert.deepStrictEqual(results.filter(([, s]) => s !== 200), []) }));
@@ -209,7 +307,7 @@ async function main() {
     await r.page.close();
 
     // Fault cases: each must make its named check fail, or the check could not catch that fault.
-    const wasm = files.find((f) => EARLY[3].test(f));
+    const wasm = files.find((f) => EARLY[3].test(`/${f}`));
     const cases = [
       { name: 'main.js missing', missing: ['/main.js'], red: 'the page starts and reports ready' },
       { name: 'a page bundle missing', missing: ['/media/dist/session-core.js'], red: 'the page starts and reports ready' },

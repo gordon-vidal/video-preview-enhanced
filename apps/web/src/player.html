@@ -74,11 +74,7 @@
 <h2 id="about-formats">An online player for MKV, MOV, MP4 and HEVC</h2>
 <p>When your browser can’t decode a file, VEK Player uses its own copy of FFmpeg, compiled to WebAssembly. There is nothing to install or convert.</p>
 </div>
-<div class="vpe-formats">
-<div class="vpe-lane is-browser"><h3>Decoded by your browser</h3><p>The fast path, through WebCodecs.</p><ul><li>H.264 <small>8-bit</small></li><li>VP8</li></ul></div>
-<div class="vpe-lane is-own"><h3>Decoded by VEK Player</h3><p>FFmpeg in the tab, on your processor.</p><ul><li>HEVC / H.265 <small>8 and 10-bit</small></li><li>AV1</li><li>VP9</li><li>H.264 <small>10-bit, 4:2:2</small></li><li>ProRes</li><li>DNxHR</li><li>MPEG-4 <small>Xvid, DivX</small></li><li>MPEG-2</li><li>WMV</li><li>VC-1</li><li>MJPEG</li><li>FFV1</li><li>Theora</li></ul></div>
-<div class="vpe-lane"><h3>File types</h3><p>Containers the player opens.</p><ul><li>MP4</li><li>MOV</li><li>MKV</li><li>WebM</li><li>AVI</li><li>FLV</li><li>M2TS</li><li>MPG</li><li>WMV</li><li>MXF</li><li>OGV</li></ul></div>
-</div>
+{{FORMATS}}
 <ul class="vpe-notes">
 <li><strong>Where it slows down.</strong> Most 1080p files play in real time. 4K HEVC, AV1 and VP9 can fall behind, but stepping still reaches every frame.</li>
 <li><strong>Not supported.</strong> Dolby Vision without an HDR10, HLG or SDR base layer.</li>
@@ -127,18 +123,5 @@
 </div>
 </section>
 
-<section class="vpe-band is-raised" aria-labelledby="about-vscode">
-<div class="vpe-wrap vpe-code">
-<div class="vpe-lead">
-<h2 id="about-vscode">Work in VS Code? The player is there too</h2>
-<p>Video Preview Enhanced is the same player as a free extension. It opens videos from your project, also over WSL and Remote-SSH, and adds side-by-side Compare.</p>
-</div>
-<p><a class="vpe-cta" href="{{MARKETPLACE}}" target="_blank" rel="noopener">Get the VS Code extension</a></p>
-</div>
-</section>
-
-<footer class="vpe-foot vpe-wrap">
-<p>VEK Player and Video Preview Enhanced are open source under the MIT licence. The built-in decoder uses FFmpeg under the LGPL.</p>
-<ul><li><a href="{{REPOSITORY}}" target="_blank" rel="noopener">Source code</a></li><li><a href="THIRD_PARTY_NOTICES.md">Third-party notices</a></li></ul>
-</footer>
+{{CLOSING}}
 </main>

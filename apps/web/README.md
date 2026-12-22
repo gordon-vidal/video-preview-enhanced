@@ -1,7 +1,8 @@
 # apps/web
 
-The static web app: the same player page as the VS Code extension, served from Cloudflare Pages and run entirely in
-the browser. Videos never leave the browser.
+The static site at [vekplayer.com](https://vekplayer.com), served by Cloudflare as static files. `/` is a landing page
+with no script; `/frame-by-frame-player` is the same player page as the VS Code extension, run entirely in the browser.
+Videos never leave the browser.
 
 - **Composition root:** [`src/main.ts`](src/main.ts) boots the page with `WebPagePlatform` and `BlobEngineHost`. It
   reads those classes from the page bundles in `media/dist/` (loaded in [`media/page-manifest.json`](../../media/page-manifest.json)
@@ -10,15 +11,23 @@ the browser. Videos never leave the browser.
   VSIX check also reads ([`src/ts/package-inventory.ts`](../../src/ts/package-inventory.ts): the page document's assets
   from [`media/page-manifest.json`](../../media/page-manifest.json), the decoder and its workers from
   [`src/ts/decoder-assets.ts`](../../src/ts/decoder-assets.ts), the LGPL notice, licence and build definition, and the
-  project licences) and renders `index.html` with the extension's own page document. The web policy (URLs relative to
-  the site root, no editor host) lives in `tools/build-web.js` only. [`src/start.ts`](src/start.ts) boots the page and
+  project licences) and renders the player's page with the extension's own page document. The web policy (URLs from
+  the site root, `/media/...`, so a page works at any path; no editor host) lives in `tools/build-web.js` only. [`src/start.ts`](src/start.ts) boots the page and
   reports `<html data-vpe-web="ready">` (or `failed`); [`test/web/smoke.js`](../../test/web/smoke.js) serves `dist/`
   with `_headers` in headless Chromium and checks that start, the mounted page and that the head's four early decoder
   fetches finish with complete bodies, then turns each check red with a missing start script, page bundle or
   WebAssembly and a WebAssembly slower than the bound. No test media is copied.
+- **Routes:** the player's page is staged twice, as `frame-by-frame-player.html` and `frame-by-frame-player/index.html`:
+  Cloudflare answers `/name` from the first and `/name/` from the second, and with the folder alone it would redirect
+  `/name`, the canonical address, to `/name/`. Both carry the same canonical link. `tools/build-web.js` also writes
+  `sitemap.xml` and `robots.txt`; a new page is a route there, in the sitemap and in the header.
+- **Landing page:** [`src/landing.html`](src/landing.html) and [`src/landing.css`](src/landing.css), on top of
+  `site.css` and the theme's tokens alone. Its policy allows no script. A tool that is not built yet may be named there
+  as upcoming, as plain text and never as a link or button. The formats and the closing blocks are shared with the
+  player's page ([`src/formats.html`](src/formats.html), [`src/closing.html`](src/closing.html)).
 - **Page layout:** `tools/build-web.js` puts the site header first (destinations only: never a file action, file name or
-  setting, never a link to a page not built yet), then [`src/home.html`](src/home.html), which holds the hero, the
-  framed `#vpe-svelte` and the reading sections, and adds the title, description, Open Graph and JSON-LD head
+  setting, never a link to a page not built yet), then [`src/player.html`](src/player.html), which holds the hero, the
+  framed `#vpe-svelte` and the reading sections, and adds the title, description, canonical, Open Graph and JSON-LD head
   (`WebApplication`, and a `FAQPage` read from the page's own FAQ entries, so the two cannot differ). The site is
   branded **VEK Player**; **Video Preview Enhanced** names the VS Code extension only. The wordmark is in the build
   script, the tab icon is [`src/mark.svg`](src/mark.svg). It sets

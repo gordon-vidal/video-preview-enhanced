@@ -1,0 +1,283 @@
+/* The landing page at /. It loads no player stylesheet: tokens-web.css and site.css come first. */
+body.vpe-landing {
+  margin: 0;
+  color: var(--web-text);
+  font-family: var(--vpe-font);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.vpe-first {
+  padding-bottom: 72px;
+}
+
+.vpe-landing .vpe-hero {
+  align-items: center;
+  padding: 56px 0 48px;
+}
+
+.vpe-landing .vpe-hero h1 {
+  max-width: 12em;
+  font-size: 52px;
+  line-height: 1.04;
+}
+
+.vpe-pitch {
+  flex: 0 1 460px;
+}
+
+.vpe-landing .vpe-hero p {
+  margin: 0 0 20px;
+  font-size: 17px;
+}
+
+.vpe-cta.is-main {
+  border-color: var(--web-signal);
+  background: var(--web-signal);
+  color: var(--web-signal-ink);
+}
+
+.vpe-cta.is-main:hover {
+  border-color: var(--web-signal-hover);
+  background: var(--web-signal-hover);
+}
+
+/* One tool today. A new one takes a planned slot over as its own .vpe-tool. */
+.vpe-shelf {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 24px;
+}
+
+.vpe-shelf :is(h3, p) {
+  margin: 0;
+}
+
+.vpe-shelf h3 {
+  color: var(--web-ink);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.008em;
+}
+
+.vpe-shelf p {
+  margin-top: 4px;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.vpe-tool {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--web-line-strong);
+  border-radius: 10px;
+  background: var(--web-raised);
+  color: inherit;
+  text-decoration: none;
+}
+
+.vpe-tool:hover {
+  border-color: var(--web-signal);
+}
+
+.vpe-tool-text {
+  padding: 20px 24px 24px;
+  border-top: 1px solid var(--web-line);
+}
+
+.vpe-tool h3 {
+  font-size: 20px;
+}
+
+/* A bouncing ball, one circle per frame, each above its tick on the ruler. */
+.vpe-strobe {
+  display: block;
+  width: 100%;
+  height: 300px;
+  background: var(--vpe-bg);
+  fill: none;
+}
+
+.vpe-strobe .floor {
+  stroke: var(--web-line);
+}
+
+.vpe-strobe .ghost {
+  fill: var(--web-tile);
+  stroke: #62656e;
+  stroke-width: 1.5;
+}
+
+.vpe-strobe .next {
+  stroke: var(--web-line-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
+
+.vpe-strobe .drop {
+  stroke: var(--web-signal);
+  stroke-width: 1.5;
+}
+
+.vpe-strobe :is(.shown, .head) {
+  fill: var(--web-signal);
+}
+
+.vpe-strobe .tick {
+  stroke: #62656e;
+  stroke-width: 1.5;
+}
+
+.vpe-strobe text {
+  fill: var(--web-text);
+  font-family: var(--vpe-mono);
+  font-size: 15px;
+  text-anchor: middle;
+}
+
+.vpe-strobe .is-now {
+  fill: var(--web-signal);
+  font-weight: 600;
+}
+
+.vpe-planned {
+  display: grid;
+  gap: 24px;
+}
+
+.vpe-planned > div {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  border: 1px dashed var(--web-line-strong);
+  border-radius: 10px;
+}
+
+.vpe-planned svg {
+  flex: none;
+  width: 96px;
+  height: 40px;
+  margin-bottom: auto;
+  fill: none;
+  stroke: #62656e;
+  stroke-width: 1;
+}
+
+.vpe-path {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+  margin-top: 48px;
+  counter-reset: stage;
+}
+
+.vpe-path li {
+  padding-top: 20px;
+  border-top: 2px solid var(--web-signal);
+  counter-increment: stage;
+}
+
+.vpe-path h3::before {
+  content: counter(stage) ". ";
+  color: var(--web-signal);
+}
+
+.vpe-path p {
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+.vpe-facts > div {
+  padding: 16px 0;
+  border-top: 1px solid var(--web-line);
+}
+
+.vpe-facts > div:last-child {
+  border-bottom: 1px solid var(--web-line);
+}
+
+.vpe-facts dt {
+  color: var(--web-ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.vpe-more {
+  color: var(--web-signal);
+  text-decoration-color: var(--web-signal-line);
+  text-underline-offset: 4px;
+}
+
+.vpe-more:hover {
+  text-decoration-color: var(--web-signal);
+}
+
+@media (max-width: 960px) {
+  .vpe-landing .vpe-hero {
+    align-items: flex-start;
+    gap: 16px;
+    padding: 40px 0 36px;
+  }
+
+  .vpe-landing .vpe-hero h1 {
+    font-size: 42px;
+  }
+
+  .vpe-pitch {
+    flex: none;
+  }
+
+  .vpe-shelf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vpe-planned {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vpe-planned svg {
+    margin-bottom: 24px;
+  }
+}
+
+@media (max-width: 700px) {
+  .vpe-first {
+    padding-bottom: 56px;
+  }
+
+  .vpe-landing .vpe-hero h1 {
+    font-size: 36px;
+  }
+
+  .vpe-strobe {
+    height: 210px;
+  }
+
+  /* The drawing is cropped here, through these two numbers. */
+  .vpe-strobe .is-outer {
+    display: none;
+  }
+
+  .vpe-tool-text {
+    padding: 16px;
+  }
+
+  .vpe-planned,
+  .vpe-path {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vpe-planned {
+    gap: 16px;
+  }
+
+  .vpe-planned > div {
+    padding: 16px;
+  }
+
+  .vpe-path {
+    gap: 28px;
+  }
+}
