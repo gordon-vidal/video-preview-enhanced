@@ -26,6 +26,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NOISY = "geq=lum='if(gt(Y\\,H*0.15)*lt(Y\\,H*0.85)\\,if(mod(floor(N/pow(2\\,floor(X*8/W)))\\,2)\\,235\\,16)\\,113+random(1)*30)':cb=128:cr=128";
 const INPUT = ['-f', 'lavfi', '-i', `color=c=gray:s=1280x720:r=30:d=${FRAMES / 30}`, '-vf', NOISY];
 
+/**
+ * Trap: the background thumbnail pass reads all over the file into the cache the player reads from, so a far seek would
+ * sometimes have nothing left to read (and so nothing to hold). Its worker's script never arrives here.
+ */
+const noThumbnails = (page) => page.route('**/thumbs-worker.js*', () => {});
+
 const gateOf = (clip) => (clip.software ? { name: '__vpeFrames', count: 'held' } : { name: '__vpeReads', count: 'waiting' });
 const waiting = (p, gate) => p.page.evaluate((g) => window[g.name][g.count], gate);
 const release = (p, gate) => p.page.evaluate((g) => window[g.name].release(), gate);
@@ -34,9 +40,17 @@ const barFrame = async (p) => Math.round((await p.clock()).now * 30);
 
 /** Presses a seek key behind the gate; returns the frame the bar went to, once the seek waits there. */
 async function heldSeek(p, gate, digit) {
-  await p.page.evaluate((g) => { window[g.name].hold(); window.__vpeTimecode.start(); }, gate);
+  // Trap: hold() cannot keep a frame the page asked for before it, and that frame can run after the key and draw the
+  // seek (its picture may already be decoded). Frames run in the order asked: once this one has, none is left.
+  await p.page.evaluate(async (g) => {
+    const asked = new Promise((r) => { requestAnimationFrame(r); });
+    window[g.name].hold();
+    await asked;
+    window.__vpeTimecode.start();
+  }, gate);
   await p.page.keyboard.press(digit);
-  await p.page.waitForFunction((g) => window[g.name][g.count] > 0, gate, { timeout: 5000 })
+  // Trap: the default polling asks for animation frames, which `__vpeFrames` holds too: it would check only once.
+  await p.page.waitForFunction((g) => window[g.name][g.count] > 0, gate, { timeout: 5000, polling: 20 })
     .catch(() => assert.fail(`nothing of the seek of key ${digit} waits at ${gate.name}`));
   return barFrame(p);
 }
@@ -61,11 +75,10 @@ function heldChecks(file, gate) {
       assert.ok(frames.every((f) => f === far), `the bar showed only the asked time: ${frames}`);
     }],
     ['a newer seek asked while the first is held wins; the bar never shows the older time again', async () => {
-      await p.page.keyboard.press('Home');
-      await p.settledAt(0, 'Home');
-      await sleep(300);
+      // Trap: not from Home. Reading ahead from frame 0 can reach 50 % while paused; from 80 % nothing has read it yet.
       const first = await heldSeek(p, gate, '5');
       assert.ok(Math.abs(first - FRAMES * 0.5) <= 2, `the bar is at 50 %: frame ${first}`);
+      assert.strictEqual(await p.shown(), far, 'the confirmed picture stays while the first seek waits');
       await p.page.evaluate(() => window.__vpeTimecode.start());
       await p.page.keyboard.press('Home');
       assert.strictEqual(await barFrame(p), 0, 'the bar is at the newer time at once');
@@ -89,7 +102,7 @@ async function main() {
     for (const clip of CLIPS) {
       console.log(clip.name);
       const file = makeClip(dir, { ...clip, input: INPUT });
-      problems.push(...(await runCase(browser, clip, file, heldChecks(file, gateOf(clip)), { init: [watchTimecode] }))
+      problems.push(...(await runCase(browser, clip, file, heldChecks(file, gateOf(clip)), { init: [watchTimecode], onPage: noThumbnails }))
         .map((n) => `${clip.name}: ${n}`));
     }
   } finally {
