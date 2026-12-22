@@ -135,21 +135,39 @@ function pageChecks(file, broken) {
       await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }).then((c) => c.setFiles([])), p.page.keyboard.press('Enter')]);
     }],
     ['empty: End and Home scroll the reading sections; opening a file from down there comes back to the player', async () => {
-      const waitScroll = (fn, why) => p.page.waitForFunction(fn, null, { timeout: 5000 }).catch(async (e) => {
-        const s = await p.page.evaluate(() => ({ scrollY, innerHeight, scrollHeight: document.documentElement.scrollHeight, active: `${document.activeElement?.tagName}.${document.activeElement?.className || ''}` }));
-        throw new Error(`${why}: ${e.message} (${JSON.stringify(s)})`);
-      });
+      const scrollKey = async (key) => {
+        const state = p.page.evaluate((k) => new Promise((resolve) => {
+          let prevented = null;
+          const onKey = (e) => { if (e.key === k) prevented = e.defaultPrevented; };
+          const onEnd = () => {
+            clearTimeout(timer);
+            window.removeEventListener('keydown', onKey);
+            resolve({ done: true, scrollY, innerHeight, scrollHeight: document.documentElement.scrollHeight, prevented });
+          };
+          const timer = setTimeout(() => {
+            window.removeEventListener('scrollend', onEnd);
+            window.removeEventListener('keydown', onKey);
+            resolve({ done: false, scrollY, innerHeight, scrollHeight: document.documentElement.scrollHeight, prevented, active: `${document.activeElement?.tagName}.${document.activeElement?.className || ''}` });
+          }, 5000);
+          window.addEventListener('keydown', onKey);
+          window.addEventListener('scrollend', onEnd, { once: true });
+        }), key);
+        await p.page.keyboard.press(key);
+        const s = await state;
+        assert.ok(s.done, `${key} did not finish scrolling: ${JSON.stringify(s)}`);
+        return s;
+      };
       await p.page.evaluate(() => { document.activeElement?.blur(); });
-      await p.page.keyboard.press('End');
-      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 0.5, 'End to bottom');
+      const end1 = await scrollKey('End');
+      assert.ok(end1.scrollY + end1.innerHeight >= end1.scrollHeight - 0.5, `End did not reach the bottom: ${JSON.stringify(end1)}`);
       inside(await p.page.locator('.vpe-foot').evaluate((el) => el.getBoundingClientRect().toJSON()), WIDE, 'the footer');
-      await p.page.keyboard.press('Home');
-      await waitScroll(() => scrollY === 0, 'Home to top');
-      await p.page.keyboard.press('End');
-      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 0.5, 'second End to bottom');
+      const home = await scrollKey('Home');
+      assert.strictEqual(home.scrollY, 0, `Home did not return to top: ${JSON.stringify(home)}`);
+      const end2 = await scrollKey('End');
+      assert.ok(end2.scrollY + end2.innerHeight >= end2.scrollHeight - 0.5, `second End did not reach the bottom: ${JSON.stringify(end2)}`);
       // The input itself: a click on the button would scroll it into view first.
       await p.page.locator('input[type=file]').setInputFiles(file);
-      await waitScroll(() => scrollY === 0, 'file open back to player');
+      await p.page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 });
     }],
     ['loaded: frame 0, the file bar names the file beside Open video…, the header is unchanged', async () => {
       await chooseFile(p, file);
