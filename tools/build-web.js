@@ -15,8 +15,6 @@ const { requireHostModule } = require('./host-js');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'apps', 'web', 'dist');
 const MARKETPLACE = 'https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced';
-// The V is the player's playhead and the E three ruler ticks; src/mark.svg is the same V on its own.
-const WORDMARK = '<svg class="vpe-site-mark" viewBox="0 0 50 18" aria-hidden="true"><path class="is-signal" d="M0 1h4.2L8 10.2 11.8 1H16L8 17z"/><path d="M20 1h11v3H20zM20 7.5h11v3H20zM20 14h11v3H20zM35 1h3.2v6.4L44.6 1H49l-7.2 7.6L49.6 17h-4.4l-7-7.6V17H35z"/></svg>';
 const SITE = 'https://vekplayer.com';
 const LANDING = '/';
 const PLAYER = '/frame-by-frame-player';
@@ -27,38 +25,56 @@ const PLAYER = '/frame-by-frame-player';
 const siteHeader = (route) => {
   /** @param {string} to */
   const link = (to) => `href="${to}"${to === route ? ' aria-current="page"' : ''}`;
-  return `<header class="vpe-site"><a class="vpe-site-brand" ${link(LANDING)}>${WORDMARK}<span class="vpe-sr">VEK </span>Player</a>
+  return `<header class="vpe-site"><a class="vpe-site-brand" ${link(LANDING)}><img class="vpe-site-mark" src="/mark.svg" alt="" width="32" height="32"><span class="vpe-site-name">VEK Player</span></a>
 <nav aria-label="Site"><a ${link(PLAYER)}>Frame by frame</a><a href="${MARKETPLACE}" target="_blank" rel="noopener">VS Code</a></nav></header>
 `;
 };
 
 const REPOSITORY = 'https://github.com/gordon-vidal/video-preview-enhanced';
-const TITLE = 'Frame-by-Frame Video Player Online, No Upload | VEK Player';
-const DESCRIPTION = 'Step through MP4, MOV, MKV and HEVC video frame by frame, forward or backwards, in your browser. Loop a range and save frames as PNG. Nothing is uploaded.';
-const LANDING_TITLE = 'VEK Player: Local Video Tools in Your Browser, No Upload';
-const LANDING_DESCRIPTION = 'Free video tools that run in your browser. Step through MP4, MOV, MKV and HEVC files frame by frame. Your files never leave your device: no upload, no account.';
+// One search each: / is the brand and playing local files (privacy, formats, VS Code); the player's page is stepping.
+const LANDING_TITLE = 'VEK Player: play local video files in your browser';
+const LANDING_DESCRIPTION = 'Open MP4, MOV, MKV, WebM and AVI files in your browser and play them without uploading. HEVC, AV1 and ProRes too. Free, open source, no account.';
+const TITLE = 'Frame-by-frame video player online, forward and backward | VEK Player';
+const DESCRIPTION = 'Step through a video one frame at a time, forward and backward, exact with variable frame rates. Loop a range, go to a frame number and save a frame as PNG.';
+const WEBSITE_ID = `${SITE}/#website`;
+const APP_ID = `${SITE}/#app`;
+const LICENSE = `${REPOSITORY}/blob/main/LICENSE`;
+const AUTHOR = { '@type': 'Person', '@id': 'https://gordonvidal.dev/#person', name: 'Gordon Vidal', url: 'https://gordonvidal.dev/' };
+const WEBSITE = { '@type': 'WebSite', '@id': WEBSITE_ID, name: 'VEK Player', url: `${SITE}/`, description: LANDING_DESCRIPTION, inLanguage: 'en' };
 const APP = {
   '@type': 'WebApplication',
+  '@id': APP_ID,
   name: 'VEK Player',
-  url: `${SITE}${PLAYER}`,
-  description: DESCRIPTION,
+  url: `${SITE}/`,
+  description: LANDING_DESCRIPTION,
   applicationCategory: 'MultimediaApplication',
   operatingSystem: 'Any',
   browserRequirements: 'Requires JavaScript, WebAssembly and WebGL. Uses WebCodecs where available.',
   isAccessibleForFree: true,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-  license: `${REPOSITORY}/blob/main/LICENSE`,
+  license: LICENSE,
+  author: { '@id': AUTHOR['@id'] },
   featureList: [
-    'Frame-by-frame stepping, forward and backwards',
-    'Variable-frame-rate stepping by the pictures in the file',
     'Local playback of MP4, MOV, MKV, WebM and AVI without upload',
-    'Zoomable frame ruler',
+    'Frame-by-frame stepping, forward and backward',
     'A–B loop',
     'Save a frame as PNG at the video’s resolution',
   ],
 };
-
-const WEBSITE = { '@type': 'WebSite', name: 'VEK Player', url: `${SITE}/`, description: LANDING_DESCRIPTION, inLanguage: 'en' };
+// The web app and the extension's source share an author and nothing else: no isRelatedTo and no sameAs between them.
+const CODE = {
+  '@type': 'SoftwareSourceCode',
+  '@id': `${REPOSITORY}#code`,
+  name: 'Video Preview Enhanced',
+  codeRepository: REPOSITORY,
+  programmingLanguage: 'TypeScript',
+  license: LICENSE,
+  author: { '@id': AUTHOR['@id'] },
+};
+const PLAYER_PAGE = {
+  '@type': 'WebPage', '@id': `${SITE}${PLAYER}`, url: `${SITE}${PLAYER}`, name: TITLE, description: DESCRIPTION, inLanguage: 'en',
+  isPartOf: { '@id': WEBSITE_ID }, about: { '@id': APP_ID },
+};
 
 /**
  * The FAQ's structured data, read from the questions the page shows, so the two cannot differ.
@@ -78,7 +94,7 @@ function faqOf(body) {
 /** @param {{ route: string, title: string, description: string, graph: object[], css: string[] }} page */
 const headOf = ({ route, title, description, graph, css }) => `<title>${title}</title>
 <meta name="description" content="${description}">
-<meta name="theme-color" content="#0d0e11">
+<meta name="theme-color" content="#0d1117">
 <link rel="canonical" href="${SITE}${route}">
 <link rel="icon" type="image/svg+xml" href="/mark.svg">
 <meta property="og:type" content="website">
@@ -104,7 +120,7 @@ function replaceOnce(page, find, replace) {
 }
 
 /**
- * A page's body from apps/web/src, with the blocks both pages share (formats.html, closing.html) put in.
+ * A page's body from apps/web/src, with the footer both pages share put in.
  * @param {string} root
  * @param {string} file
  */
@@ -112,7 +128,7 @@ function bodyOf(root, file) {
   /** @param {string} f */
   const read = (f) => fs.readFileSync(path.join(root, 'apps', 'web', 'src', f), 'utf8');
   return read(file)
-    .replace('{{FORMATS}}\n', () => read('formats.html')).replace('{{CLOSING}}\n', () => read('closing.html'))
+    .replace('{{FOOTER}}\n', () => read('footer.html'))
     .replaceAll('{{MARKETPLACE}}', MARKETPLACE).replaceAll('{{REPOSITORY}}', REPOSITORY).replaceAll('{{PLAYER}}', PLAYER);
 }
 
@@ -122,7 +138,7 @@ function bodyOf(root, file) {
  * @returns {string}
  */
 function landingHtml(root) {
-  const graph = [WEBSITE, { ...APP, '@type': 'SoftwareApplication' }];
+  const graph = [WEBSITE, APP, CODE, AUTHOR];
   return `<!DOCTYPE html>
 <html lang="en" class="vpe-theme-web-dark"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none';">
@@ -160,7 +176,7 @@ function playerHtml(root, loader) {
   // On <html>: player.css derives its :root tokens from --vpe-fg there, so the theme must be set where they resolve.
   const themed = replaceOnce(page, '<html lang="en">', '<html lang="en" class="vpe-theme-web-dark">');
   const body = bodyOf(root, 'player.html');
-  const styled = replaceOnce(themed, '</head>', headOf({ route: PLAYER, title: TITLE, description: DESCRIPTION, graph: [APP, faqOf(body)], css: ['site.css'] }));
+  const styled = replaceOnce(themed, '</head>', headOf({ route: PLAYER, title: TITLE, description: DESCRIPTION, graph: [PLAYER_PAGE, faqOf(body)], css: ['site.css'] }));
   const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${siteHeader(PLAYER)}${body}`);
   return replaceOnce(headed, '</body>', '<script src="/main.js"></script>\n</body>');
 }
@@ -191,7 +207,8 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     fs.copyFileSync(path.join(root, f), path.join(out, f));
   }
   fs.copyFileSync(path.join(root, 'apps', 'web', 'public', '_headers'), path.join(out, '_headers'));
-  for (const f of ['site.css', 'landing.css', 'mark.svg']) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
+  for (const f of ['site.css', 'landing.css']) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
+  fs.copyFileSync(path.join(root, 'media', 'icon.svg'), path.join(out, 'mark.svg'));
   // The landing page loads no player stylesheet, so it takes the theme's tokens on their own.
   fs.copyFileSync(path.join(root, 'ui', 'src', 'styles', 'tokens-web.css'), path.join(out, 'tokens-web.css'));
   const player = playerHtml(root, loader);

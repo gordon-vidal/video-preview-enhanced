@@ -1,9 +1,9 @@
 <main class="vpe-page">
 <div class="vpe-wrap vpe-first">
 <div class="vpe-hero">
-<h1>Precise video tools that run in your browser</h1>
+<h1>Play local video in your browser, without uploading it</h1>
 <div class="vpe-pitch">
-<p>Local browser video tools: your files never leave your device. Nothing to install, no upload, no account.</p>
+<p>VEK Player opens MP4, MOV, MKV, WebM and more straight from your disk. Your files never leave your device, and there is no account.</p>
 <a class="vpe-cta is-main" href="{{PLAYER}}">Open the frame-by-frame player</a>
 </div>
 </div>
@@ -41,50 +41,74 @@
 </section>
 </div>
 
-<section class="vpe-band is-raised" aria-labelledby="about-private">
+<section class="vpe-band is-raised" aria-labelledby="privacy">
 <div class="vpe-wrap">
 <div class="vpe-lead">
-<h2 id="about-private">Your video is opened, not uploaded</h2>
-<p>Many online video tools send your file to a server first. Here the tool comes to you, and the work happens in the browser tab.</p>
+<h2 id="privacy">Your video is opened, not uploaded</h2>
+<p>Many online video tools send your file to a server first. Here the player reads your file straight from disk, a piece at a time, and decodes it in this browser: through WebCodecs where the browser can, and otherwise with a bundled FFmpeg compiled to WebAssembly.</p>
 </div>
-<ol class="vpe-path">
-<li><h3>Read from disk</h3><p>The tab reads the file you picked a piece at a time. The file itself is never changed.</p></li>
-<li><h3>Decoded in the tab</h3><p>By your browser’s own decoder through WebCodecs, or by a bundled FFmpeg compiled to WebAssembly.</p></li>
-<li><h3>Drawn on your screen</h3><p>Each picture goes from the decoder to the page. A frame you save goes straight to your browser’s downloads.</p></li>
-</ol>
+<div class="vpe-flow">
+<div class="vpe-flow-site"><h3>This site</h3><p>Sends the player itself: page, scripts and decoder.</p></div>
+<div class="vpe-flow-device">
+<p class="vpe-flow-name">Your device</p>
+<div class="vpe-flow-tab"><h3>This browser tab</h3><p>Decodes the video and draws each frame.</p></div>
+<div class="vpe-flow-file"><h3>Your video</h3><p>Stays on your disk. Read, never changed or uploaded.</p></div>
+</div>
+</div>
 <ul class="vpe-notes">
-<li><strong>No upload path.</strong> The player’s security policy only allows connections to this site, and it never sends your video there.</li>
-<li><strong>No account.</strong> Open the page and pick a file.</li>
-<li><strong>Open source.</strong> You can read the code that opens your files.</li>
+<li><strong>Network.</strong> The player’s security policy only allows connections to this site.</li>
+<li><strong>What is kept.</strong> Player settings and your last position, in this browser’s local storage. File names are not stored.</li>
+<li><strong>What you save.</strong> A saved frame goes to your browser’s downloads.</li>
 </ul>
 </div>
 </section>
 
-<section class="vpe-band" aria-labelledby="about-precise">
+<section class="vpe-band" aria-labelledby="formats">
+<div class="vpe-wrap">
+<div class="vpe-lead">
+<h2 id="formats">Play MKV, MOV, HEVC and more in the browser</h2>
+<p>What your browser can’t decode goes to the bundled FFmpeg decoder. There is nothing to convert first.</p>
+</div>
+<div class="vpe-formats">
+<div class="vpe-lane is-browser"><h3>Decoded by your browser</h3><p>The fast path, through WebCodecs.</p><ul><li>H.264 <small>8-bit</small></li><li>VP8</li></ul></div>
+<div class="vpe-lane is-own"><h3>Decoded by VEK Player</h3><p>FFmpeg in the tab, on your processor.</p><ul><li>HEVC / H.265 <small>8 and 10-bit</small></li><li>AV1</li><li>VP9</li><li>H.264 <small>10-bit, 4:2:2</small></li><li>ProRes</li><li>DNxHR</li><li>MPEG-4 <small>Xvid, DivX</small></li><li>MPEG-2</li><li>WMV</li><li>VC-1</li><li>MJPEG</li><li>FFV1</li><li>Theora</li></ul></div>
+<div class="vpe-lane"><h3>File types</h3><p>Containers the player opens.</p><ul><li>MP4</li><li>MOV</li><li>MKV</li><li>WebM</li><li>AVI</li><li>FLV</li><li>M2TS</li><li>MPG</li><li>WMV</li><li>MXF</li><li>OGV</li></ul></div>
+</div>
+<ul class="vpe-notes">
+<li><strong>Where it slows down.</strong> Most 1080p files play in real time. 4K HEVC, AV1 and VP9 can fall behind, but stepping still reaches every frame.</li>
+<li><strong>Not supported.</strong> Dolby Vision without an HDR10, HLG or SDR base layer.</li>
+<li><strong>Phone videos.</strong> MP4 and MOV files that store a rotation play upright, and their saved frames are upright too.</li>
+</ul>
+</div>
+</section>
+
+<section class="vpe-band is-raised" aria-labelledby="vscode">
 <div class="vpe-wrap vpe-split">
 <div class="vpe-lead">
-<h2 id="about-precise">Exact with variable frame rates</h2>
-<p>Phones and screen recorders often change the frame rate while they record. VEK Player follows the pictures stored in the file instead of assuming a fixed rate.</p>
-<p><a class="vpe-more" href="{{PLAYER}}#about-precise">See a worked example</a></p>
+<h2 id="vscode">The same player inside VS Code</h2>
+<p>Video Preview Enhanced is a free extension that opens videos from your project in an editor tab.</p>
+<p><a class="vpe-cta" href="{{MARKETPLACE}}" target="_blank" rel="noopener">Get the VS Code extension</a></p>
 </div>
 <dl class="vpe-facts">
-<div><dt>Every picture, once</dt><dd>Each step shows the next picture in the file. None is skipped and none is shown twice.</dd></div>
-<div><dt>Backwards too</dt><dd>Stepping back decodes from the keyframe before and lands on the previous picture.</dd></div>
-<div><dt>Loops that end where you say</dt><dd>An A–B loop shows frame B for its full time and nothing after it.</dd></div>
-<div><dt>Saved at full resolution</dt><dd>The PNG is the picture on screen at the video’s own size, without controls or zoom.</dd></div>
+<div><dt>Three decoders</dt><dd>VS Code’s own, the bundled FFmpeg, and native ffmpeg if you set it up, for 4K, 10-bit, HDR and ProRes on the graphics card.</dd></div>
+<div><dt>Local, WSL and Remote-SSH</dt><dd>Videos play from where the project lives.</dd></div>
+<div><dt>Compare and frame export</dt><dd>Play versions side by side, and save every frame of a range as PNG.</dd></div>
 </dl>
 </div>
 </section>
 
-<section class="vpe-band" aria-labelledby="about-formats">
-<div class="vpe-wrap">
+<section class="vpe-band" aria-labelledby="questions">
+<div class="vpe-wrap vpe-split">
 <div class="vpe-lead">
-<h2 id="about-formats">Plays files your browser can’t play on its own</h2>
-<p>What your browser can’t decode goes to the bundled FFmpeg decoder. There is nothing to convert first.</p>
+<h2 id="questions">Questions about playing local files</h2>
 </div>
-{{FORMATS}}
+<div class="vpe-faq">
+<details open><summary>Can I play MKV, MOV or HEVC (H.265) files in the browser?</summary><p>Yes. Formats your browser can’t decode go through a built-in FFmpeg decoder that runs in the tab. It uses your processor, so 1080p usually plays in real time while 4K HEVC, AV1 and VP9 can fall behind.</p></details>
+<details><summary>Is there a file size limit, and which browsers work?</summary><p>There is no upload, so there is no upload limit, and the file is read in pieces instead of being loaded whole. High resolutions need more memory and processing power. The player needs WebAssembly and WebGL. It is tested in Chromium, and other browsers may behave differently.</p></details>
+<details><summary>How is VEK Player related to Video Preview Enhanced?</summary><p>They share the same player. VEK Player runs on the web, and Video Preview Enhanced is the free extension that puts it inside Visual Studio Code.</p></details>
+</div>
 </div>
 </section>
 
-{{CLOSING}}
+{{FOOTER}}
 </main>

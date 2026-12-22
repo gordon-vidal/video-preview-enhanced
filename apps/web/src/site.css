@@ -1,35 +1,55 @@
 /* The web page around the player: the site header (destinations only), the hero, the framed player with its file bar,
    and the reading sections. The player inside keeps its own tokens and type scale (docs/DESIGN.md).
-   Two hues with one meaning each: --web-signal (warm) is VEK itself and the exact frame, --vpe-focus (cool, the
-   player's own playhead) is the browser's part, links and focus. */
+   Cobalt to cyan is the extension's icon (media/icon.svg). The gradient appears twice only, in the mark and on the main
+   button; --web-signal (its cyan end) is the playhead, the exact frame and focus; --web-cobalt is the browser's part. */
 html.vpe-theme-web-dark,
 body.vpe-web {
   height: auto;
   overflow: visible;
 }
 
+/* The site's colours for the player's own tokens (tokens-web.css), on <html> where player.css resolves them. */
 html.vpe-theme-web-dark {
-  background: #0d0e11;
+  --vpe-fg: #f3f6fb;
+  --vpe-bg: #0d1117;
+  --vpe-dim: #9aa6b8;
+  --vpe-link: #7becff;
+  --vpe-focus: #7becff;
+  --vpe-divider: #283142;
+  --vpe-menu-bg: #151b23;
+  --vpe-menu-fg: #f3f6fb;
+  --vpe-menu-border: #283142;
+  --vpe-menu-sep: #283142;
+  --vpe-widget-bg: #151b23;
+  --vpe-widget-border: #283142;
+  --vpe-hover-widget-bg: #151b23;
+  --vpe-hover-widget-border: #283142;
+  --vpe-notice-bg: #151b23;
+  --vpe-notice-fg: #f3f6fb;
+  --vpe-input-bg: #151b23;
+  --vpe-input-fg: #f3f6fb;
+  --vpe-input-border: #283142;
+  background: #0d1117;
 }
 
 body.vpe-web {
   --vpe-web-head: 52px;
   --vpe-web-gutter: 24px;
   --vpe-web-width: 1200px;
-  --web-signal: #ffb36b;
-  --web-signal-hover: #ffc48c;
-  --web-signal-ink: #1d1206;
-  --web-signal-wash: rgba(255, 179, 107, 0.12);
-  --web-signal-line: rgba(255, 179, 107, 0.45);
-  --web-cool-wash: rgba(124, 183, 255, 0.1);
-  --web-cool-line: rgba(124, 183, 255, 0.4);
-  --web-page: #0d0e11;
-  --web-raised: #131418;
-  --web-tile: #1a1b20;
-  --web-line: #282a30;
-  --web-line-strong: #3b3e46;
-  --web-ink: #f2f1ee;
-  --web-text: #a9abb3;
+  --web-signal: #7becff;
+  --web-signal-ink: #06202a;
+  --web-signal-wash: rgba(123, 236, 255, 0.1);
+  --web-signal-line: rgba(123, 236, 255, 0.4);
+  --web-cobalt: #2e4ff5;
+  --web-cobalt-line: #4a66e8;
+  --web-cobalt-wash: rgba(46, 79, 245, 0.2);
+  --web-page: #0d1117;
+  --web-raised: #151b23;
+  --web-tile: #1b232e;
+  --web-line: #283142;
+  --web-line-strong: #3a465a;
+  --web-ink: #f3f6fb;
+  --web-text: #9aa6b8;
   display: block;
   background: var(--web-page);
 }
@@ -57,17 +77,21 @@ body.vpe-web {
 .vpe-site-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 4px;
   line-height: 1;
 }
 
+/* The icon's own margin is a fifth of its box. */
 .vpe-site-mark {
-  height: 17px;
-  fill: currentColor;
+  width: 32px;
+  height: 32px;
+  margin: -8px 0 -8px -6px;
 }
 
-.vpe-site-mark .is-signal {
-  fill: var(--web-signal);
+.vpe-site-name {
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .vpe-site nav {
@@ -91,7 +115,7 @@ body.vpe-web {
   margin-left: -8px;
   padding: 8px;
   color: var(--web-ink);
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .vpe-site a:hover {
@@ -138,7 +162,7 @@ body.vpe-web {
   max-width: 15em;
   color: var(--web-ink);
   font-size: 42px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.08;
   letter-spacing: -0.028em;
   text-wrap: balance;
@@ -204,7 +228,7 @@ body.vpe-web #vpe-svelte {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(13, 14, 17, 0.78);
+  background: rgba(13, 17, 23, 0.78);
   color: var(--web-signal);
   font-size: 24px;
   font-weight: 600;
@@ -279,7 +303,7 @@ body.vpe-web.maxi .vpe-web-frame {
   max-width: 21em;
   color: var(--web-ink);
   font-size: 32px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.16;
   letter-spacing: -0.022em;
   text-wrap: balance;
@@ -306,6 +330,10 @@ body.vpe-web.maxi .vpe-web-frame {
   gap: 20px 40px;
   margin-top: 40px;
   font-size: 15px;
+}
+
+.vpe-notes.is-alone {
+  margin-top: 0;
 }
 
 .vpe-notes strong {
@@ -419,7 +447,7 @@ body.vpe-web.maxi .vpe-web-frame {
 }
 
 .vpe-tools :is(.tick, .ghost) {
-  stroke: #62656e;
+  stroke: #5f6b7e;
 }
 
 .vpe-tools .track {
@@ -535,7 +563,7 @@ body.vpe-web.maxi .vpe-web-frame {
 }
 
 .vpe-flow-site {
-  --flow: var(--vpe-focus);
+  --flow: var(--web-cobalt-line);
 }
 
 .vpe-flow-site::before {
@@ -578,9 +606,9 @@ body.vpe-web.maxi .vpe-web-frame {
 }
 
 .vpe-lane.is-browser {
-  --lane: var(--vpe-focus);
-  --lane-line: var(--web-cool-line);
-  --lane-wash: var(--web-cool-wash);
+  --lane: var(--web-cobalt);
+  --lane-line: var(--web-cobalt-line);
+  --lane-wash: var(--web-cobalt-wash);
 }
 
 .vpe-lane.is-own {
@@ -623,10 +651,10 @@ body.vpe-web.maxi .vpe-web-frame {
   padding: 2px 8px 3px;
   border: 1px solid var(--web-line-strong);
   border-radius: 5px;
-  background: linear-gradient(#26282e, #1c1d22);
+  background: linear-gradient(#222b38, #19212b);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 2px 0 #08090b;
+    0 2px 0 #06090d;
   color: var(--web-ink);
   font-family: var(--vpe-mono);
   font-size: 14px;
@@ -654,7 +682,7 @@ body.vpe-web.maxi .vpe-web-frame {
   border-radius: 12px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 5px 0 #06070a,
+    0 5px 0 #05080c,
     0 6px 0 var(--web-signal-line);
   color: var(--web-signal);
   font-size: 44px;
@@ -730,23 +758,12 @@ body.vpe-web.maxi .vpe-web-frame {
   padding: 0 32px 22px 0;
 }
 
-.vpe-code {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 32px 64px;
-}
-
-.vpe-band:has(.vpe-code) {
-  padding: 64px 0;
-}
-
 .vpe-cta {
   display: inline-block;
   padding: 11px 20px;
-  border: 1px solid var(--web-signal-line);
+  border: 1px solid var(--web-line-strong);
   border-radius: 6px;
-  color: var(--web-signal);
+  color: var(--web-ink);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -754,7 +771,45 @@ body.vpe-web.maxi .vpe-web-frame {
 
 .vpe-cta:hover {
   border-color: var(--web-signal);
-  background: var(--web-signal-wash);
+}
+
+/* Trap: white on the gradient's light end is 2.6:1. The label stays on the cobalt part (5.9:1) and only the icon after
+   it reaches the light end; test/web/smoke.js measures it. */
+.vpe-cta.is-main,
+.vpe-web-file[data-state="empty"] .vpe-web-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  border: 0;
+  background: linear-gradient(90deg, #2e4ff5 80%, #43a8e9);
+  color: #fff;
+}
+
+.vpe-cta.is-main:hover,
+.vpe-web-file[data-state="empty"] .vpe-web-open:hover {
+  background: linear-gradient(90deg, #2e4ff5 80%, #43a8e9);
+  box-shadow: 0 0 0 3px var(--web-signal-line);
+}
+
+.vpe-cta.is-main::after,
+.vpe-web-file[data-state="empty"] .vpe-web-open::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.vpe-notes a {
+  color: var(--web-ink);
+  text-decoration-color: var(--web-line-strong);
+  text-underline-offset: 4px;
+}
+
+.vpe-notes a:hover {
+  text-decoration-color: var(--web-signal);
 }
 
 .vpe-foot {
@@ -922,11 +977,6 @@ body.vpe-web.maxi .vpe-web-frame {
     font-size: 13px;
   }
 
-  .vpe-code {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
   .vpe-fold:has(.vpe-web-file[data-state="loaded"]) {
     padding: 0;
   }
@@ -938,6 +988,32 @@ body.vpe-web.maxi .vpe-web-frame {
 }
 
 @media (max-width: 480px) {
+  .vpe-site {
+    gap: 4px;
+  }
+
+  .vpe-site .vpe-site-brand {
+    font-size: 14px;
+  }
+
+  .vpe-site-name {
+    letter-spacing: 0.06em;
+  }
+
+  .vpe-site nav {
+    gap: 0;
+    margin-right: -8px;
+  }
+
+  .vpe-site nav a {
+    padding: 8px;
+  }
+
+  .vpe-site nav a[aria-current="page"]::after {
+    right: 8px;
+    left: 8px;
+  }
+
   .vpe-keys {
     gap: 0 20px;
   }
@@ -1056,6 +1132,13 @@ body.vpe-web.maxi .vpe-web-frame {
     -78px 0 0 -6px var(--web-line-strong);
 }
 
+/* No room for the drawing: the button and its two lines fill the stage. */
+@media (max-width: 700px) and (max-height: 720px) {
+  .vpe-web-file[data-state="empty"]::before {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vpe-web-file[data-state="empty"] {
     transition: none;
@@ -1082,16 +1165,10 @@ body.vpe-web.maxi .vpe-web-frame {
 .vpe-web-file[data-state="empty"] .vpe-web-open {
   padding: 10px 24px;
   border-radius: 6px;
-  background: var(--web-signal);
-  color: var(--web-signal-ink);
   margin-bottom: 8px;
   font-size: 16px;
   font-weight: 600;
   pointer-events: auto;
-}
-
-.vpe-web-file[data-state="empty"] .vpe-web-open:hover {
-  background: var(--web-signal-hover);
 }
 
 .vpe-web-status {
