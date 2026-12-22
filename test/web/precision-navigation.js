@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildWeb } = require('../../tools/build-web');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { CLIPS, NUMBERED, chooseFile, makeClip, playwright, runCase } = require('./local-session');
+const { CLIPS, NUMBERED, assertOneViewport, chooseFile, makeClip, playwright, runCase } = require('./local-session');
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 420, height: 720 };
@@ -45,13 +45,12 @@ function checks(long, replacement) {
       await p.page.setViewportSize(viewport);
       await p.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const m = await p.page.evaluate(() => {
-        const html = document.documentElement;
         const nav = document.querySelector('[data-precision-nav]').getBoundingClientRect();
         const parts = [...document.querySelectorAll('[data-precision-nav] > *:not(.sr-only)')].map((e) => e.getBoundingClientRect());
-        return { sw: html.scrollWidth, sh: html.scrollHeight, w: innerWidth, h: innerHeight, nav: nav.toJSON(), right: Math.max(...parts.map((r) => r.right)) };
+        return { w: innerWidth, h: innerHeight, nav: nav.toJSON(), right: Math.max(...parts.map((r) => r.right)) };
       });
       const at = `${viewport.width}×${viewport.height}`;
-      assert.ok(m.sw <= m.w && m.sh <= m.h, `${at}: the page scrolls (${m.sw}×${m.sh})`);
+      await assertOneViewport(p, at);
       assert.ok(m.nav.top >= 0 && m.nav.bottom <= m.h + 0.5, `${at}: the navigation row leaves the window`);
       assert.ok(m.right <= m.w + 0.5, `${at}: a navigation control leaves the window (${m.right})`);
       const next = await p.button('Next frame').boundingBox();
@@ -181,7 +180,7 @@ function checks(long, replacement) {
         await p.settledAt(0, 'undo stays inside the new clip');
         assert.ok(await undo().isDisabled());
       }],
-      ['the row fits one viewport at 420×720 and 1280×800 with no page scrollbar', async () => {
+      ['the row fits one viewport at 420×720 and 1280×800', async () => {
         await fits(NARROW);
         await size('5 s');
         await p.button('Jump forward').click();

@@ -33,18 +33,26 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     const reported = await buildWeb(ROOT, out);
     const staged = filesUnder(out);
     assert.deepEqual(staged, [...reported].sort(), 'buildWeb reports exactly what it staged');
-    for (const f of [...REQUIRED, 'index.html', 'main.js', 'site.css', '_headers']) assert.ok(staged.includes(f), `the site has ${f}`);
+    for (const f of [...REQUIRED, 'index.html', 'frame-by-frame-player.html', 'frame-by-frame-player/index.html', 'main.js', 'site.css', 'landing.css', 'tokens-web.css', 'sitemap.xml', 'robots.txt', '_headers']) assert.ok(staged.includes(f), `the site has ${f}`);
     assert.deepEqual(staged.filter((f) => VIDEO.test(f) || f.startsWith('test/')), [], 'no test media in the site');
     for (const f of inv.files) assert.ok(fs.readFileSync(path.join(out, f)).equals(fs.readFileSync(path.join(ROOT, f))), `${f} copied as is`);
-    const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    // Cloudflare serves /name from name.html and /name/ from name/index.html, each without a redirect.
+    const html = fs.readFileSync(path.join(out, 'frame-by-frame-player.html'), 'utf8');
+    assert.equal(fs.readFileSync(path.join(out, 'frame-by-frame-player', 'index.html'), 'utf8'), html, 'one player page at both addresses');
+    const landing = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+    for (const [name, page] of [['the landing page', landing], ['the player', html]]) {
+      assert.doesNotMatch(page, /\{\{/, `${name}: a placeholder is left`);
+      const relative = [...page.matchAll(/ (?:src|href)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !/^(\/|https:\/\/|#)/.test(u));
+      assert.deepEqual(relative, [], `${name}: a URL that depends on the page's own path`);
+    }
     const early = JSON.parse(/for\(const u of (\[[^\]]*\])\)/.exec(html)[1]);
-    assert.deepEqual(early, ['media/decoder-worker.js', ...[inv.loader, inv.loader.replace(/\.js$/, '.wasm.js'), inv.loader.replace(/\.js$/, '.wasm.wasm')].map((f) => `media/libav-vpe/${f}`)]);
+    assert.deepEqual(early, ['/media/decoder-worker.js', ...[inv.loader, inv.loader.replace(/\.js$/, '.wasm.js'), inv.loader.replace(/\.js$/, '.wasm.wasm')].map((f) => `/media/libav-vpe/${f}`)]);
     const cfg = JSON.parse(/<script type="application\/json" id="cfg">([^]*?)<\/script>/.exec(html)[1]);
-    assert.equal(cfg.engine.workerUrl, 'media/decoder-worker.js');
+    assert.equal(cfg.engine.workerUrl, '/media/decoder-worker.js');
     assert.equal(cfg.engine.remote, false);
-    assert.ok(html.indexOf('<script src="main.js"></script>') > html.indexOf('dist/page-entry.js'), 'the start script after the page entry');
+    assert.ok(html.indexOf('<script src="/main.js"></script>') > html.indexOf('dist/page-entry.js'), 'the start script after the page entry');
     assert.ok(html.indexOf('<header class="vpe-site">') < html.indexOf('<div id="vpe-svelte">'), 'the site header above the player');
-    assert.ok(html.indexOf('href="site.css"') > html.indexOf('dist/vpe-ui.css'), 'the site stylesheet after the page\'s');
+    assert.ok(html.indexOf('href="/site.css"') > html.indexOf('dist/vpe-ui.css'), 'the site stylesheet after the page\'s');
 
     // The VSIX never carries the site: every staged path under apps/web/dist is ignored, and the never-ship check
     // walks a built apps/web/dist (it skips dist/ folders elsewhere).
@@ -59,7 +67,7 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     // A missing file fails the build by name and leaves no half-built site behind it.
     const copy = path.join(scratch, 'repo');
     for (const f of [...inv.files, ...['decoder-assets', 'page-assets', 'unified-html', 'package-inventory'].map((m) => `src/${m}.js`),
-      'apps/web/public/_headers', 'media/platform/mp4-rotation.ts', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
+      'apps/web/public/_headers', 'media/platform/mp4-rotation.ts', 'ui/src/styles/tokens-web.css', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
       fs.mkdirSync(path.dirname(path.join(copy, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(copy, f));
     }

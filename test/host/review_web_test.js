@@ -41,6 +41,11 @@ function writeSite(dir, index = '<!doctype html><title>t</title>') {
   fs.writeFileSync(path.join(dir, '_headers'), '/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n');
   fs.writeFileSync(path.join(dir, 'index.html'), index);
   fs.writeFileSync(path.join(dir, 'main.js'), 'void 0;\n');
+  fs.writeFileSync(path.join(dir, 'page.html'), 'page');
+  for (const d of ['page', 'folder']) {
+    fs.mkdirSync(path.join(dir, d), { recursive: true });
+    fs.writeFileSync(path.join(dir, d, 'index.html'), `${d}/`);
+  }
   fs.writeFileSync(path.join(dir, 'media', 'libav-vpe', 'x.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
 }
 
@@ -100,6 +105,11 @@ function registration(dir) {
       const wasm = await request(port, { urlPath: '/media/libav-vpe/x.wasm' });
       assert.deepStrictEqual([wasm.status, wasm.headers['content-type'], [...wasm.body.subarray(0, 4)]], [200, 'application/wasm', [0, 0x61, 0x73, 0x6d]]);
       assert.strictEqual((await request(port, { urlPath: '/main.js' })).headers['content-type'], 'text/javascript; charset=utf-8');
+      for (const [urlPath, body] of [['/page', 'page'], ['/page/', 'page/'], ['/folder/', 'folder/']]) {
+        const r = await request(port, { urlPath });
+        assert.deepStrictEqual([r.status, r.headers['content-type'], r.body.toString()], [200, 'text/html; charset=utf-8', body], urlPath);
+      }
+      assert.strictEqual((await request(port, { urlPath: '/folder' })).status, 404, 'a redirect on the real host, never the page itself');
       const head = await request(port, { method: 'HEAD', urlPath: '/main.js' });
       assert.deepStrictEqual([head.status, head.body.length, head.headers['content-length']], [200, 0, '8']);
       for (const urlPath of ['/..%2Fsecret.txt', '/media/..%2F..%2F..%2Fsecret.txt', '/%2e%2e/secret.txt', '/_headers', '/none.js', '/a%00b', ...(linked ? ['/link.txt'] : [])]) {

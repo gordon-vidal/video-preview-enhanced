@@ -12,9 +12,9 @@
 // a time across each rate change, eight quick clicks eight pictures, steps pressed while a seek waits to be drawn count
 // from the picture it lands on, a speed change after a step between two pictures of one frame number leaves the
 // picture alone, and a seek from far away then +1, -1, -1, +1 lands on the neighbours of where it landed.
-// After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place. The
-// site is served from apps/web/dist by Playwright's router with apps/web/public/_headers applied, which also records
-// every request: none may leave the site, carry the file's name or carry a body, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
+// After a reload in the same browser, a file other than the one paused past 0.5 s starts at frame 0, not at its place.
+// The player's page (/frame-by-frame-player) is served from apps/web/dist by Playwright's router with
+// apps/web/public/_headers applied, which also records every request: none may leave the site, carry the file's name or carry a body, and no request may fail or console error appear. The clips are made with ffmpeg in a temporary folder and never enter dist/ or the VSIX.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/local-session.js [--no-build]
 // Chromium for Playwright, once per machine: cd ui && npx playwright install chromium
 
@@ -23,10 +23,10 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildWeb, OUT } = require('../../tools/build-web');
+const { buildWeb, OUT, PLAYER } = require('../../tools/build-web');
 const { LIBAV_LOG } = require('../lib/libav-log');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { headersFor, parseHeaders, typeOf } = require('../../tools/static-site');
+const { fileUnder, headersFor, parseHeaders, typeOf } = require('../../tools/static-site');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 // localhost is a secure context (WebCodecs needs one); the router answers it, so nothing listens on the port.
@@ -433,6 +433,25 @@ function checksOf(p, clip, file, requests) {
   ];
 }
 
+/**
+ * One viewport holds the whole player although reading sections follow it: unscrolled, its frame is inside the window
+ * and nothing scrolls sideways. With a file open (`full`) the frame also takes all of the window below the header.
+ */
+async function assertOneViewport(p, what, { full = true } = {}) {
+  const m = await p.page.evaluate(() => {
+    const f = document.querySelector('.vpe-web-frame').getBoundingClientRect();
+    return {
+      sideways: document.documentElement.scrollWidth, scrollY, w: innerWidth, h: innerHeight,
+      frame: { left: f.left, top: f.top, right: f.right, bottom: f.bottom }, header: document.querySelector('header').getBoundingClientRect().bottom,
+    };
+  });
+  const seen = JSON.stringify(m);
+  assert.ok(m.sideways <= m.w, `${what}: the page scrolls sideways: ${seen}`);
+  assert.strictEqual(m.scrollY, 0, `${what}: the page is scrolled: ${seen}`);
+  assert.ok(m.frame.left >= 0 && m.frame.top >= m.header - 0.5 && m.frame.right <= m.w + 0.5 && m.frame.bottom <= m.h + 0.5, `${what}: the player leaves the window: ${seen}`);
+  if (full) assert.ok(m.frame.top - m.header <= 8 && m.h - m.frame.bottom <= 16, `${what}: the open player does not take the first screen: ${seen}`);
+}
+
 /** The browser's chooser, opened by a pointer click on the Open video… button. */
 async function openChooser(p) {
   const [chooser] = await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }), p.openButton().click({ timeout: 5000 })]);
@@ -486,9 +505,8 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
     const body = route.request().postDataBuffer();
     if (body && body.length) errors.push(`a request carried a body (${body.length} bytes): ${url.href}`);
     if (url.origin !== ORIGIN) return route.abort();
-    const f = path.resolve(OUT, `.${url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)}`);
-    const rel = path.relative(OUT, f);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(f)) return route.fulfill({ status: 404 });
+    const f = fileUnder(OUT, decodeURIComponent(url.pathname));
+    if (!f || !fs.existsSync(f)) return route.fulfill({ status: 404 });
     return route.fulfill({ path: f, contentType: typeOf(f), headers: headersFor(rules, url.pathname) });
   });
   await context.addInitScript(readGate);
@@ -504,7 +522,7 @@ async function runCase(browser, clip, file, checks = (p, requests) => checksOf(p
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()}: ${r.url()}`); });
   const failed = [];
   try {
-    const main = await page.goto(`${ORIGIN}/`);
+    const main = await page.goto(`${ORIGIN}${PLAYER}`);
     assert.strictEqual(main.headers()['cross-origin-embedder-policy'], 'require-corp', 'apps/web/public/_headers reaches the page');
     await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: 20000 });
     const p = new Player(page);
@@ -550,7 +568,7 @@ async function main() {
   return problems.length ? 1 : 0;
 }
 
-module.exports = { CLIPS, NUMBERED, VFR_CLIPS, ORIGIN, chooseFile, makeClip, openChooser, playwright, runCase, vfrChecksOf };
+module.exports = { CLIPS, NUMBERED, VFR_CLIPS, ORIGIN, assertOneViewport, chooseFile, makeClip, openChooser, playwright, runCase, vfrChecksOf };
 
 if (require.main === module) {
   main().then((code) => { process.exitCode = code; }, (e) => { console.error(`web local session: ${e && e.stack || e}`); process.exitCode = 1; });

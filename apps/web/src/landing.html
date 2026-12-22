@@ -1,0 +1,90 @@
+<main class="vpe-page">
+<div class="vpe-wrap vpe-first">
+<div class="vpe-hero">
+<h1>Precise video tools that run in your browser</h1>
+<div class="vpe-pitch">
+<p>Local browser video tools: your files never leave your device. Nothing to install, no upload, no account.</p>
+<a class="vpe-cta is-main" href="{{PLAYER}}">Open the frame-by-frame player</a>
+</div>
+</div>
+
+<section class="vpe-shelf" aria-labelledby="tools">
+<h2 id="tools" class="vpe-sr">Tools</h2>
+<a class="vpe-tool" href="{{PLAYER}}">
+<svg class="vpe-strobe" viewBox="0 0 880 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="floor" d="M0 212.5h880"/>
+<g class="ghost"><circle cx="68" cy="34" r="13"/><circle cx="130" cy="45" r="13"/><circle cx="192" cy="76" r="13"/><circle cx="254" cy="127" r="13"/><circle cx="316" cy="199" r="13"/><circle cx="378" cy="132" r="13"/></g>
+<path class="drop" d="M440 105v147"/>
+<circle class="shown" cx="440" cy="87" r="13"/>
+<g class="next"><circle cx="502" cy="72" r="13"/><circle cx="564" cy="87" r="13"/><circle cx="626" cy="132" r="13"/><circle cx="688" cy="199" r="13"/><circle cx="750" cy="142" r="13"/><circle cx="812" cy="122" r="13"/></g>
+<path class="tick" d="M68 238v14M130 238v14M192 238v14M254 238v14M316 238v14M378 238v14M502 238v14M564 238v14M626 238v14M688 238v14M750 238v14M812 238v14"/>
+<path class="head" d="M440 250l8 11h-16z"/>
+<g class="count"><text class="is-outer" x="192" y="282">138</text><text x="316" y="282">140</text><text class="is-now" x="440" y="282">142</text><text x="564" y="282">144</text><text class="is-outer" x="688" y="282">146</text></g>
+</svg>
+<div class="vpe-tool-text">
+<h3>Frame-by-Frame Video Player</h3>
+<p>Step to the next or previous picture, loop a range, and save the exact frame as PNG. Opens MP4, MOV, MKV, WebM and more.</p>
+</div>
+</a>
+<div class="vpe-planned">
+<div>
+<svg viewBox="0 0 96 40" aria-hidden="true"><path d="M1.5 8.5h24v24h-24zM35.5 8.5h24v24h-24zM69.5 8.5h24v24h-24z"/></svg>
+<h3>Video to Frames</h3>
+<p>Upcoming. Save every frame of a range as pictures.</p>
+</div>
+<div>
+<svg viewBox="0 0 96 40" aria-hidden="true"><path d="M1.5 4.5h92v32h-92zM47.5 .5v39"/></svg>
+<h3>Side-by-Side Compare</h3>
+<p>Upcoming. Play two versions of a video in sync.</p>
+</div>
+</div>
+</section>
+</div>
+
+<section class="vpe-band is-raised" aria-labelledby="about-private">
+<div class="vpe-wrap">
+<div class="vpe-lead">
+<h2 id="about-private">Your video is opened, not uploaded</h2>
+<p>Many online video tools send your file to a server first. Here the tool comes to you, and the work happens in the browser tab.</p>
+</div>
+<ol class="vpe-path">
+<li><h3>Read from disk</h3><p>The tab reads the file you picked a piece at a time. The file itself is never changed.</p></li>
+<li><h3>Decoded in the tab</h3><p>By your browser’s own decoder through WebCodecs, or by a bundled FFmpeg compiled to WebAssembly.</p></li>
+<li><h3>Drawn on your screen</h3><p>Each picture goes from the decoder to the page. A frame you save goes straight to your browser’s downloads.</p></li>
+</ol>
+<ul class="vpe-notes">
+<li><strong>No upload path.</strong> The player’s security policy only allows connections to this site, and it never sends your video there.</li>
+<li><strong>No account.</strong> Open the page and pick a file.</li>
+<li><strong>Open source.</strong> You can read the code that opens your files.</li>
+</ul>
+</div>
+</section>
+
+<section class="vpe-band" aria-labelledby="about-precise">
+<div class="vpe-wrap vpe-split">
+<div class="vpe-lead">
+<h2 id="about-precise">Exact with variable frame rates</h2>
+<p>Phones and screen recorders often change the frame rate while they record. VEK Player follows the pictures stored in the file instead of assuming a fixed rate.</p>
+<p><a class="vpe-more" href="{{PLAYER}}#about-precise">See a worked example</a></p>
+</div>
+<dl class="vpe-facts">
+<div><dt>Every picture, once</dt><dd>Each step shows the next picture in the file. None is skipped and none is shown twice.</dd></div>
+<div><dt>Backwards too</dt><dd>Stepping back decodes from the keyframe before and lands on the previous picture.</dd></div>
+<div><dt>Loops that end where you say</dt><dd>An A–B loop shows frame B for its full time and nothing after it.</dd></div>
+<div><dt>Saved at full resolution</dt><dd>The PNG is the picture on screen at the video’s own size, without controls or zoom.</dd></div>
+</dl>
+</div>
+</section>
+
+<section class="vpe-band" aria-labelledby="about-formats">
+<div class="vpe-wrap">
+<div class="vpe-lead">
+<h2 id="about-formats">Plays files your browser can’t play on its own</h2>
+<p>What your browser can’t decode goes to the bundled FFmpeg decoder. There is nothing to convert first.</p>
+</div>
+{{FORMATS}}
+</div>
+</section>
+
+{{CLOSING}}
+</main>

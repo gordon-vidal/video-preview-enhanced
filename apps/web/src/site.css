@@ -58,10 +58,7 @@ body.vpe-web {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: var(--web-ink);
-  font-size: 18px;
   line-height: 1;
-  white-space: nowrap;
 }
 
 .vpe-site-mark {
@@ -90,16 +87,23 @@ body.vpe-web {
   white-space: nowrap;
 }
 
+.vpe-site .vpe-site-brand {
+  margin-left: -8px;
+  padding: 8px;
+  color: var(--web-ink);
+  font-size: 18px;
+}
+
 .vpe-site a:hover {
   background: var(--vpe-row-hover);
   color: var(--web-ink);
 }
 
-.vpe-site a[aria-current="page"] {
+.vpe-site nav a[aria-current="page"] {
   color: var(--web-ink);
 }
 
-.vpe-site a[aria-current="page"]::after {
+.vpe-site nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
   right: 12px;

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 'use strict';
-// Assembles the static web app in apps/web/dist/ from the package inventory the VSIX check also reads
+// Assembles the static web site in apps/web/dist/: the landing page at / (no script at all) and the player at
+// /frame-by-frame-player, with sitemap.xml and robots.txt. The player is built from the package inventory the VSIX check also reads
 // (src/package-inventory.js: the page document's assets, the decoder and its workers, the required notices), the
 // extension's own page document (src/unified-html.js) and the web start script. The web policy lives here: URLs
-// relative to the site root and no editor host behind the page. Nothing here ships in the VSIX.
+// from the site root (/media/...), so a page works at any path, and no editor host behind the page. Nothing here ships in the VSIX.
 //   npm ci && npm --prefix ui ci && npm run build && node tools/build-web.js
 
 const crypto = require('node:crypto');
@@ -16,18 +17,30 @@ const OUT = path.join(ROOT, 'apps', 'web', 'dist');
 const MARKETPLACE = 'https://marketplace.visualstudio.com/items?itemName=gordon-vidal.video-preview-enhanced';
 // The V is the player's playhead and the E three ruler ticks; src/mark.svg is the same V on its own.
 const WORDMARK = '<svg class="vpe-site-mark" viewBox="0 0 50 18" aria-hidden="true"><path class="is-signal" d="M0 1h4.2L8 10.2 11.8 1H16L8 17z"/><path d="M20 1h11v3H20zM20 7.5h11v3H20zM20 14h11v3H20zM35 1h3.2v6.4L44.6 1H49l-7.2 7.6L49.6 17h-4.4l-7-7.6V17H35z"/></svg>';
-// Destinations only, the same in every player state: no file action, file name or setting, no link to a page not built yet.
-const SITE_HEADER = `<header class="vpe-site"><span class="vpe-site-brand">${WORDMARK}<span class="vpe-sr">VEK </span>Player</span>
-<nav aria-label="Site"><a href="./" aria-current="page">Frame by frame</a><a href="${MARKETPLACE}" target="_blank" rel="noopener">VS Code</a></nav></header>
+const SITE = 'https://vekplayer.com';
+const LANDING = '/';
+const PLAYER = '/frame-by-frame-player';
+/**
+ * Destinations only, the same in every player state: no file action, file name or setting, no link to a page not built yet.
+ * @param {string} route the page it stands on
+ */
+const siteHeader = (route) => {
+  /** @param {string} to */
+  const link = (to) => `href="${to}"${to === route ? ' aria-current="page"' : ''}`;
+  return `<header class="vpe-site"><a class="vpe-site-brand" ${link(LANDING)}>${WORDMARK}<span class="vpe-sr">VEK </span>Player</a>
+<nav aria-label="Site"><a ${link(PLAYER)}>Frame by frame</a><a href="${MARKETPLACE}" target="_blank" rel="noopener">VS Code</a></nav></header>
 `;
+};
 
 const REPOSITORY = 'https://github.com/gordon-vidal/video-preview-enhanced';
 const TITLE = 'Frame-by-Frame Video Player Online, No Upload | VEK Player';
 const DESCRIPTION = 'Step through MP4, MOV, MKV and HEVC video frame by frame, forward or backwards, in your browser. Loop a range and save frames as PNG. Nothing is uploaded.';
-// No canonical, og:url or og:image: they need the site's public address, which is not settled.
+const LANDING_TITLE = 'VEK Player: Local Video Tools in Your Browser, No Upload';
+const LANDING_DESCRIPTION = 'Free video tools that run in your browser. Step through MP4, MOV, MKV and HEVC files frame by frame. Your files never leave your device: no upload, no account.';
 const APP = {
   '@type': 'WebApplication',
   name: 'VEK Player',
+  url: `${SITE}${PLAYER}`,
   description: DESCRIPTION,
   applicationCategory: 'MultimediaApplication',
   operatingSystem: 'Any',
@@ -45,14 +58,16 @@ const APP = {
   ],
 };
 
+const WEBSITE = { '@type': 'WebSite', name: 'VEK Player', url: `${SITE}/`, description: LANDING_DESCRIPTION, inLanguage: 'en' };
+
 /**
  * The FAQ's structured data, read from the questions the page shows, so the two cannot differ.
- * @param {string} home
+ * @param {string} body
  */
-function faqOf(home) {
-  const items = [...home.matchAll(/<details[^>]*><summary>([^<]+)<\/summary><p>([^<]+)<\/p><\/details>/g)];
-  if (!items.length || items.length !== home.split('<details').length - 1) {
-    throw new Error('home.html: every FAQ entry must be <details><summary>plain text</summary><p>plain text</p></details>');
+function faqOf(body) {
+  const items = [...body.matchAll(/<details[^>]*><summary>([^<]+)<\/summary><p>([^<]+)<\/p><\/details>/g)];
+  if (!items.length || items.length !== body.split('<details').length - 1) {
+    throw new Error('player.html: every FAQ entry must be <details><summary>plain text</summary><p>plain text</p></details>');
   }
   return {
     '@type': 'FAQPage',
@@ -60,18 +75,20 @@ function faqOf(home) {
   };
 }
 
-/** @param {string} home */
-const headOf = (home) => `<title>${TITLE}</title>
-<meta name="description" content="${DESCRIPTION}">
+/** @param {{ route: string, title: string, description: string, graph: object[], css: string[] }} page */
+const headOf = ({ route, title, description, graph, css }) => `<title>${title}</title>
+<meta name="description" content="${description}">
 <meta name="theme-color" content="#0d0e11">
-<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="canonical" href="${SITE}${route}">
+<link rel="icon" type="image/svg+xml" href="/mark.svg">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="VEK Player">
-<meta property="og:title" content="${TITLE}">
-<meta property="og:description" content="${DESCRIPTION}">
+<meta property="og:url" content="${SITE}${route}">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
 <meta name="twitter:card" content="summary">
-<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [APP, faqOf(home)] }).replace(/</g, '\\u003c')}</script>
-<link rel="stylesheet" href="site.css">
+<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>
+${css.map((f) => `<link rel="stylesheet" href="/${f}">`).join('\n')}
 </head>`;
 
 /**
@@ -87,17 +104,47 @@ function replaceOnce(page, find, replace) {
 }
 
 /**
- * The page's document: the extension's own builder with site-root URLs, the web's engine config and theme, the site
- * header, the home page (apps/web/src/home.html) around the player, the site's stylesheet, then the start script.
+ * A page's body from apps/web/src, with the blocks both pages share (formats.html, closing.html) put in.
+ * @param {string} root
+ * @param {string} file
+ */
+function bodyOf(root, file) {
+  /** @param {string} f */
+  const read = (f) => fs.readFileSync(path.join(root, 'apps', 'web', 'src', f), 'utf8');
+  return read(file)
+    .replace('{{FORMATS}}\n', () => read('formats.html')).replace('{{CLOSING}}\n', () => read('closing.html'))
+    .replaceAll('{{MARKETPLACE}}', MARKETPLACE).replaceAll('{{REPOSITORY}}', REPOSITORY).replaceAll('{{PLAYER}}', PLAYER);
+}
+
+/**
+ * The landing page: text, drawings and links, no script, so its policy allows none.
+ * @param {string} root
+ * @returns {string}
+ */
+function landingHtml(root) {
+  const graph = [WEBSITE, { ...APP, '@type': 'SoftwareApplication' }];
+  return `<!DOCTYPE html>
+<html lang="en" class="vpe-theme-web-dark"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${headOf({ route: LANDING, title: LANDING_TITLE, description: LANDING_DESCRIPTION, graph, css: ['tokens-web.css', 'site.css', 'landing.css'] })}
+<body class="vpe-web vpe-landing">
+${siteHeader(LANDING)}${bodyOf(root, 'landing.html')}</body></html>
+`;
+}
+
+/**
+ * The player's document: the extension's own builder with site-root URLs, the web's engine config and theme, the site
+ * header, the page (apps/web/src/player.html) around the player, the site's stylesheet, then the start script.
  * @param {string} root
  * @param {string} loader
  * @returns {string}
  */
-function indexHtml(root, loader) {
+function playerHtml(root, loader) {
   const { ENTRY_SCRIPT, unifiedHtml } = requireHostModule(root, 'unified-html');
   const { decoderUrls, LIBAV_DIR } = requireHostModule(root, 'decoder-assets');
   /** @param {string} f */
-  const media = (f) => `media/${f}`;
+  const media = (f) => `/media/${f}`;
   const base = media(LIBAV_DIR);
   const engine = { ...decoderUrls({ media, base, loader }), remote: false, debug: false, wcFailed: [], mem: null };
   const page = unifiedHtml({
@@ -112,12 +159,22 @@ function indexHtml(root, loader) {
   });
   // On <html>: player.css derives its :root tokens from --vpe-fg there, so the theme must be set where they resolve.
   const themed = replaceOnce(page, '<html lang="en">', '<html lang="en" class="vpe-theme-web-dark">');
-  const home = fs.readFileSync(path.join(root, 'apps', 'web', 'src', 'home.html'), 'utf8')
-    .replaceAll('{{MARKETPLACE}}', MARKETPLACE).replaceAll('{{REPOSITORY}}', REPOSITORY);
-  const styled = replaceOnce(themed, '</head>', headOf(home));
-  const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${SITE_HEADER}${home}`);
-  return replaceOnce(headed, '</body>', '<script src="main.js"></script>\n</body>');
+  const body = bodyOf(root, 'player.html');
+  const styled = replaceOnce(themed, '</head>', headOf({ route: PLAYER, title: TITLE, description: DESCRIPTION, graph: [APP, faqOf(body)], css: ['site.css'] }));
+  const headed = replaceOnce(styled, '<div id="vpe-svelte"></div>', `${siteHeader(PLAYER)}${body}`);
+  return replaceOnce(headed, '</body>', '<script src="/main.js"></script>\n</body>');
 }
+
+const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[LANDING, PLAYER].map((route) => `<url><loc>${SITE}${route}</loc></url>`).join('\n')}
+</urlset>
+`;
+const ROBOTS = `User-agent: *
+Allow: /
+
+Sitemap: ${SITE}/sitemap.xml
+`;
 
 /**
  * @param {string} [root] the repository
@@ -134,8 +191,24 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     fs.copyFileSync(path.join(root, f), path.join(out, f));
   }
   fs.copyFileSync(path.join(root, 'apps', 'web', 'public', '_headers'), path.join(out, '_headers'));
-  for (const f of ['site.css', 'mark.svg']) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
-  fs.writeFileSync(path.join(out, 'index.html'), indexHtml(root, loader));
+  for (const f of ['site.css', 'landing.css', 'mark.svg']) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
+  // The landing page loads no player stylesheet, so it takes the theme's tokens on their own.
+  fs.copyFileSync(path.join(root, 'ui', 'src', 'styles', 'tokens-web.css'), path.join(out, 'tokens-web.css'));
+  const player = playerHtml(root, loader);
+  /** @type {Record<string, string>} */
+  const written = {
+    'index.html': landingHtml(root),
+    // Trap: both files. Cloudflare answers /name from name.html and /name/ from name/index.html; with the folder alone
+    // /name, the canonical address, is a 307 to /name/.
+    [`${PLAYER.slice(1)}.html`]: player,
+    [`${PLAYER.slice(1)}/index.html`]: player,
+    'sitemap.xml': SITEMAP,
+    'robots.txt': ROBOTS,
+  };
+  for (const [f, text] of Object.entries(written)) {
+    fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
+    fs.writeFileSync(path.join(out, f), text);
+  }
   await require('esbuild').build({
     entryPoints: [path.join(root, 'apps', 'web', 'src', 'start.ts')],
     outfile: path.join(out, 'main.js'),
@@ -144,7 +217,7 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     target: 'es2022',
     logLevel: 'warning',
   });
-  return [...files, '_headers', 'index.html', 'main.js', 'mark.svg', 'site.css'];
+  return [...files, ...Object.keys(written), '_headers', 'landing.css', 'main.js', 'mark.svg', 'site.css', 'tokens-web.css'];
 }
 
 if (require.main === module) {
@@ -157,4 +230,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { buildWeb, OUT };
+module.exports = { buildWeb, OUT, SITE, PLAYER };

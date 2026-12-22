@@ -265,7 +265,10 @@ function browserZoomChecks(file) {
         for (const type of ['keydown', 'wheel']) addEventListener(type, (e) => setTimeout(() => window.__vpeTaken.push({ type, key: e.key, at: e.target.getAttribute?.('aria-label') || e.target.tagName, taken: e.defaultPrevented })), { capture: true, passive: true });
       });
       for (const combo of ['Control+Equal', 'Control+Minus', 'Control+0', 'Meta+Equal', 'Meta+Minus']) await p.page.keyboard.press(combo);
+      // Headless Chromium has no page zoom: it scrolls the page instead, which each check starts from the top again.
+      const toTop = () => p.page.evaluate(() => scrollTo(0, 0));
       const over = async (locator) => {
+        await toTop();
         const b = await locator.boundingBox();
         await p.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
         for (const mod of ['Control', 'Meta']) {
@@ -283,6 +286,7 @@ function browserZoomChecks(file) {
       const seen = await p.page.evaluate(() => window.__vpeTaken);
       assert.strictEqual(seen.filter((e) => e.type === 'wheel').length, 16, 'every wheel reached the page');
       assert.deepStrictEqual(seen.filter((e) => e.taken && !['Control', 'Meta'].includes(e.key)), [], 'a browser zoom gesture was taken');
+      await toTop();
       assert.deepStrictEqual(await state(), before, 'a browser zoom gesture changed the player');
     }],
   ];

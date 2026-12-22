@@ -156,12 +156,13 @@ function layoutChecks(viewport, memory) {
   ];
 }
 
-/** Every visible text and accessible name under the player and its file bar (not the site header's links). */
+/** Every visible text and accessible name under the player and its file bar: not the site header's links, nor the
+ * reading sections and footer below the player, which name the extension and FFmpeg on purpose. */
 function surfaceText(p) {
   return p.page.evaluate(() => {
     const out = [];
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('header.vpe-site') || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+      if (el.closest('header.vpe-site, .vpe-page > .vpe-band, .vpe-page > .vpe-foot') || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
       for (const a of ['title', 'aria-label']) if (el.getAttribute(a)) out.push(el.getAttribute(a));
       for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) out.push(n.textContent.trim());
     }
@@ -177,7 +178,9 @@ function extensionChecks(broken) {
       await open();
       await sleep(400);
       // The sidebar's resize handle and close button keep their names until the protected parity ledger claims new ones.
-      const bad = (await surfaceText(p)).filter((t) => EXTENSION_ONLY.test(t) && t !== 'Folder width' && t !== 'Close folder');
+      const texts = await surfaceText(p);
+      assert.ok(texts.includes('Open video…'), `${what}: the player's own text was not read: the check would prove nothing`);
+      const bad = texts.filter((t) => EXTENSION_ONLY.test(t) && t !== 'Folder width' && t !== 'Close folder');
       if (close) await p.page.keyboard.press(close);
       await sleep(200);
       assert.deepStrictEqual(bad, [], `${what} shows extension-only actions or wording`);

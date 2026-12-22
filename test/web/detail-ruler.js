@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { buildWeb } = require('../../tools/build-web');
 const { removeTempDir } = require('../lib/remove-temp-dir');
-const { CLIPS, NUMBERED, VFR_CLIPS, chooseFile, makeClip, playwright, runCase } = require('./local-session');
+const { CLIPS, NUMBERED, VFR_CLIPS, assertOneViewport, chooseFile, makeClip, playwright, runCase } = require('./local-session');
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 420, height: 720 };
@@ -36,13 +36,12 @@ function ruler(p) {
     const track = root.querySelector('[data-ruler-track]');
     const box = (el) => el.getBoundingClientRect().toJSON();
     const labels = [...root.querySelectorAll('[data-ruler-label]')].map((t) => ({ text: t.textContent, ...box(t) }));
-    const html = document.documentElement;
     return {
       unit: root.dataset.unit, px: Number(track.dataset.pxPerFrame), cursor: getComputedStyle(track).cursor,
       now: Number(track.getAttribute('aria-valuenow')), max: Number(track.getAttribute('aria-valuemax')),
       track: box(track), root: box(root), playhead: box(root.querySelector('[data-ruler-playhead]')), labels,
       font: labels.length ? parseFloat(getComputedStyle(root.querySelector('[data-ruler-label]')).fontSize) : 0,
-      scroll: { width: html.scrollWidth, height: html.scrollHeight }, view: { width: innerWidth, height: innerHeight },
+      view: { width: innerWidth, height: innerHeight },
     };
   });
 }
@@ -73,7 +72,7 @@ async function at(p, size) {
   await p.page.setViewportSize(size);
   await p.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const r = await ruler(p);
-  assert.ok(r.scroll.width <= r.view.width && r.scroll.height <= r.view.height, `${size.width}×${size.height}: the page scrolls (${r.scroll.width}×${r.scroll.height})`);
+  await assertOneViewport(p, `${size.width}×${size.height}`);
   assert.ok(r.root.top >= 0 && r.root.bottom <= r.view.height + 0.5 && r.root.right <= r.view.width + 0.5, `${size.width}×${size.height}: the ruler leaves the window`);
   const next = await p.button('Next frame').boundingBox();
   assert.ok(next && next.y + next.height <= r.view.height + 0.5, `${size.width}×${size.height}: Next frame leaves the window`);
