@@ -22,8 +22,14 @@ Videos never leave the browser.
   `/name`, the canonical address, to `/name/`. Both carry the same canonical link. `tools/build-web.js` also writes
   `sitemap.xml` and `robots.txt`; a new page is a route there, in the sitemap and in the header.
 - **Landing page:** [`src/landing.html`](src/landing.html) and [`src/landing.css`](src/landing.css), on top of
-  `site.css` and the theme's tokens alone. Its policy allows no script. A tool that is not built yet may be named there
-  as upcoming, as plain text and never as a link or button. Both pages share [`src/footer.html`](src/footer.html).
+  `site.css` and the theme's tokens alone. Its policy allows no script. It shows only tools that
+  exist. Its one card is a link: the button and, under it, a picture of the real player.
+- **Pictures of the player:** `src/player-preview.webp`, `src/player-preview-narrow.webp` (700 px and less) and
+  `src/og-preview.jpg` (`og:image` on both pages) are captures by
+  [`tools/shoot-web-preview.js`](../../tools/shoot-web-preview.js); run it again when the player's look changes. The
+  film in them is *Tears of Steel*, (CC) Blender Foundation | mango.blender.org, CC BY 3.0, cropped and re-encoded
+  ([`test/media/LICENSES.md`](../../test/media/LICENSES.md)); the landing page credits it under the picture.
+- **Footer:** both pages share [`src/footer.html`](src/footer.html).
 - **One search per page:** `/` is about the brand and playing local files, and holds privacy, formats and VS Code;
   `/frame-by-frame-player` is about stepping and links to those sections instead of repeating them. The landing page's
   JSON-LD names the web app and the extension's source code with one author and no other tie between them.

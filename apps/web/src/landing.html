@@ -4,40 +4,24 @@
 <h1>Play local video in your browser, without uploading it</h1>
 <div class="vpe-pitch">
 <p>VEK Player opens MP4, MOV, MKV, WebM and more straight from your disk. Your files never leave your device, and there is no account.</p>
-<a class="vpe-cta is-main" href="{{PLAYER}}">Open the frame-by-frame player</a>
 </div>
 </div>
 
-<section class="vpe-shelf" aria-labelledby="tools">
-<h2 id="tools" class="vpe-sr">Tools</h2>
-<a class="vpe-tool" href="{{PLAYER}}">
-<svg class="vpe-strobe" viewBox="0 0 880 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-<path class="floor" d="M0 212.5h880"/>
-<g class="ghost"><circle cx="68" cy="34" r="13"/><circle cx="130" cy="45" r="13"/><circle cx="192" cy="76" r="13"/><circle cx="254" cy="127" r="13"/><circle cx="316" cy="199" r="13"/><circle cx="378" cy="132" r="13"/></g>
-<path class="drop" d="M440 105v147"/>
-<circle class="shown" cx="440" cy="87" r="13"/>
-<g class="next"><circle cx="502" cy="72" r="13"/><circle cx="564" cy="87" r="13"/><circle cx="626" cy="132" r="13"/><circle cx="688" cy="199" r="13"/><circle cx="750" cy="142" r="13"/><circle cx="812" cy="122" r="13"/></g>
-<path class="tick" d="M68 238v14M130 238v14M192 238v14M254 238v14M316 238v14M378 238v14M502 238v14M564 238v14M626 238v14M688 238v14M750 238v14M812 238v14"/>
-<path class="head" d="M440 250l8 11h-16z"/>
-<g class="count"><text class="is-outer" x="192" y="282">138</text><text x="316" y="282">140</text><text class="is-now" x="440" y="282">142</text><text x="564" y="282">144</text><text class="is-outer" x="688" y="282">146</text></g>
-</svg>
-<div class="vpe-tool-text">
-<h3>Frame-by-Frame Video Player</h3>
-<p>Step to the next or previous picture, loop a range, and save the exact frame as PNG. Opens MP4, MOV, MKV, WebM and more.</p>
+<section aria-labelledby="player">
+<a class="vpe-open" href="{{PLAYER}}" aria-labelledby="open" aria-describedby="open-about">
+<div class="vpe-open-bar">
+<div>
+<h2 id="player">Frame-by-Frame Video Player</h2>
+<p id="open-about">Step to the next or previous picture, loop a range, and save the exact frame as PNG.</p>
 </div>
+<span id="open" class="vpe-cta is-main">Open Frame-by-Frame Player</span>
+</div>
+<picture>
+<source media="(max-width: 700px)" srcset="/player-preview-narrow.webp" width="780" height="1016">
+<img src="/player-preview.webp" width="2400" height="1564" alt="VEK Player paused on one frame of a film: two people on a canal bridge, with the frame ruler, frame number and playback controls below the picture.">
+</picture>
 </a>
-<div class="vpe-planned">
-<div>
-<svg viewBox="0 0 96 40" aria-hidden="true"><path d="M1.5 8.5h24v24h-24zM35.5 8.5h24v24h-24zM69.5 8.5h24v24h-24z"/></svg>
-<h3>Video to Frames</h3>
-<p>Upcoming. Save every frame of a range as pictures.</p>
-</div>
-<div>
-<svg viewBox="0 0 96 40" aria-hidden="true"><path d="M1.5 4.5h92v32h-92zM47.5 .5v39"/></svg>
-<h3>Side-by-Side Compare</h3>
-<p>Upcoming. Play two versions of a video in sync.</p>
-</div>
-</div>
+<p class="vpe-credit">Picture in the player: <a href="https://mango.blender.org/" target="_blank" rel="noopener">Tears of Steel</a>, (CC) Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, cropped and re-encoded.</p>
 </section>
 </div>
 
