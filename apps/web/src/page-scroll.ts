@@ -19,7 +19,7 @@ export class PageScroll {
   }
 
   toPlayer(): void {
-    this.win.scrollTo({ top: 0 });
+    this.win.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   dispose(): void {
