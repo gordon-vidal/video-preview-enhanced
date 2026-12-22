@@ -27,38 +27,13 @@ body.vpe-landing {
 }
 
 .vpe-landing .vpe-hero p {
-  margin: 0 0 20px;
-  font-size: 17px;
-}
-
-/* One tool today. A new one takes a planned slot over as its own .vpe-tool. */
-.vpe-shelf {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
-  gap: 24px;
-}
-
-.vpe-shelf :is(h3, p) {
   margin: 0;
-}
-
-.vpe-shelf h3 {
-  color: var(--web-ink);
   font-size: 17px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.008em;
 }
 
-.vpe-shelf p {
-  margin-top: 4px;
-  font-size: 15px;
-  text-wrap: pretty;
-}
-
-.vpe-tool {
-  display: flex;
-  flex-direction: column;
+/* One link: its bar holds the button, and the picture under it is the player that opens. */
+.vpe-open {
+  display: block;
   overflow: hidden;
   border: 1px solid var(--web-line-strong);
   border-radius: 10px;
@@ -67,91 +42,66 @@ body.vpe-landing {
   text-decoration: none;
 }
 
-.vpe-tool:hover {
+.vpe-open:hover {
   border-color: var(--web-signal);
+  box-shadow: 0 0 0 3px var(--web-signal-line);
 }
 
-.vpe-tool-text {
-  padding: 20px 24px 24px;
-  border-top: 1px solid var(--web-line);
+.vpe-open:hover .vpe-cta::after {
+  translate: 4px 0;
 }
 
-.vpe-tool h3 {
+.vpe-open-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding: 18px 20px 18px 24px;
+  border-bottom: 1px solid var(--web-line-strong);
+}
+
+.vpe-open h2 {
+  margin: 0;
+  color: var(--web-ink);
   font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.008em;
 }
 
-/* A bouncing ball, one circle per frame, each above its tick on the ruler. */
-.vpe-strobe {
+.vpe-open p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.vpe-open .vpe-cta {
+  flex: none;
+}
+
+.vpe-open img {
   display: block;
   width: 100%;
-  height: 300px;
-  background: var(--vpe-bg);
-  fill: none;
+  height: auto;
 }
 
-.vpe-strobe .floor {
-  stroke: var(--web-line);
+.vpe-credit {
+  margin: 12px 0 0;
+  font-size: 13px;
 }
 
-.vpe-strobe .ghost {
-  fill: var(--web-tile);
-  stroke: #5f6b7e;
-  stroke-width: 1.5;
+.vpe-credit a {
+  color: inherit;
 }
 
-.vpe-strobe .next {
-  stroke: var(--web-line-strong);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 4;
+.vpe-credit a:hover {
+  color: var(--web-signal);
 }
 
-.vpe-strobe .drop {
-  stroke: var(--web-signal);
-  stroke-width: 1.5;
-}
-
-.vpe-strobe :is(.shown, .head) {
-  fill: var(--web-signal);
-}
-
-.vpe-strobe .tick {
-  stroke: #5f6b7e;
-  stroke-width: 1.5;
-}
-
-.vpe-strobe text {
-  fill: var(--web-text);
-  font-family: var(--vpe-mono);
-  font-size: 15px;
-  text-anchor: middle;
-}
-
-.vpe-strobe .is-now {
-  fill: var(--web-signal);
-  font-weight: 600;
-}
-
-.vpe-planned {
-  display: grid;
-  gap: 24px;
-}
-
-.vpe-planned > div {
-  display: flex;
-  flex-direction: column;
-  padding: 24px;
-  border: 1px dashed var(--web-line-strong);
-  border-radius: 10px;
-}
-
-.vpe-planned svg {
-  flex: none;
-  width: 96px;
-  height: 40px;
-  margin-bottom: auto;
-  fill: none;
-  stroke: #5f6b7e;
-  stroke-width: 1;
+@media (prefers-reduced-motion: no-preference) {
+  .vpe-open .vpe-cta::after {
+    transition: translate 0.15s;
+  }
 }
 
 .vpe-split .vpe-cta {
@@ -187,18 +137,6 @@ body.vpe-landing {
   .vpe-pitch {
     flex: none;
   }
-
-  .vpe-shelf {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .vpe-planned {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .vpe-planned svg {
-    margin-bottom: 24px;
-  }
 }
 
 @media (max-width: 700px) {
@@ -210,25 +148,13 @@ body.vpe-landing {
     font-size: 36px;
   }
 
-  .vpe-strobe {
-    height: 210px;
-  }
-
-  /* The drawing is cropped here, through these two numbers. */
-  .vpe-strobe .is-outer {
-    display: none;
-  }
-
-  .vpe-tool-text {
+  .vpe-open-bar {
+    flex-direction: column;
+    align-items: stretch;
     padding: 16px;
   }
 
-  .vpe-planned {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .vpe-planned > div {
-    padding: 16px;
+  .vpe-open .vpe-cta {
+    justify-content: center;
   }
 }

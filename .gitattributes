@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.wasm binary
 *.png binary
+*.webp binary
+*.jpg binary
 *.vsix binary
 
 # Test videos are stored with Git LFS: everything under test/media with a video extension

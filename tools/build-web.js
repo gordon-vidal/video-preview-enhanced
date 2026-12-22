@@ -18,6 +18,8 @@ const MARKETPLACE = 'https://marketplace.visualstudio.com/items?itemName=gordon-
 const SITE = 'https://vekplayer.com';
 const LANDING = '/';
 const PLAYER = '/frame-by-frame-player';
+/** The pictures of the player, on the landing page and for links to the site, taken by tools/shoot-web-preview.js. */
+const PREVIEWS = ['player-preview.webp', 'player-preview-narrow.webp', 'og-preview.jpg'];
 /**
  * Destinations only, the same in every player state: no file action, file name or setting, no link to a page not built yet.
  * @param {string} route the page it stands on
@@ -102,7 +104,12 @@ const headOf = ({ route, title, description, graph, css }) => `<title>${title}</
 <meta property="og:url" content="${SITE}${route}">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${SITE}/og-preview.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="VEK Player paused on one frame of the film Tears of Steel, (CC) Blender Foundation, CC BY 3.0">
+<meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>
 ${css.map((f) => `<link rel="stylesheet" href="/${f}">`).join('\n')}
 </head>`;
@@ -133,7 +140,7 @@ function bodyOf(root, file) {
 }
 
 /**
- * The landing page: text, drawings and links, no script, so its policy allows none.
+ * The landing page: text, pictures and links, no script, so its policy allows none.
  * @param {string} root
  * @returns {string}
  */
@@ -208,6 +215,7 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
   }
   fs.copyFileSync(path.join(root, 'apps', 'web', 'public', '_headers'), path.join(out, '_headers'));
   for (const f of ['site.css', 'landing.css']) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
+  for (const f of PREVIEWS) fs.copyFileSync(path.join(root, 'apps', 'web', 'src', f), path.join(out, f));
   fs.copyFileSync(path.join(root, 'media', 'icon.svg'), path.join(out, 'mark.svg'));
   // The landing page loads no player stylesheet, so it takes the theme's tokens on their own.
   fs.copyFileSync(path.join(root, 'ui', 'src', 'styles', 'tokens-web.css'), path.join(out, 'tokens-web.css'));
@@ -234,7 +242,7 @@ async function buildWeb(root = ROOT, out = path.join(root, 'apps', 'web', 'dist'
     target: 'es2022',
     logLevel: 'warning',
   });
-  return [...files, ...Object.keys(written), '_headers', 'landing.css', 'main.js', 'mark.svg', 'site.css', 'tokens-web.css'];
+  return [...files, ...Object.keys(written), '_headers', 'landing.css', 'main.js', 'mark.svg', 'site.css', 'tokens-web.css', ...PREVIEWS];
 }
 
 if (require.main === module) {

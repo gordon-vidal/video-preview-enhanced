@@ -181,7 +181,8 @@ function headOf(page) {
     return {
       title: document.title, h1: [...document.querySelectorAll('h1')].map((x) => x.textContent),
       canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((l) => l.getAttribute('href')),
-      description: meta('description'), ogUrl: meta('og:url'), ogTitle: meta('og:title'), ogDescription: meta('og:description'),
+      description: meta('description'), ogUrl: meta('og:url'), ogTitle: meta('og:title'), ogDescription: meta('og:description'), ogType: meta('og:type'), ogImage: meta('og:image'), ogImageAlt: meta('og:image:alt'), card: meta('twitter:card'),
+      icons: [...document.querySelectorAll('link[rel="icon"]')].map((l) => l.getAttribute('href')),
       graph, sections: [...document.querySelectorAll('h2')].map((x) => x.id),
       links: [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')),
       current: [...document.querySelectorAll('header a[aria-current="page"]')].map((a) => a.getAttribute('href')),
@@ -199,6 +200,8 @@ function headChecks(h, route, { title, h1, types }) {
       assert.deepStrictEqual([h.title, h.h1, h.canonical, h.ogUrl, h.current], [title, [h1], [address], address, [route]]);
       assert.ok(h.description, 'a description');
       assert.deepStrictEqual([h.ogTitle, h.ogDescription], [h.title, h.description]);
+      assert.deepStrictEqual([h.ogType, h.ogImage, h.card, h.icons], ['website', `${SITE}/og-preview.jpg`, 'summary_large_image', ['/mark.svg']]);
+      assert.ok(h.ogImageAlt, 'a description of the picture');
       assert.deepStrictEqual(h.graph.map((x) => x['@type']), types);
     },
   };
@@ -249,8 +252,15 @@ async function landingChecks(browser, origin, served) {
     await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
     const files = [...served];
     const h = await headOf(page);
-    const cta = await page.getByRole('link', { name: 'Open the frame-by-frame player' }).boundingBox();
-    const label = await labelContrast(page.getByRole('link', { name: 'Open the frame-by-frame player' }));
+    const open = page.getByRole('link', { name: 'Open Frame-by-Frame Player', exact: true });
+    const cta = await open.locator('.vpe-cta').boundingBox();
+    const label = await labelContrast(open.locator('.vpe-cta'));
+    const shown = () => open.locator('img').evaluate(async (/** @type {HTMLImageElement} */ i) => {
+      await i.decode();
+      const box = i.getBoundingClientRect();
+      return { file: new URL(i.currentSrc).pathname, alt: i.alt, sharp: i.naturalWidth / box.width, stretch: (i.naturalWidth / i.naturalHeight) / (box.width / box.height) };
+    });
+    const wide = await shown();
     const local = await Promise.all([...new Set(h.links.filter((u) => u.startsWith('/')))].map(async (u) => [u, (await page.request.get(`${origin}${u}`)).status()]));
     const sideways = [];
     for (const width of [360, 820, 1440]) {
@@ -258,11 +268,14 @@ async function landingChecks(browser, origin, served) {
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       if (wide > width) sideways.push(`${wide} > ${width}`);
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.querySelector('.vpe-open img').currentSrc.includes('narrow'), null, { timeout: 5000 }).catch(() => {});
+    const narrow = await shown();
     const sitemap = await page.request.get(`${origin}/sitemap.xml`);
     const robots = await page.request.get(`${origin}/robots.txt`);
     const texts = [await sitemap.text(), await robots.text()];
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole('link', { name: 'Open the frame-by-frame player' }).click();
+    await open.locator('img').click({ position: { x: 200, y: 100 } });
     const reached = await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: START_MS })
       .then(() => new URL(page.url()).pathname, (e) => String(e.message));
     return {
@@ -285,7 +298,7 @@ async function landingChecks(browser, origin, served) {
         for (const id of ['privacy', 'formats', 'vscode']) assert.ok(h.sections.includes(id), `#${id}: ${h.sections.join(', ')}`);
       },
       'the main link\'s label is readable on its gradient': () => readableLabel(label),
-      'the landing page\'s first screen links to the player, which starts there': () => {
+      'the landing page\'s first screen links to the player, and a click on its picture starts it there': () => {
         assert.ok(cta && cta.y + cta.height <= 900, `the main link: ${JSON.stringify(cta)}`);
         assert.strictEqual(reached, PLAYER);
       },
@@ -293,6 +306,10 @@ async function landingChecks(browser, origin, served) {
         assert.strictEqual(h.buttons, 0);
         assert.deepStrictEqual(h.links.filter((u) => !u || !/^(\/|https:\/\/)/.test(u)), []);
         assert.deepStrictEqual(local.filter(([, s]) => s !== 200), []);
+      },
+      'the picture of the player is sharp, described and unstretched, and a narrow page gets the narrow player': () => {
+        assert.deepStrictEqual([wide.file, narrow.file], ['/player-preview.webp', '/player-preview-narrow.webp']);
+        for (const x of [wide, narrow]) assert.ok(x.alt.length > 40 && x.sharp >= 1.9 && Math.abs(x.stretch - 1) < 0.01, JSON.stringify(x));
       },
       'the landing page never scrolls sideways': () => assert.deepStrictEqual(sideways, []),
       'sitemap.xml lists both pages and robots.txt names it': () => {
