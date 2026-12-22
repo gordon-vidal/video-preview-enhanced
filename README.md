@@ -78,4 +78,6 @@ Hover over the seek bar to see the picture at that moment, and drag to scrub thr
 4. **Compare:** Click **Compare** in the player's bar, or right-click a video, folder or selection and choose **Start Compare**.
 5. **Play heavier footage:** Run **Video Preview: Set Up Optional ffmpeg** from the Command Palette.
 
+Also in your browser: [VEK Player](https://vekplayer.com/), the same player without VS Code.
+
 Details: [features](docs/features.md) · [formats](docs/formats.md) · [shortcuts](docs/keys.md) · [commands and settings](docs/commands-and-settings.md) · [remote](docs/remote.md) · [ffmpeg](docs/ffmpeg.md) · [agents & deep links](docs/agents.md) · [FAQ](docs/faq.md) · [all docs](https://github.com/gordon-vidal/video-preview-enhanced/tree/main/docs) · [contributing](CONTRIBUTING.md) · [licences](docs/licences.md) · [website](https://gordonvidal.dev/video-preview-enhanced/)
