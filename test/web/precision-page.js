@@ -141,12 +141,12 @@ function pageChecks(file, broken) {
       });
       await p.page.evaluate(() => { document.activeElement?.blur(); });
       await p.page.keyboard.press('End');
-      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, 'End to bottom');
+      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 0.5, 'End to bottom');
       inside(await p.page.locator('.vpe-foot').evaluate((el) => el.getBoundingClientRect().toJSON()), WIDE, 'the footer');
       await p.page.keyboard.press('Home');
       await waitScroll(() => scrollY === 0, 'Home to top');
       await p.page.keyboard.press('End');
-      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, 'second End to bottom');
+      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 0.5, 'second End to bottom');
       // The input itself: a click on the button would scroll it into view first.
       await p.page.locator('input[type=file]').setInputFiles(file);
       await waitScroll(() => scrollY === 0, 'file open back to player');
