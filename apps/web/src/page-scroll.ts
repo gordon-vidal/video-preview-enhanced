@@ -29,7 +29,7 @@ export class PageScroll {
 
   private key(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey || !SCROLL_KEYS.has(event.key)) return;
-    if (event.target instanceof Node && this.frame.contains(event.target)) return;
+    if (this.loaded() && event.target instanceof Node && this.frame.contains(event.target)) return;
     if (!this.loaded() || !this.inView()) event.stopImmediatePropagation();
   }
 
