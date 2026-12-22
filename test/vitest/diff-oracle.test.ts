@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import {
+  describeDivergence,
+  firstDivergence,
+  type OracleEvent,
+  recordProblems,
+  type TraceRecord,
+} from '../engine/oracle/compare';
+
+const picture = (at: number, frame: number): OracleEvent => ({ at, kind: 'picture', what: 'full', fields: { frame } });
+const op = (at: number, what: string): OracleEvent => ({ at, kind: 'op', what });
+const record = (events: OracleEvent[], covers: string[] = []): TraceRecord => ({ name: 'trace', covers, events });
+
+describe('differential replay oracle: comparing two records', () => {
+  it('finds nothing between equal records', () => {
+    const events = [op(0, 'step 1'), picture(8, 1)];
+    expect(firstDivergence(record(events), record(structuredClone(events)))).toBeNull();
+  });
+
+  it('names the first event that differs, its fields and the operation before it', () => {
+    const before = [op(0, 'step 1'), op(0, 'settle'), picture(8, 1), picture(16, 2)];
+    const after = [op(0, 'step 1'), op(0, 'settle'), picture(8, 2), picture(16, 3)];
+    expect(firstDivergence(record(before), record(after))).toEqual({
+      index: 2,
+      after: 'step 1',
+      baseline: before[2],
+      candidate: after[2],
+      fields: ['frame'],
+    });
+  });
+
+  it('tells the same outcome at another time apart', () => {
+    expect(firstDivergence(record([picture(8, 1)]), record([picture(16, 1)]))?.fields).toEqual(['at']);
+  });
+
+  it.each([
+    ['drops its last event', [picture(8, 1)], []],
+    ['records one more', [], [picture(8, 1)]],
+  ])('differs when the candidate %s', (_name, before, after) => {
+    const divergence = firstDivergence(record(before), record(after));
+    expect(divergence).toMatchObject({
+      index: 0,
+      after: 'open',
+      baseline: before[0] ?? null,
+      candidate: after[0] ?? null,
+    });
+  });
+
+  it('prints both events side by side', () => {
+    const divergence = firstDivergence(record([picture(8, 1)]), record([picture(8, 2)]));
+    expect(divergence && describeDivergence(divergence)).toBe(
+      [
+        'event 0, after "open": frame differ',
+        '  baseline   0.008 s  picture full  frame=1',
+        '  candidate  0.008 s  picture full  frame=2',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('differential replay oracle: a record that proves nothing', () => {
+  it('has no problem when it reached everything it covers', () => {
+    expect(recordProblems(record([picture(8, 1)], ['picture', 'picture full']))).toEqual([]);
+  });
+
+  it('reports a leak, a broken trace and an outcome never reached', () => {
+    const events: OracleEvent[] = [
+      { at: 8, kind: 'leak', what: 'at dispose', fields: { timers: 1 } },
+      { at: 9, kind: 'failed', what: 'never reached rest' },
+    ];
+    expect(recordProblems(record(events, ['ask seek']))).toEqual([
+      '0.008 s  leak at dispose  timers=1',
+      '0.009 s  failed never reached rest',
+      'never recorded "ask seek"',
+    ]);
+  });
+});
