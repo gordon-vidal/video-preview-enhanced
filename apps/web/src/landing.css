@@ -8,100 +8,141 @@ body.vpe-landing {
 }
 
 .vpe-first {
-  padding-bottom: 72px;
-}
-
-.vpe-landing .vpe-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 400fr) minmax(0, 756fr);
+  gap: 44px;
   align-items: center;
-  padding: 56px 0 48px;
+  box-sizing: border-box;
+  min-height: min(calc(100svh - var(--vpe-web-head)), 860px);
+  padding-bottom: 20px;
 }
 
-.vpe-landing .vpe-hero h1 {
-  max-width: 13em;
-  font-size: 48px;
-  line-height: 1.04;
-}
-
-.vpe-pitch {
-  flex: 0 1 460px;
-}
-
-.vpe-landing .vpe-hero p {
-  margin: 0;
-  font-size: 17px;
-}
-
-/* One link: its bar holds the button, and the picture under it is the player that opens. */
-.vpe-open {
-  display: block;
-  overflow: hidden;
-  border: 1px solid var(--web-line-strong);
-  border-radius: 10px;
-  background: var(--web-raised);
-  color: inherit;
-  text-decoration: none;
-}
-
-.vpe-open:hover {
-  border-color: var(--web-signal);
-  box-shadow: 0 0 0 3px var(--web-signal-line);
-}
-
-.vpe-open:hover .vpe-cta::after {
-  translate: 4px 0;
-}
-
-.vpe-open-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px 32px;
-  padding: 18px 20px 18px 24px;
-  border-bottom: 1px solid var(--web-line-strong);
-}
-
-.vpe-open h2 {
+.vpe-pitch h1 {
   margin: 0;
   color: var(--web-ink);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.008em;
+  font-size: clamp(34px, 3.6vw, 46px);
+  font-weight: 700;
+  line-height: 1.07;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
 }
 
-.vpe-open p {
-  margin: 4px 0 0;
-  font-size: 15px;
+.vpe-pitch p {
+  max-width: 60ch;
+  margin: 18px 0 28px;
+  font-size: 17px;
   text-wrap: pretty;
 }
 
-.vpe-open .vpe-cta {
+.vpe-pitch svg {
   flex: none;
+  width: 18px;
+  height: 14px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
 }
 
-.vpe-open img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.vpe-credit {
-  margin: 12px 0 0;
-  font-size: 13px;
-}
-
-.vpe-credit a {
-  color: inherit;
-}
-
-.vpe-credit a:hover {
-  color: var(--web-signal);
+.vpe-pitch .vpe-cta:hover svg {
+  transform: translateX(3px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .vpe-open .vpe-cta::after {
-    transition: translate 0.15s;
+  .vpe-pitch svg {
+    transition: transform 0.15s;
   }
+}
+
+/* An annotated figure, not a link. Drawn for a 740px width; the cqw lengths keep the tilt, and with it the places the
+   lines point at, the same at every width. */
+.vpe-shot {
+  container-type: inline-size;
+  position: relative;
+  width: 97.9%;
+  margin: 0;
+  padding-bottom: 84px;
+}
+
+.vpe-shot-view {
+  position: relative;
+  perspective: 202.7cqw;
+}
+
+.vpe-bezel {
+  display: block;
+  box-sizing: border-box;
+  padding: 1.62cqw;
+  border: 1px solid var(--web-line-strong);
+  border-radius: 14px;
+  background: var(--web-tile);
+  box-shadow: -26px 34px 50px -18px rgba(0, 0, 0, 0.8);
+  transform: rotateY(-13deg) rotateX(3deg);
+}
+
+.vpe-bezel img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.vpe-shot-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--web-signal);
+  stroke-width: 1.5;
+}
+
+.vpe-callouts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--web-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.vpe-callouts li {
+  position: absolute;
+  top: 106.2%;
+  left: 7.6%;
+  padding: 8px 12px;
+  border: 1px solid var(--web-signal);
+  border-radius: 6px;
+  background: var(--web-page);
+  white-space: nowrap;
+}
+
+.vpe-callouts li + li {
+  top: auto;
+  right: 0;
+  bottom: 25.7%;
+  left: auto;
+}
+
+.vpe-shot figcaption {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 60%;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+.vpe-shot figcaption a {
+  color: inherit;
+  text-decoration-color: var(--web-line-strong);
+  text-underline-offset: 3px;
+}
+
+.vpe-shot figcaption a:hover {
+  color: var(--web-ink);
 }
 
 .vpe-split .vpe-cta {
@@ -124,37 +165,73 @@ body.vpe-landing {
 }
 
 @media (max-width: 960px) {
-  .vpe-landing .vpe-hero {
-    align-items: flex-start;
-    gap: 16px;
-    padding: 40px 0 36px;
+  .vpe-first {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    min-height: 0;
+    padding-top: 40px;
+    padding-bottom: 56px;
   }
 
-  .vpe-landing .vpe-hero h1 {
+  .vpe-pitch h1 {
     font-size: 42px;
   }
 
-  .vpe-pitch {
-    flex: none;
+  .vpe-shot {
+    width: auto;
+    padding-bottom: 0;
+  }
+
+  .vpe-bezel {
+    padding: 8px;
+    box-shadow: none;
+    transform: none;
+  }
+
+  .vpe-shot-lines {
+    display: none;
+  }
+
+  .vpe-callouts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    margin-top: 16px;
+  }
+
+  .vpe-callouts li,
+  .vpe-callouts li + li {
+    position: static;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .vpe-callouts li::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border: 1.5px solid var(--web-signal);
+    border-radius: 50%;
+  }
+
+  .vpe-shot figcaption {
+    position: static;
+    width: auto;
+    margin-top: 8px;
+    text-align: left;
   }
 }
 
 @media (max-width: 700px) {
   .vpe-first {
-    padding-bottom: 56px;
+    gap: 32px;
+    padding-top: 32px;
   }
 
-  .vpe-landing .vpe-hero h1 {
+  .vpe-pitch h1 {
     font-size: 36px;
-  }
-
-  .vpe-open-bar {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 16px;
-  }
-
-  .vpe-open .vpe-cta {
-    justify-content: center;
   }
 }

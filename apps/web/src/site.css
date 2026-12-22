@@ -787,11 +787,9 @@ body.vpe-web.maxi .vpe-web-frame {
 
 .vpe-cta.is-main:hover,
 .vpe-web-file[data-state="empty"] .vpe-web-open:hover {
-  background: linear-gradient(90deg, #2e4ff5 80%, #43a8e9);
-  box-shadow: 0 0 0 3px var(--web-signal-line);
+  background: linear-gradient(90deg, #2645dc 80%, #3b9ddd);
 }
 
-.vpe-cta.is-main::after,
 .vpe-web-file[data-state="empty"] .vpe-web-open::after {
   content: "";
   flex: none;

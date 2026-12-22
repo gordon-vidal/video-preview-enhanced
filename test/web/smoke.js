@@ -217,7 +217,7 @@ const PAGES = {
 function labelContrast(locator) {
   return locator.evaluate((el) => {
     const range = document.createRange();
-    range.selectNodeContents(el);
+    range.selectNodeContents([...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.trim()));
     const box = el.getBoundingClientRect();
     const end = (range.getBoundingClientRect().right - box.left) / box.width;
     const style = getComputedStyle(el);
@@ -253,29 +253,41 @@ async function landingChecks(browser, origin, served) {
     const files = [...served];
     const h = await headOf(page);
     const open = page.getByRole('link', { name: 'Open Frame-by-Frame Player', exact: true });
-    const cta = await open.locator('.vpe-cta').boundingBox();
-    const label = await labelContrast(open.locator('.vpe-cta'));
-    const shown = () => open.locator('img').evaluate(async (/** @type {HTMLImageElement} */ i) => {
+    const label = await labelContrast(open);
+    const folds = [];
+    for (const [width, height] of [[1280, 720], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      const parts = { button: open, picture: page.locator('.vpe-bezel'), step: page.getByText('Exact VFR step').first(), ruler: page.getByText('Zoomable detail ruler').first(), credit: page.locator('.vpe-shot figcaption') };
+      for (const [name, part] of Object.entries(parts)) {
+        const b = await part.boundingBox();
+        if (!b || b.y < 0 || b.x < 0 || b.y + b.height > height || b.x + b.width > width) folds.push(`${name} at ${width}x${height}: ${JSON.stringify(b)}`);
+      }
+    }
+    const figure = await page.locator('.vpe-shot').evaluate((el) => ({
+      wrapped: !!el.closest('a, button'), links: [...el.querySelectorAll('a')].map((a) => a.getAttribute('href')), cursor: getComputedStyle(el.querySelector('img')).cursor,
+    }));
+    const tilts = [];
+    const shown = () => page.locator('.vpe-shot img').evaluate(async (/** @type {HTMLImageElement} */ i) => {
       await i.decode();
-      const box = i.getBoundingClientRect();
-      return { file: new URL(i.currentSrc).pathname, alt: i.alt, sharp: i.naturalWidth / box.width, stretch: (i.naturalWidth / i.naturalHeight) / (box.width / box.height) };
+      return { file: new URL(i.currentSrc).pathname, alt: i.alt, sharp: i.naturalWidth / i.offsetWidth, stretch: (i.naturalWidth / i.naturalHeight) / (i.offsetWidth / i.offsetHeight) };
     });
     const wide = await shown();
     const local = await Promise.all([...new Set(h.links.filter((u) => u.startsWith('/')))].map(async (u) => [u, (await page.request.get(`${origin}${u}`)).status()]));
     const sideways = [];
-    for (const width of [360, 820, 1440]) {
+    for (const width of [360, 390, 768, 960, 961, 1100, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       if (wide > width) sideways.push(`${wide} > ${width}`);
+      tilts.push([width, await page.locator('.vpe-bezel').evaluate((el) => getComputedStyle(el).transform !== 'none')]);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => document.querySelector('.vpe-open img').currentSrc.includes('narrow'), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('.vpe-shot img').currentSrc.includes('narrow'), null, { timeout: 5000 }).catch(() => {});
     const narrow = await shown();
     const sitemap = await page.request.get(`${origin}/sitemap.xml`);
     const robots = await page.request.get(`${origin}/robots.txt`);
     const texts = [await sitemap.text(), await robots.text()];
     await page.setViewportSize({ width: 1440, height: 900 });
-    await open.locator('img').click({ position: { x: 200, y: 100 } });
+    await open.click();
     const reached = await page.waitForFunction(() => document.documentElement.dataset.vpeWeb === 'ready', null, { timeout: START_MS })
       .then(() => new URL(page.url()).pathname, (e) => String(e.message));
     return {
@@ -295,11 +307,10 @@ async function landingChecks(browser, origin, served) {
         assert.doesNotMatch(JSON.stringify(h.graph), /isRelatedTo|sameAs/);
       },
       'the landing page has the sections the player\'s page links to': () => {
-        for (const id of ['privacy', 'formats', 'vscode']) assert.ok(h.sections.includes(id), `#${id}: ${h.sections.join(', ')}`);
+        for (const id of ['player', 'privacy', 'formats', 'vscode']) assert.ok(h.sections.includes(id), `#${id}: ${h.sections.join(', ')}`);
       },
       'the main link\'s label is readable on its gradient': () => readableLabel(label),
-      'the landing page\'s first screen links to the player, and a click on its picture starts it there': () => {
-        assert.ok(cta && cta.y + cta.height <= 900, `the main link: ${JSON.stringify(cta)}`);
+      'the landing page\'s main link starts the player': () => {
         assert.strictEqual(reached, PLAYER);
       },
       'every control on the landing page is a link that goes somewhere': () => {
@@ -311,6 +322,11 @@ async function landingChecks(browser, origin, served) {
         assert.deepStrictEqual([wide.file, narrow.file], ['/player-preview.webp', '/player-preview-narrow.webp']);
         for (const x of [wide, narrow]) assert.ok(x.alt.length > 40 && x.sharp >= 1.9 && Math.abs(x.stretch - 1) < 0.01, JSON.stringify(x));
       },
+      'at 1280x720 and 1440x900 the first screen holds the button and the whole annotated picture': () => assert.deepStrictEqual(folds, []),
+      'the picture is a figure, not a link: only its credit has links': () => {
+        assert.deepStrictEqual(figure, { wrapped: false, links: ['https://mango.blender.org/', 'https://creativecommons.org/licenses/by/3.0/'], cursor: 'auto' });
+      },
+      'the picture is tilted beside the text and flat below it': () => assert.deepStrictEqual(tilts, [[360, false], [390, false], [768, false], [960, false], [961, true], [1100, true], [1440, true]]),
       'the landing page never scrolls sideways': () => assert.deepStrictEqual(sideways, []),
       'sitemap.xml lists both pages and robots.txt names it': () => {
         assert.match(sitemap.headers()['content-type'], /xml/);

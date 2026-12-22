@@ -23,7 +23,9 @@ Videos never leave the browser.
   `sitemap.xml` and `robots.txt`; a new page is a route there, in the sitemap and in the header.
 - **Landing page:** [`src/landing.html`](src/landing.html) and [`src/landing.css`](src/landing.css), on top of
   `site.css` and the theme's tokens alone. Its policy allows no script. It shows only tools that
-  exist. Its one card is a link: the button and, under it, a picture of the real player.
+  exist. The first screen
+  has one action, the button that opens the player; the picture beside it is an annotated figure and not a link. Up to
+  960 px wide it is flat, under the button, and its two labels are a plain list.
 - **Pictures of the player:** `src/player-preview.webp`, `src/player-preview-narrow.webp` (700 px and less) and
   `src/og-preview.jpg` (`og:image` on both pages) are captures by
   [`tools/shoot-web-preview.js`](../../tools/shoot-web-preview.js); run it again when the player's look changes. The

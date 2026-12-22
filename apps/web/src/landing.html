@@ -1,29 +1,35 @@
 <main class="vpe-page">
 <div class="vpe-wrap vpe-first">
-<div class="vpe-hero">
-<h1>Play local video in your browser, without uploading it</h1>
 <div class="vpe-pitch">
-<p>VEK Player opens MP4, MOV, MKV, WebM and more straight from your disk. Your files never leave your device, and there is no account.</p>
+<h1>Play local video in your browser, without uploading it</h1>
+<p>VEK Player opens MP4, MOV, MKV and WebM straight from your disk and steps through them frame by frame.</p>
+<a class="vpe-cta is-main" href="{{PLAYER}}">Open Frame-by-Frame Player <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M1 7h15M10.500 1.500 16 7l-5.500 5.500"/></svg></a>
 </div>
+<figure class="vpe-shot">
+<div class="vpe-shot-view">
+<picture class="vpe-bezel">
+<source media="(max-width: 700px)" srcset="/player-preview-narrow.webp" width="780" height="1016">
+<img src="/player-preview.webp" width="2400" height="1564" alt="Screenshot of VEK Player paused on one frame of a film: two people on a canal bridge, with the frame ruler, frame number and playback controls below the picture.">
+</picture>
+<svg class="vpe-shot-lines" viewBox="0 0 740 491" aria-hidden="true"><circle cx="81" cy="458" r="13"/><path d="M81 471v51"/><rect x="695" y="405" width="44" height="24" rx="12"/><path d="M717 405v-40"/></svg>
+<ul class="vpe-callouts"><li>Exact VFR step</li><li>Zoomable detail ruler</li></ul>
+</div>
+<figcaption>Annotated screenshot. Picture in the player: <a href="https://mango.blender.org/" target="_blank" rel="noopener">Tears of Steel</a>, (CC) Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, cropped and re-encoded.</figcaption>
+</figure>
 </div>
 
-<section aria-labelledby="player">
-<a class="vpe-open" href="{{PLAYER}}" aria-labelledby="open" aria-describedby="open-about">
-<div class="vpe-open-bar">
-<div>
+<section class="vpe-band" aria-labelledby="player">
+<div class="vpe-wrap vpe-split">
+<div class="vpe-lead">
 <h2 id="player">Frame-by-Frame Video Player</h2>
-<p id="open-about">Step to the next or previous picture, loop a range, and save the exact frame as PNG.</p>
+<p>Step to the next or previous picture, loop a range, and save the exact frame as PNG. Your files never leave your device, and there is no account.</p>
 </div>
-<span id="open" class="vpe-cta is-main">Open Frame-by-Frame Player</span>
+<dl class="vpe-facts">
+<div><dt>Exact VFR step</dt><dd>Each step lands on a picture the file really holds, even when its frame rate varies.</dd></div>
+<div><dt>Zoomable detail ruler</dt><dd>See the frames around the playhead, in time or frame numbers, and zoom in to single frames.</dd></div>
+</dl>
 </div>
-<picture>
-<source media="(max-width: 700px)" srcset="/player-preview-narrow.webp" width="780" height="1016">
-<img src="/player-preview.webp" width="2400" height="1564" alt="VEK Player paused on one frame of a film: two people on a canal bridge, with the frame ruler, frame number and playback controls below the picture.">
-</picture>
-</a>
-<p class="vpe-credit">Picture in the player: <a href="https://mango.blender.org/" target="_blank" rel="noopener">Tears of Steel</a>, (CC) Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, cropped and re-encoded.</p>
 </section>
-</div>
 
 <section class="vpe-band is-raised" aria-labelledby="privacy">
 <div class="vpe-wrap">
