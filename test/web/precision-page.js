@@ -52,7 +52,7 @@ async function sameHeader(p, seen, state) {
   assert.deepStrictEqual(h.links, DESTINATIONS, `${state}: the header's links are the destinations`);
   assert.deepStrictEqual(h.controls, [], `${state}: no control or status in the header`);
   assert.strictEqual(h.holdsPlayer, false, `${state}: the file bar and the player are outside the header`);
-  assert.strictEqual(h.text, 'VEK Player Frame by frame VS Code', `${state}: the header says nothing else`);
+  assert.strictEqual(h.text, 'VEK PLAYER Frame by frame VS Code', `${state}: the header says nothing else`);
   if (seen.html === undefined) seen.html = h.html;
   else assert.strictEqual(h.html, seen.html, `${state}: the header changed with the player's state`);
 }
@@ -124,7 +124,7 @@ function pageChecks(file, broken) {
         const mid = { x: (l.open.left + l.open.right) / 2, y: (l.open.top + l.open.bottom) / 2 };
         assert.ok(mid.y > l.player.top && mid.y < l.player.bottom && Math.abs(mid.x - l.view.width / 2) < 2, `${size.width}×${size.height}: Open video… is not centred over the stage: ${JSON.stringify(l.open)}`);
       }
-      assert.ok(await p.page.getByText('never uploaded').isVisible(), 'the empty stage says the file stays here');
+      assert.ok(await p.page.locator('.vpe-web-file').getByText('never uploaded').isVisible(), 'the empty stage says the file stays here');
       await p.page.evaluate(() => { document.activeElement?.blur(); });
       const focused = [];
       for (let i = 0; i < 4; i++) {

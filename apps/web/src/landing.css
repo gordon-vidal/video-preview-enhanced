@@ -17,8 +17,8 @@ body.vpe-landing {
 }
 
 .vpe-landing .vpe-hero h1 {
-  max-width: 12em;
-  font-size: 52px;
+  max-width: 13em;
+  font-size: 48px;
   line-height: 1.04;
 }
 
@@ -29,17 +29,6 @@ body.vpe-landing {
 .vpe-landing .vpe-hero p {
   margin: 0 0 20px;
   font-size: 17px;
-}
-
-.vpe-cta.is-main {
-  border-color: var(--web-signal);
-  background: var(--web-signal);
-  color: var(--web-signal-ink);
-}
-
-.vpe-cta.is-main:hover {
-  border-color: var(--web-signal-hover);
-  background: var(--web-signal-hover);
 }
 
 /* One tool today. A new one takes a planned slot over as its own .vpe-tool. */
@@ -106,7 +95,7 @@ body.vpe-landing {
 
 .vpe-strobe .ghost {
   fill: var(--web-tile);
-  stroke: #62656e;
+  stroke: #5f6b7e;
   stroke-width: 1.5;
 }
 
@@ -126,7 +115,7 @@ body.vpe-landing {
 }
 
 .vpe-strobe .tick {
-  stroke: #62656e;
+  stroke: #5f6b7e;
   stroke-width: 1.5;
 }
 
@@ -161,32 +150,12 @@ body.vpe-landing {
   height: 40px;
   margin-bottom: auto;
   fill: none;
-  stroke: #62656e;
+  stroke: #5f6b7e;
   stroke-width: 1;
 }
 
-.vpe-path {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 40px;
-  margin-top: 48px;
-  counter-reset: stage;
-}
-
-.vpe-path li {
-  padding-top: 20px;
-  border-top: 2px solid var(--web-signal);
-  counter-increment: stage;
-}
-
-.vpe-path h3::before {
-  content: counter(stage) ". ";
-  color: var(--web-signal);
-}
-
-.vpe-path p {
-  margin-top: 4px;
-  font-size: 15px;
+.vpe-split .vpe-cta {
+  margin-top: 8px;
 }
 
 .vpe-facts > div {
@@ -202,16 +171,6 @@ body.vpe-landing {
   color: var(--web-ink);
   font-size: 17px;
   font-weight: 600;
-}
-
-.vpe-more {
-  color: var(--web-signal);
-  text-decoration-color: var(--web-signal-line);
-  text-underline-offset: 4px;
-}
-
-.vpe-more:hover {
-  text-decoration-color: var(--web-signal);
 }
 
 @media (max-width: 960px) {
@@ -264,20 +223,12 @@ body.vpe-landing {
     padding: 16px;
   }
 
-  .vpe-planned,
-  .vpe-path {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .vpe-planned {
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
   .vpe-planned > div {
     padding: 16px;
-  }
-
-  .vpe-path {
-    gap: 28px;
   }
 }

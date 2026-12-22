@@ -179,10 +179,10 @@ function headOf(page) {
     const meta = (name) => document.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.getAttribute('content') ?? null;
     const graph = JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent || '{}')['@graph'] || [];
     return {
-      title: document.title, h1: document.querySelectorAll('h1').length,
+      title: document.title, h1: [...document.querySelectorAll('h1')].map((x) => x.textContent),
       canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((l) => l.getAttribute('href')),
       description: meta('description'), ogUrl: meta('og:url'), ogTitle: meta('og:title'), ogDescription: meta('og:description'),
-      types: graph.map((x) => x['@type']), appUrl: graph.find((x) => /Application$/.test(x['@type']))?.url,
+      graph, sections: [...document.querySelectorAll('h2')].map((x) => x.id),
       links: [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')),
       current: [...document.querySelectorAll('header a[aria-current="page"]')].map((a) => a.getAttribute('href')),
       buttons: document.querySelectorAll('button, [role="button"], input').length,
@@ -192,16 +192,47 @@ function headOf(page) {
 }
 
 /** @returns {Record<string, () => void>} */
-function headChecks(h, route, types) {
+function headChecks(h, route, { title, h1, types }) {
   return {
     [`${route} names itself: one h1, title, description, canonical, Open Graph and JSON-LD`]: () => {
       const address = `${SITE}${route}`;
-      assert.deepStrictEqual([h.h1, h.canonical, h.ogUrl, h.current], [1, [address], address, [route]]);
-      assert.ok(h.title && h.description, 'a title and a description');
+      assert.deepStrictEqual([h.title, h.h1, h.canonical, h.ogUrl, h.current], [title, [h1], [address], address, [route]]);
+      assert.ok(h.description, 'a description');
       assert.deepStrictEqual([h.ogTitle, h.ogDescription], [h.title, h.description]);
-      assert.deepStrictEqual([h.types, h.appUrl], [types, `${SITE}${PLAYER}`]);
+      assert.deepStrictEqual(h.graph.map((x) => x['@type']), types);
     },
   };
+}
+
+// One search each: the landing page is the brand and playing local files, the player's page is frame stepping.
+const PAGES = {
+  landing: { title: 'VEK Player: play local video files in your browser', h1: 'Play local video in your browser, without uploading it', types: ['WebSite', 'WebApplication', 'SoftwareSourceCode', 'Person'] },
+  player: { title: 'Frame-by-frame video player online, forward and backward | VEK Player', h1: 'Frame-by-frame video player', types: ['WebPage', 'FAQPage'] },
+};
+
+/** Where a main button's label ends along its gradient, and the contrast of its white text there. */
+function labelContrast(locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    const end = (range.getBoundingClientRect().right - box.left) / box.width;
+    const style = getComputedStyle(el);
+    const c = new OffscreenCanvas(1000, 1).getContext('2d');
+    const m = /linear-gradient\(90deg, (rgb\([^)]*\)) ([\d.]+)%, (rgb\([^)]*\))\)/.exec(style.backgroundImage);
+    if (!m) return { background: style.backgroundImage };
+    const g = c.createLinearGradient(0, 0, 1000, 0);
+    g.addColorStop(Number(m[2]) / 100, m[1]);
+    g.addColorStop(1, m[3]);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 1000, 1);
+    const [r, gr, b] = [...c.getImageData(Math.min(999, Math.round(end * 1000)), 0, 1, 1).data].map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return { color: style.color, end, contrast: 1.05 / (0.2126 * r + 0.7152 * gr + 0.0722 * b + 0.05) };
+  });
+}
+function readableLabel(l) {
+  assert.strictEqual(l.color, 'rgb(255, 255, 255)', JSON.stringify(l));
+  assert.ok(l.contrast >= 4.5, `the label's last letter: ${JSON.stringify(l)}`);
 }
 
 /** The landing page, sitemap.xml and robots.txt. */
@@ -219,6 +250,7 @@ async function landingChecks(browser, origin, served) {
     const files = [...served];
     const h = await headOf(page);
     const cta = await page.getByRole('link', { name: 'Open the frame-by-frame player' }).boundingBox();
+    const label = await labelContrast(page.getByRole('link', { name: 'Open the frame-by-frame player' }));
     const local = await Promise.all([...new Set(h.links.filter((u) => u.startsWith('/')))].map(async (u) => [u, (await page.request.get(`${origin}${u}`)).status()]));
     const sideways = [];
     for (const width of [360, 820, 1440]) {
@@ -240,7 +272,19 @@ async function landingChecks(browser, origin, served) {
         assert.ok(files.includes('/site.css') && files.includes('/landing.css'), `served: ${files.join(', ')}`);
         assert.deepStrictEqual(files.filter((f) => f.startsWith('/media/') || f.endsWith('.js')), []);
       },
-      ...headChecks(h, '/', ['WebSite', 'SoftwareApplication']),
+      ...headChecks(h, '/', PAGES.landing),
+      'the app and the extension\'s source share their author and claim no other tie': () => {
+        const by = (type) => h.graph.find((x) => x['@type'] === type);
+        const person = by('Person');
+        assert.deepStrictEqual([person['@id'], person.name, person.url], ['https://gordonvidal.dev/#person', 'Gordon Vidal', 'https://gordonvidal.dev/']);
+        assert.deepStrictEqual([by('WebApplication')['@id'], by('WebApplication').author], [`${SITE}/#app`, { '@id': person['@id'] }]);
+        assert.deepStrictEqual([by('SoftwareSourceCode')['@id'], by('SoftwareSourceCode').author], ['https://github.com/gordon-vidal/video-preview-enhanced#code', { '@id': person['@id'] }]);
+        assert.doesNotMatch(JSON.stringify(h.graph), /isRelatedTo|sameAs/);
+      },
+      'the landing page has the sections the player\'s page links to': () => {
+        for (const id of ['privacy', 'formats', 'vscode']) assert.ok(h.sections.includes(id), `#${id}: ${h.sections.join(', ')}`);
+      },
+      'the main link\'s label is readable on its gradient': () => readableLabel(label),
       'the landing page\'s first screen links to the player, which starts there': () => {
         assert.ok(cta && cta.y + cta.height <= 900, `the main link: ${JSON.stringify(cta)}`);
         assert.strictEqual(reached, PLAYER);
@@ -294,7 +338,8 @@ async function main() {
     site.reset();
     console.log('the player');
     const r = await load(browser, origin, site.served, EARLY_MS);
-    problems.push(...run({ ...checksOf(r, EARLY_MS), ...headChecks(await headOf(r.page), PLAYER, ['WebApplication', 'FAQPage']) }));
+    const open = await labelContrast(r.page.getByRole('button', { name: 'Open video…' }));
+    problems.push(...run({ ...checksOf(r, EARLY_MS), ...headChecks(await headOf(r.page), PLAYER, PAGES.player), 'the Open video… label is readable on its gradient': () => readableLabel(open) }));
     const slash = await load(browser, origin, site.served, EARLY_MS, `${PLAYER}/`);
     console.log('the player at the address with a trailing slash');
     problems.push(...run(checksOf(slash, EARLY_MS)));

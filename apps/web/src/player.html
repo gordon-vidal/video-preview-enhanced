@@ -1,7 +1,7 @@
 <main class="vpe-page">
 <div class="vpe-fold">
 <div class="vpe-hero">
-<h1>Frame-by-frame video player in your browser</h1>
+<h1>Frame-by-frame video player</h1>
 <p>Open an MP4, MOV, MKV or WebM and step through it one picture at a time, forward or backwards. No upload, no account.</p>
 </div>
 <div class="vpe-web-frame"><div id="vpe-svelte"></div></div>
@@ -46,43 +46,6 @@
 </div>
 </section>
 
-<section class="vpe-band is-raised" aria-labelledby="about-private">
-<div class="vpe-wrap">
-<div class="vpe-lead">
-<h2 id="about-private">Play local video files without uploading them</h2>
-<p>The page reads your file straight from disk, a piece at a time, and decodes it in this tab. No server receives it.</p>
-</div>
-<div class="vpe-flow">
-<div class="vpe-flow-site"><h3>This site</h3><p>Sends the player itself: page, scripts and decoder.</p></div>
-<div class="vpe-flow-device">
-<p class="vpe-flow-name">Your device</p>
-<div class="vpe-flow-tab"><h3>This browser tab</h3><p>Decodes the video and draws each frame.</p></div>
-<div class="vpe-flow-file"><h3>Your video</h3><p>Stays on your disk. Read, never changed or uploaded.</p></div>
-</div>
-</div>
-<ul class="vpe-notes">
-<li><strong>Network.</strong> The page’s security policy only allows connections to this site.</li>
-<li><strong>What is kept.</strong> Player settings and your last position, in this browser’s local storage. File names are not stored.</li>
-<li><strong>What you save.</strong> A saved frame goes to your browser’s downloads.</li>
-</ul>
-</div>
-</section>
-
-<section class="vpe-band" aria-labelledby="about-formats">
-<div class="vpe-wrap">
-<div class="vpe-lead">
-<h2 id="about-formats">An online player for MKV, MOV, MP4 and HEVC</h2>
-<p>When your browser can’t decode a file, VEK Player uses its own copy of FFmpeg, compiled to WebAssembly. There is nothing to install or convert.</p>
-</div>
-{{FORMATS}}
-<ul class="vpe-notes">
-<li><strong>Where it slows down.</strong> Most 1080p files play in real time. 4K HEVC, AV1 and VP9 can fall behind, but stepping still reaches every frame.</li>
-<li><strong>Not supported.</strong> Dolby Vision without an HDR10, HLG or SDR base layer.</li>
-<li><strong>Phone videos.</strong> MP4 and MOV files that store a rotation play upright, and their saved frames are upright too.</li>
-</ul>
-</div>
-</section>
-
 <section class="vpe-band" aria-labelledby="about-keys">
 <div class="vpe-wrap vpe-split">
 <div class="vpe-lead">
@@ -111,17 +74,23 @@
 <h2 id="about-faq">Questions about playing video frame by frame</h2>
 </div>
 <div class="vpe-faq">
-<details open><summary>Is my video uploaded anywhere?</summary><p>No. The file is read from your disk and decoded inside this browser tab. The site only sends the player to you, and there is no account.</p></details>
-<details><summary>How do I step a video backwards, frame by frame?</summary><p>Open the video, pause it, and press the comma key for the previous frame or the full stop key for the next one. The buttons beside Play do the same. Stepping back is exact: the player decodes from the keyframe before and shows you the previous picture.</p></details>
-<details><summary>Can I play MKV, MOV or HEVC (H.265) files in the browser?</summary><p>Yes. Formats your browser can’t decode go through a built-in FFmpeg decoder that runs in the tab. It uses your processor, so 1080p usually plays in real time while 4K HEVC, AV1 and VP9 can fall behind.</p></details>
+<details open><summary>How do I step a video backwards, frame by frame?</summary><p>Open the video, pause it, and press the comma key for the previous frame or the full stop key for the next one. The buttons beside Play do the same. Stepping back is exact: the player decodes from the keyframe before and shows you the previous picture.</p></details>
 <details><summary>Is stepping accurate with a variable frame rate (VFR)?</summary><p>Yes, each step goes to the next or previous picture stored in the file. Frame numbers are based on the average rate, so in a VFR file the counter can jump over a number or show the same one for two pictures.</p></details>
 <details><summary>Can I extract frames from a video?</summary><p>One at a time. Go to the frame you want and press S to save it as a PNG at the video’s own resolution. This page has no batch export of every frame.</p></details>
-<details><summary>Is there a file size limit, and which browsers work?</summary><p>There is no upload, so there is no upload limit, and the file is read in pieces instead of being loaded whole. High resolutions need more memory and processing power. The player needs WebAssembly and WebGL. It is tested in Chromium, and other browsers may behave differently.</p></details>
 <details><summary>Can I step through a YouTube video here?</summary><p>No, this player only opens files on your device. On YouTube itself, pause the video and use the comma and full stop keys.</p></details>
-<details><summary>How is VEK Player related to Video Preview Enhanced?</summary><p>They share the same player. VEK Player runs on the web, and Video Preview Enhanced is the free extension that puts it inside Visual Studio Code.</p></details>
 </div>
 </div>
 </section>
 
-{{CLOSING}}
+<section class="vpe-band is-raised" aria-label="More about VEK Player">
+<div class="vpe-wrap">
+<ul class="vpe-notes is-alone">
+<li><strong>Private.</strong> The video is read from your disk and never uploaded. <a href="/#privacy">How that works</a></li>
+<li><strong>Many formats.</strong> A built-in decoder covers what your browser can’t play. <a href="/#formats">See the list</a></li>
+<li><strong>Also in VS Code.</strong> The same player is a free extension. <a href="/#vscode">What it adds</a></li>
+</ul>
+</div>
+</section>
+
+{{FOOTER}}
 </main>

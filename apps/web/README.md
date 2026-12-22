@@ -23,14 +23,16 @@ Videos never leave the browser.
   `sitemap.xml` and `robots.txt`; a new page is a route there, in the sitemap and in the header.
 - **Landing page:** [`src/landing.html`](src/landing.html) and [`src/landing.css`](src/landing.css), on top of
   `site.css` and the theme's tokens alone. Its policy allows no script. A tool that is not built yet may be named there
-  as upcoming, as plain text and never as a link or button. The formats and the closing blocks are shared with the
-  player's page ([`src/formats.html`](src/formats.html), [`src/closing.html`](src/closing.html)).
+  as upcoming, as plain text and never as a link or button. Both pages share [`src/footer.html`](src/footer.html).
+- **One search per page:** `/` is about the brand and playing local files, and holds privacy, formats and VS Code;
+  `/frame-by-frame-player` is about stepping and links to those sections instead of repeating them. The landing page's
+  JSON-LD names the web app and the extension's source code with one author and no other tie between them.
 - **Page layout:** `tools/build-web.js` puts the site header first (destinations only: never a file action, file name or
   setting, never a link to a page not built yet), then [`src/player.html`](src/player.html), which holds the hero, the
   framed `#vpe-svelte` and the reading sections, and adds the title, description, canonical, Open Graph and JSON-LD head
-  (`WebApplication`, and a `FAQPage` read from the page's own FAQ entries, so the two cannot differ). The site is
-  branded **VEK Player**; **Video Preview Enhanced** names the VS Code extension only. The wordmark is in the build
-  script, the tab icon is [`src/mark.svg`](src/mark.svg). It sets
+  (a `WebPage` about the app, and a `FAQPage` read from the page's own FAQ entries, so the two cannot differ). The site is
+  branded **VEK Player**; **Video Preview Enhanced** names the VS Code extension only. The mark and the tab
+  icon are the extension's icon, [`media/icon.svg`](../../media/icon.svg), copied as is; the colours are in `site.css`. It sets
   the web theme (`vpe-theme-web-dark` from [`ui/src/styles/tokens-web.css`](../../ui/src/styles/tokens-web.css)) on
   `<html>`. [`src/file-bar.ts`](src/file-bar.ts) is the player's file bar, inside the frame above the player: empty, its
   one "Open video…" button sits centred over the stage; loaded, the file's name sits beside it and is cut short before

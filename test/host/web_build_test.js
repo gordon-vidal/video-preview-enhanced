@@ -39,6 +39,7 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     // Cloudflare serves /name from name.html and /name/ from name/index.html, each without a redirect.
     const html = fs.readFileSync(path.join(out, 'frame-by-frame-player.html'), 'utf8');
     assert.equal(fs.readFileSync(path.join(out, 'frame-by-frame-player', 'index.html'), 'utf8'), html, 'one player page at both addresses');
+    assert.ok(fs.readFileSync(path.join(out, 'mark.svg')).equals(fs.readFileSync(path.join(ROOT, 'media', 'icon.svg'))), 'the mark is the extension\'s icon');
     const landing = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
     for (const [name, page] of [['the landing page', landing], ['the player', html]]) {
       assert.doesNotMatch(page, /\{\{/, `${name}: a placeholder is left`);
@@ -67,7 +68,7 @@ const filesUnder = (dir) => walk(dir, () => true).map((f) => path.relative(dir, 
     // A missing file fails the build by name and leaves no half-built site behind it.
     const copy = path.join(scratch, 'repo');
     for (const f of [...inv.files, ...['decoder-assets', 'page-assets', 'unified-html', 'package-inventory'].map((m) => `src/${m}.js`),
-      'apps/web/public/_headers', 'media/platform/mp4-rotation.ts', 'ui/src/styles/tokens-web.css', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
+      'apps/web/public/_headers', 'media/platform/mp4-rotation.ts', 'ui/src/styles/tokens-web.css', 'media/icon.svg', ...fs.readdirSync(path.join(ROOT, 'apps', 'web', 'src')).map((f) => `apps/web/src/${f}`)]) {
       fs.mkdirSync(path.dirname(path.join(copy, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(copy, f));
     }
