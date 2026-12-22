@@ -135,17 +135,21 @@ function pageChecks(file, broken) {
       await Promise.all([p.page.waitForEvent('filechooser', { timeout: 5000 }).then((c) => c.setFiles([])), p.page.keyboard.press('Enter')]);
     }],
     ['empty: End and Home scroll the reading sections; opening a file from down there comes back to the player', async () => {
+      const waitScroll = (fn, why) => p.page.waitForFunction(fn, null, { timeout: 5000 }).catch(async (e) => {
+        const s = await p.page.evaluate(() => ({ scrollY, innerHeight, scrollHeight: document.documentElement.scrollHeight, active: `${document.activeElement?.tagName}.${document.activeElement?.className || ''}` }));
+        throw new Error(`${why}: ${e.message} (${JSON.stringify(s)})`);
+      });
       await p.page.evaluate(() => { document.activeElement?.blur(); });
       await p.page.keyboard.press('End');
-      await p.page.waitForFunction(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, null, { timeout: 5000 });
+      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, 'End to bottom');
       inside(await p.page.locator('.vpe-foot').evaluate((el) => el.getBoundingClientRect().toJSON()), WIDE, 'the footer');
       await p.page.keyboard.press('Home');
-      await p.page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 });
+      await waitScroll(() => scrollY === 0, 'Home to top');
       await p.page.keyboard.press('End');
-      await p.page.waitForFunction(() => scrollY > innerHeight, null, { timeout: 5000 });
+      await waitScroll(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1, 'second End to bottom');
       // The input itself: a click on the button would scroll it into view first.
       await p.page.locator('input[type=file]').setInputFiles(file);
-      await p.page.waitForFunction(() => scrollY === 0, null, { timeout: 5000 });
+      await waitScroll(() => scrollY === 0, 'file open back to player');
     }],
     ['loaded: frame 0, the file bar names the file beside Open video…, the header is unchanged', async () => {
       await chooseFile(p, file);
