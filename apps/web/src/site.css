@@ -991,25 +991,30 @@ body.vpe-web.maxi .vpe-web-frame {
   }
 
   .vpe-site .vpe-site-brand {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .vpe-site-name {
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
   }
 
   .vpe-site nav {
     gap: 0;
-    margin-right: -8px;
+    margin-right: -6px;
   }
 
   .vpe-site nav a {
-    padding: 8px;
+    padding: 8px 6px;
+    font-size: 13px;
   }
 
   .vpe-site nav a[aria-current="page"]::after {
-    right: 8px;
-    left: 8px;
+    right: 6px;
+    left: 6px;
+  }
+
+  .vpe-cta {
+    padding: 11px 16px;
   }
 
   .vpe-keys {
