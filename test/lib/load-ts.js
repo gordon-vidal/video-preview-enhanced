@@ -1,15 +1,16 @@
 'use strict';
 // A strict-TS test module for the plain-Node layers (engine, web): compiled as test/engine/harness.js compiles its fakes.
-const fs = require('node:fs');
+const { createRequire } = require('node:module');
 const vm = require('node:vm');
 
-/** @param {string} sourcefile absolute path of a self-contained .ts module @returns {Record<string, any>} its exports */
+/** @param {string} sourcefile absolute path of a .ts module; its relative imports are bundled @returns {Record<string, any>} its exports */
 function loadTs(sourcefile) {
-  const { code } = require('esbuild').transformSync(fs.readFileSync(sourcefile, 'utf8'), {
-    sourcefile, loader: 'ts', format: 'cjs', target: 'es2022', sourcemap: 'inline',
+  const { outputFiles: [{ text }] } = require('esbuild').buildSync({
+    entryPoints: [sourcefile], bundle: true, write: false, packages: 'external', platform: 'node', format: 'cjs', target: 'es2022',
+    sourcemap: 'inline', logLevel: 'error',
   });
   const m = { exports: {} };
-  vm.compileFunction(code, ['module', 'exports'], { filename: sourcefile })(m, m.exports);
+  vm.compileFunction(text, ['module', 'exports', 'require'], { filename: sourcefile })(m, m.exports, createRequire(sourcefile));
   return m.exports;
 }
 

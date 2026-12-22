@@ -3,7 +3,9 @@
   "compilerOptions": {
     "lib": ["ES2022", "DOM"],
     "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true
+    "noImplicitOverride": true,
+    "types": ["node"],
+    "allowJs": true
   },
   "include": ["../test/engine/**/*.ts"]
 }
