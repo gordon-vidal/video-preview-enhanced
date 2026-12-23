@@ -1,4 +1,4 @@
-/** A command the engine posts to the host's decoder: media/engine/worker-protocol.ts plus the remote route's own. */
+/** A command the engine posts to the host's decoder: media/engine/worker-protocol.ts plus the host routes' own. */
 export interface HostCommand {
   readonly type: string;
   readonly gen?: number;
@@ -7,6 +7,10 @@ export interface HostCommand {
   readonly from?: number;
   readonly to?: number;
   readonly videoUntil?: number;
+  readonly back?: number;
+  readonly recoverTransport?: boolean;
+  readonly w?: number;
+  readonly h?: number;
 }
 
 const FPS = 30;

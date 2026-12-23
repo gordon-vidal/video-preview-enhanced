@@ -10,10 +10,17 @@ export type TraceOp =
   | { readonly k: 'playOut' }
   /** Starts playing and goes on to the next operation. */
   | { readonly k: 'start' }
+  /** The picture's area on the page changes. */
+  | { readonly k: 'view'; readonly w: number; readonly h: number; readonly when: 'now' | 'next-seek' }
+  /** native: the frame stream's connection drops. */
+  | { readonly k: 'breakStream' }
   | { readonly k: 'wait'; readonly ms: number };
 
-/** wasm: the bundled decoder on its real thread; webcodecs, remote: test/engine/fake-webcodecs.ts behind the engine. */
-export type Route = 'wasm' | 'webcodecs' | 'remote';
+/**
+ * wasm: the bundled decoder on its real thread; webcodecs, remote: test/engine/fake-webcodecs.ts behind the engine;
+ * native: a scripted host (native-host.ts) behind the engine's frame stream. remote and native play the host's own clip.
+ */
+export type Route = 'wasm' | 'webcodecs' | 'remote' | 'native';
 
 export const CLIPS = ['h264', 'vfrB', 'dense', 'vp8'] as const;
 export type ClipName = (typeof CLIPS)[number];
@@ -36,6 +43,7 @@ const settle: TraceOp = { k: 'settle' };
 const seek = (frame: number): TraceOp => ({ k: 'seek', frame });
 const wait = (ms: number): TraceOp => ({ k: 'wait', ms });
 const play = (ms: number): TraceOp => ({ k: 'play', ms });
+const view = (h: 36 | 72, when: 'now' | 'next-seek' = 'now'): TraceOp => ({ k: 'view', w: (h * 16) / 9, h, when });
 const steps = (...by: number[]): TraceOp[] => by.map((n) => ({ k: 'step', n }));
 const settled = (...ops: TraceOp[]): TraceOp[] => ops.flatMap((op) => [op, settle]);
 
@@ -172,5 +180,67 @@ export const TRACES: readonly Trace[] = [
     route: 'remote',
     covers: ['ask seek'],
     ops: [settle, seek(150), settle],
+  },
+  {
+    name: 'native: play, pause, steps both ways, seeks settled and overtaken',
+    clip: 'h264',
+    route: 'native',
+    covers: ['serve cached', 'serve restart', 'ask seek', 'ack position', 'audio start', 'audio stop'],
+    frameBytes: 1e6,
+    ops: [
+      settle,
+      ...settled(...steps(1, 1, -1), play(600), ...steps(1, 1, -1, -1)),
+      ...[seek(150), seek(40), seek(200), settle],
+      ...settled(...steps(-1, -1, -1, 1), seek(100), ...steps(-20, -1), seek(0)),
+      ...[...steps(3, -1, 1), settle],
+    ],
+  },
+  {
+    name: 'native: the picture resized at rest, for the next seek, mid-seek and while playing',
+    clip: 'h264',
+    route: 'native',
+    covers: ['ask view', 'ask seek', 'audio start'],
+    ops: [
+      settle,
+      ...settled(view(36), seek(60), view(72), view(36, 'next-seek'), ...steps(1), seek(120), ...steps(-1)),
+      ...[seek(30), view(72), settle],
+      ...[view(36), seek(90), { k: 'start' } as const, wait(200), view(72), wait(300), play(100), settle],
+    ],
+  },
+  {
+    name: 'native: natural end, start over, loop, change speed',
+    clip: 'h264',
+    route: 'native',
+    covers: ['end natural', 'end notified', 'audio start', 'ask seek'],
+    ops: [
+      settle,
+      ...settled(seek(225), { k: 'playOut' }, ...steps(-1), seek(239), play(300)),
+      ...settled({ k: 'loop' }, { k: 'rate', rate: 2 }, seek(230), play(900)),
+    ],
+  },
+  {
+    name: 'native: the frame stream breaks while playing, the pictures come by message',
+    clip: 'h264',
+    route: 'native',
+    covers: ['ask transport', 'ask seek', 'picture', 'audio start'],
+    ops: [
+      settle,
+      ...[{ k: 'start' } as const, wait(200), { k: 'breakStream' } as const, wait(300), play(100), settle],
+      ...settled(...steps(1, -1), seek(220), { k: 'playOut' }),
+    ],
+  },
+  {
+    name: 'native: dispose mid-seek',
+    clip: 'h264',
+    route: 'native',
+    covers: ['ask seek'],
+    ops: [settle, seek(150), wait(42)],
+  },
+  {
+    name: 'native: dispose while playing with sound',
+    clip: 'h264',
+    route: 'native',
+    covers: ['audio start'],
+    ops: [settle, { k: 'start' }, wait(400)],
   },
 ];
