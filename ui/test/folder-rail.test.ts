@@ -442,6 +442,21 @@ describe('FolderRail Folder-to-Compare', () => {
     expect(screen.container.querySelector('[data-row="f1"] [data-add-compare]')).toBeNull();
   });
 
+  it('says an add is under way, leaving the confirmation to the session', async () => {
+    const feedback: string[] = [];
+    const folder: FakeFolder = { ...fakeFolder(), compare: () => {} };
+    const screen = await render(FolderRail, {
+      session: fakeSession({ folderRail: true }),
+      folder,
+      side: 'left',
+      onFeedback: (label: string) => {
+        feedback.push(label);
+      },
+    });
+    await screen.getByRole('button', { name: 'Add city.mkv to Compare' }).click({ force: true });
+    expect(feedback).toEqual(['Adding city.mkv to Compare…']);
+  });
+
   it('asks the session to pick a video when the folder cannot add one, and honours row.inCompare', async () => {
     const rows = [
       row('v1', 'beach.mp4', { active: true }),

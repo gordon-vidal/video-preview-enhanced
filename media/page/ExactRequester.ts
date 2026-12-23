@@ -46,7 +46,8 @@ interface Pending {
   readonly key: string;
   resolve: (result: ExactResult) => void;
   readonly timer: TimerId;
-  readonly slow: TimerId;
+  /** Null until a caller that wants to be told is waiting; set once, so the toast never repeats. */
+  slow: TimerId | null;
 }
 
 export function exactAvailable(player: PageDecoder | null | undefined, cfg: PageConfig): boolean {
@@ -74,7 +75,8 @@ export class HostExactRequester implements ExactRequester {
   grab(key: string, time: number, { notify = true }: { notify?: boolean } = {}): Promise<ExactResult> {
     if (this.cache && this.cache.key === key) return Promise.resolve(this.cache);
     const waiting = this.pending;
-    if (waiting && waiting.key === key)
+    if (waiting && waiting.key === key) {
+      if (notify) waiting.slow ??= this.slowToast();
       return new Promise((resolve) => {
         const prev = waiting.resolve;
         waiting.resolve = (r) => {
@@ -82,13 +84,14 @@ export class HostExactRequester implements ExactRequester {
           resolve(r);
         };
       });
+    }
     this.finish(null);
     const id = this.o.nextId ? this.o.nextId() : ++this.reqId;
     return new Promise((resolve) => {
       const timer = this.clock.setTimer(() => {
         if (this.pending?.id === id) this.fail(key, 'no answer from the extension host');
       }, GIVE_UP_MS);
-      const slow = notify ? this.clock.setTimer(() => this.o.toast?.('Fetching exact frame…', 2000), SLOW_MS) : null;
+      const slow = notify ? this.slowToast() : null;
       this.pending = { id, key, resolve, timer, slow };
       this.o.post({ type: 'grabExactFrame', page: this.o.page, reqId: id, t: time });
     });
@@ -141,6 +144,10 @@ export class HostExactRequester implements ExactRequester {
 
   inflight(key: string): boolean {
     return this.pending?.key === key;
+  }
+
+  private slowToast(): TimerId {
+    return this.clock.setTimer(() => this.o.toast?.('Fetching exact frame…', 2000), SLOW_MS);
   }
 
   private async decoded(png: Uint8Array): Promise<ImageBitmap | null> {
