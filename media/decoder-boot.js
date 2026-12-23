@@ -21,15 +21,19 @@
       ...(page.vpeMarks || {}), lib,
     };
   };
-  /** zoomed is in CSS px; the result is in device px. */
-  function pictureArea(zoomed = undefined) {
-    const st = typeof document !== 'undefined' ? document.getElementById('stage') : null;
-    if (!st) return null;
-    const r = st.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) return null;
+  /**
+   * The area the first tile's picture is drawn in, zoom included, in device px; null when unknown or at 100 %.
+   * Measured on the canvas' slot: a decoder opens before its canvas is on the stage (ui/src/features/Stage.svelte).
+   */
+  function pictureArea() {
+    const slot = typeof document !== 'undefined'
+      ? /** @type {HTMLElement | null} */ (document.querySelector('#vpe-svelte [data-stage] [data-canvas-slot]')) : null;
+    // PICTURE.actual in ui/src/lib/stageLayout.ts: a 100 % picture is drawn at the source's own size, not the slot's.
+    if (!slot || slot.classList.contains('[&>canvas]:object-none')) return null;
+    const r = slot.getBoundingClientRect();
     const dpr = globalThis.devicePixelRatio || 1;
-    const w = Math.min(32768, Math.round((zoomed ? zoomed.w : r.width) * dpr));
-    const h = Math.min(32768, Math.round((zoomed ? zoomed.h : r.height) * dpr));
+    const w = Math.min(32768, Math.round(r.width * dpr));
+    const h = Math.min(32768, Math.round(r.height * dpr));
     return w >= 16 && h >= 16 ? { w, h } : null;
   }
 

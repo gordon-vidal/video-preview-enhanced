@@ -333,7 +333,7 @@
   },
   "src/ts/decode/native/native-decoder.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "src/ts/decode/native/native-exit.ts": {
@@ -594,11 +594,6 @@
       "count": 1
     },
     "max-statements": {
-      "count": 1
-    }
-  },
-  "src/ts/viewer/clip-decoders.ts": {
-    "complexity": {
       "count": 1
     }
   },

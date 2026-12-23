@@ -3,7 +3,7 @@ import type { DecoderRequest, DecoderReply, StreamRequest } from '../decode/cont
 import type { NativeReply } from '../unified-session';
 import { sourceKindOf } from '../unified-session';
 import { clipIdOf, fileKey, isFileClip } from './clip-prepare';
-import { resizeDecoders, streamOutput, type SizingState } from './decoder-sizing';
+import { pictureView, resizeDecoders, streamOutput, type SizingState } from './decoder-sizing';
 import { isLargeGrid, nativeHeightFor, nativeQueuePerTile } from './native-budget';
 import type {
   ClipDecision,
@@ -16,8 +16,6 @@ import type {
 } from './ports';
 import type { ViewerCore } from './viewer-core';
 import { messageOf } from '../activation/errors';
-
-const FULL = 16384;
 
 type NativeDecision = ClipDecision & { readonly tools: NonNullable<ClipDecision['tools']> };
 
@@ -137,7 +135,7 @@ export class ClipDecoders implements SizingState {
       transport,
       origin: core.origin,
       fitView: singleReal && core.fitTiles(),
-      view: singleReal && size ? { w: size.actual ? FULL : size.w, h: size.actual ? FULL : size.h } : undefined,
+      view: singleReal && size ? pictureView(size) : undefined,
       maxQueued: nativeQueuePerTile(deps.nativeQueue ? deps.nativeQueue() : 8, n),
       largeGrid: isLargeGrid(n),
       post: (msg) => {

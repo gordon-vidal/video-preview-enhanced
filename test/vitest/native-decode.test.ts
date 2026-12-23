@@ -559,6 +559,44 @@ describe('NativeDecoder', () => {
     nd.dispose();
   });
 
+  describe('a tile report while the decoder is still opening', () => {
+    const uhd: ProbeResult = { ...plain, video: video({ width: 3840, height: 2160 }) };
+    const fit = { fitView: true, maxHeight: 2160, messageMaxHeight: 2160 };
+    /** Opens on a 1400x788 picture and reports `view` before the decoder has started. */
+    const openAnd = async (view: { readonly w: number; readonly h: number }): Promise<Rig> => {
+      const r = rig(uhd, fit);
+      const opening = r.nd.handle({ type: 'open', view: { w: 1400, h: 788 } });
+      r.nd.setView(view);
+      await opening;
+      return r;
+    };
+    const refreshes = (r: Rig): number => r.posted.filter((m) => m.type === 'refresh').length;
+
+    it('starts at the opening size, once, when the report was measured on a canvas not sized yet', async () => {
+      const r = await openAnd({ w: 1400, h: 700 });
+      expect([r.nd.w, r.nd.h]).toEqual([1920, 1080]);
+      r.nd.setView({ w: 1400, h: 788 });
+      expect([r.host.procs.length, refreshes(r)]).toEqual([1, 0]);
+      await r.nd.handle({ type: 'seek', gen: 1, t: 1 });
+      expect([r.nd.w, r.nd.h]).toEqual([1920, 1080]);
+      r.nd.dispose();
+    });
+
+    it('takes the smaller size at the next seek when the panel really shrank', async () => {
+      const r = await openAnd({ w: 900, h: 506 });
+      expect([r.nd.w, r.nd.h, r.host.procs.length]).toEqual([1920, 1080, 1]);
+      await r.nd.handle({ type: 'seek', gen: 1, t: 1 });
+      expect([r.nd.w, r.nd.h]).toEqual([960, 540]);
+      r.nd.dispose();
+    });
+
+    it('starts at the larger size, once, when the panel really grew', async () => {
+      const r = await openAnd({ w: 2560, h: 1440 });
+      expect([r.nd.w, r.nd.h, r.host.procs.length, refreshes(r)]).toEqual([2560, 1440, 1, 0]);
+      r.nd.dispose();
+    });
+  });
+
   it("keeps the page's audio rate to the decoder it was told to", async () => {
     const sound: ProbeResult = { ...plain, audio: { index: 1, codec: 'aac' } };
     const a = rig(sound);

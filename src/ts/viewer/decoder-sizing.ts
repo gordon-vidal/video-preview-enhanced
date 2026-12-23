@@ -2,11 +2,18 @@
 import { compareCapsKbps, compareTileSize } from '../transcode_policy';
 import type { TileSize } from '../unified-session';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor } from './native-budget';
-import type { FrameSize } from '../geometry';
+import type { FrameSize, ViewSize } from '../geometry';
 import type { DecoderEntry, ViewerClip, ViewerDecoder } from './ports';
 import type { ViewerCore } from './viewer-core';
 
 const FULL = 16384;
+
+/** The picture one video's native decoder must cover, in device pixels: a zoomed picture is a larger one. */
+export function pictureView(size: TileSize): ViewSize {
+  if (size.actual) return { w: FULL, h: FULL };
+  const zoom = Math.max(1, size.zoom ?? 1);
+  return { w: Math.min(FULL, size.w * zoom), h: Math.min(FULL, size.h * zoom) };
+}
 
 /** A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles. */
 export function streamOutput(core: ViewerCore, c: ViewerClip): { height: number; kbps: number | undefined } | null {
@@ -118,7 +125,7 @@ export function resizeDecoders(core: ViewerCore, st: SizingState): string[] {
     if (!size) continue;
     const dec = e.decoder;
     if (e.kind === 'native' && fit && session.clips.length < 2 && typeof dec.setView === 'function') {
-      dec.setView({ w: size.actual ? FULL : size.w, h: size.actual ? FULL : size.h });
+      dec.setView(pictureView(size));
     } else if (e.kind === 'native' && fit && typeof dec.resize === 'function') {
       if (resizeNative(core, st, c, dec, size, !!own, budgeted)) resized.push(c.id);
     } else if (e.kind === 'stream') {

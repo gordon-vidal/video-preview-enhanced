@@ -8,6 +8,7 @@ import type { NativeDecoderOptions } from '../../src/ts/decode/contracts';
 import { createMetaCache } from '../../src/ts/folder-rail';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import { clipIdOf, prepareClip, sourceClip } from '../../src/ts/viewer/clip-prepare';
+import { pictureView } from '../../src/ts/viewer/decoder-sizing';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor, nativeQueuePerTile } from '../../src/ts/viewer/native-budget';
 import type {
   ClipDecision,
@@ -446,6 +447,19 @@ describe('native budget', () => {
     expect(nativeHeightFor({ ...c, rotation: 0 }, { w: 1920, h: 1080, cols: 2, rows: 1 }, false)).toBe(540);
     expect(nativeHeightFor(c, { w: 1920, h: 1080, cols: 2, rows: 1 }, false)).toBe(608);
     expect(nativeHeightFor(c, { w: 1920, h: 1080, actual: true }, true)).toBe(1080);
+  });
+});
+
+describe('pictureView', () => {
+  it.each([
+    ['Fit', { w: 1600, h: 900, zoom: 1 }, { w: 1600, h: 900 }],
+    ['no zoom reported', { w: 1600, h: 900 }, { w: 1600, h: 900 }],
+    ['zoomed in: a larger picture', { w: 1600, h: 900, zoom: 2 }, { w: 3200, h: 1800 }],
+    ['zoomed out: never below the picture area', { w: 1600, h: 900, zoom: 0.5 }, { w: 1600, h: 900 }],
+    ['the deepest zoom stays a size the decoder accepts', { w: 1600, h: 900, zoom: 64 }, { w: 16384, h: 16384 }],
+    ['100 %: the source size', { w: 640, h: 360, zoom: 1, actual: true }, { w: 16384, h: 16384 }],
+  ])('%s', (_name, size, expected) => {
+    expect(pictureView(size)).toEqual(expected);
   });
 });
 
