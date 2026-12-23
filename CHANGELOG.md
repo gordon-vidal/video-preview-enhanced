@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Compare opens faster:** opening multiple videos in Compare now prepares them side by side instead of one after another, and Live transcode tiles start at their own tile size instead of starting at 1080p and restarting.
 - **Live transcode shows the size it is playing at:** the stats panel (**S**) named a Live transcode "native ffmpeg" and could keep showing the size from before a resize or a slow-link drop. It now says **Live transcode** (or **Direct stream**) with the current size, and the reduced-picture notice states that size too.
 - **4K videos with ffmpeg open at the size of the picture:** a video larger than its panel used to open at up to full resolution and stay there until the first seek, which cost extra CPU and memory. It now starts at the size you see. Zooming in on a single video also sharpens the picture right away.
 - **Export A–B Clips… in Compare keeps its range when you switch the clock video:** after switching to a clock video with another frame rate, the exported clip could shrink to a single frame (for example from 1 s to 2 s down to just the frame at 1 s, switching from 50 to 25 fps). It now covers the marked range.
