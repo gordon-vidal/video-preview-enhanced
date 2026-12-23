@@ -25,12 +25,14 @@
     muted?: boolean;
     /** The frame this tile shows, offset applied; null hides the readout. */
     frame?: number | null;
+    /** The encoded height of this tile's Live transcode; null while it plays its own pixels. */
+    transcodeHeight?: number | null;
     index?: number;
     idle?: boolean;
     onInfo?: (index: number) => void;
   }
 
-  let { session, tile, count = 2, syncMode, side = null, muted = false, frame = null, index = 0, idle = false, onInfo }: Props = $props();
+  let { session, tile, count = 2, syncMode, side = null, muted = false, frame = null, transcodeHeight = null, index = 0, idle = false, onInfo }: Props = $props();
 
   // IconButton's md min-width outranks a plain min-w-0 here; only the variant lets a cramped tile's stepper shrink.
   const MINI = 'size-[17px] min-w-0 rounded-full p-0 tile-cramped:min-w-0 tile-cramped:px-0 tile-narrow:min-w-0 tile-narrow:px-0 [&_svg]:size-2.5';
@@ -47,7 +49,7 @@
   const soundLabel = $derived(!tile.isSound ? `Sound from ${k}` : muted ? `Unmute ${k}` : `Mute ${k}`);
   const PRIMARY_TITLE = 'Make primary (move to slot A & control timeline)';
   const cardTitle = $derived(
-    [tile.name, frame !== null && `frame ${frame}`, tile.isClock && 'primary video (controls timeline)'].filter(Boolean).join(' · '),
+    [tile.name, transcodeHeight !== null && `Live transcode ${transcodeHeight}p`, frame !== null && `frame ${frame}`, tile.isClock && 'primary video (controls timeline)'].filter(Boolean).join(' · '),
   );
   const merged = $derived(side === null && syncMode);
   const SHRINKS_BEFORE_FRAME = 'shrink-[999]';
@@ -121,6 +123,9 @@
       ]}
     >{k}</span>
     <span class={['min-w-0 truncate', SHRINKS_BEFORE_FRAME, merged && 'tile-tight:sr-only']} title={tile.name}>{tile.name}</span>
+    {#if transcodeHeight !== null}
+      <span data-tile-resolution aria-label="Live transcode {transcodeHeight}p of {k}" class="shrink-0 text-dim tabular-nums tile-cramped:sr-only tile-narrow:sr-only">{transcodeHeight}p</span>
+    {/if}
     {#if frame !== null}
       <span data-tile-frame aria-label="Frame {frame} of {k}" class={['shrink-0 font-mono text-dim tabular-nums', merged && 'tile-tight:min-w-0 tile-tight:shrink tile-tight:truncate tile-tiny:sr-only']}>{frame}</span>
     {/if}
