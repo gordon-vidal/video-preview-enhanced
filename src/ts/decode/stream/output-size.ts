@@ -246,6 +246,8 @@ export function joinGroup(s: StreamView, group: CompareGroup): void {
   s.fitView = false;
   s.warmWanted = true;
   restartLadder(s, undefined);
+  // The budget sets the sound's part aside.
+  s.linkSound.unmuteIf(() => true);
 }
 
 export interface OwnOutput {
@@ -327,13 +329,14 @@ export function adapt(
   m: StreamLinkReport,
   onLinkUpdate: ((snapshot: LinkSnapshot) => void) | undefined,
 ): void {
-  if (!s.allowLinkAdapt || s.lockHeight) return;
+  if (!s.allowLinkAdapt) return;
   if (m.gen !== s.gen || (!s.proc && s.vNext === s.vAll.length)) return;
   if (s.group) {
     // A paused tile that waits for its picture is not short of link.
     if (s.playing && s.hostClock.now() >= s.link.settleAt) s.group.report(m);
     return;
   }
+  if (s.lockHeight) return;
   const pcm = s.linkSound.kbps();
   const timestamp = s.hostClock.now();
   const samples = s.link.bwSamples;

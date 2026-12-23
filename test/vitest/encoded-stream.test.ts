@@ -888,6 +888,25 @@ describe('a Compare tile over a remote link', () => {
     r.s.dispose();
   });
 
+  it('tells its group of a short link when its resolution is fixed, too', async () => {
+    const g = group();
+    const r = await tile({ group: g, resolution: 480 });
+    await settled(r, true);
+    r.s.adapt(shortLink(r));
+    expect(g.report).toHaveBeenCalledTimes(1);
+    r.s.dispose();
+  });
+
+  it('muted by its own ladder, it sends sound again in a group: the budget counts it', async () => {
+    const r = await tile({ group: null, linkHeight: undefined, probed: probe({ audio: { index: 1 } }) });
+    await settled(r, true);
+    r.s.linkSound.mute();
+    expect(r.s.wantsAudio).toBe(false);
+    r.s.joinGroup(group());
+    expect(r.s.wantsAudio).toBe(true);
+    r.s.dispose();
+  });
+
   it('an encoder that never gives a picture holds the stills of the others back for a while only', async () => {
     const clock = new FakeClock();
     const host = new FakeHost();

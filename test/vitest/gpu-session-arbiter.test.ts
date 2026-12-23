@@ -129,6 +129,12 @@ describe('GpuSessionArbiter', () => {
     expect(second.result?.state).toBe('granted');
   });
 
+  it('starts a whole grid of eight at once by default', () => {
+    const gpu = arbiter();
+    const starts = Array.from({ length: 8 }, () => gpu.request('stream'));
+    expect(starts.map((s) => s.result?.state)).toEqual(starts.map(() => 'granted'));
+  });
+
   it('starts anyway after the spawn wait: the cap is bounded', () => {
     const gpu = arbiter({ maxSpawns: 1 });
     gpu.request('stream');
