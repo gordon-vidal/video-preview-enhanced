@@ -12,30 +12,15 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PausedFill, PlayingTail, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
+  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStore, FrameStream, NativeLink, PausedFill, PausedStills, PlayingTail, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
     SubtitleCues, ThumbFeed, WorkerWaits, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
   const clock = env.clock || clockApi.createSystemClock();
-  const mark = (k) => { const m = self.vpeMarks || (self.vpeMarks = {}); if (!(k in m)) m[k] = Math.round(performance.timeOrigin + performance.now()); };
-  const startupTimeline = () => {
-    const o = performance.timeOrigin;
-    const at = (x) => (x > 0 ? Math.round(o + x) : undefined);
-    const nav = /** @type {any} */ (performance.getEntriesByType('navigation')[0]) || {};
-    const res = /** @type {any[]} */ (performance.getEntriesByType('resource'));
-    const scripts = res.filter((r) => /\.js(\?|$)/.test(r.name) && !/libav/.test(r.name));
-    const lib = res.filter((r) => /libav|decoder-worker/.test(r.name)).map((r) => ({ f: r.name.replace(/^.*\//, ''), start: at(r.startTime), end: at(r.responseEnd), kb: Math.round((r.transferSize || r.encodedBodySize || 0) / 1024) }));
-    return {
-      origin: Math.round(o), domInteractive: at(nav.domInteractive), domLoaded: at(nav.domContentLoadedEventEnd),
-      scriptsEnd: scripts.length ? at(Math.max(...scripts.map((r) => r.responseEnd))) : undefined,
-      ...(self.vpeMarks || {}), lib,
-    };
-  };
   const { bootDecoder, preload, takePreload, dropPreload } = VpeDecoderBoot.create(env);
   // The transcode is encoded with -bf 0; Direct Stream (lossy false) copies the source's B-frames.
   const packetOrder = (transcode) => (transcode && transcode.lossy === true ? 'monotonic' : 'unknown');
-  const SHARP_WAIT_MS = 150;
   // Test hook: must match ffmpeg's gray output (BT.709 limited range) that test/vscode compares with.
   const sharpThumb = (vf, t) => {
     try {
@@ -43,9 +28,7 @@ function createEngine(env) {
       const h = Math.min(180, vf.displayHeight);
       const cv = new OffscreenCanvas(w, h);
       const cx = cv.getContext('2d', { willReadFrequently: true });
-      const sx = 0;
-      const sy = 0;
-      cx.drawImage(vf, sx, sy, w, h, 0, 0, w, h);
+      cx.drawImage(vf, 0, 0, w, h, 0, 0, w, h);
       const px = cx.getImageData(0, 0, w, h).data;
       const y = new Uint8Array(w * h);
       for (let i = 0; i < y.length; i++) {
@@ -53,7 +36,7 @@ function createEngine(env) {
       }
       let bin = '';
       for (let i = 0; i < y.length; i++) bin += String.fromCharCode(y[i]);
-      return { t, w, h, x: sx, y: sy, size: [vf.displayWidth, vf.displayHeight], luma: btoa(bin) };
+      return { t, w, h, x: 0, y: 0, size: [vf.displayWidth, vf.displayHeight], luma: btoa(bin) };
     } catch (e) { return { t, error: String(e && e.message || e) }; }
   };
   const SPEED_WARMUP_MS = 1500;
@@ -137,15 +120,7 @@ function createEngine(env) {
           return;
         }
         this.cfg = { ...this.cfg, native: true };
-        this.nativeOff = native.onReply((r) => this.onNativeReply(r));
-        this.worker = {
-          postMessage: (m) => {
-            // Frame buffers from the frame server are reused here; never send them to the host.
-            if (m.type === 'recycle') { this.keepBuffers(m.bufs); return; }
-            native.post(m);
-          },
-          terminate: () => this.closeFrameStream(),
-        };
+        this.worker = this.nativeLink().connect(native, (r) => this.onNativeReply(r));
         mark('engine');
         log('engine: native ffmpeg backend');
         const hdr = await this.hdrStart();
@@ -222,8 +197,8 @@ function createEngine(env) {
           break;
         case 'configured': mark('configured'); this.onConfigured(m); break;
         case 'fillBatch': this.ownPausedFill?.onBatch(m); break;
-        case 'sharpFrame': this.onSharpFrame(m); break;
-        case 'quickFrame': if (this.remoteStream) this.onQuickFrame(m); break;
+        case 'sharpFrame': this.ownPausedStills?.onSharpFrame(m); break;
+        case 'quickFrame': if (this.remoteStream) this.pausedStills().onQuickFrame(m); break;
         case 'batch':
           if (this.remoteStream) this.receiveRemoteBatch(m);
           else this.onBatch(m);
@@ -397,7 +372,7 @@ function createEngine(env) {
           if (!(t <= this.vOutT)) this.vOutT = t;
           const fr = { t, vf, bytes: frameBytes({ vf }) };
           // Chromium can default untagged SD to BT.709 or miss a container-only tag: our shader converts instead.
-          if (!this.noSpill && this.frameMatrix(vf) !== (taggedMatrix(vf.colorSpace && vf.colorSpace.matrix) || 709)) this.toMemory(fr);
+          if (!this.noSpill && this.frameMatrix(vf) !== (taggedMatrix(vf.colorSpace && vf.colorSpace.matrix) || 709)) this.frameCopier().toMemory(fr);
           this.addFrame(fr);
         },
         error: (e) => {
@@ -770,9 +745,7 @@ function createEngine(env) {
 
     onNativeVideo(m, recycle = false) {
       wake();
-      const st = this.ndvStats || (this.ndvStats = { n: 0, bytes: 0 });
-      st.n++;
-      st.bytes += m.data.byteLength;
+      this.nativeLink().count(m.data.byteLength);
       if (m.gen !== this.gen) return;
       if (!this.firstShown) mark('nativeFrameReceived');
       this.pipeline().answered();
@@ -785,45 +758,27 @@ function createEngine(env) {
       });
     }
 
-    openFrameStream(tr) {
-      this.closeFrameStream();
-      const failed = (err) => {
-        log(`engine: frame stream failed (${err && err.message}); frames by message`);
-        this.worker.postMessage({ type: 'transport', failed: String(err && err.message || err) });
-      };
-      try {
-        const stream = FrameStream.open({
-          mode: tr.mode, url: tr.url,
-          onOpen: () => { if (this.frameStream === stream) log(`engine: native frames over ${tr.mode}`); },
-          onRecord: (head, data, owned) => {
-            if (this.disposed || this.frameStream !== stream) return;
-            if (head.kind === 1) this.onNativeVideo({ gen: head.gen, t: head.t, src: head.src, w: head.w, h: head.h, ys: head.ys, data }, owned);
-            else if (head.kind === 2) this.onWorker({ type: 'batch', gen: head.gen, eof: true, video: [], audio: [] });
-          },
-          onClose: (err) => {
-            if (this.disposed || this.frameStream !== stream) return;
-            this.closeFrameStream();
-            failed(err);
-          },
-        });
-        this.frameStream = stream;
-      } catch (err) { failed(err); }
+    nativeLink() {
+      return (this.ownNativeLink ??= new NativeLink({
+        openStream: (o) => FrameStream.open(o),
+        onFrame: (frame, owned) => this.onNativeVideo(frame, owned),
+        onEnd: (gen) => this.onWorker({ type: 'batch', gen, eof: true, video: [], audio: [] }),
+        onFailed: (failed) => this.worker.postMessage({ type: 'transport', failed }),
+        log,
+      }));
     }
 
-    closeFrameStream() {
-      const stream = this.frameStream;
-      this.frameStream = null;
-      if (stream) stream.close();
-    }
+    openFrameStream(at) { this.nativeLink().open(at); }
 
-    nativeView(zoomed) {
-      const view = this.meta.native && !this.disposed && this.worker ? pictureArea(zoomed) : null;
-      if (view) this.postView(view, !!zoomed);
-    }
+    get frameStream() { return this.ownNativeLink?.current ?? null; }
 
-    postView(view, zoomed = false) {
+    get ndvStats() { return this.ownNativeLink?.stats ?? null; }
+
+    set ndvStats(stats) { this.nativeLink().stats = stats; }
+
+    postView(view) {
       this.nextView = null;
-      this.worker.postMessage({ type: 'view', ...view, ...(zoomed ? { zoomed: true } : {}), ...(this.remoteStream && this.playing ? { playing: true } : {}) });
+      this.worker.postMessage({ type: 'view', ...view, ...(this.remoteStream && this.playing ? { playing: true } : {}) });
     }
 
     updateNativeSize() {
@@ -833,7 +788,7 @@ function createEngine(env) {
     }
 
     recoverFrameStream({ width, height }) {
-      this.closeFrameStream();
+      this.ownNativeLink?.close();
       Object.assign(this.info.video, { width, height });
       this.updateNativeSize();
       this.noteRendition();
@@ -853,10 +808,6 @@ function createEngine(env) {
       // A seek still in flight wins over the clock sample a resize brings: the resize must not cancel it.
       const t = this.seekTarget ?? Math.max(start, Math.min(target, end));
       this.seekAbs(t, this.playing, recoverTransport);
-    }
-
-    keepBuffers(bufs) {
-      if (this.frameStream) for (const b of bufs || []) this.frameStream.recycle(b);
     }
 
     onNativeAudio(m) {
@@ -947,9 +898,9 @@ function createEngine(env) {
         this.loopCache.video.push(fr);
         if (fr.yuv) this.loopCache.buffers.add(fr.yuv.data.buffer);
         // Held VideoFrames can use up the decoder's surfaces before it reaches EOF.
-        else if (!this.noSpill && !fr.spilling) this.toMemory(fr);
+        else this.frameCopier().toMemory(fr);
       }
-      if (!this.playing || this.remoteReadAhead()) this.spill();
+      if (!this.playing || this.remoteReadAhead()) this.frameCopier().spill(this.queue);
     }
 
     // A VideoFrame clone holds the decoder's surface too.
@@ -964,17 +915,6 @@ function createEngine(env) {
     /** The VideoFrames held for steps back: the playing tail's and the store's (copies in flight included). */
     backGpuFrames() {
       return (this.tail ? this.tail.size : 0) + (this.frames ? this.frames.stats().handles : 0);
-    }
-
-    // Hardware decoders stop when all output surfaces are held (Edge after ~13 frames): copy frames past GPU_FRAMES.
-    spill() {
-      if (this.noSpill) return;
-      let keep = GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - this.backGpuFrames();
-      for (const fr of this.queue) {
-        if (!fr.vf || fr.spilling) continue;
-        if (keep-- > 0) continue;
-        this.toMemory(fr);
-      }
     }
 
     frameMatrix(vf) {
@@ -996,48 +936,22 @@ function createEngine(env) {
       return v && taggedMatrix(v.colorSpace) || matrixBySize(v ? v.width : canvas.width, v ? v.height : canvas.height);
     }
 
-    /** The frame's planes in memory, or null when they must stay on the GPU (sets noSpill). */
-    copyable(vf) {
-      if (this.noSpill) return false;
-      const fmt = vf.format;
-      const w = vf.visibleRect ? vf.visibleRect.width : vf.codedWidth;
-      const h = vf.visibleRect ? vf.visibleRect.height : vf.codedHeight;
-      if ((fmt === 'I420' || fmt === 'NV12') && w === vf.displayWidth && h === vf.displayHeight) return true;
-      this.noSpill = true;
-      log(`frames stay on the GPU (${fmt}, ${w}x${h} shown ${vf.displayWidth}x${vf.displayHeight}); paused read-ahead limited`);
-      return false;
+    frameCopier() {
+      return (this.ownFrameCopier ??= new FrameCopier({
+        // Edge's hardware decoder stops after ~13 held frames.
+        gpuRoom: () => GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - this.backGpuFrames(),
+        matrix: (vf) => this.frameMatrix(vf),
+        toI420: nv12ToI420,
+        onResize: (fr, delta) => { if (this.loopCache?.video.includes(fr)) this.keepLoopBytes(delta); },
+        onSettled: () => { wake(); this.pump(); },
+        log,
+      }));
     }
 
-    async copyYuv(vf) {
-      const fmt = vf.format;
-      const w = vf.visibleRect ? vf.visibleRect.width : vf.codedWidth;
-      const h = vf.visibleRect ? vf.visibleRect.height : vf.codedHeight;
-      const src = new Uint8Array(vf.allocationSize());
-      const lay = await vf.copyTo(src);
-      if (vf.format === null) return null;
-      const { data, layout } = fmt === 'NV12' ? nv12ToI420(src, lay, w, h) : { data: src, layout: lay };
-      const cs = vf.colorSpace || {};
-      return { width: w, height: h, data, layout, fullRange: !!cs.fullRange, space: this.frameMatrix(vf) };
-    }
+    /** This clip's frames cannot be copied to memory: they stay on the GPU. */
+    get noSpill() { return !!this.ownFrameCopier?.noSpill; }
 
-    async toMemory(fr) {
-      const vf = fr.vf;
-      if (!this.copyable(vf)) return;
-      fr.spilling = true;
-      try {
-        const yuv = await this.copyYuv(vf);
-        if (fr.vf !== vf || !yuv) return;
-        if (this.loopCache?.video.includes(fr)) this.keepLoopBytes(yuv.data.byteLength - frameBytes(fr));
-        fr.yuv = yuv;
-        fr.bytes = yuv.data.byteLength;
-        fr.vf = null;
-        vf.close();
-      } catch (e) {
-        if (vf.format !== null) { this.noSpill = true; log(`frame copy failed: ${e && e.message || e}; paused read-ahead limited`); }
-      } finally { fr.spilling = false; }
-      wake();
-      this.pump();
-    }
+    set noSpill(on) { this.frameCopier().noSpill = on; }
 
     insert(fr) {
       const q = this.queue;
@@ -1105,10 +1019,6 @@ function createEngine(env) {
     // checkJs: end
 
     budget() { return this.frameBudget ?? (this.hidden ? 0 : this.mem.frames); }
-
-    hasQueuedTime(time, lead) {
-      return this.queue[0]?.t <= time + lead && this.queue[this.queue.length - 1].t >= time;
-    }
 
     syncState() {
       const { startT, shownT, pauseT, seekTarget, eof, gen } = this;
@@ -1868,7 +1778,7 @@ function createEngine(env) {
         this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT, false);
         return;
       }
-      this.spill();
+      this.frameCopier().spill(this.queue);
       // No new picture comes after a plain pause: the frame on screen is the lossy playing one until a sharp still.
       if (this.remoteStream) this.scheduleSharp();
     }
@@ -1998,209 +1908,50 @@ function createEngine(env) {
       }));
     }
 
-    scheduleSharp() {
-      this.cancelSharp();
-      if (!this.sharpWanted()) return;
-      const r = { t: this.shownT, shown: this.shownCount || 0, gen: this.gen };
-      this.epochs().timer('sharp').start(() => this.requestSharp(r), SHARP_WAIT_MS);
+    pausedStills() {
+      return (this.ownPausedStills ??= new PausedStills({
+        epochs: this.epochs(),
+        stream: () => (this.remoteStream && !this.playing && !this.hidden && !this.disposed && this.vmode === 'webcodecs' && this.vconf
+          && typeof VideoDecoder !== 'undefined' ? { config: this.vconf, lossy: !!this.nativeLossy } : null),
+        shown: () => (this.shownT === null ? null : { t: this.shownT, gen: this.gen, count: this.shownCount || 0 }),
+        settled: () => this.seekTarget === null && !this.shownStale && !this.pendingStep(),
+        gen: () => this.gen,
+        seekTarget: () => this.seekTarget,
+        sinceSeekMs: () => (this.seekStartMs !== undefined ? Math.round(performance.now() - this.seekStartMs) : null),
+        fps: () => this.fps || FALLBACK_FPS,
+        frameAt: (t) => this.frameAt(t),
+        createDecoder: (callbacks) => new VideoDecoder(callbacks),
+        createChunk: (init) => new EncodedVideoChunk(init),
+        resized: (vf, displayWidth, displayHeight) => new VideoFrame(vf, { displayWidth, displayHeight }),
+        present: (vf, picture) => this.present(vf, null, picture),
+        onSharpShown: (t) => this.thumbFeed().capture(t),
+        onPicture: (picture) => this.ports().emit('picture', picture),
+        thumbnail: (vf, t) => (this.cfg.debug || env.debug ? sharpThumb(vf, t) : null),
+        post: (m) => this.worker.postMessage(m),
+        linkRate: () => this.debugRemoteRate || 0,
+        wake,
+        now: () => performance.now(),
+        rel: (t) => this.rel(t),
+        log,
+      }));
     }
 
-    sharpWanted() {
-      return !!this.remoteStream && !!this.nativeLossy && !this.sharpOff && !this.playing && !this.hidden && !this.disposed
-        && this.vmode === 'webcodecs' && !!this.vconf && typeof VideoDecoder !== 'undefined';
-    }
+    scheduleSharp() { this.pausedStills().schedule(); }
 
-    sharpStill(r) {
-      return this.sharpWanted() && this.seekTarget === null && this.gen === r.gen && (this.shownCount || 0) === r.shown
-        && this.shownT === r.t && !this.shownStale && !this.pendingStep();
-    }
+    cancelSharp() { this.ownPausedStills?.cancel(); }
 
-    requestSharp(r) {
-      if (!this.sharpStill(r)) return;
-      r.id = this.epochs().sequence('sharp');
-      r.t0 = performance.now();
-      r.pieces = [];
-      r.bytes = 0;
-      this.sharp = r;
-      const st = this.sharpStats || (this.sharpStats = { asked: 0, shown: 0, dropped: 0, failed: 0 });
-      st.asked++;
-      this.worker.postMessage({ type: 'sharp', id: r.id, t: r.t });
-    }
+    // Read by the debug probe; quickStats also by timeline.previewReady.
+    get sharp() { return this.ownPausedStills?.pending ?? null; }
 
-    onSharpFrame(m) {
-      const r = this.sharp;
-      if (!r || m.id !== r.id) return;
-      const st = this.sharpStats;
-      if (m.error) {
-        this.sharp = null;
-        st.failed++;
-        log(`sharp frame: none (${m.error})`);
-        return;
-      }
-      const receive = () => {
-        if (this.sharp !== r) return;
-        if (!this.sharpStill(r)) { this.cancelSharp(); st.dropped++; return; }
-        r.pieces.push(m.data);
-        r.bytes += m.data.byteLength;
-        if (!m.done) { this.worker.postMessage({ type: 'sharpMore', id: r.id }); return; }
-        const data = new Uint8Array(r.bytes);
-        let at = 0;
-        for (const x of r.pieces) { data.set(x, at); at += x.byteLength; }
-        r.pieces = [];
-        r.arrivedMs = performance.now();
-        const dec = this.sharpDecoder(m);
-        if (!dec) { this.sharp = null; st.failed++; return; }
-        try {
-          dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: Math.round(r.t * 1e6), data }));
-          this.sideJobs.push({ kind: 'sharp', r });
-          dec.flush().catch(() => {});
-        } catch (e) {
-          this.sharp = null;
-          st.failed++;
-          log(`sharp frame: decode failed (${e && e.message || e})`);
-        }
-      };
-      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
-      else receive();
-    }
+    get sharpStats() { return this.ownPausedStills?.sharpStats; }
 
-    onQuickFrame(m) {
-      if (m.gen !== this.gen || !m.data) return;
-      const r = { gen: m.gen, t: m.t, w: m.w, h: m.h, bytes: m.data.byteLength };
-      const st = this.quickStats || (this.quickStats = { got: 0, shown: 0, dropped: 0, failed: 0 });
-      st.got++;
-      const receive = () => {
-        if (!this.quickStill(r)) { st.dropped++; return; }
-        const dec = this.sharpDecoder();
-        if (!dec) { st.failed++; return; }
-        r.arrivedMs = performance.now();
-        this.quick = r;
-        try {
-          dec.decode(new EncodedVideoChunk({ type: 'key', timestamp: Math.round(r.t * 1e6), data: m.data }));
-          this.sideJobs.push({ kind: 'quick', r });
-          dec.flush().catch(() => {});
-        } catch (e) {
-          this.quick = null;
-          st.failed++;
-          log(`quick picture: decode failed (${e && e.message || e})`);
-        }
-      };
-      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, m.data.byteLength * 1000 / this.debugRemoteRate);
-      else receive();
-    }
+    get sharpThumb() { return this.ownPausedStills?.sharpThumb ?? null; }
 
-    quickStill(r) {
-      return !!this.remoteStream && !this.playing && !this.hidden && !this.disposed && this.vmode === 'webcodecs'
-        && this.gen === r.gen && this.seekTarget !== null && Math.abs(r.t - this.seekTarget) < 0.5 / (this.fps || FALLBACK_FPS)
-        && !!this.vconf && typeof VideoDecoder !== 'undefined';
-    }
+    get quickStats() { return this.ownPausedStills?.quickStats; }
 
-    /** @param {any} vf @param {any} r */
-    showQuick(vf, r) {
-      const current = !!r && this.quick === r;
-      if (current) this.quick = null;
-      wake();
-      const st = this.quickStats;
-      if (!current || Math.round(r.t * 1e6) !== vf.timestamp || !this.quickStill(r)) { vf.close(); if (st) st.dropped++; return; }
-      let big = null;
-      try {
-        // The renderer sizes its canvas by the frame's display size, which is the stream's.
-        big = r.w > 0 && r.h > 0 ? new VideoFrame(vf, { displayWidth: r.w, displayHeight: r.h }) : null;
-        const picture = { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'quick',
-          width: r.w || vf.displayWidth, height: r.h || vf.displayHeight };
-        this.present(big || vf, null, picture);
-        this.ports().emit('picture', picture);
-      } catch (e) {
-        st.failed++;
-        log(`quick picture: draw failed (${e && e.message || e})`);
-        return;
-      } finally { if (big) big.close(); vf.close(); }
-      const now = performance.now();
-      st.shown++;
-      st.last = {
-        t: r.t, frame: this.frameAt(r.t), bytes: r.bytes, size: [vf.codedWidth, vf.codedHeight], gen: this.gen,
-        shownCount: this.shownCount || 0, sinceSeekMs: this.seekStartMs !== undefined ? Math.round(now - this.seekStartMs) : null,
-        decodeMs: Math.round(now - r.arrivedMs),
-      };
-      log(`quick picture shown at ${this.rel(r.t).toFixed(3)} s: ${(r.bytes / 1024).toFixed(0)} KiB, `
-        + `${st.last.sinceSeekMs} ms after the seek`);
-    }
+    get sharpOff() { return !!this.ownPausedStills?.sharpOff; }
 
-    // Own decoder: an IDR fed to the main decoder would break the references of the P-frames after it.
-    // A sharp still is the tile's size, not the playing one's (480p playing, a 4K still): its level can be higher.
-    /** @param {{ w?: number, h?: number, level?: number }} [still] */
-    sharpDecoder(still) {
-      const d = this.sharpDec;
-      const level = still && still.level > 0 ? still.level : 0;
-      if (d && d.state === 'configured' && level <= (this.sharpLevel || 0)) return d;
-      if (d) { try { d.close(); } catch {} this.sharpDec = null; }
-      // Outputs answer requests in decode order (one IDR each); an older result must not stand in for a newer one.
-      this.sideJobs = [];
-      const conf = { ...this.vconf };
-      const avc = /^avc1\.([0-9a-f]{4})([0-9a-f]{2})$/i.exec(String(conf.codec || ''));
-      const own = avc ? parseInt(avc[2], 16) : 0;
-      if (avc && level > own) {
-        conf.codec = `avc1.${avc[1]}${level.toString(16).padStart(2, '0')}`;
-        if (still.w > 0 && still.h > 0) { conf.codedWidth = still.w; conf.codedHeight = still.h; }
-      }
-      try {
-        const dec = new VideoDecoder({
-          output: (vf) => {
-            const job = this.sideJobs.shift();
-            if (job && job.kind === 'quick') this.showQuick(vf, job.r); else this.showSharp(vf, job ? job.r : null);
-          },
-          error: (e) => { log(`sharp frame decoder: ${e && e.message || e}`); if (this.sharpDec === dec) this.sharpDec = null; },
-        });
-        dec.configure(conf);
-        this.sharpDec = dec;
-        this.sharpLevel = Math.max(level, own);
-        return dec;
-      } catch (e) {
-        log(`sharp frame decoder unavailable: ${e && e.message || e}`);
-        this.sharpOff = true;
-        return null;
-      }
-    }
-
-    /** @param {any} vf @param {any} r */
-    showSharp(vf, r) {
-      wake();
-      if (!r || this.sharp !== r || Math.round(r.t * 1e6) !== vf.timestamp || !this.sharpStill(r)) {
-        vf.close();
-        // Only its own request ends here; an older request's late picture leaves the current one waiting.
-        if (r && this.sharp === r) this.sharp = null;
-        if (this.sharpStats) this.sharpStats.dropped++;
-        return;
-      }
-      this.sharp = null;
-      try {
-        // Tests tell the thumbnail and the stats apart by req and gen.
-        if (this.cfg.debug || env.debug) this.sharpThumb = { ...sharpThumb(vf, r.t), req: r.id, gen: r.gen };
-        const picture = { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'sharp', replaces: r.t,
-          width: vf.displayWidth, height: vf.displayHeight };
-        this.present(vf, null, picture);
-        this.thumbFeed().capture(r.t);
-        this.ports().emit('picture', picture);
-      } finally { vf.close(); }
-      const now = performance.now();
-      const st = this.sharpStats;
-      st.shown++;
-      st.last = {
-        t: r.t, frame: this.frameAt(r.t), bytes: r.bytes, req: r.id, gen: r.gen,
-        ms: Math.round(now - r.t0), linkMs: Math.round(r.arrivedMs - r.t0), decodeMs: Math.round(now - r.arrivedMs),
-        sinceSeekMs: this.seekStartMs !== undefined ? Math.round(now - this.seekStartMs) : null,
-      };
-      log(`sharp frame shown at ${this.rel(r.t).toFixed(3)} s: ${(r.bytes / 1024).toFixed(0)} KiB, ${st.last.ms} ms after asking `
-        + `(${st.last.linkMs} ms to arrive)`);
-    }
-
-    cancelSharp() {
-      this.epochs().timer('sharp').stop();
-      const r = this.sharp;
-      if (!r) return;
-      this.sharp = null;
-      this.worker.postMessage({ type: 'sharpStop' });
-    }
+    set sharpOff(off) { this.pausedStills().sharpOff = off; }
 
     packetsHeld(t) {
       const cache = this.packetCache;
@@ -2369,7 +2120,7 @@ function createEngine(env) {
       if (!this.frames) {
         this.frames = new FrameStore({
           clock,
-          copy: (vf) => (this.copyable(vf) ? this.copyYuv(vf).then((yuv) => { if (!yuv) throw new Error('frame closed'); return yuv; }) : null),
+          copy: (vf) => this.frameCopier().copy(vf),
           onFree: (yuv) => this.freeKept(yuv),
         });
         if (this.backAt !== undefined) this.frames.setPlayhead(this.backAt, this.backDir);
@@ -2811,8 +2562,7 @@ function createEngine(env) {
       this.pipeline().dispose();
       this.wantPort?.dispose();
       this.ports().clear();
-      this.sharp = null;
-      if (this.sharpDec) { try { this.sharpDec.close(); } catch {} this.sharpDec = null; }
+      this.ownPausedStills?.dispose();
       this.remoteFragment = null;
       this.loopCache = null;
       if (this.hdrOutput && this.hdrOutput.out) { this.hdrOutput.out.dispose(); this.gl.twin = null; }
@@ -2825,7 +2575,7 @@ function createEngine(env) {
       this.ownWorkerWaits?.dispose();
       this.ownThumbFeed?.dispose();
       if (this.worker) this.worker.terminate();
-      this.nativeOff?.();
+      this.ownNativeLink?.dispose();
       this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();
