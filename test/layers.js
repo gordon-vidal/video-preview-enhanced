@@ -19,7 +19,7 @@ const simDir = path.join(__dirname, 'sim');
 const simTests = fs.existsSync(simDir) ? fs.readdirSync(simDir).filter((f) => f.endsWith('_test.js')).sort() : [];
 const PLAYBACK_SRC = ['media/playback', 'media/dist/playback-core.js'];
 const PAGE_SIM_SRC = [
-  ...PLAYBACK_SRC, 'media/page', 'media/dist/page-entry.js', 'media/player-subs.js', 'media/player-tool-hosts.js', 'media/player-probe.js',
+  ...PLAYBACK_SRC, 'media/page', 'media/dist/page-entry.js', 'media/player-probe.js',
   'media/ui',
   'media/dist/webview-ui.js',
   'media/session', 'media/dist/session-core.js', 'test/sim', 'test/lib/virtual-clock.js', 'test/host/fake-dom.js',

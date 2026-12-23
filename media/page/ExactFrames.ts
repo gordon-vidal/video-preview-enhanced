@@ -1,6 +1,7 @@
 import { bestEffort } from '../playback/best-effort';
 import type { CommittedPicture } from '../ui/PictureProvenance';
-import type { ExactRequester, PageConfig, PageDecoder } from './types';
+import { hostExact } from './ExactRequester';
+import type { ExactModule, ExactRequester, PageConfig, PageDecoder } from './types';
 import type { WidgetLookup } from './WidgetLookup';
 
 /** HDR transfers, libav numbers and ffprobe names: PQ, HLG. */
@@ -27,25 +28,31 @@ export const committedOf = (
 /** The receipt fields an exact request is made from. */
 export type ExactPicture = Pick<CommittedPicture, 'sink' | 'revision' | 'sourceTime'>;
 
+/** What a decoder's committed picture is read from. */
+export type KeyedDecoder = Pick<PageDecoder, 'committedPicture' | 'nativeLossy'>;
+
 const keyOf = (c: ExactPicture): string => `${c.sink}:${c.revision}`;
 
-/** The host's exact pictures of shown frames (media/exactframe.js), one requester per clip. */
+/** The host's exact pictures of shown frames (ExactRequester.ts), one requester per clip. */
 export class ExactFrames {
   private readonly requesters = new Map<string, ExactRequester>();
   private nextRequest = 0;
 
   constructor(private readonly deps: ExactFramesDeps) {}
 
+  private module(): ExactModule {
+    return this.deps.widgets.get('VpeExact') ?? hostExact;
+  }
+
   /** Not HDR: the host refuses it (src/exact_frame.js unsupported()). */
   usable(p: PageDecoder | null | undefined): p is PageDecoder {
-    const X = this.deps.widgets.get('VpeExact');
-    if (!X || !p || !X.available(p, this.deps.cfg)) return false;
+    if (!p || !this.module().available(p, this.deps.cfg)) return false;
     const info = p.info || {};
     return !(info.transcode && info.transcode.hdrTonemap) && !(info.video && HDR_TRC.has(info.video.colorTrc));
   }
 
   /** The committed picture's `sink:revision` (PictureProvenance key): sink lifetimes never repeat in the page. */
-  keyOf(p: PageDecoder): string {
+  keyOf(p: KeyedDecoder): string {
     const c = committedOf(p);
     return c ? keyOf(c) : '';
   }
@@ -59,9 +66,9 @@ export class ExactFrames {
     p: PageDecoder | null | undefined,
     opts: { notify?: boolean; picture?: ExactPicture } = {},
   ): unknown {
-    const X = this.deps.widgets.get('VpeExact');
+    const X = this.module();
     const of = opts.picture ?? committedOf(p);
-    if (!X || this.deps.disposed() || !this.usable(p) || !of) return null;
+    if (this.deps.disposed() || !this.usable(p) || !of) return null;
     let ex = this.requesters.get(id);
     if (!ex) {
       const { deps } = this;

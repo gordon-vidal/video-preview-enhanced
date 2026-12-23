@@ -16,6 +16,7 @@ import type { InspectionToolHosts } from './InspectionSurface';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
 import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
+import type { StreamInfo } from '../session/subtitles/TrackCatalog';
 import type { SvelteUiApi } from './SvelteShell';
 import type { WorkTab, Workspace } from './WorkspaceModel';
 
@@ -156,10 +157,12 @@ export interface DecoderInfoShape extends DecoderStreamInfo {
     | (NonNullable<DecoderStreamInfo['transcode']> & { readonly hdrTonemap?: unknown; readonly lossy?: unknown })
     | null;
   readonly remoteStream?: unknown;
+  readonly chapters?: readonly { readonly start?: unknown; readonly title?: string }[] | null;
 }
 
 export interface DecoderTracks {
-  readonly audio?: readonly unknown[];
+  readonly audio?: readonly StreamInfo[];
+  readonly audioId?: number | string | null;
   readonly sub?: readonly unknown[];
   readonly subId?: number | string | null;
 }
@@ -215,6 +218,14 @@ export interface PageDecoder extends Decoder {
   thumbnailLeave?(immediate?: boolean): void;
   tracks?(): DecoderTracks | null;
   selectSub?(id: number | string | null): unknown;
+  selectAudio?(id: number | string): unknown;
+  /** The first picture's time in the source. */
+  startT?: number | null;
+  /** Set while a seek is on its way. */
+  seekTarget?: number | null;
+  /** media/engine.js only: the X-ray indexes the file through it. */
+  onWorkerRead?: unknown;
+  chapters?(): readonly ChapterEntry[] | null;
   onExactFrame?(message: unknown): void;
   onStream?(message: unknown): void;
   onFrame?(index: unknown, data: unknown, req: unknown): void;
@@ -259,14 +270,14 @@ export interface ExactRequester {
   invalidate(): void;
 }
 
-/** media/exactframe.js. */
+/** media/page/ExactRequester.ts; a test's stand-in in the widgets replaces it. */
 export interface ExactModule {
   create(o: {
     page: unknown;
-    toast(text: unknown, ms?: unknown): void;
+    toast(text: string, ms?: number): void;
     log(s: string): void;
     post(m: { type: string }): void;
-    onFail(key: unknown, error: unknown): void;
+    onFail(key: string, error: string): void;
     nextId(): number;
   }): ExactRequester;
   failureText(p: PageDecoder | undefined, error: unknown): string;
@@ -281,7 +292,7 @@ export interface ToolHost {
   dispose(): void;
 }
 
-/** media/player-tool-hosts.js create(): its members are also handed to the probe. */
+/** media/page/PageToolHosts.ts: its members are also handed to the probe. */
 export interface ToolHosts extends InspectionToolHosts {
   readonly exactHost: ToolHost & InspectionToolHosts['exactHost'] & { tick(now: number): void; waiting(): boolean };
   readonly pixelHost: ToolHost &
@@ -305,12 +316,10 @@ export interface ToolHosts extends InspectionToolHosts {
     };
   chaptersOf(id: string): readonly ChapterEntry[];
   pictureClientRect(): { left: number; top: number; width: number; height: number } | null;
-  readonly [member: string]: unknown;
 }
 
 export interface AudioTracks extends AudioTrackSource {
   soundIdNow(): string | null;
-  wrapPanels(panels: unknown): unknown;
   onPlayerTracks(id: string, player: PageDecoder): void;
   refreshPanels(): void;
 }
@@ -324,7 +333,7 @@ export interface PageProbes {
   dispose(): void;
 }
 
-/** The page's legacy JS parts (media/player-subs.js, player-tool-hosts.js, player-probe.js): each takes a bag. */
+/** The page's legacy JS part (media/player-probe.js): it takes a bag. */
 export interface PageModuleApi<T> {
   create(env: { readonly [name: string]: unknown }): T;
 }
@@ -411,8 +420,6 @@ export interface VisibilityApi extends Partial<GotoBoxApi> {
 export interface KnownWidgets {
   VpeSession: Session;
   VpePlayback: Playback;
-  VpePlayerSubs: PageModuleApi<AudioTracks>;
-  VpePlayerToolHosts: PageModuleApi<ToolHosts>;
   VpePlayerProbe: PageModuleApi<PageProbes>;
   VpeExact: ExactModule;
   VpeInspect: InspectModule;

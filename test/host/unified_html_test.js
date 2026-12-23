@@ -13,8 +13,7 @@ const { earlyFetchScript } = require('../../src/page-assets');
 const BASE_ORDER = [
   'pool.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'decoder-boot.js', 'engine.js',
-  'scopes.js', 'exactframe.js',
-  'xray.js',
+  'scopes.js', 'xray.js',
 ];
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
@@ -96,7 +95,7 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const html = unifiedHtml(input({ entryScript: 'dist/page-entry.js' }));
   const srcs = srcsOf(html);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);
-  for (const name of ['player-subs.js', 'player-tool-hosts.js']) {
+  for (const name of ['compare-compositor.js', 'player-ui-input.js']) {
     assert.ok(srcs.indexOf(name) >= 0 && srcs.indexOf(name) < srcs.indexOf('dist/page-entry.js'), name);
   }
   assert.ok(!unifiedHtml(input()).includes('dist/page-entry.js'));

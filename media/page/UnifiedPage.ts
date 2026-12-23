@@ -35,9 +35,11 @@ import type {
   WorkspaceState,
 } from './types';
 import { OpeningOverlay } from './OpeningOverlay';
+import { PageAudioTracks } from './PageAudioTracks';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
 import { EngineApi } from './PageEngine';
 import { PageScope } from './PageScope';
+import { PageToolHosts } from './PageToolHosts';
 import { PresentationHub } from './PresentationHub';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
@@ -332,49 +334,47 @@ export class UnifiedPage implements UnifiedApp {
     const initial: WorkspaceState = meta0 ? S.syncClockMeta(ws0, { fps: meta0.fps, frames: meta0.frames }) : ws0;
 
     const getUi = () => scope.view;
-    const getAdapter = () => this.engine;
     const isDisposed = () => scope.disposed;
     const W = widgets.byName;
     const toast = (text: unknown, ms?: unknown) => this.toast(text, ms);
     const log = (...a: unknown[]) => scope.log(...a);
     const scheduleTick = () => this.scheduleTick();
     const clockIdOf = (t: TabState) => read.clockIdOf(t);
+    const tabNow = () => (scope.view ? scope.tab() : null);
     const G = globalThis;
-    this.tools = widgets.require('VpePlayerToolHosts').create({
-      G,
-      S,
-      W,
+    this.tools = new PageToolHosts({
       cfg,
       doc,
-      win,
       players: this.players,
+      engine: () => this.engine,
       clockIdOf,
+      tab: tabNow,
+      widget: W,
+      fmtTime: Session.formatClock,
       toast,
       log,
-      getUi,
-      getAdapter,
-      isDisposed,
+      disposed: isDisposed,
       scheduleTick,
-      grabExact: (id: string, p: PageDecoder, opts?: { notify?: boolean }) => exact.grab(id, p, opts),
-      pictureKeyOf: (p: PageDecoder) => exact.keyOf(p),
-      exactUsable: (p: PageDecoder | null | undefined) => exact.usable(p),
+      grabExact: (id, p, opts) => exact.grab(id, p, opts),
+      pictureKeyOf: (p) => exact.keyOf(p),
+      exactUsable: (p) => exact.usable(p),
       pictures: this.pictures,
-      seekPaused: (seconds: number) => {
+      seekPaused: (seconds) => {
         this.playerSession.execute({ type: 'pause' });
         this.playerSession.execute({ type: 'seekTime', seconds });
       },
     });
     const { scopesHost, pixelHost, xrayHost } = this.tools;
     for (const toolHost of [scopesHost, pixelHost, xrayHost]) undo.add(() => toolHost.dispose());
-    this.audioTracks = widgets.require('VpePlayerSubs').create({
-      S,
-      win,
+    this.audioTracks = new PageAudioTracks({
       players: this.players,
-      syncApi: this.api.sync,
+      sync: this.api.sync,
+      labels: Session,
+      locale: win?.navigator?.language || 'en',
+      tab: tabNow,
+      soundSource: () => this.engine.sound().soundSource,
       toast,
       log,
-      getUi,
-      getAdapter,
     });
 
     this.playerSession = new Session.PageSession({

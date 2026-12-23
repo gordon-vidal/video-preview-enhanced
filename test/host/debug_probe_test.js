@@ -426,7 +426,7 @@ function bootWithoutProbes() {
   // Probe works even before a player exists (e.g. error screen inspection).
   const s0 = h.askProbe('state');
   assert.deepEqual(s0.missing, [], 'every control the probes need is on the page');
-  // A control the page lost reads as a stand-in (media/player-tool-hosts.js): the probes name it instead of reading it.
+  // A control the page lost reads as a stand-in (media/page/StageLookup.ts): the probes name it instead of reading it.
   const realCog = h.ui.cog;
   h.ui.cog = { id: 'cog', standIn: true, hidden: true, getAttribute: () => null };
   assert.deepEqual(h.askProbe('state').missing, ['cog'], 'state names the stand-in');
