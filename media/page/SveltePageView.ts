@@ -1,3 +1,4 @@
+import { parseGoto } from '../playback/goto';
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 import type { CommitKind, FrameLanding, TabIntent } from '../playback/index';
 import type {
@@ -673,6 +674,7 @@ export class SveltePageView implements PageViewApi {
         const r = this.bridge.fps();
         return { fps: r, duration: t.maxFrame / r, frames: t.maxFrame + 1, current: t.frame };
       },
+      parseGoto,
       onSeek: (g: { frame: number } | { time: number }) =>
         this.seek('frame' in g ? g.frame : Math.round(g.time * this.bridge.fps()), { pause: true }),
       onToast: (t: string) => this.toast(t),

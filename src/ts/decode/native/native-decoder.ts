@@ -46,7 +46,7 @@ import type { FrameSize, ViewSize } from '../../geometry';
 import { fpsOr } from '../../frame-rate';
 
 const MAX_QUEUED_FRAMES = 12; // on a 32 GB machine; less on smaller ones (opts.maxQueued)
-// Mirrors media/compare-grid.js nativeCredits (an IIFE the host cannot import); test/vitest/native-decode.test.ts holds them equal.
+// Mirrors media/playback/compare-grid.ts nativeCredits; test/vitest/native-decode.test.ts holds them equal.
 export const nativeCredits = (large: boolean): { readonly batch: number; readonly cap: number } =>
   large ? { batch: 2, cap: 4 } : { batch: 8, cap: 16 };
 

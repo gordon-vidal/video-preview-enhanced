@@ -11,7 +11,7 @@ const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
 const { ExactFrameGrabber } = require('../../src/exact_frame');
-const { exactPixel } = require('../../media/inspect.js');
+const { exactPixel } = require('../../media/dist/playback-core').inspect;
 const { load, webviewConfig } = require('./mock_vscode');
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));

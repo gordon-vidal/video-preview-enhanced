@@ -205,7 +205,7 @@ const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
   ...simTests.map((f) => ({ file: rel('test/sim', f), ...(PAGE_SIMS.has(f) ? { sources: PAGE_SIM_SRC } : {}) })),
   { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/decoder-worker.js'] },
-  { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
+  { file: 'test/inspect/inspect_test.js', sources: ['media/playback/inspect.ts', 'media/playback/goto.ts'] },
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
   { file: 'test/timestretch/run.js', sources: ['media/playback/time-stretch.ts'] },

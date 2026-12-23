@@ -16,7 +16,7 @@ const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
   VpePlayerUiInput: require('../../media/player-ui-input'),
-  CompareGrid: require('../../media/compare-grid'),
+  CompareGrid: require('../../media/dist/playback-core').compareGrid,
   VpeWebviewUi: require('../../media/dist/webview-ui'),
   VpeSession: require('../../media/dist/session-core'),
   ...require('../lib/page-modules'),

@@ -45,7 +45,6 @@
     "../media/engine.js",
     "../media/decoder-boot.js",
     "../media/compare-compositor.js",
-    "../media/compare-grid.js",
     "../media/debug-probe.js",
     "../media/compare-metrics.js",
     "../media/compare-debug.js",

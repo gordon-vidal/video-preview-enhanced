@@ -1,10 +1,15 @@
 import * as codecUtils from './codec-utils';
+import * as compareGrid from './compare-grid';
+import { parseGoto } from './goto';
+import * as inspect from './inspect';
 import { TimeStretch } from './time-stretch';
 
-// media/engine.js is a classic script that reads these two by name: VpeCodecUtils as it loads, TimeStretch for audio.
-Object.assign(globalThis, { VpeCodecUtils: codecUtils, TimeStretch });
+// media/engine.js is a classic script that reads VpeCodecUtils as it loads and TimeStretch for audio; the page and its
+// classic widgets read CompareGrid and VpeInspect by name.
+Object.assign(globalThis, { VpeCodecUtils: codecUtils, TimeStretch, CompareGrid: compareGrid, VpeInspect: inspect });
 
-export { codecUtils, TimeStretch };
+export { codecUtils, compareGrid, inspect, parseGoto, TimeStretch };
+export type { GotoClip, GotoTarget } from './goto';
 export * as autoplay from './autoplay';
 export type { PictureAnchor } from './anchor';
 export { PICTURE_PTS_SLACK_S } from './anchor';

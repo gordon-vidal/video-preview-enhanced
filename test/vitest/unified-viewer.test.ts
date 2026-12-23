@@ -384,8 +384,8 @@ describe('decoder routing', () => {
 });
 
 describe('native budget', () => {
-  it('mirrors media/compare-grid.js LARGE and nativeQueuePerTile', () => {
-    const grid = createRequire(import.meta.url)('../../media/compare-grid.js') as {
+  it('mirrors media/playback/compare-grid.ts LARGE and nativeQueuePerTile', () => {
+    const grid = createRequire(import.meta.url)('../../media/dist/playback-core.js').compareGrid as {
       LARGE: number;
       isLarge(n: number): boolean;
       nativeQueuePerTile(q: number, n: number): number;

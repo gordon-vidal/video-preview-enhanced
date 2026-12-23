@@ -2629,7 +2629,7 @@ test('debug: the Compare probe counts the shared WebGL contexts of the productio
   }, {
     cfg: { debug: true }, defaultFactory: true, createEngine, extraWidgets: { VpeCompareDebug },
     beforeBoot: (dom) => Object.assign(dom.win, {
-      CompareGrid: require('../../media/compare-grid'),
+      CompareGrid: require('../../media/dist/playback-core').compareGrid,
       VpeCompareCompositor: { createTileRenderers: () => ({ create: () => ({}), sharedContexts: 3 }) },
     }),
   });

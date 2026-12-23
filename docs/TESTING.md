@@ -42,7 +42,7 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 | Running commands (`run()` in `src/ts/ffmpeg/run.ts`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
 | The host's notifications (`src/ts/notices/`: the "No ffmpeg found" prompt, the GPU test offer, the NVENC driver notice) and the setup list (`src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |
-| Drawn picture size, zoom, pan (`media/playback/picture-geometry.ts`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
+| Drawn picture size, zoom, pan (`media/playback/picture-geometry.ts`, `media/playback/inspect.ts` geometry) | `picture-size`, `compare`, `inspect` |
 | The viewer's host and Compare commands (`src/ts/viewer/`, `src/ts/unified-session.ts`, `src/ts/unified-sources.ts`, `src/ts/activation/`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/ts/remotestream.ts`) | `remote-stream` |
 | URLs (`src/ts/urlsource.ts`, `src/ts/sources/url/`) | `url`, `url-native` |

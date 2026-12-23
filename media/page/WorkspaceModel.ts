@@ -63,7 +63,7 @@ type TabInit = Partial<Omit<WorkTab, 'offsets'>> & {
 const DOCKS: readonly string[] = ['top', 'bottom', 'left', 'right'];
 const PIC_MODES: readonly string[] = ['fit', 'fill', 'stretch', 'actual'];
 const DEFAULT_MAX_VIDEOS = 8;
-// Same as media/compare-grid.js SPOTLIGHT_DEFAULT.
+// Same as media/playback/compare-grid.ts SPOTLIGHT_DEFAULT.
 const HERO_DEFAULT = 0.72;
 const LAYOUT_ALIASES: Readonly<Record<string, LayoutMode>> = {
   grid: 'grid',

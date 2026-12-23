@@ -25,7 +25,7 @@ import {
 
 /** src/thumbhost.js SWEEP_MAX: a sweep never answers with more pictures. */
 export const MAX_THUMB_PICTURES = 240;
-/** Grid.clampMax (media/compare-grid.js): the page has no more tile keys. */
+/** Grid.clampMax (media/playback/compare-grid.ts): the page has no more tile keys. */
 export const MAX_WIRE_CLIPS = 16;
 /** src/unified-sources.js cuts each HLS variant's codecs to this. */
 export const MAX_CODECS_CHARS = 80;

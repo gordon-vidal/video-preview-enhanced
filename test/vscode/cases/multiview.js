@@ -6,7 +6,7 @@
 // (media/compare.js) through the VPE_LOG test hook.
 const path = require('path');
 const lib = require('../lib');
-const { TILE_KEYS } = require('../../../media/compare-grid');
+const { TILE_KEYS } = require('../../../media/dist/playback-core').compareGrid;
 const { make } = require('../../media/make_cases_media');
 
 // A and B: 30 fps, 3 s, with sound (AAC, Opus). C and D: 24 fps, 2 s, no sound.

@@ -3,8 +3,7 @@ import { FRAME_SERVER_BPS, TRANSPORT_BPS } from '../decide';
 import type { ViewerClip } from './ports';
 import { fpsOr } from '../frame-rate';
 
-// Mirrors media/compare-grid.js LARGE and nativeQueuePerTile (an IIFE the host cannot import);
-// test/vitest/unified-viewer.test.ts holds them equal.
+// Mirrors media/playback/compare-grid.ts LARGE and nativeQueuePerTile; test/vitest/unified-viewer.test.ts holds them equal.
 const LARGE_GRID = 5;
 export const isLargeGrid = (n: number): boolean => n >= LARGE_GRID;
 export const nativeQueuePerTile = (queue: number, n: number): number => Math.max(1, Math.floor(queue / Math.max(1, n)));

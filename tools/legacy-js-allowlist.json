@@ -3,7 +3,6 @@
   "js": [
     "media/compare-compositor.js",
     "media/compare-debug.js",
-    "media/compare-grid.js",
     "media/compare-metrics.js",
     "media/debug-probe.js",
     "media/decoder-boot.js",
@@ -12,7 +11,6 @@
     "media/exactframe.js",
     "media/gl-renderer.js",
     "media/hdr.js",
-    "media/inspect.js",
     "media/player-probe.js",
     "media/player-subs.js",
     "media/player-tool-hosts.js",

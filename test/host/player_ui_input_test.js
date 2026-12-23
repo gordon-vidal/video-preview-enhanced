@@ -1,7 +1,7 @@
 'use strict';
 const noVideo = require('../lib/no_video_guard').guardNoVideo();
 const { finish } = require('../lib/finish');
-const { transport } = require('../../media/dist/playback-core');
+const { transport, parseGoto } = require('../../media/dist/playback-core');
 const Session = require('../../media/dist/session-core');
 // Millisecond tests for media/player-ui-input.js on the strict fake DOM (test/host/fake-dom.js): auto-pause of hidden
 // tabs and the go-to box (the gestures are media/ui/DesktopInputAdapter.ts: desktop_input_test.js).
@@ -59,7 +59,7 @@ const { createDom } = require('./fake-dom');
 // ---- 2. go to ----------------------------------------------------------------------------------------------
 {
   const clip = { fps: 25, duration: 100, frames: 2500, current: 9 };
-  const P = (s, c = clip) => I.parseGoto(s, c);
+  const P = (s, c = clip) => parseGoto(s, c);
   assert.deepStrictEqual(P('1432'), { kind: 'frame', frame: 1431 });
   assert.deepStrictEqual(P('#1432'), { kind: 'frame', frame: 1431 });
   assert.deepStrictEqual(P('  # 7 '), { kind: 'frame', frame: 6 });
@@ -80,9 +80,9 @@ const { createDom } = require('./fake-dom');
   assert.deepStrictEqual(P('150%'), { kind: 'percent', time: 100 });
   assert.strictEqual(P('50%', { frames: 10 }), null, 'percent needs a duration');
   for (const bad of ['', '   ', 'abc', '1:2:3:4', '1:75', '1:60:00', '--1', '5%%', '1.2.3', '#', null, undefined, '-', '1e3']) {
-    assert.strictEqual(I.parseGoto(bad, clip), null, `invalid: ${JSON.stringify(bad)}`);
+    assert.strictEqual(parseGoto(bad, clip), null, `invalid: ${JSON.stringify(bad)}`);
   }
-  assert.deepStrictEqual(I.parseGoto('5'), { kind: 'frame', frame: 4 }, 'no clip info');
+  assert.deepStrictEqual(parseGoto('5'), { kind: 'frame', frame: 4 }, 'no clip info');
 
   const { doc, win, $ } = createDom('<div id="stage"><div id="goto" class="goto" hidden><input id="gi" type="text"></div></div>');
   const box = $('goto'), input = $('gi');
@@ -92,7 +92,7 @@ const { createDom } = require('./fake-dom');
   doc.addEventListener('keydown', () => stageKeys++);
   let meta = { ...clip };
   const g = I.createGotoBox({ doc, win, inputEl: input, boxEl: box, getClipMeta: () => meta,
-    onSeek: (t) => seeks.push(t), onToast: (s) => toasts.push(s), formatTime: Session.formatClock });
+    parseGoto, onSeek: (t) => seeks.push(t), onToast: (s) => toasts.push(s), formatTime: Session.formatClock });
   g.open();
   assert.ok(g.isOpen());
   assert.strictEqual(input.value, '10', 'opens with the current frame (1-based)');

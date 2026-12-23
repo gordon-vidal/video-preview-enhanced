@@ -4,7 +4,7 @@ const FOLDER_MAX_DEPTH = 16;
 const FOLDER_MAX_DIRS = 1000;
 const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-// Duplicate of media/compare-grid.js TILE_KEYS (this module imports nothing); a test holds them equal.
+// Duplicate of media/playback/compare-grid.ts TILE_KEYS (this module imports nothing); a test holds them equal.
 export const TILE_KEYS = 'ABCDEFGHIJKLMNOP';
 export const MAX_TILES = TILE_KEYS.length;
 const SCAN_KEY = /^s[AB]$/;
