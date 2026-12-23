@@ -206,7 +206,7 @@ function thumbRequest({ ctx, player }) {
   { // The host gone (the page disposes it with the decoder): replies reach nothing.
     const calls = [];
     const { player, host } = setup({ meta: { native: true, size: 0 },
-      seekAbs: () => calls.push('seek'), onNativeVideo: () => calls.push('frame') });
+      seekAbs: () => calls.push('seek'), addFrame: () => calls.push('frame') });
     await player.start();
     host.dispose();
     host.receive({ type: 'resize' });

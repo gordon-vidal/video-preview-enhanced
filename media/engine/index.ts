@@ -109,6 +109,7 @@ export type {
 } from './thumb-feed';
 export { NativeLink } from './native-link';
 export type {
+  FrameLink,
   LinkCommand,
   LinkFrame,
   LinkStats,
@@ -148,3 +149,17 @@ export type {
   WebCodecsInfo,
   WebCodecsStageOptions,
 } from './webcodecs-stage';
+export { PageRoute } from './decode-route';
+export type { DecodeRoute, RouteEvent, RouteMessage, RouteSeek, RouteTraits } from './decode-route';
+export { NativeRoute } from './route-host-native';
+export type {
+  HostReply,
+  NativeColour,
+  NativeCommand,
+  NativeEnd,
+  NativePicture,
+  NativeRouteOptions,
+  NativeSound,
+  NativeStreams,
+  NativeVideo,
+} from './route-host-native';

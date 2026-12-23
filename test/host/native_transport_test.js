@@ -30,9 +30,9 @@ async function droppedStream(outstandingSeek) {
   const engine = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../../media/engine.js'), 'utf8')}\ncreateEngine`, ctx);
   const player = Object.assign(Object.create(engine({ log: noop, onMeta: noop }).LibavPlayer.prototype), {
     info: { video: { ...probed.video, sourceWidth: 3840, sourceHeight: 2160 } },
-    meta: { duration: 90 }, gen: 0, startT: 0, fps: 30, pauseT: 10, shownT: 10, seekTarget: null,
+    meta: { duration: 90 }, cfg: { native: true }, mem: { frames: 1e9 }, gen: 0, startT: 0, fps: 30, pauseT: 10, shownT: 10, seekTarget: null,
     playing: false, vmode: 'soft', amode: 'none', queue: [{ t: 10 }, { t: 11 }],
-    onNativeVideo: () => assert.fail('a stale socket record reached the player'),
+    addFrame: () => assert.fail('a stale socket record reached the player'),
     worker: { postMessage(m) { messages.push(m); return nd.handle(m); } },
   });
   player.audioOutput = player.createAudioOutput();
@@ -40,7 +40,7 @@ async function droppedStream(outstandingSeek) {
   const reader = new Promise((resolve, reject) => { connect = (url) => http.get(url, { headers: { Origin: origin } }, resolve).on('error', reject); });
   const nd = new NativeDecoder({ origin, probed, transport: 'http', maxHeight: 2160, messageMaxHeight: 1080, log: noop,
     post(m) {
-      if (m.type === 'link') { player.openFrameStream(m); connect(m.url); }
+      if (m.type === 'link') { player.onWorker(m); connect(m.url); }
       if (m.type === 'transport') acknowledge(m);
     },
     postRaw: (m) => raw.push(m),

@@ -24,6 +24,9 @@ export interface LinkWorker {
 
 export type LinkFrame = Pick<FrameRecordHead, 'gen' | 't' | 'src' | 'w' | 'h' | 'ys'> & { readonly data: Uint8Array };
 
+/** Where the host serves the direct stream. */
+export type FrameLink = Pick<FrameStreamOptions, 'mode' | 'url'>;
+
 export interface LinkStats {
   n: number;
   bytes: number;
@@ -73,7 +76,7 @@ export class NativeLink {
   }
 
   /** Replaces the open stream; whatever the old one still delivers is dropped. */
-  open({ mode, url }: Pick<FrameStreamOptions, 'mode' | 'url'>): void {
+  open({ mode, url }: FrameLink): void {
     this.close();
     const { openStream, onFrame, onEnd, log } = this.options;
     try {
