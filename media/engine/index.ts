@@ -90,3 +90,19 @@ export type {
   WorkerEvent,
   WorkerEventType,
 } from './worker-protocol';
+export { RemoteOpusDecoder } from './remote-opus';
+export type { OpusBoot, OpusWorker, RemoteOpusOptions } from './remote-opus';
+export { WorkerWaits } from './worker-waits';
+export type { TrackReply, TrackReplyType } from './worker-waits';
+export { SubtitleCues } from './subtitle-cues';
+export type { PlayerCue, SubsMessage, SubtitleCuesOptions } from './subtitle-cues';
+export { PausedFill } from './paused-fill';
+export type { FillBatch, FillCommand, PausedFillOptions, PausedPicture } from './paused-fill';
+export { ThumbFeed } from './thumb-feed';
+export type {
+  ThumbClip,
+  ThumbFeedOptions,
+  ThumbServiceClass,
+  ThumbServiceOptions,
+  ThumbServicePort,
+} from './thumb-feed';

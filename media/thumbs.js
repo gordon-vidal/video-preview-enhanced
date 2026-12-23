@@ -310,7 +310,7 @@ class ThumbService {
   }
 
   /**
-   * engine.js hands over ownership of bmp, scaled to fit ThumbService.BOX.
+   * media/engine/thumb-feed.ts hands over ownership of bmp, scaled to fit ThumbService.BOX.
    * @param {number} t @param {ImageBitmap} bmp @param {number} [rot]
    * @param {number} [ms]
    */

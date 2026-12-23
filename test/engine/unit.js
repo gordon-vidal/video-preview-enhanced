@@ -626,7 +626,7 @@ test('WebCodecs sound: no file-long backlog, and the built-in decoder takes over
   assert.ok(p.audio.length > 1, 'decoded sound dropped');
   const end = p.audio[p.audio.length - 1].t + p.audio[p.audio.length - 1].dur;
   assert.ok(Math.abs(sel.t - end) < 1e-9, `re-read from ${sel.t}, sound ends at ${end}`);
-  P.settleWait.call(p, { type: 'audioSelected', audio: 'soft', rewound: true });
+  await p.onWorker({ type: 'audioSelected', audio: 'soft', rewound: true });
   await new Promise((r) => setTimeout(r, 0));
   assert.strictEqual(p.amode, 'soft');
   const n = p.audio.length;
@@ -1817,7 +1817,7 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
   assert.strictEqual(r2.reason && r2.reason.disposed, true);
   assert.strictEqual(p.worker.msgs.length, 1, 'queued selectAudio must not post after dispose');
   assert.strictEqual(terminated, 1);
-  assert.strictEqual(p.waits.length, 0);
+  assert.strictEqual(p.workerWaits().pending, 0);
   await tick0();
   assert.deepStrictEqual(keptClosed, [0.5], 'the kept VideoFrame is closed once');
   assert.strictEqual(vfClosed, 1);
@@ -1840,7 +1840,7 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
   assert.strictEqual(ra.status, 'rejected');
   assert.strictEqual(ra.reason && ra.reason.disposed, true);
   assert.strictEqual(q.worker.msgs.length, 0, 'no worker message after dispose during audioConfig');
-  assert.strictEqual((q.waits || []).length, 0, 'no waiter registered after dispose');
+  assert.strictEqual(q.workerWaits().pending, 0, 'no waiter registered after dispose');
 });
 
 test('stepBack from a GPU VideoFrame preserves frame N so step-back then step-forward shows N -> N-1 -> N', () => {
@@ -2338,7 +2338,7 @@ test('remote Live transcode: play from the page\'s packets asks the host once fo
       remoteStream: true, vmode: 'webcodecs', amode: sound.length ? 'soft' : 'none', playing: true, gen: 3, seekTarget: 2,
       pauseT: 2, firstShown: true, requesting: true,
       pendingHave: { gen: 3, packets: [{ kind: 'packet', t: 2, key: true, data: new Uint8Array(4) }], sound, audioUntil: 2.02 },
-      decodeRemoteAudio: async () => [],
+      remoteOpus: () => ({ decode: async () => [] }),
     });
     P.onWorker.call(p, { type: 'seeked', gen: 3, t: 2, have: true });
     await settle();
@@ -2437,14 +2437,20 @@ test('remote Live transcode: a fill that stops short is held only as far as its 
   const cache = new (require('../../media/dist/engine-core').PacketCache)({ order: 'monotonic' });
   const fps = 30;
   const pk = (i) => ({ t: i / fps, key: i % 15 === 0, idr: i % 15 === 0, data: new Uint8Array(10) });
-  for (const done of [{ error: 'ffmpeg exit 1' }, {}]) {
-    cache.clear();
-    const p = player({ remoteStream: true, packetCache: cache, fill: { id: 1, gen: 'fill:1', from: 1, to: 3, t0: 0, n: 0 } });
-    P.onFillBatch.call(p, { id: 1, video: Array.from({ length: 20 }, (_, i) => pk(30 + i)), done: false }); // 1.000-1.633 s
-    P.onFillBatch.call(p, { id: 1, video: [], done: true, ...done });
-    assert.ok(cache.find(1.5), 'what arrived is held');
-    assert.strictEqual(cache.find(2.5), null, `${done.error || 'no error'}: the missing tail is not claimed as held`);
-  }
+  const timers = fakeTimers();
+  try {
+    for (const done of [{ error: 'ffmpeg exit 1' }, {}]) {
+      cache.clear();
+      const p = player({ remoteStream: true, vmode: 'webcodecs', packetCache: cache, shownT: 3 });
+      p.pausedFill().schedule();
+      timers.run();
+      assert.deepStrictEqual({ ...p.worker.msgs.at(-1) }, { type: 'fill', id: 1, from: 1, to: 3 });
+      p.onWorker({ type: 'fillBatch', id: 1, video: Array.from({ length: 20 }, (_, i) => pk(30 + i)), done: false }); // 1.000-1.633 s
+      p.onWorker({ type: 'fillBatch', id: 1, video: [], done: true, ...done });
+      assert.ok(cache.find(1.5), 'what arrived is held');
+      assert.strictEqual(cache.find(2.5), null, `${done.error || 'no error'}: the missing tail is not claimed as held`);
+    }
+  } finally { timers.restore(); }
 });
 
 test('remote Live transcode: a play seek offers the held GOP with the encode it came from', () => {
@@ -2953,6 +2959,7 @@ test('epoch: a decoder replaced in place (WebCodecs recovery) keeps the gen and 
 });
 
 test('epoch: late replies to a superseded seek are dropped and their VideoFrames closed', async () => {
+  const timers = fakeTimers();
   const decs = fakeVideoDecoders();
   try {
     const added = [];
@@ -2981,9 +2988,19 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     p.pipeline().beginReread();
     await p.onWorker({ type: 'videoReread', gen, rewound: true });
     assert.strictEqual(p.vReread, gen + 1, 'a late videoReread leaves the current re-read waiting');
-    p.fill = { id: 2, gen: 'fill:2', from: 0, to: 1, t0: 0, n: 0, lastT: -Infinity };
+    Object.assign(p, { remoteStream: true, seekTarget: null, shownT: 3 });
+    for (let asked = 0; asked < 2; asked++) {
+      p.pausedFill().reset();
+      p.pausedFill().schedule();
+      timers.run();
+    }
+    assert.deepStrictEqual(p.worker.msgs.filter((m) => m.type === 'fill').map((m) => m.id), [1, 2]);
+    p.worker.msgs.length = 0;
     await p.onWorker({ type: 'fillBatch', id: 1, video: [{ t: 0.5 }], done: true });
-    assert.ok(p.fill && !fills.length, 'a late fill batch is not kept');
+    assert.ok(!fills.length && !p.worker.msgs.length, 'a late fill batch is not kept');
+    await p.onWorker({ type: 'fillBatch', id: 2, video: [{ t: 1 }], done: false });
+    assert.deepStrictEqual([fills.length, p.worker.msgs.map((m) => m.type)], [1, ['fillMore']], 'the current fill still runs');
+    p.worker.msgs.length = 0;
     p.sharp = { id: 4, t: 2, pieces: [], bytes: 0 };
     p.onSharpFrame({ id: 3, t: 2, data: new Uint8Array(4), done: true });
     assert.strictEqual(p.sharp.id, 4, 'a late sharp frame leaves the current request alone');
@@ -2997,7 +3014,7 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     const quickVf = videoFrame(1);
     P.showQuick.call(p, quickVf, r);
     assert.ok(quickVf.closed && p.quickStats.dropped === 1 && p.quickStats.shown === 0, 'a quick picture decoded for an older gen is closed');
-  } finally { decs.restore(); }
+  } finally { timers.restore(); decs.restore(); }
 });
 
 test('epoch: dispose mid-flight cancels pending fill and sharp timers, local seeks and worker waits', async () => {
@@ -3010,8 +3027,8 @@ test('epoch: dispose mid-flight cancels pending fill and sharp timers, local see
       onBatch: (m) => batches.push(m),
       packetCache: { add: noop, close: noop, find: () => ({ frameT: 1, keyT: 1, prefix: [{ t: 1, key: true, data: new Uint8Array(2) }], continuation: [] }) },
     });
-    p.scheduleFill();
-    p.scheduleFill();
+    p.pausedFill().schedule();
+    p.pausedFill().schedule();
     assert.strictEqual(timers.pending.size, 1, 'a fill check already due is not pushed back');
     p.scheduleSharp();
     assert.strictEqual(timers.pending.size, 2, 'the sharp-frame wait');
@@ -3019,7 +3036,7 @@ test('epoch: dispose mid-flight cancels pending fill and sharp timers, local see
     assert.strictEqual(timers.pending.size, 2, 'a new sharp wait replaces the old one');
     P.makeVideoDecoder.call(p);
     assert.ok(P.seekFromPackets.call(p, 1), 'a paused seek served from the page\'s packets');
-    const wait = p.waitWorker('audioSelected', 'selectAudio');
+    const wait = p.workerWaits().wait('audioSelected', 'selectAudio');
     P.dispose.call(p);
     assert.strictEqual(timers.pending.size, 0, 'no timer outlives dispose');
     await assert.rejects(wait, (e) => e && e.disposed === true, 'the worker wait is rejected');
@@ -3027,6 +3044,47 @@ test('epoch: dispose mid-flight cancels pending fill and sharp timers, local see
     assert.deepStrictEqual(batches, [], 'the queued local seek never feeds the disposed player');
     assert.deepStrictEqual(p.worker.msgs.filter((m) => m.type === 'fill' || m.type === 'sharp'), [], 'nothing asked after dispose');
   } finally { timers.restore(); decs.restore(); }
+});
+
+test('a seek drops the fill in flight without telling the host; Play and hiding stop it there', () => {
+  const timers = fakeTimers();
+  try {
+    const stops = (end) => {
+      const p = player({ remoteStream: true, vmode: 'webcodecs', shownT: 3, hidden: false,
+        packetCache: { add: noop, close: noop, find: () => null } });
+      p.pausedFill().schedule();
+      timers.run();
+      assert.strictEqual(p.worker.msgs.at(-1).type, 'fill');
+      end(p);
+      return p.worker.msgs.filter((m) => m.type === 'fillStop').length;
+    };
+    assert.strictEqual(stops((p) => p.seekAbs(1)), 0, 'the seek itself ends it on the host');
+    assert.strictEqual(stops((p) => p.play()), 1);
+    assert.strictEqual(stops((p) => p.setHidden(true)), 1);
+  } finally { timers.restore(); }
+});
+
+test('the paused fill uses the packet cache the player has now, not the one it began with', () => {
+  const timers = fakeTimers();
+  try {
+    const cache = (kept) => ({ add: (_, it) => kept.push(it.t), close: noop, find: () => null });
+    const first = [];
+    const second = [];
+    const p = player({ remoteStream: true, vmode: 'webcodecs', shownT: 3, packetCache: cache(first) });
+    p.pausedFill().schedule();
+    timers.run();
+    p.packetCache = cache(second);
+    p.onWorker({ type: 'fillBatch', id: 1, video: [{ t: 1 }], done: false });
+    assert.deepStrictEqual([first, second], [[], [1]]);
+  } finally { timers.restore(); }
+});
+
+test('dispose makes no collaborator that was never used', () => {
+  const p = player();
+  const made = [];
+  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed']) p[name] = () => { made.push(name); return {}; };
+  p.dispose();
+  assert.deepStrictEqual(made, []);
 });
 
 (async () => {

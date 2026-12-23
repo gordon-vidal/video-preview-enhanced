@@ -73,7 +73,7 @@ async function engineContract() {
     assert.equal(drawn.length, 1, 'the current quick picture can draw');
 
     Object.assign(player, { shownT: 4, seekTarget: null, shownStale: false, packetCache: new env.VpeEngine.PacketCache({ order: 'monotonic' }) });
-    player.scheduleFill();
+    player.pausedFill().schedule();
     player.scheduleSharp();
     clock.advance(250);
     ask('fill', { type: 'fill', id: 1, from: 2, to: 4 });

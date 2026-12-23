@@ -47,7 +47,17 @@ function setup(fields = {}) {
   // Own data properties also shadow the prototype's getters (decodeRate, catchUpPolicy).
   const player = Object.create(engine.LibavPlayer.prototype);
   for (const [k, value] of Object.entries(own)) Object.defineProperty(player, k, { value, writable: true, configurable: true });
-  return { player, posted, toWorker, host, metas };
+  return { ctx, player, posted, toWorker, host, metas };
+}
+
+/** The request the engine hands its preview service (media/thumbs.js), for a native clip whose first picture is at 10 s. */
+function thumbRequest({ ctx, player }) {
+  let request;
+  ctx.ThumbService = class { constructor(o) { request = o.request; } hover() {} };
+  Object.assign(player, { info: { video: { width: 320, height: 180 } }, vmode: 'soft', startT: 10, fps: 30,
+    meta: { duration: 60, size: 1 }, cfg: { native: true } });
+  assert.strictEqual(player.thumbnail(0, () => {}), true);
+  return request;
 }
 
 (async () => {
@@ -87,7 +97,7 @@ function setup(fields = {}) {
   }
 
   { // Decoder fallback: WebCodecs sound lagged, the built-in decoder takes over.
-    const { player, posted } = setup({ info: { audio: { codec: 'aac' } }, trackOp: () => Promise.resolve() });
+    const { player, posted } = setup({ info: { audio: { codec: 'aac' } }, workerWaits: () => ({ run: () => Promise.resolve() }) });
     await player.audioToSoft('AudioDecoder fell behind');
     assert.deepStrictEqual(posted, [{ type: 'wcFailed', codec: 'audio-aac', reason: 'AudioDecoder fell behind' }]);
   }
@@ -224,31 +234,34 @@ function setup(fields = {}) {
   }
 
   { // Host thumbnails (native, Live transcode): request, reply, sweep, cancel.
-    const { player, posted, host } = setup();
+    const made = setup();
+    const { posted, host } = made;
+    const request = thumbRequest(made);
     const ac = new AbortController();
-    const key = player.hostThumb(1.25, 160, 90, ac.signal, 'key', { pass: true });
+    const key = request(11.25, 160, 90, ac.signal, 'key', { pass: true });
     assert.deepStrictEqual(posted, [{ type: 'thumb', page: PAGE, id: 1, t: 1.25, w: 160, h: 90, mode: 'key', pass: true }]);
     host.receive({ type: 'thumb', page: PAGE + 1, id: 1, rel: 9, data: [9] });
     host.receive({ type: 'thumb', page: PAGE, id: 1, rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], cpu: 3,
       next: { rel: 2, data: [3] }, more: [{ rel: 3, data: [4] }, { rel: 4 }], end: true, kn: null });
-    assert.deepStrictEqual(json(await key), { rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], next: { rel: 2, data: [3] },
-      kn: null, more: [{ rel: 3, data: [4] }], end: true, cpu: 3 });
-    const sweep = player.hostThumb(-1, 80, 45, ac.signal, 'sweep', { to: 5, step: 1, gpu: true });
+    assert.deepStrictEqual(json(await key), { rel: 1, w: 160, h: 90, fmt: 'jpeg', data: [1, 2], next: { kt: 12, data: [3] },
+      kn: null, more: [{ kt: 13, data: [4] }], end: true, cpu: 3, kt: 11, covered: true }, 'its times are the clip\'s own');
+    const sweep = request(9, 80, 45, ac.signal, 'sweep', { to: 15, step: 1, gpu: true });
     assert.deepStrictEqual(posted.at(-1), { type: 'thumb', page: PAGE, id: 2, t: 0, w: 80, h: 45, mode: 'sweep', to: 5,
       step: 1, gpu: true });
     ac.abort();
     assert.strictEqual(await sweep, null);
     assert.deepStrictEqual(posted.at(-1), { type: 'thumb', page: PAGE, id: 2, t: 0, w: 80, h: 45, mode: 'sweep', to: 5,
       step: 1, gpu: true, cancel: true });
-    const empty = player.hostThumb(2, 80, 45, new AbortController().signal);
+    const empty = request(12, 80, 45, new AbortController().signal, 'key');
     host.receive({ type: 'thumb', page: PAGE, id: 3 });
     assert.strictEqual(await empty, null, 'no picture');
     assert.strictEqual(posted.length, 4);
   }
 
   { // The page going away: open thumbnail asks answer null without a cancel message.
-    const { player, posted, host } = setup();
-    const open = player.hostThumb(1, 80, 45, new AbortController().signal);
+    const made = setup();
+    const { posted, host } = made;
+    const open = thumbRequest(made)(11, 80, 45, new AbortController().signal, 'key');
     host.dispose();
     assert.strictEqual(await open, null);
     assert.strictEqual(posted.length, 1);
@@ -271,10 +284,10 @@ function setup(fields = {}) {
     for (let i = 0; i < 20 && !toWorker.length; i++) await flush();
     assert.deepStrictEqual(toWorker, [{ type: 'block', pos: 60, data: [60, 61, 62, 63], rid: 0 }]);
     player.info = { audio: { codec: 'opus' } };
-    player.trackOp = () => Promise.resolve();
+    player.workerWaits = () => ({ run: () => Promise.resolve() });
     await player.audioToSoft('slow');
     assert.deepStrictEqual(json(reports), [{ type: 'wcFailed', codec: 'audio-opus', reason: 'slow' }]);
-    assert.strictEqual(await player.hostThumb(1, 80, 45, new AbortController().signal), null, 'no host thumbnails');
+    assert.strictEqual(await thumbRequest({ ctx, player })(11, 80, 45, new AbortController().signal, 'key'), null, 'no host thumbnails');
     const native = Object.assign(Object.create(engine.LibavPlayer.prototype), { meta: { native: true }, cfg: {}, disposed: false });
     await native.start();
     assert.deepStrictEqual(messages, [['The decoder failed to start.', 'There is no native decoder here.']]);
