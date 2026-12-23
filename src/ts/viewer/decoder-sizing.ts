@@ -3,7 +3,7 @@ import { compareCapsKbps, compareTileSize } from '../transcode_policy';
 import type { TileSize } from '../unified-session';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor } from './native-budget';
 import type { FrameSize, ViewSize } from '../geometry';
-import type { DecoderEntry, ViewerClip, ViewerDecoder } from './ports';
+import type { ClipDecision, DecoderEntry, ViewerClip, ViewerDecoder } from './ports';
 import type { ViewerCore } from './viewer-core';
 
 const FULL = 16384;
@@ -13,6 +13,10 @@ export function pictureView(size: TileSize): ViewSize {
   if (size.actual) return { w: FULL, h: FULL };
   const zoom = Math.max(1, size.zoom ?? 1);
   return { w: Math.min(FULL, size.w * zoom), h: Math.min(FULL, size.h * zoom) };
+}
+
+function crossesRemoteLink(d: ClipDecision | null | undefined): boolean {
+  return !!d?.stream && 'remote' in d.stream && d.stream.remote === true;
 }
 
 /** A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles. */
@@ -34,7 +38,12 @@ export function streamOutput(
     return compareTileSize(video, d.maxHeight, size, x.rotation % 180 !== 0);
   });
   const prefs = (deps.transcodePrefs ? deps.transcodePrefs() : null) || {};
-  const caps = compareCapsKbps(outputs, Number(prefs.transcodeMaxBitrate) || 0, prefs.transcodeSplitBitrate !== false);
+  const caps = compareCapsKbps(
+    outputs,
+    Number(prefs.transcodeMaxBitrate) || 0,
+    prefs.transcodeSplitBitrate !== false,
+    session.clips.length >= 2 && shown.some((x) => crossesRemoteLink(x.decision)),
+  );
   const i = shown.findIndex((x) => x.id === c.id);
   const out = outputs[i];
   return out ? { height: out.h, kbps: caps[i] } : null;

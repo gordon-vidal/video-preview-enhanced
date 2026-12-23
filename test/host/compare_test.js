@@ -130,6 +130,21 @@ function fakeProc() {
     s.panel.dispose();
     h.dispose();
 
+    // ---- Remote window, Auto bitrate: the tiles share one 12 Mb/s link budget; WSL has no such link ----
+    for (const [remoteName, caps] of [['ssh-remote', [6000, 6000]], ['wsl', [8000, 8000]]]) {
+      h = load({ settings: { 'videoPreviewEnhanced.transcode': 'always' } });
+      h.vscode.env.remoteName = remoteName;
+      h.vscode.window.withProgress = async () => null;
+      s = h.nextPanel();
+      viewer = await h.vscode._commands['videoPreviewEnhanced.compare'](null, [upright, third].map(h.vscode.Uri.file));
+      await s.send({ type: 'ready' });
+      await s.send({ type: 'tileSize', tile: { w: 3840, h: 2160, cols: 2, rows: 1 } });
+      for (const c of viewer.session.clips) await s.send({ type: 'nd', clipId: c.id, m: { type: 'open' } });
+      assert.deepStrictEqual(viewer.session.clips.map((c) => viewer.decoderOf(c.id).maxBitrateMbps * 1000), caps, `${remoteName} Auto caps`);
+      s.panel.dispose();
+      h.dispose();
+    }
+
     // ---- Direct Stream: 8-bit H.264 at the tile's source size is copied; a smaller tile re-encodes ----
     video = { index: 0, codec: 'h264', pixFmt: 'yuv420p', depth: 8, width: 1920, height: 1080, fps: 30, bitRate: 5e6, rotation: 0 };
     h = load({ settings: {
