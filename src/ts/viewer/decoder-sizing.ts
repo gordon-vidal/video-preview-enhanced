@@ -36,15 +36,23 @@ function soundKbps(shown: readonly ViewerClip[]): number {
   return stream && 'audioEncoder' in stream && stream.audioEncoder ? OPUS_KBPS : PCM_KBPS;
 }
 
-/** A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles. */
-export function streamOutput(core: ViewerCore, c: ViewerClip, opening: ViewSize | null = null): StreamOutput | null {
+/**
+ * A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles.
+ * `whole`: not limited to the size on screen, for a decoder that fits the view itself.
+ */
+export function streamOutput(
+  core: ViewerCore,
+  c: ViewerClip,
+  opening: ViewSize | null = null,
+  whole = false,
+): StreamOutput | null {
   const { session, deps } = core;
   const shown = core.clips().filter((x) => x.transcode && x.decision?.probed?.video);
   if (!shown.some((x) => x.id === c.id)) return null;
   const outputs = shown.map((x) => {
     const own = session.tileSize(x.id);
     // Until the first tile report, the picture the page measured at its 'open' approximates this tile's box.
-    const size = own ? { ...own, cols: 1, rows: 1 } : session.lastTileSize || opening || {};
+    const size = whole ? {} : own ? { ...own, cols: 1, rows: 1 } : session.lastTileSize || opening || {};
     const d = x.decision;
     const video = d?.probed?.video;
     if (!d || !video) throw new Error('a transcoded tile without a probed video');

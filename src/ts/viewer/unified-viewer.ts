@@ -147,6 +147,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     const shown = new Set(session.clips.map((c) => c.id));
     for (const id of p.blocks.ids()) if (!shown.has(id)) p.blocks.close(id);
     for (const id of decoders.ids()) if (!shown.has(id)) decoders.close(id);
+    decoders.regroup();
     for (const id of p.watch.ids()) if (!shown.has(id)) p.watch.unwatch(id);
     for (const id of [...decoders.resolutions.keys()]) if (!shown.has(id)) decoders.resolutions.delete(id);
     p.subs.keepOnly(shown);

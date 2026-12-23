@@ -1,7 +1,11 @@
 // Budgets every encoded stream on this Extension Host shares: paused one-shot encodes, encode numbers, failed tone-mappers.
 
+import { systemClock, type HostClock, type TimerHandle } from '../../platform/clock';
+
 export const MAX_FILLS = 4;
 export const MAX_SHARPS = 3;
+/** An encoder that hangs before its first picture must not keep every other video's stills waiting. */
+export const START_HOLD_MS = 5000;
 
 /** A paused tile's one-shot encode waiting for a slot; the priority tile's goes first. */
 export interface SlotJob {
@@ -63,20 +67,29 @@ export class TranscodeHostState {
   readonly fills: JobSlots;
   readonly sharps: JobSlots;
   /** Streams with no picture yet: paused one-shot encodes leave them the machine. */
-  private readonly starting = new Set<object>();
+  private readonly starting = new Map<object, TimerHandle>();
 
-  constructor(maxFills: number = MAX_FILLS, maxSharps: number = MAX_SHARPS) {
+  constructor(
+    maxFills: number = MAX_FILLS,
+    maxSharps: number = MAX_SHARPS,
+    private readonly clock: HostClock = systemClock,
+  ) {
     const held = (): boolean => this.starting.size > 0;
     this.fills = new JobSlots(maxFills, held);
     this.sharps = new JobSlots(maxSharps, held);
   }
 
   starts(stream: object): void {
-    this.starting.add(stream);
+    this.clock.clear(this.starting.get(stream));
+    this.starting.set(
+      stream,
+      this.clock.set(() => this.started(stream), START_HOLD_MS, true),
+    );
   }
 
   /** It has a picture, or will not get one. */
   started(stream: object): void {
+    this.clock.clear(this.starting.get(stream));
     if (!this.starting.delete(stream) || this.starting.size) return;
     this.sharps.drain();
     this.fills.drain();

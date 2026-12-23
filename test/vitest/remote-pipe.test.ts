@@ -143,6 +143,26 @@ describe('whose turn it is', () => {
     rig.dispose();
   });
 
+  it('gives a stream that has the link to itself full replies, and small ones once another asks too', async () => {
+    const rig = new Rig('mbps=2.5,rtt=80');
+    rig.post(200);
+    rig.post(64 * KB);
+    rig.post(64 * KB);
+    await vi.advanceTimersByTimeAsync(1000);
+    const [a, b] = [{}, {}];
+    const need = () => ({ rank: 'play', aheadS: 0 }) as const;
+    rig.pipe.admit(a, need, () => {});
+    expect(rig.pipe.batchBytes(a)).toBe(128 * KB);
+    rig.pipe.admit(b, need, () => {});
+    expect(rig.pipe.batchBytes(a)).toBeLessThan(32 * KB);
+    rig.pipe.leave(b);
+    expect(rig.pipe.batchBytes(a)).toBe(128 * KB);
+    rig.pipe.admit(b, need, () => {});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(rig.pipe.batchBytes(a)).toBe(128 * KB);
+    rig.dispose();
+  });
+
   it('does not pass over a tile that asked early with much left, once it has run low', async () => {
     const rig = new Rig('mbps=2.5,rtt=80');
     rig.post(512 * KB);

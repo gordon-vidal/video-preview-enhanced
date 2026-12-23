@@ -1,6 +1,8 @@
 // The stream's output picture: its size (view, zoom, lock, link tier) and bitrate cap, and what a change of either restarts.
 import { leadStart } from '../../back-lead';
-import { LINK_TIERS } from '../../stream-adapt';
+import { GroupPlayhead } from '../../remote-pipe/group-playhead';
+import type { CompareGroup } from '../../remote-pipe/link-budget';
+import { LINK_TIERS, LinkAdaptController, snapshotFor } from '../../stream-adapt';
 import type { LinkSnapshot } from '../../stream-adapt';
 import { effectiveMaxKbps, resolutionOf } from '../../transcode_policy';
 import { PCM_KBPS } from './audio-track';
@@ -234,6 +236,46 @@ function changeOutput(s: StreamView, w: number, h: number, deferGrow: boolean): 
     holdSize(s, w, h);
   }
   return false;
+}
+
+/** One video became a Compare tile: from now on the group's budget sets its output (setCompareOutput). */
+export function joinGroup(s: StreamView, group: CompareGroup): void {
+  if (s.group === group) return;
+  s.group = group;
+  s.playhead = group.playhead;
+  s.fitView = false;
+  s.warmWanted = true;
+  restartLadder(s, undefined);
+}
+
+export interface OwnOutput {
+  readonly height: number;
+  readonly kbps: number | undefined;
+  readonly fitView: boolean;
+}
+
+/** No budget sets this stream's output any more: it follows the link by itself again, from what the link carries now. */
+export function leaveGroup(s: StreamView, { height, kbps, fitView }: OwnOutput): void {
+  if (!s.group) return;
+  s.group = null;
+  s.playhead = new GroupPlayhead();
+  s.fitView = fitView;
+  s.maxHeight = height;
+  s.linkHeight = Infinity;
+  s.maxBitrateMbps = Number(kbps) > 0 ? Number(kbps) / 1000 : 0;
+  const now = s.hostClock.now();
+  restartLadder(s, s.lockHeight ? undefined : snapshotFor(s.pipe?.kbps() ?? null, s.linkSound.kbps(), now));
+  s.buf.invalidateRegions();
+  s.takeStandby(NaN);
+  s.cancelOverlap();
+  if (s.disposed || !s.pr?.video) return;
+  if (s.fps) reSize(s, s.playing);
+  else s.sizeVideo();
+}
+
+function restartLadder(s: StreamView, from: LinkSnapshot | undefined): void {
+  s.link = new LinkAdaptController(from);
+  if (s.gotOutput) s.link.noteFirstOutput(s.hostClock.now());
 }
 
 /** A cut that waited for play: what the paused encoder would go on to send is more than the link carries. */

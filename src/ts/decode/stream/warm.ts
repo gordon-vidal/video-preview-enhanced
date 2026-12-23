@@ -41,7 +41,7 @@ export function warmSegment(s: StreamView, t: number): StreamProc | null {
   const key = argv.join('\u0001');
   let heir: GpuToken | null = null;
   if (s.warm && (s.warm.key !== key || !s.warm.usable)) {
-    if (s.group) heir = s.warmToken;
+    if (s.group && s.warmToken) heir = s.warmToken;
     else s.disposeWarm();
   }
   // The stream's own session stays until the warm one serves: with all held, it is what keeps this start on the GPU.

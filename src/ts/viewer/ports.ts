@@ -11,7 +11,7 @@ import type { FrameSize } from '../geometry';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
 import type { CompareGroup } from '../remote-pipe/link-budget';
-import type { RemotePipe } from '../remote-pipe/remote-pipe';
+import type { PipePort, RemotePipe } from '../remote-pipe/remote-pipe';
 import type { FullscreenViewer } from '../fullscreen-controller';
 import type { MetaCache, ProbedMeta, RailPrefs } from '../folder-rail';
 import type {
@@ -128,6 +128,10 @@ export interface ViewerDecoder {
     kbps: unknown,
     opts?: { deferGrow?: boolean; linkHeight?: number | undefined; onlyPlaying?: boolean },
   ): boolean;
+  /** From now on the Compare's budget sets its output. */
+  joinGroup?(group: CompareGroup): void;
+  /** It adapts to the link by itself again. */
+  leaveGroup?(own: { readonly height: number; readonly kbps: number | undefined; readonly fitView: boolean }): void;
   setView?(view: { readonly w: number; readonly h: number }, playing?: boolean): void;
   setMaxBitrateMbps?(mbps: number): void;
   setResolution?(height: number): void;
@@ -149,7 +153,7 @@ export interface ViewerDecoderOf<M> extends Omit<ViewerDecoder, 'handle'> {
 /** A clip's running decoder, tagged by kind so page requests route to the protocol it speaks. */
 export type DecoderEntry =
   | { readonly kind: 'native'; readonly decoder: ViewerDecoderOf<DecoderRequest> }
-  | { readonly kind: 'stream'; readonly decoder: ViewerDecoderOf<StreamRequest> }
+  | { readonly kind: 'stream'; readonly decoder: ViewerDecoderOf<StreamRequest>; readonly budgeted: boolean }
   | { readonly kind: 'source'; readonly decoder: ViewerDecoder };
 
 export type DecoderPostFn = (message: { readonly type: string; readonly [field: string]: unknown }) => void;
@@ -178,6 +182,8 @@ export interface StreamStartOptions {
   /** A tile of a Compare whose link budget is shared: the tallest playing picture it pays for, and who hears its reports. */
   readonly linkHeight?: number | undefined;
   readonly group?: CompareGroup | null | undefined;
+  /** The measured connection its messages take; null: nothing counts them. */
+  readonly pipe?: PipePort | null | undefined;
   readonly post: DecoderPostFn;
   readonly log: (line: string) => void;
   readonly onFail: (err: unknown) => void;
