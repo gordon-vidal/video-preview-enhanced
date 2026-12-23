@@ -5,7 +5,6 @@ declare const VpeScopes: unknown;
 declare const VpeInspect: unknown;
 declare const createXray: unknown;
 declare const VpeHdr: unknown;
-declare const VpeExact: unknown;
 declare const VpeDebugProbe: unknown;
 declare const VpeCompareDebug: unknown;
 declare const CompareGrid: unknown;
@@ -24,7 +23,6 @@ export function browserWidgets(): PageWidgets {
     VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
     createXray: typeof createXray !== 'undefined' ? createXray : undefined,
     VpeHdr: typeof VpeHdr !== 'undefined' ? VpeHdr : undefined,
-    VpeExact: typeof VpeExact !== 'undefined' ? VpeExact : undefined,
     VpeDebugProbe: typeof VpeDebugProbe !== 'undefined' ? VpeDebugProbe : undefined,
     VpeCompareDebug: typeof VpeCompareDebug !== 'undefined' ? VpeCompareDebug : undefined,
     CompareGrid: typeof CompareGrid !== 'undefined' ? CompareGrid : undefined,

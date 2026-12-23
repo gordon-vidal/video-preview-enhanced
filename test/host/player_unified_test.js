@@ -50,7 +50,7 @@ const overlayError = (app) => app.ui.errorOverlay.error.value;
 const overlayText = (app) => { const e = overlayError(app); return e ? `${e.message} ${e.detail || ''}` : ''; };
 /** The page notice on screen (media/session/NoticeCenter.ts), drawn by the Svelte player. */
 const noticeOf = (app) => app.ui.notices.current.value;
-/** The Svelte player's tile for a clip: the picture media/player-tool-hosts.js lays the tools and captions over. */
+/** The Svelte player's tile for a clip: the picture media/page/PageToolHosts.ts lays the tools and captions over. */
 function svelteTile({ doc, setRect }, id, rect = { left: 0, top: 0, width: 640, height: 360 }) {
   const tile = doc.createElement('div');
   tile.setAttribute('data-tile', id);
@@ -2723,7 +2723,6 @@ testAsync('the page does not keep claimed early responses reachable until it is 
 });
 
 testAsync('exact frames: a late reply to a removed clip never answers the same clip reopened (request ids live as long as the page)', async () => {
-  const VpeExact = require('../../media/exactframe');
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
   globalThis.createImageBitmap = async (blob) => ({ width: 1, height: 1, from: blob });
   const OLD = new Uint8Array([1]);
@@ -2757,7 +2756,7 @@ testAsync('exact frames: a late reply to a removed clip never answers the same c
       const r = await second;
       assert.ok(r && r.png === NEW, 'the new reply answers the new request');
       assert.notStrictEqual(fresh.reqId, old.reqId, 'each request has an id of its own on the page');
-    }, { createPlayer: lossy((id) => times[id]), extraWidgets: { VpeExact }, cfg: { clips: CLIPS.slice(0, 2), tiles: ['A', 'B'] } });
+    }, { createPlayer: lossy((id) => times[id]), cfg: { clips: CLIPS.slice(0, 2), tiles: ['A', 'B'] } });
   } finally {
     if (saved) Object.defineProperty(globalThis, 'createImageBitmap', saved); else delete globalThis.createImageBitmap;
   }

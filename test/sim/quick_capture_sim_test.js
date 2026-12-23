@@ -7,7 +7,6 @@ const { test, after } = require('node:test');
 const { finish } = require('../lib/finish');
 const { createPage } = require('./page');
 const { pngCanvas } = require('../lib/stub-port');
-const VpeExact = require('../../media/exactframe');
 
 after(() => finish('quick capture sim: all tests ran'));
 
@@ -24,7 +23,7 @@ function liveTranscode(copied) {
     env.win.ClipboardItem = class { constructor(parts) { this.parts = parts; } };
     return {
       ...env,
-      widgets: { ...env.widgets, VpeExact },
+      widgets: env.widgets,
       createPlayer: (spec, host, hooks) => {
         const p = env.createPlayer(spec, host, hooks);
         p.remoteStream = true;

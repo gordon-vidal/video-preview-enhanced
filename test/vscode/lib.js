@@ -113,7 +113,7 @@ function probeReply(line, tag, who = tag) {
   const r = JSON.parse(line.slice(line.indexOf(`${tag} {`) + tag.length + 1));
   if (r.error) throw new Error(`${who}: ${r.error}`);
   if (Array.isArray(r.missing) && r.missing.length) {
-    throw new Error(`${who} read stand-ins for ${r.missing.join(', ')}: the page shows no such control (map it in media/player-tool-hosts.js SVELTE_CONTROLS)`);
+    throw new Error(`${who} read stand-ins for ${r.missing.join(', ')}: the page shows no such control (map it in media/page/StageLookup.ts SVELTE_CONTROLS)`);
   }
   return r;
 }

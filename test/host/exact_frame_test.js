@@ -1,5 +1,5 @@
 'use strict';
-// Exact frames during reduced-quality playback: real extraction by src/exact_frame.js and media/exactframe.js
+// Exact frames during reduced-quality playback: real extraction by src/exact_frame.js and media/page/ExactRequester.ts
 // (page: one request at a time, cache per frame). Arguments and the cancellable run: test/vitest/exact-frame.test.ts.
 // A real ffmpeg is used for the picture itself when it is on PATH (the test skips that part otherwise).
 const { finish } = require('../lib/finish');
@@ -8,7 +8,6 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const vm = require('vm');
 const { spawnSync } = require('child_process');
 const { ExactFrameGrabber } = require('../../src/exact_frame');
 const { exactPixel } = require('../../media/dist/playback-core').inspect;
@@ -87,13 +86,10 @@ async function real() {
   }
 }
 
-/** The page half: media/exactframe.js in a bare context. */
+/** The page half: media/page/ExactRequester.ts. */
 async function page() {
-  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'exactframe.js'), 'utf8');
-  const ctx = { setTimeout, clearTimeout, console, module: undefined };
-  vm.createContext(ctx);
-  vm.runInContext(`${src}\nthis.out = VpeExact;`, ctx);
-  const { create, available, failureText } = ctx.out;
+  const { hostExact, GIVE_UP_MS } = require('../../media/dist/page-entry');
+  const { create, available, failureText } = hostExact;
   const native = { nativeLossy: true, currentTime: () => 1.5, shownMarkTime: () => 0 };
   const live = { ...native, remoteStream: true };
   for (const player of [native, live]) {
@@ -155,10 +151,10 @@ async function page() {
   const timers = [];
   const z = create({
     page: 3, post: () => {}, onFail: (k, e) => fails.push([k, e]), decode: async () => ({ width: 1, height: 1 }),
-    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
+    clock: { setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} },
   });
   const gz = z.grab('k', 1, { notify: false });
-  timers.find((t) => t.ms === ctx.out.GIVE_UP_MS).fn();
+  timers.find((t) => t.ms === GIVE_UP_MS).fn();
   assert.equal((await gz).error, 'no answer from the extension host');
   assert.ok(z.failed('k'));
   assert.ok(!z.inflight('k'));

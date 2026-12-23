@@ -72,7 +72,7 @@ module.exports = [
   {
     name: 'subtitles',
     journey: 'Picture subtitles (PGS, DVD, DVB) and embedded text subtitles with sound-track switching',
-    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/player-subs.js', 'src/ts/sidecars.ts', ...PLAYER, ...ENGINE],
+    sources: ['media/session/subtitles', 'media/ui/SubtitleOverlay.ts', 'media/page/PageAudioTracks.ts', 'src/ts/sidecars.ts', ...PLAYER, ...ENGINE],
     steps: [{ case: 'subtitles' }],
   },
   {

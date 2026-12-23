@@ -1,21 +1,21 @@
 'use strict';
-// media/player-tool-hosts.js finds the picture the tools and the captions lay themselves over. Under the Svelte player the
+// media/page/PageToolHosts.ts finds the picture the tools and the captions lay themselves over. Under the Svelte player the
 // decoder canvases sit in #vpe-svelte's tiles: the clock's tile is the picture (#subs).
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createDom } = require('./fake-dom');
-const ToolHosts = require('../../media/player-tool-hosts');
+const U = require('../../media/dist/page-entry');
 const { withPage } = require('./unified-page-fixture');
 
 function hosts(html) {
   const dom = createDom(html);
   const state = { tab: { picMode: 'fit', zoom: 1, panX: 0, panY: 0, clockId: 'B', tiles: ['A', 'B'] } };
   const adapter = { pictureRect: (_id, w, h) => ({ x: 10, y: 5, w: w - 20, h: h - 10 }) };
-  const api = ToolHosts.create({
-    G: {}, S: { getTab: () => state.tab }, W: () => null, cfg: {}, doc: dom.doc, win: dom.win, players: new Map(),
-    clockIdOf: (t) => t.clockId, toast: () => {}, log: () => {}, getUi: () => ({ getState: () => ({}) }), getAdapter: () => adapter,
-    isDisposed: () => false, scheduleTick: () => {}, grabExact: () => null, pictureKeyOf: () => '', exactUsable: () => false,
+  const api = new U.PageToolHosts({
+    widget: () => null, cfg: {}, doc: dom.doc, players: new Map(), clockIdOf: (t) => t.clockId, tab: () => state.tab,
+    engine: () => adapter, fmtTime: String, toast: () => {}, log: () => {}, disposed: () => false, scheduleTick: () => {},
+    grabExact: () => null, pictureKeyOf: () => '', exactUsable: () => false, seekPaused: () => {},
     pictures: { stamp: () => null, sameSource: () => false },
   });
   return { dom, api };
@@ -54,7 +54,7 @@ const SVELTE_PAGE = `<div id="vpe-svelte">
 
 test('every control id the probes read is a real element of the Svelte page, never a stand-in', () => {
   const { dom, api } = hosts(SVELTE_PAGE);
-  for (const id of [...Object.keys(ToolHosts.SVELTE_CONTROLS), ...Object.keys(ToolHosts.SVELTE_PORTALED)]) {
+  for (const id of [...Object.keys(U.SVELTE_CONTROLS), ...Object.keys(U.SVELTE_PORTALED)]) {
     const el = api.elOf(id);
     assert.ok(el && !el.standIn && typeof el.getAttribute === 'function', `${id}: ${el && el.standIn ? 'a stand-in' : 'nothing'}`);
   }

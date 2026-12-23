@@ -154,7 +154,7 @@ export class TranscodePort implements TranscodeControls {
   }
 }
 
-/** media/player-subs.js: the sound tile's audio tracks. */
+/** media/page/PageAudioTracks.ts: the sound tile's audio tracks. */
 export interface AudioTrackSource {
   audioTracks(): { readonly list: readonly AudioTrackItem[]; readonly activeId: string | number | null };
   pickAudio(id: string | number): boolean;
@@ -190,7 +190,7 @@ const sameTracks = (a: TracksState, b: TracksState): boolean =>
   sameList(a.audio, b.audio, sameAudio) &&
   sameList(a.subtitles, b.subtitles, sameRecord);
 
-/** Audio from player-subs, subtitles from the view's SubtitleSession, as one TrackControls. */
+/** Audio from PageAudioTracks, subtitles from the view's SubtitleSession, as one TrackControls. */
 export class TrackPort implements TrackControls {
   private readonly polled: PolledValue<TracksState>;
   private readonly offs: (() => void)[] = [];

@@ -13,6 +13,9 @@ export type { UnifiedApp } from './UnifiedPage';
 export { EngineApi } from './PageEngine';
 export { InspectionSurface } from './InspectionSurface';
 export type { InspectionToolHosts } from './InspectionSurface';
+export { PageToolHosts } from './PageToolHosts';
+export { SVELTE_CONTROLS, SVELTE_PORTALED } from './StageLookup';
+export { GIVE_UP_MS, hostExact } from './ExactRequester';
 export { TileBudgets, frameCacheSettingOf } from './TileBudgets';
 export type { BudgetTarget, BudgetTile, FrameCacheSetting } from './TileBudgets';
 

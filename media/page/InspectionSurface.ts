@@ -3,7 +3,7 @@ import { type FitMode, pictureRect } from '../playback/picture-geometry';
 import type { ClipId } from '../session/contracts';
 import type { ChapterMark, InspectionControls, InspectionView, InspectorMode, ScopeMode } from '../session/HostPorts';
 import type { InspectionPort, ScopesHandle, XrayHandle, XrayParts } from '../ui/inspectionPort';
-import type { PictureBoundary } from '../ui/PictureProvenance';
+import type { CommittedPicture, PictureBoundary } from '../ui/PictureProvenance';
 import {
   type InspectMath,
   LOUPE_PX,
@@ -27,15 +27,18 @@ function attempt<T>(read: () => T | null): T | null {
 export interface ProbePlayer extends ProbeDecoder {
   readonly cv?: { readonly width: number; readonly height: number } | null;
   readonly canvas?: { readonly width: number; readonly height: number } | null;
+  /** What names the picture it shows, for the exact frame held of it. */
+  committedPicture?(): CommittedPicture | null;
+  readonly nativeLossy?: boolean;
 }
 
-/** The host's exact picture of the shown frame (media/exactframe.js), held while it is the committed one. */
+/** The host's exact picture of the shown frame (ExactRequester.ts), held while it is the committed one. */
 export interface ExactPicture {
   readonly w: number;
   readonly h: number;
 }
 
-/** media/player-tool-hosts.js, as the Svelte player's inspection borrows it. */
+/** PageToolHosts.ts, as the Svelte player's inspection borrows it. */
 export interface InspectionToolHosts {
   readonly scopesHost: {
     useExternal(): void;
