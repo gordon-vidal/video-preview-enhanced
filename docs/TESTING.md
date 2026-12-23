@@ -337,8 +337,8 @@ It prints the first event that differs per trace and exits 1; both records are i
 virtual and waits for the real decoder thread, so a record is the same on every run at any load: a difference is never a
 flake. Run it on demand, not in CI: an intended change of behaviour differs from the baseline by design. It drives the
 engine and the playback core, not the page root (`media/page/`), which the twin and the page simulator cover.
-WebCodecs and the remote host are stand-ins, and sound goes through the buffer-source sink only: the AudioWorklet sink
-has its own tests (`test/unit/audio_*_test.js`).
+WebCodecs, the remote host and the native ffmpeg host with its frame stream are stand-ins, and sound goes through the
+buffer-source sink only: the AudioWorklet sink has its own tests (`test/unit/audio_*_test.js`).
 
 ## Playback and seeking coverage
 

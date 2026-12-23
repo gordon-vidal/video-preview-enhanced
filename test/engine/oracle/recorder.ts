@@ -5,8 +5,9 @@ import path from 'node:path';
 import type * as Playback from '../../../media/playback/index';
 import type { Fields, OracleEvent, TraceRecord } from './compare';
 import { Lockstep } from './lockstep';
+import { NativeHost } from './native-host';
 import { type HostCommand, RemoteHost } from './remote-host';
-import type { ClipName, Trace, TraceOp } from './traces';
+import type { ClipName, Route, Trace, TraceOp } from './traces';
 
 type Port = Playback.DecoderPort & Playback.Decoder;
 
@@ -15,7 +16,7 @@ interface Opened {
   readonly player: Port;
   readonly fps: number;
   readonly n: number;
-  readonly shown: { readonly y: Uint8Array | null } | null;
+  readonly shown: { readonly y: Uint8Array | null; readonly w: number; readonly h: number } | null;
   /** Replaced, never changed in place: the harness's own marks take no written time. */
   ab: { readonly a: number | null; readonly b: number | null };
   setMuted(muted: boolean): void;
@@ -40,6 +41,8 @@ interface EngineModule {
   readonly LibavPlayer: new (meta: object, cfg: object, opts?: object) => Port;
 }
 type CreateEngine = (env: EngineEnv) => EngineModule;
+/** The host's end of one decoder: takes the engine's commands and answers through `reply`. */
+type HostEnd = (reply: (message: object) => void) => (command: HostCommand) => void;
 
 interface SoundNode {
   connect(target: object): void;
@@ -73,6 +76,7 @@ interface SoundContext {
 
 /** Worker traffic that only says how the bytes move, not what the player asked for. */
 const PLUMBING = new Set(['open', 'config', 'more', 'block', 'recycle', 'fillMore', 'playback']);
+const ASKED = ['t', 'from', 'to', 'on', 'back', 'w', 'h', 'rate', 'recoverTransport'];
 const REST_MS = 15_000;
 /** Longer than any trace. */
 const SLOT_MS = 120_000;
@@ -88,6 +92,8 @@ export class Recorder {
   private readonly harness: Harness;
   private readonly createEngine: CreateEngine;
   private readonly contexts: SoundContext[] = [];
+  /** The hosts of this trace's native decoders, the newest last. */
+  private readonly nativeHosts: NativeHost[] = [];
   private events: OracleEvent[] = [];
   private startedAt = 0;
   private reads = 0;
@@ -116,9 +122,12 @@ export class Recorder {
     this.reads = 0;
     this.soundEnd = null;
     this.contexts.length = 0;
-    const codecs =
-      trace.route === 'wasm' ? null : this.harness.installWebCodecs({ shouldFail: failOnce(trace.failAt) });
-    Reflect.set(globalThis, 'createEngine', trace.route === 'remote' ? this.remoteEngine() : this.createEngine);
+    this.nativeHosts.length = 0;
+    const webCodecs = trace.route === 'webcodecs' || trace.route === 'remote';
+    const codecs = webCodecs ? this.harness.installWebCodecs({ shouldFail: failOnce(trace.failAt) }) : null;
+    Reflect.set(globalThis, 'createEngine', this.engineFor(trace.route));
+    const { fetch } = globalThis;
+    if (trace.route === 'native') Reflect.set(globalThis, 'fetch', this.frameServer());
     const held = this.held(codecs);
     try {
       await this.lockstep.run(this.replay(trace));
@@ -129,6 +138,7 @@ export class Recorder {
       this.note('failed', String(error instanceof Error ? error.message : error));
     } finally {
       codecs?.restore();
+      Reflect.set(globalThis, 'fetch', fetch);
     }
     return { name: trace.name, covers: trace.covers, events: this.events };
   }
@@ -156,6 +166,7 @@ export class Recorder {
         opened,
         (kind, what, fields) => this.note(kind, what, fields),
         () => this.reads,
+        () => this.nativeHosts.at(-1)?.breakStream(),
       );
       for (const op of trace.ops) await session.run(op);
       this.note('op', 'dispose');
@@ -177,14 +188,21 @@ export class Recorder {
   private asked(m: { readonly type: string }): void {
     if (m.type === 'more') this.reads++;
     if (PLUMBING.has(m.type)) return;
-    const asked = ['t', 'from', 'to', 'on'].filter((key) => key in m).map((key) => [key, plain(Reflect.get(m, key))]);
+    const asked = ASKED.filter((key) => key in m).map((key) => [key, plain(Reflect.get(m, key))]);
     this.note('ask', m.type, Object.fromEntries(asked) as Fields);
   }
 
   private watchPort(port: Port, decoder: number, opened: () => Opened | undefined): void {
     port.onPort('picture', (e) => {
-      const pixels = pixelsOf(opened());
-      this.note('picture', e.quality, { decoder, pts: round(e.pts), srcPts: round(e.srcPts), frame: e.frame, pixels });
+      const shown = opened()?.shown;
+      this.note('picture', e.quality, {
+        decoder,
+        pts: round(e.pts),
+        srcPts: round(e.srcPts),
+        frame: e.frame,
+        size: shown ? `${shown.w}x${shown.h}` : null,
+        pixels: pixelsOf(opened()),
+      });
     });
     port.onPort('ack', (e) =>
       this.note('ack', e.operation, {
@@ -264,17 +282,32 @@ export class Recorder {
     Reflect.set(globalThis, 'AudioContext', RecordedContext);
   }
 
-  /** The engine as a remote window opens it: its decoder is at the other end of the host's channel. */
-  private remoteEngine(): CreateEngine {
+  private engineFor(route: Route): CreateEngine {
+    if (route === 'remote')
+      return this.hostEngine((reply) => {
+        const remote = new RemoteHost();
+        return (m) => {
+          const answer = remote.answer(m);
+          if (answer) reply({ type: 'nd', m: answer });
+        };
+      });
+    if (route === 'native')
+      return this.hostEngine((reply) => {
+        const native = new NativeHost(`http://127.0.0.1/f/${this.nativeHosts.length}`, reply);
+        this.nativeHosts.push(native);
+        return (m) => native.receive(m);
+      });
+    return this.createEngine;
+  }
+
+  /** The engine of a file its host decodes: the decoder is at the other end of the host's channel. */
+  private hostEngine(hostEnd: HostEnd): CreateEngine {
     return (env) => {
-      const remote = new RemoteHost();
       const engine = this.createEngine(env);
+      const receive = hostEnd((reply) => env.host.receive(reply));
       const post = (m: HostCommand) => {
         this.asked(m);
-        this.lockstep.later(() => {
-          const answer = remote.answer(m);
-          if (answer) env.host.receive({ type: 'nd', m: answer });
-        });
+        this.lockstep.later(() => receive(m));
       };
       const native = Reflect.get(env.host, 'native') as { post(m: HostCommand): void };
       native.post = post;
@@ -288,6 +321,14 @@ export class Recorder {
     };
   }
 
+  /** The page's fetch, reaching the frame stream of the native decoder that offered the URL. */
+  private frameServer(): typeof fetch {
+    return async (url, init) => {
+      const host = this.nativeHosts.find((native) => native.url === url);
+      return host ? host.connect(init?.signal) : new Response(null, { status: 403 });
+    };
+  }
+
   /** What a disposed player must have given back. */
   private held(codecs: FakeCodecs | null): Readonly<Record<string, number>> {
     return {
@@ -296,6 +337,7 @@ export class Recorder {
       sound: this.contexts.filter((c) => c.state !== 'closed').length,
       pictures: codecs?.liveFrames.size ?? 0,
       codecs: codecs?.decoders.filter((d) => d.state !== 'closed').length ?? 0,
+      streams: this.nativeHosts.filter((native) => native.connected).length,
     };
   }
 
@@ -354,6 +396,7 @@ class Session {
     private readonly opened: readonly Opened[],
     private readonly note: (kind: OracleEvent['kind'], what?: string, fields?: Fields) => void,
     private readonly reads: () => number,
+    private readonly breakStream: () => void,
   ) {
     const { createPlayer, clock } = Reflect.get(globalThis, 'VpePlayback') as typeof Playback;
     const first = opened[0];
@@ -430,6 +473,11 @@ class Session {
         return;
       case 'replaceDecoder':
         return this.replaceDecoder();
+      case 'view':
+        this.live.player.setOutputSize(op.w, op.h, { when: op.when });
+        return;
+      case 'breakStream':
+        return this.breakStream();
       case 'wait':
         return this.wait(op.ms);
       case 'settle':
