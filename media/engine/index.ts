@@ -107,3 +107,28 @@ export type {
   ThumbServiceOptions,
   ThumbServicePort,
 } from './thumb-feed';
+export { NativeLink } from './native-link';
+export type {
+  LinkCommand,
+  LinkFrame,
+  LinkStats,
+  LinkWorker,
+  NativeDecoderPort,
+  NativeLinkOptions,
+} from './native-link';
+export { PausedStills } from './paused-stills';
+export type {
+  PausedStillsOptions,
+  QuickFrame,
+  QuickStats,
+  SharpFrame,
+  SharpStats,
+  ShownPicture,
+  StillCommand,
+  StillDecoder,
+  StillDecoderCallbacks,
+  StillDecoderConfig,
+  StillPicture,
+} from './paused-stills';
+export { FrameCopier } from './frame-copier';
+export type { CopiedPlanes, CopyableFrame, FrameCopierOptions, PlaneLayout, QueuedPicture } from './frame-copier';

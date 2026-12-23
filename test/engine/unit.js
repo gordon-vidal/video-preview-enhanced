@@ -2214,11 +2214,16 @@ test('remote Live transcode reads further ahead within the existing frame budget
 });
 
 test('remote Live transcode: a quick picture of another frame than the seek target is dropped', () => {
-  ctx.VideoDecoder = ctx.VideoDecoder || class {};
-  const p = player({ remoteStream: true, vmode: 'webcodecs', gen: 2, seekTarget: 4, vconf: {}, hidden: false, fps: 25 });
-  assert.strictEqual(P.quickStill.call(p, { gen: 2, t: 4 }), true, 'the target itself');
-  assert.strictEqual(P.quickStill.call(p, { gen: 2, t: 1.5 }), false, 'the early start of a step back, 2.5 s before the target');
-  assert.strictEqual(P.quickStill.call(p, { gen: 1, t: 4 }), false, 'an older seek');
+  withStubDecoder((decoders) => {
+    const p = player({ remoteStream: true, vmode: 'webcodecs', gen: 2, seekTarget: 4, vconf: {}, hidden: false, fps: 25 });
+    const decoded = (gen, t) => {
+      p.onWorker({ type: 'quickFrame', gen, t, w: 4, h: 2, data: new Uint8Array(4) });
+      return decoders.flatMap((d) => d.chunks).length;
+    };
+    assert.strictEqual(decoded(2, 1.5), 0, 'the early start of a step back, 2.5 s before the target');
+    assert.strictEqual(decoded(1, 4), 0, 'an older seek');
+    assert.strictEqual(decoded(2, 4), 1, 'the target itself');
+  });
 });
 
 test('remote Live transcode: a GOP decoded faster than it copies holds few VideoFrames, keeps the newest, leaks none', async () => {
@@ -2362,17 +2367,13 @@ test('a paused seek whose first frame is just after an exact target shows that f
 });
 
 test('a quick still commits a receipt of its own picture (its frame, its time in the source) and leaves the shown time alone', () => {
-  const decs = fakeVideoDecoders();
-  try {
+  withStubDecoder((decoders) => {
     ctx.perfNow = 100;
     const startT = 1 / 60;
     const target = startT + 10;
     const p = player({ remoteStream: true, vmode: 'webcodecs', vconf: {}, amode: 'none', gen: 1, n: 600, startT,
       seekTarget: target, pauseT: target, shownT: startT, shownStale: true, seekStartMs: 0, firstShown: true, pump: noop });
-    const r = { gen: p.gen, t: target, w: 0, h: 0, bytes: 4, arrivedMs: 0 };
-    p.quick = r;
-    p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
-    P.showQuick.call(p, { timestamp: Math.round(target * 1e6), displayWidth: 4, displayHeight: 2, close: noop }, r);
+    showQuick(p, decoders, target);
     const c = p.committedPicture();
     assert.deepStrictEqual([c.quality, c.frame, c.pts], ['quick', 300, target]);
     assert.ok(Math.abs(c.sourceTime - 10) < 1e-9, `the still is 10 s into the source, not ${c.sourceTime}`);
@@ -2388,21 +2389,18 @@ test('a quick still commits a receipt of its own picture (its frame, its time in
     P.tick.call(p);
     const native = p.committedPicture();
     assert.deepStrictEqual([native.srcPts, native.sourceTime], [srcT, srcT - startT], 'a picture with the source\'s own timestamp is asked for by it');
-  } finally { decs.restore(); }
+  });
 });
 
-test('previewReady: on only while a quick picture of the pending seek target is on stage', async () => {
-  const decs = fakeVideoDecoders();
-  try {
+test('previewReady: on only while a quick picture of the pending seek target is on stage', () => {
+  withStubDecoder((decoders) => {
     ctx.perfNow = 100;
     const p = player({ remoteStream: true, vmode: 'webcodecs', vconf: {}, amode: 'none', gen: 1, seekTarget: 2, pauseT: 2,
       shownT: 1, shownStale: true, seekStartMs: 0, firstShown: true, pump: noop, present: noop });
     const quick = (t) => {
-      const r = { gen: p.gen, t, w: 0, h: 0, bytes: 4, arrivedMs: 0 };
-      p.quick = r;
-      p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
-      P.showQuick.call(p, { timestamp: Math.round(t * 1e6), displayWidth: 4, displayHeight: 2, close: noop }, r);
-      return p.quickStats.shown === 1;
+      const before = p.quickStats?.shown ?? 0;
+      showQuick(p, decoders, t);
+      return p.quickStats.shown === before + 1;
     };
     assert.strictEqual(p.portFacts().previewReady, false, 'a stale picture far from the target: no preview');
     assert.ok(quick(2), 'the quick picture is shown');
@@ -2429,7 +2427,7 @@ test('previewReady: on only while a quick picture of the pending seek target is 
     p.remoteStream = false;
     p.seekAbs(4);
     assert.strictEqual(p.portFacts().previewReady, false, 'a new seek, even to the same time, clears it');
-  } finally { decs.restore(); }
+  });
 });
 
 test('remote Live transcode: a fill that stops short is held only as far as its packets reach', () => {
@@ -2463,34 +2461,23 @@ test('remote Live transcode: a play seek offers the held GOP with the encode it 
 });
 
 test('remote Live transcode: an old sharp-frame result neither cancels nor stands in for the current request', () => {
-  const oldDecoder = ctx.VideoDecoder;
-  const oldChunk = ctx.EncodedVideoChunk;
-  const decoders = [];
-  ctx.VideoDecoder = class {
-    constructor({ output }) { this.output = output; this.state = 'unconfigured'; this.chunks = []; decoders.push(this); }
-    configure() { this.state = 'configured'; }
-    decode(c) { this.chunks.push(c); }
-    flush() { return Promise.resolve(); }
-    close() { this.state = 'closed'; }
-  };
-  ctx.EncodedVideoChunk = class { constructor(o) { Object.assign(this, o); } };
   const drawn = [];
   const vf = (t) => ({ timestamp: Math.round(t * 1e6), closed: false, close() { this.closed = true; } });
-  try {
+  withStubDecoder((decoders) => {
     for (const t2 of [3, 2]) { // a newer request for another frame, and for the same frame again
       const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', vconf: {}, shownT: 2, shownCount: 1,
         pendingStep: () => false, gl: { drawFrame: (f) => drawn.push(f.timestamp), drawYuv: noop } });
       drawn.length = 0;
-      P.requestSharp.call(p, { t: 2, shown: 1, gen: 0 });
-      P.onSharpFrame.call(p, { id: p.sharp.id, t: 2, data: new Uint8Array(4), done: true });
+      askSharp(p);
+      p.onWorker({ type: 'sharpFrame', id: p.sharp.id, t: 2, data: new Uint8Array(4), done: true });
       // Another picture is shown (or the same frame again after a seek away and back): a new request goes out.
-      P.cancelSharp.call(p);
+      p.cancelSharp();
       p.gen++;
       p.shownT = t2;
       p.shownCount = 2;
-      P.requestSharp.call(p, { t: t2, shown: 2, gen: p.gen });
+      askSharp(p);
       const current = p.sharp;
-      P.onSharpFrame.call(p, { id: current.id, t: t2, data: new Uint8Array(4), done: true });
+      p.onWorker({ type: 'sharpFrame', id: current.id, t: t2, data: new Uint8Array(4), done: true });
       const dec = decoders.at(-1);
       dec.output(vf(2)); // the first request's picture comes out now
       assert.strictEqual(p.sharp, current, `t ${t2}: the old result leaves the current request alone`);
@@ -2500,10 +2487,7 @@ test('remote Live transcode: an old sharp-frame result neither cancels nor stand
       assert.strictEqual(p.sharp, null);
       assert.strictEqual(p.sharpStats.shown, 1);
     }
-  } finally {
-    ctx.VideoDecoder = oldDecoder;
-    ctx.EncodedVideoChunk = oldChunk;
-  }
+  });
 });
 
 /** A stub WebCodecs decoder in the engine's context for fn; returns the decoders made. */
@@ -2523,6 +2507,21 @@ function withStubDecoder(fn) {
     ctx.VideoDecoder = oldDecoder;
     ctx.EncodedVideoChunk = oldChunk;
   }
+}
+
+/** Asks for the sharp still of the picture `p` rests on, without the wait before it. */
+function askSharp(p) {
+  const timers = fakeTimers();
+  try {
+    p.scheduleSharp();
+    timers.run();
+  } finally { timers.restore(); }
+}
+
+/** The host's quick still of `t` for the seek on its way, decoded at once. */
+function showQuick(p, decoders, t) {
+  p.onWorker({ type: 'quickFrame', gen: p.gen, t, w: 0, h: 0, data: new Uint8Array(4) });
+  decoders.at(-1).output({ timestamp: Math.round(t * 1e6), displayWidth: 4, displayHeight: 2, close: noop });
 }
 
 test('remote Live transcode: pausing on a lossy playing frame asks for its sharp still', () => {
@@ -2556,7 +2555,7 @@ test('remote Live transcode: a late sharp still cannot complete a cached backwar
       timers.run();
       const asked = p.worker.msgs.find((m) => m.type === 'sharp');
       assert.ok(asked, 'the lossy 61 asks for its sharp still');
-      P.onSharpFrame.call(p, { id: asked.id, t: asked.t, data: new Uint8Array(4), done: true });
+      p.onWorker({ type: 'sharpFrame', id: asked.id, t: asked.t, data: new Uint8Array(4), done: true });
       p.setWant(want(2, { gen: 2, frame: 60, land: -1 }));
       assert.strictEqual(p.seekTarget, null, 'no decoder seek');
       assert.ok(p.queue.some((x) => x.t === 60 / 30), '60 is queued from memory');
@@ -2575,8 +2574,8 @@ test('remote Live transcode: the sharp decoder takes the level of a still larger
     const p = player({ remoteStream: true, nativeLossy: true, vmode: 'webcodecs', shownT: 2, shownCount: 1, pendingStep: () => false,
       vconf: { codec: 'avc1.640028', codedWidth: 640, codedHeight: 360 } });
     const sharpAt = (w, h, level) => {
-      P.requestSharp.call(p, { t: 2, shown: 1, gen: 0 });
-      P.onSharpFrame.call(p, { id: p.sharp.id, t: 2, w, h, level, data: new Uint8Array(4), done: true });
+      askSharp(p);
+      p.onWorker({ type: 'sharpFrame', id: p.sharp.id, t: 2, w, h, level, data: new Uint8Array(4), done: true });
     };
     sharpAt(3840, 2160, 51); // 480p playing, a 4K still
     assert.deepStrictEqual([decoders.length, decoders[0].config.codec, decoders[0].config.codedWidth, decoders[0].config.codedHeight],
@@ -3000,19 +2999,23 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     await p.onWorker({ type: 'fillBatch', id: 2, video: [{ t: 1 }], done: false });
     assert.deepStrictEqual([fills.length, p.worker.msgs.map((m) => m.type)], [1, ['fillMore']], 'the current fill still runs');
     p.worker.msgs.length = 0;
-    p.sharp = { id: 4, t: 2, pieces: [], bytes: 0 };
-    p.onSharpFrame({ id: 3, t: 2, data: new Uint8Array(4), done: true });
-    assert.strictEqual(p.sharp.id, 4, 'a late sharp frame leaves the current request alone');
+    Object.assign(p, { nativeLossy: true, shownStale: false });
+    for (let asked = 0; asked < 2; asked++) { p.scheduleSharp(); timers.run(); }
+    assert.deepStrictEqual(p.worker.msgs.map((m) => [m.type, m.id]), [['sharp', 1], ['sharpStop', undefined], ['sharp', 2]]);
+    p.worker.msgs.length = 0;
+    await p.onWorker({ type: 'sharpFrame', id: 1, t: 3, data: new Uint8Array(4), done: false });
+    assert.strictEqual(p.sharp.id, 2, 'a late sharp frame leaves the current request alone');
     assert.ok(!p.worker.msgs.length, 'and asks for nothing');
-    p.remoteStream = true;
     await p.onWorker({ type: 'quickFrame', gen, t: 2, w: 4, h: 2, data: new Uint8Array(4) });
     assert.strictEqual(p.quickStats, undefined, 'a late quick picture is not even counted');
-    const r = { gen, t: 2, w: 4, h: 2, bytes: 4 };
-    p.quick = r;
-    p.quickStats = { got: 1, shown: 0, dropped: 0, failed: 0 };
-    const quickVf = videoFrame(1);
-    P.showQuick.call(p, quickVf, r);
-    assert.ok(quickVf.closed && p.quickStats.dropped === 1 && p.quickStats.shown === 0, 'a quick picture decoded for an older gen is closed');
+    withStubDecoder((decoders) => {
+      p.seekTarget = 2;
+      p.onWorker({ type: 'quickFrame', gen: p.gen, t: 2, w: 4, h: 2, data: new Uint8Array(4) });
+      p.seekAbs(2);
+      const quickVf = { ...videoFrame(1), timestamp: 2e6 };
+      decoders.find((d) => d.chunks.length).output(quickVf);
+      assert.ok(quickVf.closed && p.quickStats.dropped === 1 && p.quickStats.shown === 0, 'a quick picture decoded for an older gen is closed');
+    });
   } finally { timers.restore(); decs.restore(); }
 });
 
@@ -3081,7 +3084,7 @@ test('the paused fill uses the packet cache the player has now, not the one it b
 test('dispose makes no collaborator that was never used', () => {
   const p = player();
   const made = [];
-  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed']) p[name] = () => { made.push(name); return {}; };
+  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed', 'nativeLink', 'pausedStills', 'frameCopier']) p[name] = () => { made.push(name); return {}; };
   p.dispose();
   assert.deepStrictEqual(made, []);
 });

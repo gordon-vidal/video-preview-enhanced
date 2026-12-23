@@ -115,7 +115,7 @@ function thumbRequest({ ctx, player }) {
   }
 
   { // Native ffmpeg: the worker's messages go to the host in an 'nd' envelope; frame buffers stay on the page.
-    const { player, posted } = setup({ meta: { native: true, size: 0 }, keepBuffers() {} });
+    const { player, posted } = setup({ meta: { native: true, size: 0 } });
     await player.start();
     player.worker.postMessage({ type: 'seek', gen: 2, t: 1.5 });
     player.worker.postMessage({ type: 'skipNonRef', on: true });
@@ -130,7 +130,7 @@ function thumbRequest({ ctx, player }) {
   { // Native decoder replies (native ffmpeg, Live transcode): each one routed by the page reaches the engine.
     const calls = [];
     const { player, posted, metas } = setup({
-      meta: { native: true, size: 0, duration: 10 }, keepBuffers() {}, startT: null, pauseT: 2, playing: false,
+      meta: { native: true, size: 0, duration: 10 }, startT: null, pauseT: 2, playing: false,
       seekTarget: null, info: { video: { codec: 'h264', pixFmt: 'yuv420p', width: 1280, height: 720,
         sourceWidth: 1920, sourceHeight: 1080 } },
       addFrame: (f) => calls.push(['frame', json({ t: f.t, srcT: f.srcT, w: f.yuv.width, h: f.yuv.height, n: f.bytes })]),
@@ -205,7 +205,7 @@ function thumbRequest({ ctx, player }) {
 
   { // The host gone (the page disposes it with the decoder): replies reach nothing.
     const calls = [];
-    const { player, host } = setup({ meta: { native: true, size: 0 }, keepBuffers() {},
+    const { player, host } = setup({ meta: { native: true, size: 0 },
       seekAbs: () => calls.push('seek'), onNativeVideo: () => calls.push('frame') });
     await player.start();
     host.dispose();

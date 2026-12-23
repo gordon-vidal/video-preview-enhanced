@@ -321,7 +321,9 @@ function samplesOf({ buffer }: SoundSource): string | null {
 }
 
 const memoryBudgets = (): object => {
-  const vpe = Reflect.get(globalThis, 'VpeEngine') as { memBudget?: { budgets(gigabytes: number): object } } | undefined;
+  const vpe = Reflect.get(globalThis, 'VpeEngine') as
+    | { memBudget?: { budgets(gigabytes: number): object } }
+    | undefined;
   const mb = vpe?.memBudget ?? (Reflect.get(globalThis, 'MemBudget') as { budgets(gigabytes: number): object });
   return mb.budgets(32);
 };
