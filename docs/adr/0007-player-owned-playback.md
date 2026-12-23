@@ -24,6 +24,13 @@ clock far ahead. The simulator previously skipped this decode work.
   seek-latency EWMA. Hold a landed picture until the group clock reaches it. If the picture lands
   late, retry with a larger lead. With bounded seek latency and at least real-time decode the tile
   joins. Sustained slow decode surfaces the existing slow/behind state.
+- Only the first automatic start of a Compare view waits for its tiles. The clock tile stays paused
+  on its opening frame until each of them has its picture, no seek on its way and the next frame
+  decoded (or is at its end); then all start together. The wait ends 3 s after the
+  clock's first picture at the latest, including any wait for a resumed position, and a late tile
+  joins the playing group as above. Failed and out-of-range tiles are not waited for. Play starts at
+  once; Pause, a seek or a step cancels the automatic start; a hidden page keeps no wait. Once a
+  group plays, a joining tile never stops it.
 - Joined tiles use one clock sample and the same `timeline.dueIndex` presentation rule. Beyond
   the core's lateness threshold (about 0.5 s or one GOP), re-preroll ahead of the clock. Corrections
   use seeks, with no rate nudging or backwards jumps. Move the follower catch-up decision out of

@@ -22,6 +22,7 @@ import {
   type TabIntent,
 } from './player-model';
 import { realisedState } from './player-state';
+import type { StartReadiness } from './start-barrier';
 import * as syncApi from './sync';
 import { TabTime } from './tab-time';
 import {
@@ -444,6 +445,10 @@ export class PlaybackCore {
       lagging: this.group.lagging,
       hidden: this.hidden,
     });
+
+  /** What a Compare group's first start waits for (StartBarrier); null while its clock shows no picture. */
+  startReadiness = (broken: (id: string) => boolean): StartReadiness | null =>
+    this.tab ? this.group.startReadiness(this.tab, broken) : null;
 
   tick = (now: number): { busy: boolean } => {
     const tab = this.tab;

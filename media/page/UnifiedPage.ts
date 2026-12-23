@@ -1,6 +1,7 @@
 import type { Clock, TimerId } from '../playback/clock';
 import type { CommitKind, Player, TabIntent } from '../playback/index';
-import type { IPagePlatform, PageEvent } from '../session/contracts';
+import { StartBarrier } from '../playback/start-barrier';
+import type { IPagePlatform, PageEvent, SessionCommand } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
 import type { StartLanding, StartTarget } from '../session/StartTarget';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
@@ -19,6 +20,7 @@ import type {
   AudioTracks,
   BootEnv,
   ClipSpec,
+  CreatePlayer,
   EndInfo,
   PageConfig,
   PageDecoder,
@@ -63,6 +65,9 @@ const INERT_PROBES: PageProbes = {
   start() {},
   dispose() {},
 };
+
+/** The user takes over the position: a Compare start still waiting for its tiles is called off. */
+const CANCELS_START: ReadonlySet<SessionCommand['type']> = new Set(['pause', 'seekFrame', 'seekTime', 'skip', 'step']);
 
 /** What boot() opened before the page itself: the webview's port and the page platform over it. */
 export interface PageParts {
@@ -149,6 +154,11 @@ export class UnifiedPage implements UnifiedApp {
   /** When the clock showed its first picture; the Autoplay wait counts from it. */
   private clockShownAt: number | null = null;
   private autoplayTimer: unknown = null;
+  private readonly barrier: StartBarrier;
+  /** The clips whose decoder last reported a failure. */
+  private readonly broken = new Set<string>();
+  /** The start target moves the session: its commands are not the user's. */
+  private landing = false;
   private readonly budgets: TileBudgets;
   private pageHidden = false;
 
@@ -179,7 +189,8 @@ export class UnifiedPage implements UnifiedApp {
     this.canFrame = parts.canFrame;
     const factory =
       env.createPlayer !== undefined ? null : DecoderFactory.create(widgets, doc, vscode, cfg, env.engineHostFactory);
-    const createPlayer = env.createPlayer !== undefined ? env.createPlayer : factory && factory.createPlayer;
+    const makePlayer = env.createPlayer !== undefined ? env.createPlayer : factory && factory.createPlayer;
+    const createPlayer = typeof makePlayer === 'function' ? this.notingFailures(makePlayer) : makePlayer;
     const { compositor = null, sync = null } = env;
 
     undo.onStop(() => {
@@ -278,6 +289,16 @@ export class UnifiedPage implements UnifiedApp {
       clock.clearTimer(this.autoplayTimer);
       this.autoplayTimer = null;
     });
+    this.barrier = new StartBarrier({
+      clock,
+      cue: {
+        shown: () => this.playerSession.chrome.peek().toast?.text ?? null,
+        show: (text, ms) => this.toast(text, ms),
+        dismiss: () => this.playerSession.execute({ type: 'dismissToast' }),
+      },
+      wake: () => this.scheduleTick(),
+    });
+    undo.add(() => this.barrier.dispose());
 
     this.playback = this.api.createPlayer({
       clock,
@@ -396,6 +417,7 @@ export class UnifiedPage implements UnifiedApp {
       }),
     });
     undo.add(() => this.playerSession.dispose());
+    undo.add(this.playerSession.watchCommands((command) => this.onCommand(command)));
     const savedPage = platform.state.load();
     this.start = new Session.StartTarget({
       link: platform.launch.link,
@@ -609,11 +631,11 @@ export class UnifiedPage implements UnifiedApp {
     }
     if (isClock && shown && !this.start.landed) this.landOn(() => this.start.land());
     if (isClock && shown && this.clockShownAt === null) this.clockShownAt = this.clock.now();
+    // A Compare group starts together, once the whole tick ran (startGroup).
+    const pending = this.pendingAutoPlay && scope.tab().tiles.length < 2;
     const wait =
-      this.pendingAutoPlay && this.clockShownAt !== null
-        ? this.start.autoplayWait(this.clock.now() - this.clockShownAt)
-        : 0;
-    if (this.api.transport.autoplayReady(this.pendingAutoPlay && wait === 0, shown, isClock)) {
+      pending && this.clockShownAt !== null ? this.start.autoplayWait(this.clock.now() - this.clockShownAt) : 0;
+    if (this.api.transport.autoplayReady(pending && wait === 0, shown, isClock)) {
       this.pendingAutoPlay = false;
       this.playerSession.execute({ type: 'play' });
     } else if (wait > 0 && Number.isFinite(wait) && this.autoplayTimer === null) {
@@ -628,6 +650,47 @@ export class UnifiedPage implements UnifiedApp {
       this.lastShown.set(id, count);
       this.painted = true;
     }
+  }
+
+  /** A Compare tab's autoplay: true when the group starts now. */
+  private startGroup(): boolean {
+    if (this.scope.disposed) return false;
+    if (!this.pendingAutoPlay || this.pageHidden || this.scope.tab().tiles.length < 2) {
+      this.barrier.release();
+      return false;
+    }
+    const readiness = this.playback.startReadiness((id) => this.broken.has(id));
+    if (!this.barrier.step(readiness, (heldMs) => this.start.autoplayWait(heldMs))) return false;
+    this.pendingAutoPlay = false;
+    this.playerSession.execute({ type: 'play' });
+    return true;
+  }
+
+  /** The user, a link or a playing tab decided: the page no longer starts the group by itself. */
+  private endGroupStart(): void {
+    if (!this.scope.view || this.scope.tab().tiles.length < 2) return;
+    this.pendingAutoPlay = false;
+    this.barrier.release();
+  }
+
+  private onCommand(command: SessionCommand): void {
+    if (!this.landing && CANCELS_START.has(command.type)) this.endGroupStart();
+  }
+
+  /** A decoder says it cannot open or show its clip by a message only; the next decoder of the clip starts afresh. */
+  private notingFailures(make: CreatePlayer): CreatePlayer {
+    return (clip, host, hooks) => {
+      this.broken.delete(clip.id);
+      return make(clip, host, {
+        ...hooks,
+        showMessage: (message, hint) => {
+          if (message) this.broken.add(clip.id);
+          else this.broken.delete(clip.id);
+          hooks.showMessage(message, hint);
+          if (this.pendingAutoPlay) this.scheduleTick();
+        },
+      });
+    };
   }
 
   private onEnded(info: EndInfo | undefined): void {
@@ -648,7 +711,8 @@ export class UnifiedPage implements UnifiedApp {
     if (scope.disposed || !ui) return { busy: false };
     this.painted = false;
     this.tickTime = now;
-    const result = this.playback.tick(now);
+    const { busy } = this.playback.tick(now);
+    const started = this.startGroup();
     if (this.painted && !scope.disposed) {
       ui.render();
       if (!scope.tab().playing) this.tools.pixelHost.refresh();
@@ -659,7 +723,7 @@ export class UnifiedPage implements UnifiedApp {
     this.tools.exactHost.tick(now);
     this.probes.check();
     this.report.feedClock();
-    return result;
+    return { busy: busy || started };
   };
 
   private readonly frame = (now: number): void => {
@@ -694,6 +758,7 @@ export class UnifiedPage implements UnifiedApp {
     if (!scope.view || scope.disposed) return;
     this.roster.sync(scope.view.getState());
     this.playback.setIntent(t, commit, kind);
+    if (t.playing) this.endGroupStart();
     if (kind !== 'presentation' && kind !== 'prefs' && !(kind === 'play' && t.playing)) this.report.reportPos();
     if (t.playing) this.probes.wake();
     this.report.feedClock();
@@ -722,7 +787,14 @@ export class UnifiedPage implements UnifiedApp {
     const { scope } = this;
     if (scope.disposed || !scope.view) return;
     const before = scope.tab().frame;
-    const landing = landFn();
+    this.landing = true;
+    let landing: StartLanding | null;
+    try {
+      landing = landFn();
+    } finally {
+      this.landing = false;
+    }
+    if (landing?.kind === 'link') this.endGroupStart();
     if (!landing || landing.kind === 'start' || landing.frame !== before) return;
     const t = scope.tab();
     const cid = this.read.clockIdOf(t);
@@ -741,6 +813,7 @@ export class UnifiedPage implements UnifiedApp {
   private setHidden(hidden: boolean): void {
     if (this.scope.disposed) return;
     this.pageHidden = hidden;
+    if (hidden) this.barrier.release();
     // Shown again: the shares before the decoders read on; hidden: after they stopped.
     if (!hidden) this.syncBudgets();
     this.playback.setHidden(hidden);
