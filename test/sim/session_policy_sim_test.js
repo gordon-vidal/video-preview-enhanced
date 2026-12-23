@@ -66,6 +66,19 @@ test('A–B exports: the clip is cut at the timestamps of the pictures marked, t
   });
 });
 
+test('A–B clip export: a clock at half the frame rate keeps the range (B now has the frame number A had)', () => {
+  withPage('ab-retime', { clips: [clip('A', 50, 500), clip('B', 25, 250)], tiles: ['A', 'B'] }, (page) => {
+    page.open().settle();
+    for (const [frame, key] of [[50, 'setA'], [100, 'setB']]) { page.act('seek', frame); page.settle(); page.act(key); }
+    page.act('setClock', 'B');
+    page.settle();
+    const n = page.posted.length;
+    page.send({ type: 'abQuery', then: 'clip' });
+    const [{ ranges }] = sentSince(page, n, 'clipRange');
+    assert.deepStrictEqual(ranges.map((r) => [r.clipId, r.range.a, r.range.b]), [['A', 1, 2], ['B', 1, 2]]);
+  });
+});
+
 // ---- restore: what earlier versions saved in the webview state comes back ----
 
 test('restore: a snapshot from before the session (prefs at the top level) restores speed, volume and sound', () => {

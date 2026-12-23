@@ -270,7 +270,7 @@ export class WorkspaceBridge {
 
   /** A or B at the pictures on screen (their own timestamps), not at the clock's slot. */
   markAb(end: 'a' | 'b'): void {
-    this.ab.capture(this.tab().frame);
+    this.ab.capture(this.tab().frame, this.fps());
     this.run([{ type: 'toggleAbMark', end }]);
   }
 
