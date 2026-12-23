@@ -109,6 +109,7 @@ function makeElem(id = '', tagName = 'DIV') {
     setAttribute(k, v) { attrs[k] = String(v); },
     getAttribute(k) { return k in attrs ? attrs[k] : null; },
     hasAttribute(k) { return k in attrs; },
+    removeAttribute(k) { delete attrs[k]; },
     getBoundingClientRect: () => ({ left: 10, top: 20, width: 640, height: 360 }),
     querySelectorAll: () => [],
     querySelector: () => null,
@@ -485,6 +486,41 @@ function bootWithoutProbes() {
     // getBoundingClientRect is {left 10, width 640}: 0.5 -> 330, 0.25 -> 170.
     assert.deepEqual(seen.map(([type]) => type), ['pointerdown', 'pointermove', 'pointerup', 'pointerleave', 'pointerdown', 'pointerup'], 'every pointer event reached the slider, including pointerleave on off-track release');
     assert.deepEqual(seen.map(([, x]) => x), [330, 170, 170, 170, 330, 330]);
+  }
+
+  // Loading as the Svelte page marks it: the central ring, one ring per Compare tile, and the seek bar's own cue, which
+  // stays while a quick preview hides the ring.
+  {
+    const seek = h.el('seek');
+    const realAll = h.doc.querySelectorAll;
+    const page = { '[data-tile-loading]': 0, '[data-lifecycle="loading"]': 0 };
+    h.doc.querySelectorAll = (sel) => sel.split(',').flatMap((one) => Array.from({ length: page[one.trim()] || 0 }, () => makeElem()));
+    let traceId = 900;
+    const read = () => {
+      const { loading, seekPulse } = h.askProbe('state');
+      const id = ++traceId;
+      h.sendDebug({ action: 'trace', id, ms: 1 });
+      h.stepRaf(20);
+      const line = h.logs.find((l) => l.startsWith('trace {') && JSON.parse(l.slice(6)).id === id);
+      assert.ok(line, `trace ${id} logged`);
+      const row = JSON.parse(line.slice(6)).rows[0];
+      return { state: [loading, seekPulse], trace: row.slice(3, 5) };
+    };
+    const both = (loading, pulse) => ({ state: [loading, pulse], trace: [loading, pulse] });
+    assert.deepEqual(read(), both(0, false), 'idle');
+    page['[data-lifecycle="loading"]'] = 1;
+    seek.setAttribute('data-seek-loading', '');
+    assert.deepEqual(read(), both(1, true), 'one video: the central ring and the bar');
+    page['[data-lifecycle="loading"]'] = 0;
+    assert.deepEqual(read(), both(0, true), 'a quick preview hides the ring, the bar still pulses');
+    page['[data-tile-loading]'] = 2;
+    assert.deepEqual(read(), both(2, true), 'Compare: one ring per loading tile');
+    const realSeek = h.ui.seek;
+    h.ui.seek = { ...realSeek, standIn: true };
+    assert.equal(h.askProbe('state').seekPulse, false, 'no seek bar on the page, no pulse');
+    h.ui.seek = realSeek;
+    seek.removeAttribute('data-seek-loading');
+    h.doc.querySelectorAll = realAll;
   }
 
   let playing = false;

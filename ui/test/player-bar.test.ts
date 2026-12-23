@@ -634,6 +634,7 @@ describe('PlayerBar', () => {
     await tick();
     expect(seek.getAttribute('aria-valuenow')).toBe('120');
     expect(seek.hasAttribute('data-scrubbing')).toBe(true);
+    await nextFrame();
     const last = session.commands.at(-1);
     expect(last?.type).toBe('seekTime');
     expect(last && 'seconds' in last ? last.seconds : Number.NaN).toBeCloseTo(5, 3);

@@ -418,6 +418,8 @@
     const byId = (/** @type {string} */ id) => (doc && doc.getElementById ? doc.getElementById(id) : null) || ctl(id);
     const isSlider = () => { const e = ctl('seek'); return !!e && typeof e.getAttribute === 'function' && e.getAttribute('role') === 'slider'; };
     const seekValue = () => valueOf(ctl('seek'), 'value') || 0;
+    const loadingRings = () => (doc && doc.querySelectorAll ? doc.querySelectorAll('[data-tile-loading], [data-lifecycle="loading"]').length : 0);
+    const seekPulse = () => { const e = ctl('seek'); return !!e && typeof e.hasAttribute === 'function' && e.hasAttribute('data-seek-loading'); };
     const seekMax = () => valueOf(ctl('seek'), 'max') || 0;
     let scrubbing = false;
     const rect = (/** @type {any} */ e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
@@ -497,7 +499,7 @@
             fullscreen: !!doc.body?.classList.contains('maxi'),
             toast: toast ? toastText(toast) : '', toastRect: toast ? rect(toast) : null,
             status: p && p.status ? ((p.status() || {}).text || '') : '',
-            loading: doc && doc.querySelectorAll ? doc.querySelectorAll('[data-tile-loading]').length : 0,
+            loading: loadingRings(), seekPulse: seekPulse(),
             notice: !noticeEl || noticeEl.hidden ? '' : (noticeTextEl ? noticeTextEl.textContent : ''),
             message: overlay.hidden ? '' : messageEl.textContent, hint: overlay.hidden ? '' : hintEl.textContent,
             action: overlay.hidden || actionEl.hidden ? '' : actionEl.textContent,
@@ -715,7 +717,7 @@
             maxGap = Math.max(maxGap, now - prevAt);
             prevAt = now;
             const row = [seekValue(), (ui.time.textContent || '').replace(/\s+/g, ' ').trim(),
-              doc.querySelectorAll('.cell.loading').length, !!(ui.seek.parentElement && ui.seek.parentElement.classList.contains('seeking')),
+              loadingRings(), seekPulse(),
               p ? p.currentFrame() : -1, !!(p && p.seekTarget !== undefined && p.seekTarget !== null)];
             const key = JSON.stringify(row);
             if (key !== last) { last = key; rows.push([Math.round(now - t0), ...row]); }
