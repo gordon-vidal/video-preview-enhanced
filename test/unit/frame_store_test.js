@@ -11,7 +11,7 @@ const {
 } = require('../../media/dist/engine-core');
 const { coveredBack } = require('../../media/dist/playback-core');
 
-/** The engine's rule for a walk back to a time (media/engine.js stepBack): the picture the time covers. */
+/** The engine's rule for a walk back to a time (media/engine/step-history.ts): the picture the time covers. */
 const upTo = (target) => (t, prevT) => coveredBack(target, t, prevT);
 
 /** VideoFrames whose closes are counted: `open` is what is still live, `twice` what closed more than once. */

@@ -132,3 +132,5 @@ export type {
 } from './paused-stills';
 export { FrameCopier } from './frame-copier';
 export type { CopiedPlanes, CopyableFrame, FrameCopierOptions, PlaneLayout, QueuedPicture } from './frame-copier';
+export { StepHistory } from './step-history';
+export type { HistoryPicture, ShownPictures, StepBackWant, StepHistoryOptions } from './step-history';

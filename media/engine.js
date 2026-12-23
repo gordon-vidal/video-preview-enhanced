@@ -12,8 +12,8 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStore, FrameStream, NativeLink, PausedFill, PausedStills, PlayingTail, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
-    SubtitleCues, ThumbFeed, WorkerWaits, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeLink, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
+    StepHistory, SubtitleCues, ThumbFeed, WorkerWaits, contiguousAudioEnd, frameBytes } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -54,8 +54,6 @@ function createEngine(env) {
   const RATE_WINDOW = 4000;
   // Hardware decoders stall when all their output surfaces are held.
   const GPU_FRAMES = 6;
-  // VideoFrames shown while playing kept for a step back after pause, within GPU_FRAMES.
-  const TAIL_GPU_FRAMES = 3;
   const PAUSED_AHEAD_S = 1.0;
   const REMOTE_AHEAD_S = 3.25;
   const wcFailed = new Set();
@@ -72,6 +70,8 @@ function createEngine(env) {
       this.followerClock = null;
       /** @type {number | undefined} */
       this.frameBudget = undefined;
+      /** @type {import('./engine/index').StepHistory | undefined} */
+      this.ownStepHistory = undefined;
       this.fps = 0;
       this.n = 0;
       this.startT = null;
@@ -798,8 +798,7 @@ function createEngine(env) {
 
     refreshNativeFrame(recoverTransport = false, rel) {
       if (this.packetCache) this.packetCache.clear();
-      this.tail?.clear();
-      this.frames?.invalidate('params');
+      this.ownStepHistory?.invalidate('params');
       this.noteRendition();
       const start = this.startT || 0;
       const end = this.meta.duration ? start + this.meta.duration - 0.5 / (this.fps || FALLBACK_FPS) : Infinity;
@@ -867,12 +866,12 @@ function createEngine(env) {
         if (d.kind === 'wait' && d.back) {
           const run = this.holdRun || (this.holdRun = []);
           run.push(fr);
-          if (run.length > goal.keep) this.keepBack(run.shift());
+          if (run.length > goal.keep) this.stepHistory().keep(run.shift());
           this.hold = run[0];
           return;
         }
         if (d.kind === 'wait') {
-          if (this.hold) this.keepBack(this.hold);
+          if (this.hold) this.stepHistory().keep(this.hold);
           this.hold = fr;
           return;
         }
@@ -881,7 +880,7 @@ function createEngine(env) {
         else {
           if (d.picture === 'held') this.insert(this.hold);
           else {
-            if (this.hold) this.keepBack(this.hold);
+            if (this.hold) this.stepHistory().keep(this.hold);
             if (d.clockTo !== undefined) this.pauseT = d.clockTo;
           }
           this.hold = null;
@@ -909,12 +908,7 @@ function createEngine(env) {
       if (this.hold && this.hold.vf) n++;
       if (this.holdRun) for (const x of this.holdRun) if (x !== this.hold && x.vf) n++;
       if (this.lastShown && this.lastShown.vf) n++;
-      return n + this.backGpuFrames();
-    }
-
-    /** The VideoFrames held for steps back: the playing tail's and the store's (copies in flight included). */
-    backGpuFrames() {
-      return (this.tail ? this.tail.size : 0) + (this.frames ? this.frames.stats().handles : 0);
+      return n + (this.ownStepHistory?.gpuFrames ?? 0);
     }
 
     frameMatrix(vf) {
@@ -939,7 +933,7 @@ function createEngine(env) {
     frameCopier() {
       return (this.ownFrameCopier ??= new FrameCopier({
         // Edge's hardware decoder stops after ~13 held frames.
-        gpuRoom: () => GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - this.backGpuFrames(),
+        gpuRoom: () => GPU_FRAMES - (this.hold && this.hold.vf ? 1 : 0) - (this.lastShown && this.lastShown.vf ? 1 : 0) - (this.ownStepHistory?.gpuFrames ?? 0),
         matrix: (vf) => this.frameMatrix(vf),
         toI420: nv12ToI420,
         onResize: (fr, delta) => { if (this.loopCache?.video.includes(fr)) this.keepLoopBytes(delta); },
@@ -1015,7 +1009,7 @@ function createEngine(env) {
 
     // checkJs: start
     /** @param {number} budget */
-    setBudget(budget) { this.frameBudget = budget; this.syncBackBudget(); }
+    setBudget(budget) { this.frameBudget = budget; this.ownStepHistory?.sync(); }
     // checkJs: end
 
     budget() { return this.frameBudget ?? (this.hidden ? 0 : this.mem.frames); }
@@ -1079,14 +1073,14 @@ function createEngine(env) {
       wake();
       if (h === !!this.hidden || this.vmode === undefined) return;
       this.hidden = h;
-      if (h) { this.ownPausedFill?.cancel(); this.cancelSharp(); this.tail?.clear(); }
+      if (h) { this.ownPausedFill?.cancel(); this.cancelSharp(); }
       if (h) this.thumbnailLeave(true);
       if (h && this.ac && !this.playing) this.audioOutput.restLater(0);
       // A live stream (Open Video URL…) can't seek back to where it was: its ffmpeg keeps running.
       const stopNative = this.cfg.native && !this.meta.live;
       if (!this.cfg.native || stopNative) this.worker.postMessage({ type: 'hidden', on: h });
       if (h && stopNative) this.resyncOnShow = true;
-      this.syncBackBudget();
+      this.ownStepHistory?.sync();
       if (h && (this.queue.length || this.loopCache)) {
         this.loopCache = null;
         for (const f of this.queue) this.release(f);
@@ -1109,14 +1103,10 @@ function createEngine(env) {
     }
 
     // A picture the frame store keeps too is counted there.
-    queuedBytes() { return this.queue.reduce((n, f) => n + (f.yuv && this.frames?.ownsBuffer(f.yuv.data?.buffer) ? 0 : frameBytes(f)), 0); }
+    queuedBytes() { return this.queue.reduce((n, f) => n + (f.yuv && this.ownStepHistory?.ownsBuffer(f.yuv.data?.buffer) ? 0 : frameBytes(f)), 0); }
 
     // Planes the loop cache also holds are counted there already.
-    keptBytes() {
-      if (!this.frames) return 0;
-      const loop = this.loopCache;
-      return loop && loop.buffers.size ? this.frames.bytesBeyond((b) => loop.buffers.has(b)) : this.frames.stats().bytes;
-    }
+    keptBytes() { return this.ownStepHistory?.bytesBeyond((buf) => !!this.loopCache?.buffers.has(buf)) ?? 0; }
 
     portFacts() {
       const pendingSeek = this.seekTarget !== null;
@@ -1208,7 +1198,7 @@ function createEngine(env) {
       const frame = 'frame' in target ? target.frame : this.frameAt(target.pts);
       const at = (t) => typeof t === 'number' && this.frameAt(t) === frame;
       const mid = (this.startT || 0) + this.frameSeekTime(frame);
-      const kept = !!this.frames && this.shownT !== null && at(this.frames.reachBack(this.prevOf(this.shownT, null), (t, prevT) => coveredBack(mid, t, prevT)));
+      const kept = this.shownT !== null && at(this.ownStepHistory?.reachBack(this.shownT, mid));
       if (at(this.shownT) || this.queue.some((f) => at(f.t)) || kept) return { cost: 'cached', ms: 0 };
       if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
       return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };
@@ -1349,13 +1339,6 @@ function createEngine(env) {
       };
       host.report(sample);
       return sample;
-    }
-
-    setWhenSlow(value) {
-      this.whenSlow = value;
-      this.catchUpPolicy.reset();
-      if (this.nonRef) this.setNonRef(false);
-      toast(this.whenSlow === 'every' ? 'When slow: show every frame' : 'When slow: skip frames, keep time');
     }
 
     // Lazy: the engine tests build players without the constructor.
@@ -1558,7 +1541,7 @@ function createEngine(env) {
         { fps: this.fps, limit: Math.min(limit, paced), exactStep: this.exactStep(), everyFrame: !!everyFrame });
       if (due >= 0 && this.playing) this.retireShown();
       for (let i = 0; i <= due; i++) {
-        if (show) { if (this.playing) this.keepTail(show); else this.keepBack(show); this.dropped = (this.dropped || 0) + 1; }
+        if (show) { if (this.playing) this.stepHistory().keepPlayed(show); else this.stepHistory().keep(show); this.dropped = (this.dropped || 0) + 1; }
         show = this.queue.shift();
       }
       if (show) {
@@ -1655,14 +1638,14 @@ function createEngine(env) {
       if (!prev) return;
       this.lastShown = null;
       const sf = this.shownFrame;
-      this.keepTail(prev.yuv && sf && sf.t === prev.t ? sf : prev);
+      this.stepHistory().keepPlayed(prev.yuv && sf && sf.t === prev.t ? sf : prev);
     }
 
     noteShown(show) {
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();
       this.shownFmt = show.vf ? show.vf.format : null;
       this.lastShown = show.yuv ? { t: show.t, prevT: show.prevT, yuv: show.yuv } : show.vf ? { t: show.t, prevT: show.prevT, vf: show.vf.clone() } : null;
-      this.shownFrame = show.yuv && !show.vf ? show : null; // stepFrame can hand it back to the queue or keepBack
+      this.shownFrame = show.yuv && !show.vf ? show : null; // stepFrame can hand it back to the queue or keep it
     }
 
     loopAgain() {
@@ -1749,7 +1732,7 @@ function createEngine(env) {
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
       this.playStart = { t0: performance.now(), from: this.shownT ?? this.pauseT, sound: this.amode !== 'none' && !!this.ac };
       this.clearStepGoal();
-      this.syncBackBudget();
+      this.ownStepHistory?.sync();
       // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
       if (this.epochs().marked('local')) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
       const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && !this.meta.live, heard: this.wantsAudio !== false,
@@ -1770,8 +1753,7 @@ function createEngine(env) {
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
       this.transport({ type: 'pause' });
       this.audioOutput.restLater();
-      this.syncBackBudget();
-      this.flushTail();
+      this.ownStepHistory?.pause();
       if (this.nonRef || this.nonRefUsed || this.fastUsed) {
         if (this.nonRef) this.setNonRef(false);
         this.setFast(false);
@@ -1827,7 +1809,7 @@ function createEngine(env) {
       for (const f of this.queue) this.release(f);
       this.queue = [];
       this.releaseHold();
-      this.lookAt(t, this.shownT !== null && t < this.shownT ? -1 : 1);
+      this.stepHistory().lookAt(t, this.shownT !== null && t < this.shownT ? -1 : 1);
       this.pcm.clear();
       this.audioKeepUntil = undefined;
       this.pipeline().restart();
@@ -1865,7 +1847,7 @@ function createEngine(env) {
         && this.scrubHeldT === undefined && this.vmode !== 'none';
       const kept = this.shownFrame ?? this.lastShown;
       return planner.plan({ target: t, shown: this.shownT, fps: this.fps || FALLBACK_FPS, eligible,
-        budgetBytes: eligible ? this.frameStore().stats().budgetBytes : 0, frameBytes: frameBytes(kept) });
+        budgetBytes: eligible ? this.stepHistory().budgetBytes : 0, frameBytes: frameBytes(kept) });
     }
 
     // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
@@ -2031,7 +2013,7 @@ function createEngine(env) {
         const shown = cover && this.shownT !== null && this.shownT < this.queue[0].t ? { t: this.shownT } : null;
         const at = cover ? pictureCovering(shown ? [shown, ...this.queue] : this.queue, t) : null;
         if (!shown || at !== shown) {
-          this.passTo(at ? at.t : t);
+          this.stepHistory().passTo(at ? at.t : t);
           if (cover) t = this.queue[0].t;
           this.shownStale = true;
           this.pauseT = t;
@@ -2071,7 +2053,7 @@ function createEngine(env) {
       const base = st ? st.t : this.shownT;
       const next = d < 0 ? undefined : pictureAfter(this.queue, base, d);
       // Stale until drawn: hidden before then, the tab shows this picture again, not the one it steps from.
-      if (next) { this.passTo(next.t); this.shownStale = true; this.pauseT = next.t; this.jumpTo(next.t); }
+      if (next) { this.stepHistory().passTo(next.t); this.shownStale = true; this.pauseT = next.t; this.jumpTo(next.t); }
       const hit = next ? next.t : d > 0 ? null : this.stepBack({ steps: -d }, base);
       if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0 }; return true; }
       if (this.meta.live || (d > 0 && this.eof && !this.queue.length)) return false;
@@ -2111,38 +2093,28 @@ function createEngine(env) {
 
     endSteps() {
       this.clearStepGoal();
-      this.tail?.clear();
-      this.frames?.clear();
+      this.ownStepHistory?.clear();
     }
 
-    /** The decoded pictures kept for steps back (media/engine/frame-store.ts), made on first use. */
-    frameStore() {
-      if (!this.frames) {
-        this.frames = new FrameStore({
-          clock,
-          copy: (vf) => this.frameCopier().copy(vf),
-          onFree: (yuv) => this.freeKept(yuv),
-        });
-        if (this.backAt !== undefined) this.frames.setPlayhead(this.backAt, this.backDir);
-        this.syncBackBudget();
-      }
-      return this.frames;
+    stepHistory() {
+      return (this.ownStepHistory ??= new StepHistory({
+        clock,
+        copy: (vf) => this.frameCopier().copy(vf),
+        onFree: (yuv) => this.freeKept(yuv),
+        memory: () => ({ frames: this.budget(), hidden: !!this.hidden, remote: !!this.remoteStream, paused: !this.playing, overrideMB: this.cfg.backHistoryMB }),
+        queue: () => this.queue,
+        requeue: (fr) => this.insert(fr),
+        shown: () => ({ t: this.shownT, planes: this.shownFrame, held: this.lastShown }),
+        seekTarget: () => this.seekTarget,
+        canCopy: () => !this.noSpill,
+        skipping: () => !!(this.nonRefUsed || this.fast || this.fastUsed || this.skipping),
+        decoderIdle: () => !this.shownLate && !(this.vdec && this.vdec.decodeQueueSize > 2),
+        covers: coveredBack,
+      }));
     }
 
-    syncBackBudget() {
-      if (!this.frames) return;
-      const { behind } = resolveFrameBudget({ frames: this.budget(), hidden: !!this.hidden, remote: !!this.remoteStream,
-        paused: !this.playing, dir: this.backDir, overrideMB: this.cfg.backHistoryMB });
-      this.frames.setBudget(behind);
-    }
-
-    lookAt(t, dir) {
-      this.backAt = t;
-      this.backDir = dir;
-      if (!this.frames) return;
-      this.frames.setPlayhead(t, dir);
-      this.syncBackBudget();
-    }
+    /** The decoded pictures kept for steps back (media/engine/frame-store.ts), once there are any. */
+    get frames() { return this.ownStepHistory?.frames ?? null; }
 
     // Proven adjacency: a picture links to the one before it only within one unbroken decode run.
     // nonRefUsed, not nonRef: a batch the worker skipped in can still arrive after skipping is turned off.
@@ -2206,43 +2178,7 @@ function createEngine(env) {
 
     // The renderer hands back the previous upload's planes: a picture kept for steps back, or queued again, still needs them.
     holdsBuffer(buf) {
-      return !!this.frames?.ownsBuffer(buf) || this.queue.some((f) => f.yuv && f.yuv.data && f.yuv.data.buffer === buf);
-    }
-
-    keepBack(fr) {
-      if (this.playing || this.hidden || fr.spilling) { this.release(fr); return; }
-      // Copies of pictures far before a seek target are wasted work: they would be evicted first.
-      if (fr.vf && (this.noSpill || (this.seekTarget !== null && this.seekTarget - fr.t > 3))) { this.release(fr); return; }
-      this.frameStore().put(fr);
-    }
-
-    /**
-     * A picture passed while playing. Planes in memory go to the store as they are; a VideoFrame waits in the tail and
-     * is copied on pause, or now when the copy cannot slow playback. Takes ownership of `fr`.
-     */
-    keepTail(fr) {
-      const off = this.hidden || this.nonRefUsed || this.fast || this.fastUsed || this.skipping || fr.spilling;
-      if (off || !Number.isFinite(fr.t)) { this.release(fr); return; }
-      const store = this.frameStore();
-      store.setPlayhead(fr.t, 1);
-      if (!fr.vf) { if (fr.yuv) store.put(fr); return; }
-      if (this.noSpill) { this.release(fr); return; }
-      this.tail ??= new PlayingTail(TAIL_GPU_FRAMES);
-      const out = this.tail.push({ t: fr.t, prevT: fr.prevT, vf: fr.vf, bytes: frameBytes({ vf: fr.vf }) });
-      if (!out) return;
-      const st = store.stats();
-      const slack = !this.shownLate && !(this.vdec && this.vdec.decodeQueueSize > 2) && st.copiesInFlight === 0 && st.gpu === 0;
-      if (slack) store.put(out);
-      else this.release(out);
-    }
-
-    /** On pause: the tail's VideoFrames go to the store, which copies them to memory. */
-    flushTail() {
-      if (!this.tail || !this.tail.size) return;
-      const run = this.tail.drain();
-      if (this.hidden) { for (const fr of run) this.release(fr); return; }
-      const store = this.frameStore();
-      for (const fr of run) store.put(fr);
+      return !!this.ownStepHistory?.ownsBuffer(buf) || this.queue.some((f) => f.yuv && f.yuv.data && f.yuv.data.buffer === buf);
     }
 
     insertHold() {
@@ -2259,79 +2195,20 @@ function createEngine(env) {
       this.holdRun = null;
     }
 
-    // The pictures a forward step or in-queue seek passes (and the one on screen) go to the store, not away.
-    passTo(t) {
-      this.lookAt(t, 1);
-      const n = this.shownT;
-      if (!this.playing && n !== null && n < t && !this.queue.some((x) => x.t === n) && !this.frames?.has(n)) {
-        const sf = this.shownFrame;
-        const ls = this.lastShown;
-        if (sf && sf.t === n && sf.yuv) this.keepBack(sf);
-        else if (ls && ls.vf && ls.t === n) {
-          let vf = null;
-          try { vf = ls.vf.clone(); } catch { vf = null; }
-          if (vf) this.keepBack({ t: n, prevT: ls.prevT, vf, bytes: frameBytes({ vf }) });
-        }
-      }
-      while (this.queue.length > 1 && this.queue[1].t <= t) this.keepBack(this.queue.shift());
-    }
-
-    /** The frame N at `base` back in the queue when a step back from it needs it again; false if it cannot be. */
-    restoreShown(base) {
-      if (this.shownT === null || this.shownT !== base) return null;
-      if (this.queue.some((x) => x.t === this.shownT)) return null;
-      const kept = this.frames?.get(this.shownT);
-      if (kept) return kept;
-      const sf = this.shownFrame;
-      if (sf && sf.t === this.shownT && sf.yuv) {
-        this.keepBack(sf); // else its buffer goes back to the decoder after the next upload
-        return sf;
-      }
-      const ls = this.lastShown;
-      if (ls && ls.vf) {
-        try { const vf = ls.vf.clone(); return { t: this.shownT, prevT: ls.prevT, vf, bytes: frameBytes({ vf }) }; } catch { return false; }
-      }
-      return false;
-    }
-
     /** Steps back from the kept pictures: `steps` pictures, or `to` a time. The time of the picture shown next, or null. */
     stepBack(want, base) {
-      const store = this.frames;
-      if (!store || this.seekTarget !== null || this.transportErrors?.stopped(this.gen)) return null;
-      if (want.steps !== undefined && !(want.steps >= 1)) return null;
-      const restore = this.restoreShown(base);
-      if (restore === false) return null;
-      const prevT = this.prevOf(base, restore);
-      // A time from elsewhere names the nearest picture within its rounding slack: `base` itself is no step back.
-      const reached = (t, before) => coveredBack(want.to, t, before);
-      const moved = want.to === undefined ? store.back(prevT, want.steps) : reached(base, prevT) ? null : store.backTo(prevT, reached);
-      if (!moved) {
-        if (restore && restore.vf) restore.vf.close();
-        return null;
-      }
-      if (restore) moved.push(restore);
-      for (const x of moved) this.insert(x);
-      this.lookAt(moved[0].t, -1);
-      log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${store.stats().frames} kept)`);
+      if (this.seekTarget !== null || this.transportErrors?.stopped(this.gen)) return null;
+      const t = this.ownStepHistory?.stepBack(want, base) ?? null;
+      if (t === null) return null;
+      log(`step back from memory to ${this.rel(t).toFixed(3)} s (${this.frames.stats().frames} kept)`);
       this.pausedFill().schedule();
       this.cancelSharp();
       this.shownStale = true;
-      this.pauseT = moved[0].t;
-      this.jumpTo(this.pauseT);
-      return moved[0].t;
+      this.pauseT = t;
+      this.jumpTo(t);
+      return t;
     }
 
-    prevOf(base, restore) {
-      const at = (x) => x && x.t === base;
-      const kept = this.frames?.prevOf(base);
-      if (kept !== undefined) return kept;
-      if (at(restore)) return restore.prevT;
-      const queued = this.queue.find(at);
-      if (queued) return queued.prevT;
-      if (at(this.shownFrame)) return this.shownFrame.prevT;
-      if (at(this.lastShown)) return this.lastShown.prevT;
-      return undefined;
-    }
     setRate(r) {
       if (r === this.rate) return;
       const now = this.now();
@@ -2570,8 +2447,7 @@ function createEngine(env) {
       this.ownRemoteOpus?.dispose();
       this.blockCache?.dispose();
       this.clearStepGoal();
-      this.tail?.dispose();
-      this.frames?.dispose();
+      this.ownStepHistory?.dispose();
       this.ownWorkerWaits?.dispose();
       this.ownThumbFeed?.dispose();
       if (this.worker) this.worker.terminate();

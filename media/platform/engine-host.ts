@@ -31,7 +31,7 @@ export type NativeCommand =
   | { readonly type: 'config'; readonly video: string; readonly audio: string; readonly deep?: boolean }
   | { readonly type: 'seek'; readonly gen: number; readonly t: number; readonly [field: string]: unknown }
   | { readonly type: 'more'; readonly gen: number; readonly limit: number; readonly videoUntil?: number }
-  | { readonly type: 'view'; readonly w: number; readonly h: number; readonly zoomed?: true; readonly playing?: true }
+  | { readonly type: 'view'; readonly w: number; readonly h: number; readonly playing?: true }
   | { readonly type: 'hidden' | 'skipNonRef' | 'fastDecode'; readonly on: boolean }
   | { readonly type: 'playback'; readonly playing: boolean }
   | { readonly type: 'audioRate'; readonly rate: number }

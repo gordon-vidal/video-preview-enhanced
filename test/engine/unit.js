@@ -1801,7 +1801,7 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
     worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate() { terminated++; } },
   });
   const keptClosed = [];
-  P.keepBack.call(p, gpuFrame(0.5, [], keptClosed)); // a picture kept for steps back, its copy never finishing
+  p.stepHistory().keep(gpuFrame(0.5, [], keptClosed)); // a picture kept for steps back, its copy never finishing
   const subP = P.selectSub.call(p, 2);
   const audioP = P.selectAudio.call(p, 1);
   await tick0();
@@ -1840,6 +1840,18 @@ test('dispose settles pending track waits, cancels queued track ops, guards audi
   assert.strictEqual(ra.reason && ra.reason.disposed, true);
   assert.strictEqual(q.worker.msgs.length, 0, 'no worker message after dispose during audioConfig');
   assert.strictEqual(q.workerWaits().pending, 0, 'no waiter registered after dispose');
+});
+
+test('dispose, hide, play and pause make no step history that was never needed', () => {
+  const p = player({ playing: true, amode: 'none' });
+  P.pause.call(p);
+  P.play.call(p);
+  P.setHidden.call(p, true);
+  P.setBudget.call(p, 1000);
+  assert.strictEqual(p.keptBytes(), 0);
+  P.dispose.call(p);
+  assert.strictEqual(p.ownStepHistory, undefined);
+  assert.strictEqual(p.frames, null, 'reading the kept pictures makes none');
 });
 
 test('stepBack from a GPU VideoFrame preserves frame N so step-back then step-forward shows N -> N-1 -> N', () => {
@@ -2037,7 +2049,7 @@ test('a decoder recovery starts a new run: the keyframe after it links to nothin
   assert.strictEqual(k.prevT, undefined, `the keyframe after the failure claims ${k.prevT * 30} as its predecessor`);
   // 74 kept, 90 on screen: a step back from 90 must seek (75..89 were never decoded), not jump to 74 from memory.
   p.queue.length = 0;
-  p.frameStore().put({ ...yuvFrame(74 / 30), prevT: 73 / 30 });
+  p.stepHistory().keep({ ...yuvFrame(74 / 30), prevT: 73 / 30 });
   p.queue.push(k);
   shown(p);
   ctx.perfNow += 1000;
@@ -2199,7 +2211,7 @@ test('remote Live transcode reads further ahead within the existing frame budget
     queue: Array.from({ length: 60 }, (_, i) => ({ t: (i + 1) / 30, bytes: 1000 })),
     frameBudget: 62000,
   });
-  for (const t of [-2 / 30, -1 / 30]) P.keepBack.call(p, { t, yuv: { data: new Uint8Array(1000) } });
+  for (const t of [-2 / 30, -1 / 30]) p.stepHistory().keep({ t, yuv: { data: new Uint8Array(1000) } });
   p.playing = true;
   p.pump();
   assert.strictEqual(p.worker.msgs.length, 0, 'frames kept for stepping count against the budget');
@@ -2231,7 +2243,7 @@ test('remote Live transcode: a GOP decoded faster than it copies holds few Video
   const closed = [];
   const p = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop });
   const gop = Array.from({ length: 60 }, (_, i) => gpuFrame(1 + i / 30, copies, closed));
-  for (const fr of gop) P.keepBack.call(p, fr);
+  for (const fr of gop) p.stepHistory().keep(fr);
   await tick0();
   assert.ok(copies.length <= 3, `${copies.length} copies at once`);
   assert.ok(60 - closed.length <= 6, `${60 - closed.length} VideoFrames held (decoders stall when all are held)`);
@@ -2242,7 +2254,7 @@ test('remote Live transcode: a GOP decoded faster than it copies holds few Video
   // Another seek's invalidation (or play, hide, dispose) while frames wait or copy: all closed, none kept.
   const closed2 = [];
   const q = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop });
-  for (let i = 0; i < 6; i++) P.keepBack.call(q, gpuFrame(1 + i / 30, copies, closed2));
+  for (let i = 0; i < 6; i++) q.stepHistory().keep(gpuFrame(1 + i / 30, copies, closed2));
   await tick0();
   assert.strictEqual(copies.length, 3);
   P.endSteps.call(q);
@@ -2254,8 +2266,8 @@ test('remote Live transcode: a GOP decoded faster than it copies holds few Video
   // Over the budget: the farthest from the target go.
   const closed3 = [];
   const b = player({ remoteStream: true, vmode: 'webcodecs', seekTarget: 3, pump: noop, frameBudget: 24 * 3 / 0.65 });
-  P.lookAt.call(b, 3, -1);
-  for (let i = 0; i < 6; i++) P.keepBack.call(b, gpuFrame(1 + i / 30, copies, closed3));
+  b.stepHistory().lookAt(3, -1);
+  for (let i = 0; i < 6; i++) b.stepHistory().keep(gpuFrame(1 + i / 30, copies, closed3));
   await tick0();
   await finishCopies(copies);
   assert.ok(b.keptBytes() <= 24 * 3, `kept ${b.keptBytes()} bytes`);

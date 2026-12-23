@@ -123,13 +123,11 @@ async function settle(P) {
       await P.clock.advance(200);
       const ls = p.lastShown;
       assert.ok(ls && ls.vf && p.shownT !== null && !p.frames?.get(p.shownT), 'the picture on screen is a VideoFrame the store does not hold');
-      const restored = p.restoreShown(p.shownT);
-      try {
-        assert.ok(restored && restored.vf, 'the shown VideoFrame is restored for a step back');
-        assert.ok(Number.isFinite(restored.bytes) && restored.bytes > 0, `restored picture bytes ${restored.bytes} (a NaN sum stopped read-ahead)`);
-      } finally {
-        restored?.vf?.close();
-      }
+      P.step(-1);
+      const restored = p.queue.find((x) => x.t === ls.t);
+      assert.ok(restored && restored.vf, 'the shown VideoFrame is restored for a step back');
+      assert.ok(Number.isFinite(restored.bytes) && restored.bytes > 0, `restored picture bytes ${restored.bytes} (a NaN sum stopped read-ahead)`);
+      await landOn(P, 34);
     });
   });
 
