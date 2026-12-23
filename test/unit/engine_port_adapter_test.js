@@ -486,6 +486,63 @@ check('13. a seek someone else asks of the decoder never answers a step: the ste
   tick();
   assert.deepEqual([d.steps, acks], [[1, 1], [{ operation: 'position', gen: 1, frame: 31 }]], 'then one picture on');
 });
+// A step that grows on its way: the same request, more pictures, under a new generation.
+check('13. a grown step asks the decoder only for the difference and lands once, under its last generation', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  for (let k = 1; k <= 5; k++) a.setWant(stepWant(k, -k, null, 7));
+  assert.deepEqual([d.steps, d.timeSeeks], [[-1, -1, -1, -1, -1], []], 'one more picture each time, no seek');
+  d.flush();
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 5, frame: 5 }]);
+});
+check('13. a step grown while it decodes is answered by that same decode, not by a picture from before it', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(10);
+  let cold = true;
+  d.onStep = () => { if (cold) d.facts.gen++; cold = false; d.facts.pendingSeek = true; };
+  a.setWant(stepWant(1, -1, null, 7));
+  a.setWant(stepWant(2, -5, null, 7));
+  assert.deepEqual([d.steps, d.seeks, d.timeSeeks], [[-1, -4], [], []]);
+  d.land(9, 'full', d.facts.gen - 1);
+  tick();
+  assert.deepEqual(acks, [], 'a late picture of the generation before');
+  d.land(5);
+  tick();
+  assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: 5 }]);
+});
+check('13. a step grown past the first or last picture lands where it already goes', () => {
+  for (const [from, k, end] of [[1, -1, 0], [118, 1, 119]]) {
+    const { d, a, acks, tick } = rig();
+    d.present(from);
+    a.setWant(stepWant(1, k, null, 7));
+    a.setWant(stepWant(2, 2 * k, null, 7));
+    d.flush();
+    tick();
+    assert.deepEqual(acks, [{ operation: 'position', gen: 2, frame: end }], `from ${from}`);
+  }
+});
+check('13. a retried grown step counts the whole step from its first base', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(20);
+  d.onSeek = (f) => { d.facts.stale = true; d.owed = f; };
+  a.setWant(stepWant(1, -1, null, 7));
+  a.setWant(stepWant(2, -4, null, 7));
+  a.setWant(stepWant(3, -4, null, 7));
+  assert.deepEqual(d.timeSeeks.map((t) => Math.round(t * 30)), [20], 'back to 20');
+  for (let i = 0; i < 2; i++) { d.flush(); tick(); }
+  assert.deepEqual(acks, [{ operation: 'position', gen: 3, frame: 16 }]);
+});
+check('13. a step grown after someone else moved the decoder goes whole from its base', () => {
+  const { d, a, acks, tick } = rig();
+  d.present(30);
+  d.onSeek = (f) => { d.facts.stale = true; d.owed = f; };
+  a.setWant(stepWant(1, -1, null, 7));
+  d.seekTime(3);
+  a.setWant(stepWant(2, -3, null, 7));
+  for (let i = 0; i < 2; i++) { d.flush(); tick(); }
+  assert.deepEqual([d.steps, acks], [[-1, -3], [{ operation: 'position', gen: 2, frame: 27 }]]);
+});
 check('13. invalid steps are refused', () => {
   const { a } = rig();
   for (const steps of [0, 1.5, Number.NaN]) assert.throws(() => a.setWant(stepWant(1, steps)), RangeError);
@@ -576,6 +633,20 @@ check('15. a decoder still opening takes its settings at once, the rest once ope
     works: (r) => { r.d.land(90); r.tick(); assert.equal(r.acks.length, 1, 'a fresh adapter still acknowledges'); },
     extra: () => [...live].filter((d) => d.listeners > 0).map((d) => `${d.listeners} receipt listener(s) left`),
   })).catch((e) => { failed.push('10. disposal mid-request'); console.error(`FAIL 10. disposal mid-request: ${e.message}`); });
+  await runTeardownContract(() => ({
+    dom,
+    mount: () => {
+      const r = rig();
+      live.add(r.d);
+      return r;
+    },
+    open: (r) => { r.d.present(10); r.a.setWant(stepWant(1, -1, null, 7)); r.a.setWant(stepWant(2, -5, null, 7)); },
+    interact: (r) => () => { r.d.flush(); r.tick(); },
+    dispose: (r) => r.a.dispose(),
+    effects: (r) => r.acks,
+    works: (r) => { r.d.flush(); r.tick(); assert.deepEqual(r.acks, [{ operation: 'position', gen: 2, frame: 5 }]); },
+    extra: () => [...live].filter((d) => d.listeners > 0).map((d) => `${d.listeners} receipt listener(s) left`),
+  })).catch((e) => { failed.push('16. disposal of a grown step'); console.error(`FAIL 16. disposal of a grown step: ${e.message}`); });
   assert.deepEqual(failed, [], 'every outcome holds');
   finish('engine port adapter: receipt-driven acknowledgement');
 })().catch((e) => { console.error(e.message); process.exit(1); });

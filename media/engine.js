@@ -996,7 +996,7 @@ function createEngine(env) {
         owesFrame: pendingSeek || !!this.shownStale || !!this.catchUp || !!this.skipping,
         busy: !this.settled(), waitingPicture: !!this.waitPic, previewReady: timeline.previewReady(this),
         // Every decoded picture passes lastT: one past the shown one exists, wherever it is kept now.
-        laterPicture: this.shownT !== null && this.lastT > this.shownT,
+        laterPicture: this.shownT !== null && this.lastT > this.shownT, amendable: this.stepOpen(),
       };
     }
 
@@ -1747,7 +1747,7 @@ function createEngine(env) {
     }
 
     // A step before the previous one is on screen counts from that step's picture: else 10 notches back moved 1-2 frames.
-    // Steps that arrive while one decodes are coalesced by PlaybackCore's queue (media/playback/operation-queue.ts).
+    // One that arrives while a step decodes joins it (growStep); media/playback/operation-queue.ts holds those that cannot.
     stepFrame(d) {
       this.portOp++;
       this.pause();
@@ -1759,15 +1759,50 @@ function createEngine(env) {
       if (next) { this.stepHistory().passTo(next.t); this.shownStale = true; this.pauseT = next.t; this.jumpTo(next.t); }
       const hit = next ? next.t : d > 0 ? null : this.stepBack({ steps: -d }, base);
       if (hit !== null) { this.stepTo = { t: hit, gen: this.gen, shown: this.shownCount || 0 }; return true; }
-      if (this.meta.live || (d > 0 && this.eof && !this.queue.length)) return false;
+      if (this.meta.live || (d > 0 && this.eof && !this.queue.some((f) => f.t > base))) return false;
       // A step during a decode counts pictures from the picture it started at, in presentation order.
       const more = !!st && this.seekTarget !== null && st.origin !== undefined;
+      if (more && this.growStep(st, st.count + d)) return true;
       return this.seekStep(more ? st.origin : base, (more ? st.count : 0) + d);
+    }
+
+    /** Lands the step on its way `count` pictures from its origin by the decode under way; false: that takes another. */
+    growStep(st, count) {
+      const goal = this.seekGoal;
+      if (!goal || !this.readsOn(count)) return false;
+      const n = goal.lacking(count);
+      const earlier = n ? this.stepHistory().before(this.holdRun[0], n) ?? [] : [];
+      const grown = goal.grown(count, earlier.map((f) => f.t));
+      if (!grown) {
+        for (const f of earlier) this.release(f);
+        return false;
+      }
+      if (n) {
+        this.holdRun.unshift(...earlier);
+        this.hold = this.holdRun[0];
+      }
+      this.seekGoal = grown;
+      st.count = count;
+      return true;
+    }
+
+    /** Page-served packets end at the picture that decided the step they were taken for: nothing reads on past it. */
+    readsOn(count) { return count < 0 || !this.epochs().marked('local'); }
+
+    /** DecoderFacts.amendable. A decoded step that landed is drawn before the next one starts another decode. */
+    stepOpen() {
+      const st = this.pendingStep();
+      if (!st) return false;
+      if (this.seekTarget === null) return st.origin === undefined;
+      const goal = this.seekGoal;
+      if (st.origin === undefined || !goal?.open || !this.readsOn(st.count)) return false;
+      return !goal.lacking(st.count + Math.sign(st.count)) || !!this.frames?.has(this.holdRun[0].prevT);
     }
 
     /** Decodes from the keyframe before `origin` and lands `count` pictures from it (media/playback/pts-landing.ts). */
     seekStep(origin, count) {
-      const goal = PtsLanding.step(origin, count, this.startT || 0);
+      const encodesFromSeek = this.route.traits.rendition === 'remote';
+      const goal = PtsLanding.step(origin, count, this.startT || 0, encodesFromSeek && this.fps > 0 ? 1 / this.fps : 0);
       this.seekTime(this.rel(goal.seekAt), true, true, 0, goal);
       this.seekGoal = goal;
       this.stepTo = { t: origin, gen: this.gen, shown: this.shownCount || 0, origin, count };
@@ -1882,7 +1917,8 @@ function createEngine(env) {
 
     // The renderer hands back the previous upload's planes: a picture kept for steps back, or queued again, still needs them.
     holdsBuffer(buf) {
-      return !!this.ownStepHistory?.ownsBuffer(buf) || this.queue.some((f) => f.yuv && f.yuv.data && f.yuv.data.buffer === buf);
+      const holds = (f) => f.yuv && f.yuv.data && f.yuv.data.buffer === buf;
+      return !!this.ownStepHistory?.ownsBuffer(buf) || this.queue.some(holds) || !!this.holdRun?.some(holds);
     }
 
     insertHold() {

@@ -72,6 +72,11 @@ export interface DecoderFacts {
    * end: dense VFR can give the last frame number two pictures, and only the second is the clip's last.
    */
   laterPicture: boolean;
+  /**
+   * The step on its way takes more pictures the same way at once, and still lands by the decode under way. Bounded, so
+   * that a held key cannot move the target ahead of a slow decoder forever: false once that would delay the landing.
+   */
+  amendable: boolean;
   loop: boolean | null;
 }
 
@@ -126,7 +131,10 @@ export function nextSinkLifetime(): number {
   return next;
 }
 
-/** `steps` pictures from `from`, the receipt the step counts from (null: the picture on stage when first sent). */
+/**
+ * `steps` pictures from `from`, the receipt the step counts from (null: the picture on stage when first sent). The same
+ * request with more steps is the step grown on its way, still counted from there.
+ */
 export interface WantStep {
   readonly steps: number;
   readonly from: PortReceipt | null;
@@ -135,7 +143,7 @@ export interface WantStep {
 export interface WantPosition {
   readonly frame: number;
   readonly gen: Gen;
-  /** The logical request: a retry is a new `gen` of the same request. */
+  /** The logical request: a retry, or a step that grew, is a new `gen` of the same request. */
   readonly request?: number;
   readonly land?: number;
   /** When set, the port seeks this picture and `frame` only names it to callers that still count frames. */
@@ -257,6 +265,7 @@ const UNKNOWN: DecoderFacts = Object.freeze({
   waitingPicture: false,
   previewReady: false,
   laterPicture: false,
+  amendable: false,
   loop: null,
 });
 

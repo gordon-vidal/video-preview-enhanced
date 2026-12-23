@@ -280,4 +280,94 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     const verdicts = DENSE.slice(5, decidedBy + 1).map((t) => landing.offer(t).kind);
     expect(verdicts.findIndex((kind) => kind !== 'wait') + 5).toBe(decidedBy);
   });
+
+  /** A decode of a step `first` pictures on that grows to `total` once `after` pictures were offered. */
+  function landGrown(from: number, first: number, total: number, after: number): number | 'no growth' {
+    const start = exact(VFR, KEYS, PtsLanding.step(VFR[from] ?? 0, first, 0).seekAt);
+    const grownAt = start + after;
+    let landing = PtsLanding.step(VFR[from] ?? 0, first, 0);
+    const run: number[] = [];
+    for (let i = start; i < VFR.length; i++) {
+      if (i === grownAt) {
+        const n = landing.lacking(total);
+        const oldest = run[0] ?? i;
+        const earlier = Array.from({ length: n }, (_, k) => oldest - n + k);
+        const grown = landing.grown(
+          total,
+          earlier.map((x) => VFR[x] ?? Number.NaN),
+        );
+        if (!grown) return 'no growth';
+        landing = grown;
+        run.unshift(...earlier);
+      }
+      const v = landing.offer(VFR[i] ?? Number.NaN);
+      if (v.kind === 'show') return v.picture === 'this' ? i : (run[0] ?? i);
+      if (v.kind === 'extend') return land(VFR, KEYS, landing.extended(v.to)).index;
+      if (v.kind === 'wait' && v.back) {
+        run.push(i);
+        if (run.length > landing.keep) run.shift();
+      }
+    }
+    return run[0] ?? VFR.length - 1;
+  }
+
+  it('grows a step in the decode under way, wherever that is, and lands exactly as the whole step would', () => {
+    const got: string[] = [];
+    for (const from of [16, 30, 44, 46, 60, 74, 76, 90]) {
+      for (const total of [-20, -5, -2, 2, 5]) {
+        const want = Math.max(0, Math.min(VFR.length - 1, from + total));
+        const first = Math.sign(total);
+        const start = exact(VFR, KEYS, PtsLanding.step(VFR[from] ?? 0, first, 0).seekAt);
+        for (let after = 0; after <= from - start; after++) {
+          const at = landGrown(from, first, total, after);
+          if (at !== want) got.push(`${from}${first} -> ${total} after ${after}: ${at}`);
+        }
+      }
+    }
+    expect(got).toEqual([]);
+  });
+
+  it('starts a decode that begins at the time asked for before every picture it still needs', () => {
+    const pts = Array.from({ length: 60 }, (_, i) => i / 30);
+    const anywhere = new Set(pts.keys());
+    for (const [steps, index] of [
+      [-1, 39],
+      [-5, 35],
+      [-40, 0],
+      [-50, 0],
+    ] as const) {
+      expect(land(pts, anywhere, PtsLanding.step(40 / 30, steps, 0, 1 / 30))).toMatchObject({ index, seeks: 1 });
+    }
+    const grown = PtsLanding.step(40 / 30, -1, 0, 1 / 30).grown(-5, []);
+    expect(grown && land(pts, anywhere, grown)).toMatchObject({ index: 35, seeks: 2 });
+    expect(land(DENSE, new Set(DENSE.keys()), PtsLanding.step(DENSE[20] ?? 0, -9, 0, 1 / 30)).index).toBe(11);
+  });
+
+  it('refuses to grow the other way, a covered time, without the pictures it passed, or once it asked for more', () => {
+    const back = PtsLanding.step(2, -1, 0);
+    expect([back.grown(1, []), back.grown(0, [])]).toEqual([null, null]);
+    expect(PtsLanding.cover(2, 0).grown(-1, [])).toBeNull();
+    for (const t of [1.7, 1.8, 1.9]) back.offer(t);
+    expect([back.lacking(-2), back.lacking(-9)]).toEqual([1, 2]);
+    expect(back.grown(-2, [])).toBeNull();
+    expect(back.grown(-2, [1.8])?.offer(2)).toEqual({ kind: 'show', picture: 'back' });
+    const short = PtsLanding.step(2, -3, 0);
+    short.offer(1.9);
+    expect(short.offer(2).kind).toBe('extend');
+    expect(short.grown(-4, [])).toBeNull();
+  });
+
+  it('stays open to growth for one decode only, so a held key cannot keep a slow decoder from landing', () => {
+    const back = PtsLanding.step(2, -1, 0);
+    expect(back.open).toBe(true);
+    for (const t of [1.8, 1.9]) back.offer(t);
+    expect(back.open).toBe(true);
+    expect(back.extended(1.5).open).toBe(false);
+    const forward = PtsLanding.step(2, 3, 0);
+    for (const t of [1.9, 2]) forward.offer(t);
+    expect(forward.open).toBe(true);
+    forward.offer(2.1);
+    expect(forward.open).toBe(false);
+    expect(PtsLanding.cover(2, 0).open).toBe(false);
+  });
 });

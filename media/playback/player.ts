@@ -223,6 +223,7 @@ export class PlaybackCore {
         { ...this.controlsOf(t, id, false), step: k },
         this.options.clock.now(),
         seekPending(p),
+        factsOf(p).amendable,
       );
       if (want) this.dispatchWant(tile, want);
     } catch (err) {

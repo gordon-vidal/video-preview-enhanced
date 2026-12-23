@@ -13,7 +13,7 @@ const FACT_TYPES = {
   gen: 'number', ready: 'boolean', presented: 'boolean', shown: 'number|null',
   shownCount: 'number', op: 'number', frame: 'number', frames: 'number', playing: 'boolean|null', phase: 'string|null',
   pendingSeek: 'boolean', stale: 'boolean', owesFrame: 'boolean', busy: 'boolean', waitingPicture: 'boolean',
-  previewReady: 'boolean', laterPicture: 'boolean', loop: 'boolean|null',
+  previewReady: 'boolean', laterPicture: 'boolean', amendable: 'boolean', loop: 'boolean|null',
 };
 const INFO_TYPES = {
   kind: 'string', startT: 'number', duration: 'number|null', fps: 'number', frames: 'number', width: 'number',
@@ -150,7 +150,10 @@ async function runDecoderPortContract(label, makePort) {
     const still = { playing: false, rate: 1, loop: false, follow: null, hidden: false };
     const operate = async (what, ...reqs) => {
       let landed = null;
-      for (const r of reqs) { const w = ops.enqueue({ ...still, ...r }, 0); if (w) port.setWant(w); }
+      for (const r of reqs) {
+        const w = ops.enqueue({ ...still, ...r }, 0, facts().pendingSeek, facts().amendable);
+        if (w) port.setWant(w);
+      }
       await h.until(() => {
         const res = ops.poll(port.portHave(), 0);
         if (res.dispatch) port.setWant(res.dispatch);
@@ -164,6 +167,11 @@ async function runDecoderPortContract(label, makePort) {
     assert.strictEqual(await operate('seek, +1 +1', { pos: { frame: k - 6 } }, { step: 1 }, { step: 1 }), k - 4, at('seek, +1 +1'));
     assert.strictEqual(await operate('-1', { step: -1 }), k - 5, at('step back'));
     assert.strictEqual(await operate('+2 -1 +1', { step: 2 }, { step: -1 }, { step: 1 }), k - 3, at('+2 -1 +1'));
+    // Quicker than they are drawn, from a neighbour and from far away: they add up exactly, however many join.
+    const quick = (steps) => Array.from({ length: Math.abs(steps) }, () => ({ step: Math.sign(steps) }));
+    assert.strictEqual(await operate('-1 five times', ...quick(-5)), k - 8, at('-1 five times'));
+    assert.strictEqual(await operate('+1 four times, -1 twice', ...quick(4), ...quick(-2)), k - 6, at('+1 four times, -1 twice'));
+    assert.strictEqual(facts().amendable, false, at('nothing on its way takes more steps'));
     assert.strictEqual(await operate('home, -1', { pos: { frame: 0 } }, { step: -1 }), 0, at('clamped at the first picture'));
     await seekTo(k, 'back to the middle');
 

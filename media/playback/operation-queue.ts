@@ -216,11 +216,16 @@ export class OperationQueue {
     this.sent = null;
   }
 
-  /** The controls asked last, and a seek or step after the moves before it; returns the Want to send now, if any. */
-  enqueue(req: OpRequest, now: number, decoderPending = false): Want | null {
+  /**
+   * The controls asked last, and a seek or step after the moves before it; returns the Want to send now, if any.
+   * `amendable`: the decoder takes more pictures into the step on its way (DecoderFacts.amendable).
+   */
+  enqueue(req: OpRequest, now: number, decoderPending = false, amendable = false): Want | null {
     if (req.step !== undefined && (!Number.isSafeInteger(req.step) || req.playing)) {
       throw new RangeError('A step is a whole number of paused pictures');
     }
+    const grown = amendable && req.step ? this.grow(req, req.step) : null;
+    if (grown) return grown;
     const before = this.nav;
     if (req.step !== undefined) this.nav = navigate(before, { kind: 'step', steps: req.step });
     else if (req.pos) this.nav = navigate(before, { kind: 'seek', seek: { ...req.pos, request: ++this.requests } });
@@ -256,6 +261,27 @@ export class OperationQueue {
       return result(null, false, true);
     }
     return result(null);
+  }
+
+  /**
+   * `k` more pictures into the step on its way, sent at once: the same request under a new generation, so a landing of
+   * the shorter step answers nothing. Null when it has to wait instead: only a step the same way joins (navigation.ts),
+   * with nothing held before it and the decoder in sight. It keeps its deadline and its one retry.
+   */
+  private grow(req: Controls, k: number): Want | null {
+    const cur = this.inFlight;
+    const pos = this.unlanded();
+    if (!cur || !pos?.step || !idle(this.nav) || req.hidden || cur.want.hidden) return null;
+    const { steps, from } = pos.step;
+    if (Math.sign(steps) !== Math.sign(k)) return null;
+    this.controls = controlsOf(req);
+    this.owed = false;
+    return this.dispatch(this.controls, cur.sentAt, cur.retries, (gen) => ({
+      ...pos,
+      gen,
+      frame: Math.max(0, pos.frame + k),
+      step: { steps: steps + k, from },
+    }));
   }
 
   cancel(): void {

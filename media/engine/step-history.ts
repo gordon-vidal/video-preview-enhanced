@@ -175,6 +175,11 @@ export class StepHistory {
     return first.t;
   }
 
+  /** The `n` pictures kept just before `picture`, oldest first; null unless all of them are proven and kept. */
+  before(picture: HistoryPicture, n: number): HistoryPicture[] | null {
+    return this.store?.back(picture.prevT, n) ?? null;
+  }
+
   /** The time of the kept picture a step back from the one at `base` to the time `to` would show; null when it needs a decode. */
   reachBack(base: number, to: number): number | null {
     return this.store?.reachBack(this.prevOf(base), (t, prevT) => this.options.covers(to, t, prevT)) ?? null;

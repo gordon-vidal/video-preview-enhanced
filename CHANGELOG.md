@@ -7,6 +7,7 @@
 - **A–B clips are the same whichever way you set the marks:** marks set from the right-click menus or the Tools sidebar now export a variable-frame-rate clip at the exact times of the pictures you saw, as the **A** and **B** keys already did. In Live transcode they also show the same message instead of exporting a clip cut at the wrong times.
 - **The Pixel inspector reads the right pixel in a zoomed 100 % picture:** with the picture mode at **100 %** and zoomed in or out, the loupe, the read-out and the pixel grid pointed at another pixel, or showed nothing near the edges. They now follow the pointer at every zoom.
 - **Frame steps across a keyframe no longer hang in Live transcode over Remote-SSH:** paused on a keyframe, such as right after a seek, **Previous frame** could keep loading and never show the picture before it. **Next frame** from the picture just before a keyframe could hang the same way. Both now show their picture, without asking the remote again when the player already holds the video around it.
+- **Fast frame steps land together:** several quick wheel notches or presses of **Previous frame** / **Next frame** used to load the first step's picture before starting on the rest. They now join the step already loading and go straight to the last picture you asked for. In Live transcode, stepping back several frames right after a seek also asks the remote once or twice instead of once per frame.
 
 ## 0.16.0 (2026-12-22)
 

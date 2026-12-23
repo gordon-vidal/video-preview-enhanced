@@ -24,6 +24,7 @@ function facts(over: Partial<DecoderFacts> = {}): DecoderFacts {
     waitingPicture: false,
     previewReady: false,
     laterPicture: true,
+    amendable: false,
     loop: false,
     ...over,
   };

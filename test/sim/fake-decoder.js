@@ -122,6 +122,13 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   let run = { lo: -1, hi: -1 };
   /** The seek on its way: { gen, k, readyAt, playAfter, quality } */
   let pending = /** @type {any} */ (null);
+  /**
+   * The step not drawn yet (media/engine.js stepTo): the picture it goes to, which way, whether it decodes (`cold`)
+   * and whether that decode is its first.
+   */
+  let stepping = /** @type {{ gen: number, shown: number, k: number, dir: number, cold: boolean, first: boolean } | null} */ (null);
+  const pendingStep = () => (stepping && !p.playing && stepping.gen === p.gen
+    && (p.seekTarget !== null || p.shownCount === stepping.shown) ? stepping : null);
   let aheadTimer = /** @type {any} */ (null);
   let sharpTimer = /** @type {any} */ (null);
   let anchorMedia = tm.startT;
@@ -200,7 +207,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
         stale: p.shownStale && p.vmode !== 'none',
         owesFrame: pendingSeek || p.shownStale || p.catchUp || p.skipping || (p.firstShown === false && !p.eof),
         busy: !p.settled(), waitingPicture: p.waitPic, previewReady: p.quality === 'quick' && !p.playing,
-        laterPicture: p.shownK >= 0 && run.hi > p.shownK, loop: p.loop,
+        laterPicture: p.shownK >= 0 && run.hi > p.shownK, amendable: stepOpen(), loop: p.loop,
       };
     },
     portInfo() {
@@ -257,11 +264,16 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       note({ op: 'stepFrame', steps: d, ...callState() });
       p.op++;
       p.pause();
-      const from = p.seekTarget !== null && pending ? pending.k : p.shownK;
+      const st = pendingStep();
+      const from = st ? st.k : p.seekTarget !== null && pending ? pending.k : p.shownK;
       const k = Math.max(0, Math.min(lastPic, from + d));
-      if (k !== from) p.seekTime(pics[k].t - tm.startT, true, false, 0, true);
+      if (k === from) { if (!st) p.exactT = pics[k].t; return false; }
+      const first = !st?.cold;
+      if (!(st?.cold && growSeek(k, Math.sign(d) === st.dir))) p.seekTime(pics[k].t - tm.startT, true, false, 0, true);
       p.exactT = pics[k].t;
-      return k !== from;
+      const inPlace = !!st?.cold && st.gen === p.gen;
+      stepping = { gen: p.gen, shown: p.shownCount, k, dir: Math.sign(d), cold: p.seekTarget !== null, first: inPlace ? st.first : first };
+      return true;
     },
     play() {
       note({ op: 'play', ...callState() });
@@ -367,6 +379,23 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     },
   };
 
+  /** media/engine.js stepOpen. */
+  function stepOpen() {
+    const st = pendingStep();
+    if (!st) return false;
+    return p.seekTarget === null ? !st.cold : !!pending && st.cold && st.first;
+  }
+  /** media/engine.js growStep: the step's decode lands on picture k instead (one before its keyframe: land()). */
+  function growSeek(k, sameWay) {
+    if (!pending || pending.gen !== p.gen || !sameWay) return false;
+    const more = Math.max(0, k - pending.k) * knob('perFrameMs', 4);
+    pending.k = pending.reply.k = k;
+    pending.readyAt += more;
+    if (Number.isFinite(pending.readyAt)) later(() => hooks.wake(), pending.readyAt - clock.now());
+    p.seekTarget = p.pauseT = pics[k].t;
+    note({ ev: 'grown', gen: p.gen, pts: pics[k].t, frame: frameAtOf(tm, pics[k].t) });
+    return true;
+  }
   const wantPort = new EnginePortAdapter(p, (ack) => events.emit('ack', ack));
   const pacer = new syncPolicy.FollowerPacer();
   let rangeLimit = Infinity;
@@ -391,8 +420,14 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
   function deliver(r, kind) {
     const before = realised();
     const accepted = !!pending && pending.gen === r.gen;
-    if (accepted) land();
+    // media/engine.js extendStep: too few pictures since the keyframe, so it decodes again from the one before.
+    const short = accepted && stepping?.gen === r.gen && r.k < run.lo;
+    if (accepted && !short) land();
     note({ ev: 'reply', gen: r.gen, kind, accepted, frame: frameAtOf(tm, pics[r.k].t), before, after: realised() });
+    if (short) {
+      seekAbs(pics[r.k].t, r.k, false);
+      stepping = { ...stepping, gen: p.gen, first: false };
+    }
     hooks.wake();
     return accepted;
   }

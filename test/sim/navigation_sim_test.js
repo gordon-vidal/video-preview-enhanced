@@ -240,6 +240,99 @@ test('a quick preview or an obsolete reply never consumes a move: seek 50, seek 
   });
 });
 
+// ---- notches quicker than the decoder: they join the step on its way (a keyframe every 12 pictures: 96, 108) ----
+
+/** What the page asked of the decoder since edge index `from`, and the pictures it showed. */
+const heard = (p, from) => {
+  const edge = p.edge.slice(from);
+  return { requests: edge.filter((e) => e.ev === 'request').length, pictures: edge.filter((e) => e.ev === 'picture').map((e) => e.frame) };
+};
+/** Forgets the pictures decoded around the one shown, as a hidden tab does: the next step back has to decode. */
+const forget = (page) => { hide(page, false); hide(page, true); page.settle(); };
+const notch = (page, by, everyMs) => { for (const d of by) { page.ui.bridge.run([step(d)]); page.advance(everyMs); } };
+
+test('at 106, five notches back 10 ms apart on a 200 ms decode: one seek, and 101 is the only picture shown', () => {
+  navPage('quick-notches-miss', (page) => {
+    forget(page);
+    const p = page.player();
+    const from = p.edge.length;
+    notch(page, [-1, -1, -1, -1, -1], 10);
+    assert.strictEqual(page.tab().playing, false);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [101, 101]);
+    assert.deepStrictEqual(heard(p, from), { requests: 1, pictures: [101] });
+  }, { start: 106 });
+});
+
+test('at 100, five notches forward in one frame from memory: one frame later 105 is shown and committed', () => {
+  navPage('quick-notches-hit', (page) => {
+    page.advance(1000);
+    const p = page.player();
+    const from = p.edge.length;
+    for (let i = 0; i < 5; i++) page.ui.bridge.run([step(1)]);
+    page.advance(35);
+    assert.deepStrictEqual(restsOn(page), [105, 105]);
+    assert.deepStrictEqual(heard(p, from), { requests: 0, pictures: [105] });
+  }, { start: 100 });
+});
+
+test('at 100, five notches back over the keyframe at 96: rests on 95', () => {
+  navPage('quick-notches-keyframe', (page) => {
+    forget(page);
+    notch(page, [-1, -1, -1, -1, -1], 10);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [95, 95]);
+  }, { start: 100 });
+});
+
+test('at 106, Back three times then Next during the decode: 104, the turn from memory', () => {
+  navPage('quick-notches-turn', (page) => {
+    forget(page);
+    const p = page.player();
+    const from = p.edge.length;
+    notch(page, [-1, -1, -1, 1], 10);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [104, 104]);
+    assert.deepStrictEqual(p.edge.slice(from).filter((e) => e.op === 'stepFrame').map((e) => e.steps), [-1, -1, -1, 1]);
+    assert.deepStrictEqual(heard(p, from).pictures, [103, 104]);
+  }, { start: 106 });
+});
+
+test('at 100, five notches back then Play during the decode: plays from 95', () => {
+  navPage('quick-notches-play', (page) => {
+    forget(page);
+    const p = page.player();
+    const from = p.edge.length;
+    notch(page, [-1, -1, -1, -1, -1], 10);
+    page.act('playPause');
+    page.runUntil(() => p.playing, 3000, 'plays');
+    assert.strictEqual(playedFrom(p, from), 95);
+  }, { start: 100 });
+});
+
+test('at 100, five notches back then seek 200 during the decode: rests on 200 and no step follows', () => {
+  navPage('quick-notches-seek', (page) => {
+    forget(page);
+    notch(page, [-1, -1, -1, -1, -1], 10);
+    page.act('seek', 200);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [200, 200]);
+  }, { start: 100 });
+});
+
+test('Previous held down for two seconds on a slow decoder keeps showing pictures, and rests on the sum', () => {
+  navPage('held-back', (page) => {
+    forget(page);
+    const p = page.player();
+    const from = p.edge.length;
+    notch(page, Array(60).fill(-1), 33);
+    const during = heard(p, from).pictures;
+    assert.ok(during.length >= 3, `pictures on the way: ${during.join(' ')}`);
+    page.settle();
+    assert.deepStrictEqual(restsOn(page), [140, 140]);
+  }, { start: 200 });
+});
+
 // ---- an independent oracle: the clip's pictures in a list, each command clamped on its own ----
 
 const LAST = CLIP.frames - 1;

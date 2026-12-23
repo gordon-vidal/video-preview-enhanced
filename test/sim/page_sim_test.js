@@ -215,20 +215,21 @@ test('0fe4393 a seek held back while the opening seek lands: the landing does no
   });
 });
 
-test('4603d16 paused steps while a seek decodes: one move on its way, then the held steps together', () => {
+test('4603d16 paused steps while a seek decodes: they never start a decode over the one on its way', () => {
   withPage('one-seek', { clips: [A30], model: () => ({ seekBaseMs: 80, perFrameMs: 25, gop: 30 }) }, (page) => {
     page.open().settle();
     page.act('seek', 60);
     page.settle();
     const p = page.player();
-    const before = movesOf(p).length;
+    const from = p.edge.length;
     const bar = [];
     always(page, () => bar.push(page.tab().frame));
     for (let i = 0; i < 5; i++) { page.act('prevFrame'); page.advance(30); }
     page.settle();
-    const sent = movesOf(p).slice(before);
-    assert.ok(sent.every((s) => !s.whilePending), `no move reached a decoder still on its way: ${JSON.stringify(sent)}`);
-    assert.ok(sent.length < 5, `fewer moves than steps: ${sent.length}`);
+    const edge = p.edge.slice(from);
+    const answered = edge.filter((e) => e.ev === 'request' || e.ev === 'reply').map((e) => e.ev);
+    assert.ok(answered.every((ev, i) => ev === (i % 2 ? 'reply' : 'request')), `each decode ends before the next: ${answered.join(' ')}`);
+    assert.ok(answered.length / 2 < 5, `fewer decodes than steps: ${answered.length / 2}`);
     assert.deepStrictEqual([p.currentFrame(), page.tab().frame], [55, 55]);
     assert.ok(bar.every((f, i) => f >= 55 && f <= (i ? bar[i - 1] : 60)), `the bar only follows landings: ${bar.join(' ')}`);
   });
