@@ -175,7 +175,8 @@ export class ClipDecoders implements SizingState {
     const create = factory.stream;
     if (!create) return null;
     const multi = core.session.clips.length >= 2;
-    const out = streamOutput(core, c, opening);
+    // Compare only: one video's height and cap stay for its whole run, so the opening view must not limit them.
+    const out = streamOutput(core, c, multi ? opening : null);
     core.clipLog(c, `live transcode (${d.stream?.encoder || 'stream'})`);
     let stream: ViewerDecoder | undefined;
     const current = (): boolean => !core.disposed && this.running.get(c.id)?.decoder === stream;
