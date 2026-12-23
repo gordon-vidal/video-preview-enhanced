@@ -241,6 +241,23 @@ test('page session: host messages become session events; commands reach the one 
   assert.strictEqual(session.watchPlayback(() => {})(), undefined, 'a disposed session lends nothing');
 });
 
+test('page session: the page hears every command before it runs, also one that changes nothing', () => {
+  const { session } = pageSession();
+  session.receive({ type: 'openVideo', clipId: 'a', label: 'a.mp4', clip: { fps: 25, frames: 250 } });
+  const heard = [];
+  const off = session.watchCommands((c) => heard.push([c.type, session.transport.peek().playing]));
+  assert.throws(() => session.watchCommands(() => {}), /already watches/);
+  session.execute({ type: 'pause' });
+  session.execute({ type: 'play' });
+  session.receive({ type: 'toast', text: 'x' });
+  assert.deepStrictEqual(heard, [['pause', false], ['play', false]], 'not what the host says');
+  off();
+  session.execute({ type: 'pause' });
+  assert.strictEqual(heard.length, 2);
+  session.dispose();
+  assert.strictEqual(session.watchCommands(() => {})(), undefined, 'a disposed session lends nothing');
+});
+
 test("page session: a wait seen at a frame's time shows the ring from that time", () => {
   const { session, clock } = pageSession();
   session.receive({ type: 'openVideo', clipId: 'a', label: 'a.mp4', clip: { fps: 25, frames: 250 } });

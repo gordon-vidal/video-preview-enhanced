@@ -72,6 +72,7 @@ export class PageSession implements ISessionController {
   private readonly host: IMessageHost;
   private playbackListener: ((command: PlaybackCommand) => void) | null = null;
   private markListener: ((frame: number, fps: number) => void) | null = null;
+  private commandListener: ((command: SessionCommand) => void) | null = null;
   private disposed = false;
 
   constructor(deps: PageSessionDeps) {
@@ -107,6 +108,7 @@ export class PageSession implements ISessionController {
   }
 
   execute(command: SessionCommand): void {
+    this.commandListener?.(command);
     this.controller.execute(command);
   }
   handleHostEvent(event: HostEvent): void {
@@ -144,11 +146,22 @@ export class PageSession implements ISessionController {
     };
   }
 
+  /** The page hears each command before the session runs it, also one that changes nothing (Pause while paused). */
+  watchCommands(listener: (command: SessionCommand) => void): () => void {
+    if (this.disposed) return () => undefined;
+    if (this.commandListener) throw new Error('PageSession: the page already watches the commands');
+    this.commandListener = listener;
+    return () => {
+      if (this.commandListener === listener) this.commandListener = null;
+    };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.playbackListener = null;
     this.markListener = null;
+    this.commandListener = null;
     try {
       this.controller.dispose();
     } finally {

@@ -171,7 +171,8 @@ test('autoplay: Compare: either tile sound button unlocks blocked audio', () => 
       clips: [{ ...A30, hasAudio: true }, clip('B', 30, 90, { hasAudio: true })], tiles: ['A', 'B'],
       cfg: { prefs: { autoplay: true } }, model: () => ({ audioSuspended: true }),
     }, (page) => {
-      page.open().advance(200);
+      page.open().runUntil(() => page.tab().playing, 1000, 'Autoplay');
+      page.frames(2);
       const transport = () => page.app.playerSession.transport.peek();
       assert.strictEqual(transport().audioBlocked, true);
       page.dom.$('vpe-svelte').fire('pointerdown', { pointerType: 'mouse', button: 0, bubbles: true });
@@ -182,6 +183,277 @@ test('autoplay: Compare: either tile sound button unlocks blocked audio', () => 
       assert.strictEqual(page.ui.getPrefs().muted, false);
     });
   }
+});
+
+// ---- Compare autoplay: the tiles start together, within a bounded wait ----
+
+const AUTOPLAY = { prefs: { autoplay: true } };
+const NEVER_MS = 60000;
+const cueOf = (page) => page.app.playerSession.chrome.peek().toast?.text ?? null;
+const cuesIn = (page) => page.toasts.filter((t) => /^Preparing comparison/.test(t));
+const presentedAt = (p) => p.edge.find((e) => e.ev === 'picture')?.at;
+const playedAt = (p) => edgeOf(p, 'play')[0]?.at;
+
+/** A Compare page whose autoplay is on: `models` by clip id; `fn(page)` runs once the clock shows its first picture. */
+function withCompareStart(name, { clips, models, ...o }, fn) {
+  withPage(name, { clips, tiles: clips.map((c) => c.id), cfg: AUTOPLAY, model: (c) => models[c.id] || {}, ...o }, (page) => {
+    page.send({ type: 'open' });
+    page.runUntil(() => page.player('A').firstShown, 2000, 'the clock shows its first picture');
+    fn(page);
+  });
+}
+/** A ready clock and a follower that shows nothing: the start waits for it. */
+const HELD = { clips: [clip('A', 30, 300), clip('B', 30, 300)], models: { A: { aheadMs: 50 }, B: { openMs: NEVER_MS } } };
+const heldFor = (page, ms) => {
+  page.advance(ms);
+  assert.deepStrictEqual([page.tab().playing, page.tab().frame], [false, 0], 'the clock waits on its opening frame');
+};
+
+test('Compare autoplay: waits on frame 0 until every tile has its picture and the next one, then starts them together', () => {
+  const clips = [clip('A', 30, 300), clip('B', 30, 300), clip('C', 24, 240)];
+  const models = { A: { aheadMs: 50 }, B: { openMs: 500, aheadMs: 300 }, C: { openMs: 900, aheadMs: 400 } };
+  withCompareStart('start-together', { clips, models }, (page) => {
+    const stop = always(page, () => {
+      if (page.tab().playing) return;
+      assert.deepStrictEqual([page.tab().frame, page.player('A').currentFrame()], [0, 0]);
+    });
+    page.runUntil(() => page.tab().playing, 5000, 'Autoplay');
+    stop();
+    const C = page.player('C');
+    assert.ok(page.clock.now() >= presentedAt(C) + 400, 'the last tile had its next picture decoded');
+    assert.ok(page.clock.now() <= presentedAt(C) + 450, 'and no longer than that');
+    page.frames(3);
+    const starts = clips.map((c) => playedAt(page.player(c.id)));
+    assert.deepStrictEqual(starts, [starts[0], starts[0], starts[0]], 'every decoder is told to play at once');
+    page.advance(500);
+    for (const c of clips) assert.strictEqual(page.player(c.id).currentFrame(), oracle(page, clips, c.id), c.id);
+    assert.deepStrictEqual(clips.flatMap((c) => seeksOf(page.player(c.id))), [], 'nothing had to be sought');
+  });
+});
+
+test('Compare autoplay: says how many videos are ready while it waits, and takes that away when it starts', () => {
+  const clips = [clip('A', 30, 300), clip('B', 30, 300), clip('C', 30, 300)];
+  const models = { A: { aheadMs: 50 }, B: { openMs: 500, aheadMs: 100 }, C: { openMs: 1200, aheadMs: 100 } };
+  withCompareStart('start-cue', { clips, models }, (page) => {
+    page.runUntil(() => page.tab().playing, 5000, 'Autoplay');
+    assert.deepStrictEqual(cuesIn(page), ['Preparing comparison · 1/3 ready', 'Preparing comparison · 2/3 ready']);
+    page.frames(1);
+    assert.strictEqual(cueOf(page), null);
+  });
+});
+
+test('Compare autoplay: a start ready at once says nothing', () => {
+  const quick = { aheadMs: 50 };
+  withCompareStart('start-quick', { clips: HELD.clips, models: { A: quick, B: quick } }, (page) => {
+    page.runUntil(() => page.tab().playing, 200, 'Autoplay');
+    page.advance(500);
+    assert.deepStrictEqual(cuesIn(page), []);
+  });
+});
+
+test('Compare autoplay: a one-picture tile at its end is ready without a next picture', () => {
+  const clips = [clip('A', 30, 300), clip('B', 30, 1)];
+  withCompareStart('start-eof', { clips, models: { A: { aheadMs: 50 }, B: { openMs: 300, aheadMs: 100 } } }, (page) => {
+    heldFor(page, 200);
+    page.runUntil(() => page.tab().playing, 1000, 'Autoplay');
+  });
+});
+
+test('Compare autoplay: a tile not ready 3 s after the clock\'s first picture no longer holds the start and joins later', () => {
+  const models = { A: { aheadMs: 50 }, B: { openMs: 4000 } };
+  withCompareStart('start-deadline', { clips: HELD.clips, models }, (page) => {
+    const shown = presentedAt(page.player('A'));
+    page.runUntil(() => page.tab().playing, 5000, 'Autoplay');
+    const waited = page.clock.now() - shown;
+    assert.ok(waited >= 3000 && waited <= 3050, `waited ${Math.round(waited)} ms`);
+    page.frames(1);
+    assert.strictEqual(cueOf(page), null);
+    const stop = always(page, () => assert.ok(page.tab().playing && page.player('A').isPlaying(), 'the group never stops for it'));
+    page.runUntil(() => page.player('B').isPlaying() && page.player('B').currentFrame() === oracle(page, HELD.clips, 'B'), 4000, 'B joins');
+    stop();
+  });
+});
+
+test('Compare autoplay: a tile with only sound is ready without a picture', () => {
+  const bootEnv = (env) => ({ ...env, createPlayer: (c, host, hooks) => {
+    const p = env.createPlayer(c, host, hooks);
+    const { syncState } = p;
+    if (c.id === 'B') p.syncState = () => ({ ...syncState(), shownT: null, nextQueuedT: null });
+    return p;
+  } });
+  withCompareStart('start-sound-only', { clips: HELD.clips, models: { A: { aheadMs: 50 }, B: { openMs: 400 } }, bootEnv }, (page) => {
+    heldFor(page, 300);
+    page.runUntil(() => page.tab().playing, 300, 'Autoplay');
+  });
+});
+
+test('Compare autoplay: a tile that opened but never decodes its next picture is waited for no longer than 3 s', () => {
+  const models = { A: { aheadMs: 50 }, B: { aheadMs: NEVER_MS } };
+  withCompareStart('start-no-next', { clips: HELD.clips, models }, (page) => {
+    heldFor(page, 2900);
+    page.runUntil(() => page.tab().playing, 200, 'Autoplay');
+  });
+});
+
+test('Compare autoplay: a tile that breaks while it is waited for leaves the wait at once', () => {
+  const breaks = {
+    'reports it cannot open the file': (p, hooks) => hooks.showMessage('This file could not be opened.', ''),
+    'throws in its tick': (p, hooks) => { p.tick = () => { throw new Error('decoder died'); }; hooks.wake(); },
+  };
+  for (const [how, fail] of Object.entries(breaks)) {
+    const hooksOf = {};
+    const bootEnv = (env) => ({ ...env, createPlayer: (c, host, hooks) => { hooksOf[c.id] = hooks; return env.createPlayer(c, host, hooks); } });
+    withCompareStart(`start-broken-${how}`, { ...HELD, bootEnv }, (page) => {
+      heldFor(page, 500);
+      fail(page.player('B'), hooksOf.B);
+      page.frames(2);
+      assert.strictEqual(page.tab().playing, true, how);
+    });
+  }
+});
+
+test('Compare autoplay: a tile whose decoder cannot start is not waited for', () => {
+  const bootEnv = (env) => ({ ...env, createPlayer: (c, host, hooks) => {
+    if (c.id === 'B') throw new Error('no decoder');
+    return env.createPlayer(c, host, hooks);
+  } });
+  withCompareStart('start-no-decoder', { ...HELD, bootEnv }, (page) => {
+    page.runUntil(() => page.tab().playing, 200, 'Autoplay');
+  });
+});
+
+test('Compare autoplay: a clock that fails while the group waits starts nothing', () => {
+  withCompareStart('start-clock-fails', HELD, (page) => {
+    heldFor(page, 500);
+    page.player('A').tick = () => { throw new Error('decoder died'); };
+    heldFor(page, 4000);
+    assert.strictEqual(cueOf(page), null);
+  });
+});
+
+test('Compare autoplay: a tile outside its range at the start is not waited for', () => {
+  withCompareStart('start-out-of-range', HELD, (page) => {
+    heldFor(page, 500);
+    page.act('setOffset', 'B', -60);
+    page.frames(2);
+    assert.strictEqual(page.tab().playing, true);
+  });
+});
+
+test('Compare autoplay: Play starts at once and the late tile joins; the wait does not play again after a Pause', () => {
+  withCompareStart('start-play', { ...HELD, models: { ...HELD.models, B: { openMs: 1500 } } }, (page) => {
+    heldFor(page, 500);
+    page.act('playPause');
+    page.frames(2);
+    assert.strictEqual(page.player('A').isPlaying(), true);
+    assert.strictEqual(cueOf(page), null);
+    page.runUntil(() => page.player('B').isPlaying(), 4000, 'B joins');
+    page.act('playPause');
+    page.advance(5000);
+    assert.strictEqual(page.tab().playing, false);
+  });
+});
+
+test('Compare autoplay: Pause, a seek or a frame step while it waits cancels it', () => {
+  const cancels = {
+    pause: [(page) => page.app.playerSession.execute({ type: 'pause' }), 0],
+    seek: [(page) => page.act('seek', 30), 30],
+    'seek to the frame shown': [(page) => page.act('seek', 0), 0],
+    step: [(page) => page.wheel(1), 1],
+  };
+  for (const [how, [cancel, frame]] of Object.entries(cancels)) {
+    withCompareStart(`start-cancel-${how}`, { ...HELD, models: { ...HELD.models, B: { openMs: 1000 } } }, (page) => {
+      heldFor(page, 500);
+      cancel(page);
+      page.frames(1);
+      assert.strictEqual(cueOf(page), null, how);
+      page.advance(5000);
+      assert.deepStrictEqual([page.tab().playing, page.tab().frame], [false, frame], how);
+    });
+  }
+});
+
+test('Compare autoplay: a resumed position is where the group starts, and its wait is not added to the 3 s', () => {
+  const cfg = { ...AUTOPLAY, savedPos: { t: 4, d: 10 } };
+  withCompareStart('start-resumed', { ...HELD, cfg, models: { A: { aheadMs: 50 }, B: { openMs: 600, aheadMs: 50 } } }, (page) => {
+    page.runUntil(() => page.tab().playing, 2000, 'Autoplay');
+    assert.deepStrictEqual(HELD.clips.map((c) => page.player(c.id).currentFrame()), [120, 120]);
+  });
+  const lengthUnknown = { fps: 30, frames: 300, lengthLateMs: Infinity };
+  const clips = [{ id: 'A', name: 'a.mp4' }, HELD.clips[1]];
+  withCompareStart('start-resume-late', { clips, cfg, models: { A: lengthUnknown, B: { openMs: NEVER_MS } } }, (page) => {
+    page.runUntil(() => page.tab().playing, 5000, 'Autoplay');
+    const waited = page.clock.now() - presentedAt(page.player('A'));
+    assert.ok(waited >= 3000 && waited <= 3050, `waited ${Math.round(waited)} ms`);
+  });
+});
+
+test('Compare autoplay: a link opens paused and says nothing about a start', () => {
+  withCompareStart('start-link', { ...HELD, cfg: { ...AUTOPLAY, goto: { frame: 61 } } }, (page) => {
+    page.advance(5000);
+    assert.deepStrictEqual([page.tab().playing, page.tab().frame, cuesIn(page)], [false, 60, []]);
+  });
+});
+
+test('Compare autoplay: a link followed while it waits cancels it', () => {
+  withCompareStart('start-link-late', HELD, (page) => {
+    heldFor(page, 500);
+    page.send({ type: 'goto', frame: 61 });
+    page.advance(5000);
+    assert.deepStrictEqual([page.tab().playing, page.tab().frame], [false, 60]);
+  });
+});
+
+test('Compare autoplay: removing the video it waits for starts the one left', () => {
+  withCompareStart('start-removed', HELD, (page) => {
+    heldFor(page, 500);
+    page.app.playerSession.execute({ type: 'removeClip', clipId: 'B' });
+    page.frames(2);
+    assert.strictEqual(page.tab().playing, true);
+    assert.deepStrictEqual(page.toasts.slice(-1), ['Back to single video'], 'the newer message stays');
+  });
+});
+
+test('Compare autoplay: a hidden page keeps no wait; shown again it waits anew', () => {
+  withCompareStart('start-hidden', HELD, (page) => {
+    heldFor(page, 2000);
+    page.send({ type: 'setVisible', visible: false });
+    assert.strictEqual(cueOf(page), null);
+    heldFor(page, 5000);
+    page.send({ type: 'setVisible', visible: true });
+    heldFor(page, 2900);
+    page.runUntil(() => page.tab().playing, 200, 'Autoplay');
+  });
+});
+
+test('Compare autoplay: a page disposed while it waits leaves no timer', () => {
+  withCompareStart('start-dispose', HELD, (page) => {
+    heldFor(page, 500);
+    page.dispose();
+    assert.deepStrictEqual(page.leaks(), { timers: 0, frames: 0, global: [] });
+  });
+});
+
+test('autoplay: a single video starts at its first picture, before the next one is decoded', () => {
+  withPage('start-single', { clips: [clip('A', 30, 300)], cfg: AUTOPLAY, model: () => ({ aheadMs: NEVER_MS }) }, (page) => {
+    page.open().frames(1);
+    assert.strictEqual(page.tab().playing, true);
+    page.advance(1000);
+    assert.deepStrictEqual(page.toasts, []);
+  });
+});
+
+test('autoplay: a video added while a single one plays never stops it', () => {
+  const model = (c) => (c.id === 'B' ? { openMs: 1500 } : {});
+  withPage('start-added', { clips: [clip('A', 30, 300)], cfg: AUTOPLAY, model }, (page) => {
+    page.open().advance(500);
+    const b = clip('B', 30, 300);
+    page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', clip: b, compare: true });
+    const stop = always(page, () => assert.ok(page.tab().playing && page.player('A').isPlaying()));
+    page.runUntil(() => page.player('B')?.isPlaying(), 5000, 'B joins');
+    stop();
+    assert.deepStrictEqual(cuesIn(page), []);
+  });
 });
 
 // ---- the "from S2" fixes of section 3.5 ----

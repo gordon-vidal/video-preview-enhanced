@@ -1,7 +1,9 @@
 import type { Decoder } from './decoder-port';
-import { playingOf, tabClockId, type Options, type TabIntent, type TileSet } from './player-model';
+import { playingOf, presented, tabClockId, type Options, type TabIntent, type TileSet } from './player-model';
+import type { StartReadiness } from './start-barrier';
 import * as syncApi from './sync';
 import type { TabTime } from './tab-time';
+import type { TilePlayback } from './tile-playback';
 
 /** What the group sync reads of the playback core. */
 export interface GroupSyncHost {
@@ -44,6 +46,19 @@ export class GroupSync {
       () => this.views(t, '', false).every((v) => !v.st || syncApi.readyToRun(v.st)),
       tiles.portOf(options.soundIdNow() ?? '') ?? null,
     );
+  }
+
+  /** The paused group's tiles in range that can still play (`broken`: the page knows one cannot); null: no clock picture. */
+  startReadiness(t: TabIntent, broken: (id: string) => boolean): StartReadiness | null {
+    const { options, tiles } = this.host;
+    const clock = tiles.portOf(tabClockId(t));
+    if (!clock || !presented(clock)) return null;
+    const awaited = t.tiles.flatMap((id) => {
+      const tile = tiles.get(id);
+      const out = !tile?.port || tile.end?.reason === 'error' || broken(id) || options.targetOf(t, id) === null;
+      return out ? [] : [tile];
+    });
+    return { ready: awaited.filter(canStart).length, total: awaited.length };
   }
 
   beginSync(t: TabIntent, now: number): void {
@@ -146,4 +161,12 @@ export class GroupSync {
       return [{ key: p, id, st, tileOffset: st ? this.host.time.offsetSecOf(t, id, st.fps) : 0 }];
     });
   }
+}
+
+/** On its picture with no seek on its way and the next picture decoded; a tile with only sound has no picture to wait for. */
+function canStart(tile: TilePlayback): boolean {
+  const p = tile.port;
+  if (!p || tile.waiting || tile.queue.hasPendingPos) return false;
+  const st = p.syncState();
+  return syncApi.readyToRun(st) || (st.shownT === null && st.seekTarget === null && presented(p));
 }
