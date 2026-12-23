@@ -335,6 +335,23 @@ test('registerClip / unregisterClip: the engine learns and forgets clips in plac
   });
 });
 
+test('a stream message without a pick reads as Auto, and one without variants takes the clip\'s quality away', () => {
+  withPage(({ app, send }) => {
+    send({ type: 'open' });
+    const variants = [[360, 8e5], [720, 2e6]].map(([height, bandwidth], id) => ({ id, width: height * 16 / 9, height, bandwidth, codecs: '' }));
+    send({ type: 'stream', clipId: 'A', quality: { current: 1, variants } });
+    const quality = app.engine.quality('A');
+    assert.deepStrictEqual(quality, { pick: 'auto', current: 1, variants });
+    const { qualityRows, qualityLabel } = require('../../media/dist/webview-ui');
+    assert.deepStrictEqual(qualityRows(quality).filter((r) => r.checked).map((r) => r.id), ['auto'], 'the menu ticks Auto');
+    assert.strictEqual(qualityLabel(quality), 'Auto (720p)');
+    send({ type: 'stream', quality: { pick: 0, current: 0, variants } });
+    assert.strictEqual(app.engine.quality('A').pick, 0, 'an untagged message is the only video\'s; a chosen variant is kept');
+    send({ type: 'stream', clipId: 'A' });
+    assert.strictEqual(app.engine.quality('A'), null);
+  });
+});
+
 test('the clock tile and the enlarged Spotlight tile ask for priority GPU encoder sessions, other tiles do not', () => {
   withPage(({ app, send, made }) => {
     send({ type: 'open' });

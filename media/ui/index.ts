@@ -9,7 +9,6 @@ export { DesktopInputAdapter } from './DesktopInputAdapter';
 export { MountLifetime } from './ViewShell';
 export {
   SPEED_STEP,
-  basicFacts,
   clampRate,
   facts,
   muteFeedback,

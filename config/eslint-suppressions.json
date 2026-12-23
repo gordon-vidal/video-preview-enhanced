@@ -17,11 +17,6 @@
       "count": 2
     }
   },
-  "media/page/HostRouter.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "media/page/SveltePageView.ts": {
     "complexity": {
       "count": 2

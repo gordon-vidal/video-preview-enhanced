@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { fmtDuration } from '../../media/session/FolderRailFormat';
 import { FALLBACK_FPS, fpsOr } from '../../media/playback/frameRate';
 import { formatClock, formatTimecode } from '../../media/session/timeText';
-import { basicFacts } from '../../media/ui/playerText';
 
 describe('formatClock: the one clock and toast formatter (time display policy)', () => {
   it('cuts the fraction, never rounding up to the next unit or second', () => {
@@ -71,11 +70,5 @@ describe('the other displays share the policy', () => {
     expect(fmtDuration(3725)).toBe('1:02:05');
     expect(fmtDuration(0)).toBe('—');
     expect(fmtDuration(Number.NaN)).toBe('—');
-  });
-
-  it('an unknown frame rate is "? fps", never a guess', () => {
-    expect(basicFacts({ name: 'a.mp4', codec: 'h264' }, 0, 1, String).sub).toBe('h264 · ? fps');
-    expect(basicFacts({ name: 'a.mp4', fps: 0 }, 0, 1, String).sub).toBe('? fps');
-    expect(basicFacts({ name: 'a.mp4', fps: 25 }, 0, 1, String).sub).toBe('25 fps');
   });
 });
