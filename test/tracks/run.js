@@ -168,6 +168,37 @@ const tests = {
     check(soundOnly.bytes < size / 3, `with the picture decoded elsewhere (video off): ${share(soundOnly)}`);
   },
 
+  async subtitlesAfterThePicture() {
+    const s = await new Session(F('tracks_multi.mkv'), { log: LOG }).open();
+    s.send({ type: 'selectSub', id: 4, t: 0 });
+    await s.wait((m) => m.type === 'subSelected');
+    const long = () => s.subs.flatMap((m) => m.cues).find((c) => c.text === 'EN long cue 36');
+    const lead = async () => {
+      const reply = s.wait((m) => m.type === 'subLead');
+      s.send({ type: 'subLead', gen: s.gen, t: 41 });
+      return reply;
+    };
+    const from = s.readBytes;
+    await s.seek(41, false, { subsLater: true });
+    const st = newState();
+    await pull(s, st, (x) => lastVT(x) >= 41);
+    const picture = s.readBytes - from;
+    check(!long(), `the picture at 41 s came without the cue from 36 s (${picture} bytes)`);
+    const interrupted = lead();
+    const more = pull(s, st, (x) => lastVT(x) >= 42);
+    check((await interrupted).done === false, 'a read asked meanwhile goes first');
+    await more;
+    check((await lead()).done === true && !!long(), 'asked again, the cue is there');
+    await pull(s, st, (x) => lastVT(x) >= 45);
+    const times = st.video.map((v) => v[0]).filter((t) => t >= 41 && t < 44.5).sort((a, b) => a - b);
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    check(gaps.every((g) => g > 0 && g < 0.06), `the pictures go on where they were: ${times.length}, steps ${Math.min(...gaps).toFixed(3)}..${Math.max(...gaps).toFixed(3)} s`);
+    const n = s.logs.filter((l) => /subtitles: /.test(l)).length;
+    await lead();
+    check(s.logs.filter((l) => /subtitles: /.test(l)).length === n, 'read once: not read again');
+    s.close();
+  },
+
   async subtitles() {
     const want = expectedCues(60, 'EN');
     const s = await new Session(F('tracks_multi.mkv'), { log: LOG }).open();

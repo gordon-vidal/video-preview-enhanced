@@ -50,6 +50,9 @@ let pendingRead = null;
 const post = (m, transfer) => self.postMessage(m, transfer || []);
 const log = (msg) => post({ type: 'log', msg: `worker: ${msg}` });
 
+/** Rises with every request: a background read (subLead) gives way to the next one. */
+let asked = 0;
+
 // All libav calls go through one queue: libav.js in direct mode must not interleave.
 let chain = Promise.resolve();
 const serial = (fn) => (chain = chain.then(fn, fn));
@@ -66,6 +69,7 @@ self.onmessage = (e) => {
   if (m.type === 'recycle') { recycle(m.bufs); return; }
   // Segment flow control (pool.js) acts at once, between libav calls.
   if (m.type === 'segctl') { segControl(m); return; }
+  asked++;
   if (m.type === 'segment') {
     // The new segment exists at once, so flow control sent right after it applies.
     if (SEG.cur) SEG.cur.cancelled = true;
@@ -86,6 +90,7 @@ self.onmessage = (e) => {
         case 'video': return await videoOnOff(m);
         case 'selectAudio': return await selectAudio(m);
         case 'selectSub': return await selectSub(m);
+        case 'subLead': return await subLead(m);
         case 'skipNonRef': return await skipNonRef(m);
         case 'fastDecode': return await fastDecode(m);
         case 'videoMode': return await videoToSoft();
@@ -451,7 +456,9 @@ async function seekNow(m) {
   // Nothing has been handed out since this seek: a following rewind must not skip to packets of before it.
   V.last = null;
   A.last = null;
-  try { await subPrescan(m.t); } catch (err) { log(`subtitle prescan failed: ${err && err.message || err}`); await applyDiscard(); }
+  // Over a slow link the picture comes first: subLead reads what was on screen already, once the player is idle.
+  if (m.subsLater && S.text) endRun();
+  else try { await subPrescan(m.t); } catch (err) { log(`subtitle prescan failed: ${err && err.message || err}`); await applyDiscard(); }
   V.skip = null;
   A.skip = null;
   V.drained = false;
@@ -1010,18 +1017,19 @@ function lastTime(all) {
   return hi;
 }
 
-async function subPrescan(t) {
+async function subPrescan(t, wanted = () => true) {
   endRun();
-  if (S.idx < 0) return;
-  if (!S.text) { if (!S.c) return; await bitmapSpan(); } else if (covered(t)) return;
+  if (S.idx < 0) return true;
+  if (!S.text) { if (!S.c) return true; await bitmapSpan(); } else if (covered(t)) return true;
   // The picture's packets time the read also when this worker doesn't decode it (V.off: the pool's primary on a silent video).
   const clock = A.idx >= 0 && A.mode !== 'none' ? A : V.idx >= 0 && V.tb ? V : null;
-  if (!clock) return;
+  if (!clock) return true;
   const t0 = performance.now();
   for (const s of streams) await discard(s.index, s.index !== clock.idx && s.index !== S.idx);
+  const from = S.window;
   let n = 0;
-  if (await seekFile('max', t - S.window) >= 0) {
-    for (; n < 5000; n++) {
+  if (await seekFile('max', t - from) >= 0) {
+    for (; n < 5000 && wanted(); n++) {
       const [res, packets] = await libav.ff_read_frame_multi(fmt, pkt, { limit: 16 * 1024 });
       await onSubPackets(packets[S.idx], packets, true);
       const cp = packets[clock.idx] || [];
@@ -1032,7 +1040,24 @@ async function subPrescan(t) {
   }
   endRun();
   await applyDiscard();
-  log(`subtitles: read ${S.window} s before ${t.toFixed(2)} in ${(performance.now() - t0).toFixed(0)} ms (${n + 1} reads)`);
+  const done = wanted();
+  log(`subtitles: ${done ? 'read' : 'gave way while reading'} ${from} s before ${t.toFixed(2)} in ${(performance.now() - t0).toFixed(0)} ms (${n + 1} reads)`);
+  return done;
+}
+
+/** The text cues from before a seek that were left for later; then the demuxer goes back to where it was. */
+async function subLead(m) {
+  let done = true;
+  const mine = asked;
+  const atEnd = eof;
+  if (m.gen === gen && S.idx >= 0 && S.text && !covered(m.t)) {
+    try { done = await subPrescan(m.t, () => asked === mine); } finally {
+      await applyDiscard();
+      await rewind(readPos, true);
+      eof = atEnd;
+    }
+  }
+  post({ type: 'subLead', gen: m.gen, done });
 }
 
 const NO_END = 0xffffffff;

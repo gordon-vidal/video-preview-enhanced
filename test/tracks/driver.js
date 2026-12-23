@@ -156,9 +156,9 @@ class Session {
     }
   }
 
-  async seek(t, fast = false) {
+  async seek(t, fast = false, extra = {}) {
     this.gen++;
-    this.w.postMessage({ type: 'seek', gen: this.gen, t, fast });
+    this.w.postMessage({ type: 'seek', gen: this.gen, t, fast, ...extra });
     await this.wait((m) => m.type === 'seeked' && m.gen === this.gen);
   }
 

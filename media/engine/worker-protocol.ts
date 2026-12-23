@@ -39,10 +39,20 @@ export type WorkerCommand =
       readonly keepStreams?: boolean;
     }
   | { readonly type: 'more'; readonly gen: number; readonly limit?: number }
-  | { readonly type: 'seek'; readonly gen: number; readonly t: number; readonly fast?: boolean; readonly iid?: number }
+  | {
+      readonly type: 'seek';
+      readonly gen: number;
+      readonly t: number;
+      readonly fast?: boolean;
+      readonly iid?: number;
+      /** The picture first: the text cues from before `t` wait for a subLead. */
+      readonly subsLater?: boolean;
+    }
   | { readonly type: 'video'; readonly on: boolean }
   | { readonly type: 'selectAudio'; readonly id: number; readonly mode: TrackMode; readonly t?: number }
   | { readonly type: 'selectSub'; readonly id: number | null; readonly t?: number }
+  /** Reads the cues a seek left for later; gives way to the next request (`done: false`). */
+  | { readonly type: 'subLead'; readonly gen: number; readonly t: number }
   | { readonly type: 'skipNonRef'; readonly on: boolean }
   | { readonly type: 'fastDecode'; readonly on: boolean }
   | { readonly type: 'videoMode' }
@@ -131,6 +141,7 @@ export type WorkerEvent =
       readonly rewound: boolean;
       readonly error?: string;
     }
+  | { readonly type: 'subLead'; readonly gen: number; readonly done: boolean }
   | { readonly type: 'remoteAudio'; readonly id: number; readonly audio: readonly unknown[] }
   | {
       readonly type: 'error';
@@ -154,6 +165,7 @@ const COMMAND_TYPES: Readonly<Record<WorkerCommandType, true>> = {
   video: true,
   selectAudio: true,
   selectSub: true,
+  subLead: true,
   skipNonRef: true,
   fastDecode: true,
   videoMode: true,

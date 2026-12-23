@@ -83,6 +83,8 @@ function createEngine(env) {
       this.seekGoal = null;
       /** The step back whose pictures are not held, only timed. */
       this.timedOnly = null;
+      /** A seek left the subtitles from before it unread. */
+      this.subsOwed = false;
       /** Rises with every seek or step asked of the decoder; the decodes it makes for a step keep it. */
       this.portOp = 0;
       this.hold = null;
@@ -201,7 +203,8 @@ function createEngine(env) {
             this.pump();
           }
           break;
-        case 'subs': this.subtitleCues().receive(m); break;
+        case 'subs': this.subtitleCues().receive(m); wake(); break;
+        case 'subLead': if (m.gen === this.gen && !m.done) { this.subsOwed = true; this.pump(); } break;
         case 'videoMode': this.onVideoMode(m); break;
         case 'videoReread': this.onVideoReread(m); break;
         case 'audioReread': this.onAudioReread(m); break;
@@ -906,7 +909,14 @@ function createEngine(env) {
         const soundS = this.amode !== 'none' && this.wantsAudio !== false ? aEnd - now : Infinity;
         const aheadS = Math.max(0, Math.min((this.readVT ?? now) - now, soundS));
         this.worker.postMessage({ type: 'more', gen: this.gen, limit, aheadS, at: Math.max(0, now - (this.startT ?? now)), ...(videoUntil !== undefined ? { videoUntil } : {}) });
-      }
+      } else this.leadSubs();
+    }
+
+    /** Paused with nothing else to read: the subtitles from before the last seek, which the picture did not wait for. */
+    leadSubs() {
+      if (!this.subsOwed || this.playing || this.seekTarget !== null || this.shownStale || this.hidden || this.shownT === null) return;
+      this.subsOwed = false;
+      this.worker.postMessage({ type: 'subLead', gen: this.gen, t: this.shownT });
     }
 
     fastDecoder() { return this.route.traits.hosted || this.vmode === 'webcodecs'; }
@@ -1699,7 +1709,9 @@ function createEngine(env) {
       const seek = this.route.seek({ t, playing: wasPlaying, recover: recoverTransport, ...(decided ? { decided } : {}) });
       if (!seek) return;
       if (this.nextView) this.postView(this.nextView);
-      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...seek, ...(recoverTransport ? { recoverTransport: true } : {}) });
+      // Measured at 25 Mb/s: reading the subtitles first held each picture for 3 to 5 s.
+      this.subsOwed = this.vmode === 'webcodecs' && !this.route.traits.hosted && !!(this.cfg.remote || this.cfg.net);
+      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...seek, ...(recoverTransport ? { recoverTransport: true } : {}), ...(this.subsOwed ? { subsLater: true } : {}) });
     }
 
     skipTo(t) {
