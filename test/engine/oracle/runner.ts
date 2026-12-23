@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -24,6 +25,11 @@ const TREE = [
   'package.json',
 ];
 const BUNDLES = ['playback', 'platform', 'engine', 'session'];
+/** A baseline built from other paths or bundles is another tree. */
+const RECIPE = createHash('sha1')
+  .update(JSON.stringify([TREE, BUNDLES]))
+  .digest('hex')
+  .slice(0, 8);
 const RECORD_TIMEOUT_MS = 180_000;
 
 export interface RecordJob {
@@ -45,11 +51,11 @@ async function build(root: string): Promise<void> {
   await Promise.all(BUNDLES.map((name) => run(process.execPath, [path.join('tools', 'build.js'), name], root)));
 }
 
-/** The engine at `ref`, built once per commit under test/out/oracle/. */
+/** The engine at `ref`, built once per commit and recipe under test/out/oracle/. */
 async function baselineTree(repo: string, ref: string): Promise<{ root: string; sha: string }> {
   const { stdout } = await run('git', ['rev-parse', '--verify', `${ref}^{commit}`], repo);
   const sha = stdout.trim();
-  const root = path.join(repo, 'test', 'out', 'oracle', sha);
+  const root = path.join(repo, 'test', 'out', 'oracle', `${sha}-${RECIPE}`);
   if (existsSync(root)) return { root, sha };
   // Renamed into place once built: an interrupted run leaves no half tree that looks ready.
   const partial = `${root}.${process.pid}`;

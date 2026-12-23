@@ -324,7 +324,8 @@ A refactor of the engine that must not change behaviour is checked against the e
 scripted traces ([`test/engine/oracle/traces.ts`](../test/engine/oracle/traces.ts)) run on the engine of a pinned commit
 and on the working tree's, each through its own checkout's harness and playback core, and every observable outcome is
 compared: pictures by presentation time and pixels, position and control acks, the frame the tab follows, what is served
-from memory or asked of the decoder, scheduled sound, ends, errors, and what is left after dispose.
+from memory or asked of the decoder, sound (its samples, start and stop times, fades and volume), ends, errors, and what
+is left after dispose.
 
 ```
 node test/engine/diff_oracle.js                       # against the pinned baseline (runner.ts PINNED_BASELINE)
@@ -336,7 +337,8 @@ It prints the first event that differs per trace and exits 1; both records are i
 virtual and waits for the real decoder thread, so a record is the same on every run at any load: a difference is never a
 flake. Run it on demand, not in CI: an intended change of behaviour differs from the baseline by design. It drives the
 engine and the playback core, not the page root (`media/page/`), which the twin and the page simulator cover.
-WebCodecs and the remote host are stand-ins.
+WebCodecs and the remote host are stand-ins, and sound goes through the buffer-source sink only: the AudioWorklet sink
+has its own tests (`test/unit/audio_*_test.js`).
 
 ## Playback and seeking coverage
 

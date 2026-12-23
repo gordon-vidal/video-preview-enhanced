@@ -16,6 +16,7 @@ interface Opened {
   readonly n: number;
   readonly shown: { readonly y: Uint8Array | null } | null;
   readonly ab: { a: number | null; b: number | null };
+  setMuted(muted: boolean): void;
   onEnded?: (info: { natural?: boolean; stopped?: boolean }) => void;
   onTick?: () => void;
   until(cond: () => unknown, what: string, timeout?: number): Promise<unknown>;
@@ -39,13 +40,33 @@ interface EngineModule {
 type CreateEngine = (env: EngineEnv) => EngineModule;
 
 interface SoundNode {
-  buffer?: { readonly duration: number };
+  connect(target: object): void;
+  disconnect(): void;
+}
+interface SoundSource extends SoundNode {
+  buffer?: {
+    readonly duration: number;
+    readonly numberOfChannels: number;
+    getChannelData(channel: number): Float32Array;
+  };
   start(when: number, offset?: number): void;
   stop(when?: number): void;
 }
+interface GainParam {
+  value: number;
+  setValueAtTime(value: number, at: number): void;
+  linearRampToValueAtTime(value: number, at: number): void;
+  cancelScheduledValues(from: number): void;
+}
+interface GainNode extends SoundNode {
+  readonly gain: GainParam;
+}
 interface SoundContext {
   readonly state: string;
-  createBufferSource(): SoundNode;
+  readonly currentTime: number;
+  readonly destination: object;
+  createBufferSource(): SoundSource;
+  createGain(): GainNode;
 }
 
 /** Worker traffic that only says how the bytes move, not what the player asked for. */
@@ -76,7 +97,10 @@ export class Recorder {
     private readonly clips: Readonly<Record<ClipName, string>>,
   ) {
     this.lockstep.install();
-    this.harness = createRequire(path.join(root, 'test', 'engine', 'harness.js'))('./harness') as Harness;
+    const requireThere = createRequire(path.join(root, 'test', 'engine', 'harness.js'));
+    this.harness = requireThere('./harness') as Harness;
+    // The harness leaves it out, and without it the engine plays no sound at any speed but 1.
+    requireThere('../../media/timestretch.js');
     this.lockstep.watchThreads((message) => this.asked(message));
     this.createEngine = Reflect.get(globalThis, 'createEngine') as CreateEngine;
     this.watchSound();
@@ -174,24 +198,64 @@ export class Recorder {
     const recorder = this;
     const Base = Reflect.get(globalThis, 'AudioContext') as unknown as new () => SoundContext;
     class RecordedContext extends Base {
+      private readonly wires = new Map<object, object>();
       constructor() {
         super();
         recorder.contexts.push(this);
       }
-      override createBufferSource(): SoundNode {
-        const node = super.createBufferSource();
+      override createBufferSource(): SoundSource {
+        const node = this.wired(super.createBufferSource());
         node.start = (when, offset = 0) => {
           const seconds = (node.buffer?.duration ?? 0) - offset;
           recorder.note('audio', 'start', {
+            in: round(when - this.currentTime),
             gap: recorder.soundEnd === null ? null : round(when - recorder.soundEnd),
             seconds: round(seconds),
+            samples: samplesOf(node),
+            connected: this.reachesOutput(node),
           });
           recorder.soundEnd = when + seconds;
         };
-        node.stop = () => {
-          recorder.note('audio', 'stop');
+        node.stop = (when = this.currentTime) => {
+          recorder.note('audio', 'stop', { in: round(when - this.currentTime) });
         };
         return node;
+      }
+      override createGain(): GainNode {
+        const node = this.wired(super.createGain());
+        // The volume node feeds the destination; any other gain fades one voice.
+        const wrote = (write: string, value: number | null, at = this.currentTime) =>
+          recorder.note('audio', this.wires.get(node) === this.destination ? 'gain' : 'fade', {
+            write,
+            value: round(value),
+            in: round(at - this.currentTime),
+          });
+        let current = node.gain.value;
+        Object.defineProperty(node.gain, 'value', {
+          get: () => current,
+          set: (value: number) => {
+            current = value;
+            wrote('value', value);
+          },
+        });
+        node.gain.setValueAtTime = (value, at) => wrote('set', value, at);
+        node.gain.linearRampToValueAtTime = (value, at) => wrote('ramp', value, at);
+        node.gain.cancelScheduledValues = (from) => wrote('cancel', null, from);
+        return node;
+      }
+      private wired<T extends SoundNode>(node: T): T {
+        node.connect = (target) => {
+          this.wires.set(node, target);
+        };
+        node.disconnect = () => {
+          this.wires.delete(node);
+        };
+        return node;
+      }
+      private reachesOutput(node: object): boolean {
+        let at: object | undefined = node;
+        while (at && at !== this.destination) at = this.wires.get(at);
+        return at !== undefined;
       }
     }
     Reflect.set(globalThis, 'AudioContext', RecordedContext);
@@ -245,6 +309,13 @@ const plain = (x: unknown): string | number | boolean | null =>
 function pixelsOf(P: Opened | undefined): string | null {
   const y = P?.shown?.y;
   return y ? createHash('sha1').update(y).digest('hex').slice(0, 12) : null;
+}
+
+function samplesOf({ buffer }: SoundSource): string | null {
+  if (!buffer) return null;
+  const hash = createHash('sha1');
+  for (let c = 0; c < buffer.numberOfChannels; c++) hash.update(buffer.getChannelData(c));
+  return hash.digest('hex').slice(0, 12);
 }
 
 const memoryBudgets = (): object =>
@@ -339,7 +410,7 @@ class Session {
         return this.commit({}, 'prefs');
       case 'mute':
         this.muted = !this.muted;
-        return (this.live.player as unknown as { setVolume(v: number, muted: boolean): void }).setVolume(1, this.muted);
+        return this.live.setMuted(this.muted);
       case 'markA':
         this.live.ab.a = op.frame / this.live.fps;
         return;

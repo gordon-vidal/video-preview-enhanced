@@ -34,6 +34,7 @@ export interface Trace {
 
 const settle: TraceOp = { k: 'settle' };
 const seek = (frame: number): TraceOp => ({ k: 'seek', frame });
+const wait = (ms: number): TraceOp => ({ k: 'wait', ms });
 const play = (ms: number): TraceOp => ({ k: 'play', ms });
 const steps = (...by: number[]): TraceOp[] => by.map((n) => ({ k: 'step', n }));
 const settled = (...ops: TraceOp[]): TraceOp[] => ops.flatMap((op) => [op, settle]);
@@ -111,15 +112,16 @@ export const TRACES: readonly Trace[] = [
     ],
   },
   {
-    name: 'play, pause, step back, change speed',
+    name: 'play, pause, step back, mute, change speed',
     clip: 'h264',
     route: 'wasm',
-    covers: ['serve cached', 'audio start', 'audio stop', 'ask init'],
+    covers: ['serve cached', 'audio start', 'audio stop', 'audio gain', 'ask init'],
     ops: [
       settle,
       ...settled(play(600), ...steps(-1, -1, -1)),
       ...[...steps(-1, -1, 1), settle],
-      ...settled(play(200), { k: 'rate', rate: 2 }, play(300), { k: 'mute' }, play(100)),
+      ...([{ k: 'start' }, wait(100), { k: 'mute' }, wait(100), { k: 'mute' }, play(100), settle] as const),
+      ...settled({ k: 'rate', rate: 2 }, play(300)),
       ...settled({ k: 'replaceDecoder' }, ...steps(-1)),
     ],
   },
@@ -145,8 +147,8 @@ export const TRACES: readonly Trace[] = [
     covers: ['ask fill', 'serve packets', 'serve decode'],
     ops: [
       settle,
-      ...settled(seek(150), { k: 'wait', ms: 600 }, seek(127), ...steps(-1, -1, 3), play(500), ...steps(-1)),
-      ...settled(seek(30), { k: 'wait', ms: 600 }, seek(10)),
+      ...settled(seek(150), wait(600), seek(127), ...steps(-1, -1, 3), play(500), ...steps(-1)),
+      ...settled(seek(30), wait(600), seek(10)),
     ],
   },
   {
@@ -162,7 +164,7 @@ export const TRACES: readonly Trace[] = [
     clip: 'h264',
     route: 'wasm',
     covers: ['audio start'],
-    ops: [settle, { k: 'start' }, { k: 'wait', ms: 400 }],
+    ops: [settle, { k: 'start' }, wait(400)],
   },
   {
     name: 'dispose while a packet fill is due',
