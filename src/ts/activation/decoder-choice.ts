@@ -143,15 +143,13 @@ export class DecoderChoice {
     const c = this.core.config();
     const remote = this.core.remoteName();
     const rawAllowed = this.nativeAllowedHere();
-    if (c.decoder === 'builtin' || !vscode.workspace.isTrusted) return null;
+    if (c.decoder === 'builtin' || !vscode.workspace.isTrusted || (!rawAllowed && c.transcode === 'off')) return null;
     const t = await this.deps.tools.tools();
     if (!t) return null;
     const [pr] = await Promise.all([ff.probe(t, file), rawAllowed ? this.deps.machine.gpusForMethod(t, c) : null]);
     const stat = await fs.promises.stat(file);
     const failed = decide.failedBefore(state.get<decide.FailedList>(decide.FAILED_KEY), file, stat, this.build());
     const name = path.basename(file);
-    // Over a link one keyframe is 50 to 200 KB and a preview made here is under 10 KB.
-    const previews = !rawAllowed && !failed && pr.video ? { tools: t, probed: decodableProbe(pr) } : undefined;
     if (!failed && c.transcode !== 'off' && pr.video) {
       const remoteLink = (!!remote && remote !== 'wsl') || c.remoteStream === 'on';
       const maxStreamHeight = c.nativeMaxAuto ? (remoteLink ? 1080 : decide.FRAME_SERVER_HEIGHT) : c.nativeMaxHeight;
@@ -176,16 +174,10 @@ export class DecoderChoice {
             : `[${name}] live transcode chosen (${decision.reason}) but no encoder is available: falling back`,
         );
         if (stream)
-          return {
-            tools: t,
-            probed: decodableProbe(pr),
-            maxHeight: maxStreamHeight,
-            stream,
-            previews,
-          } satisfies StreamDecision;
+          return { tools: t, probed: decodableProbe(pr), maxHeight: maxStreamHeight, stream } satisfies StreamDecision;
       }
     }
-    if (!rawAllowed) return previews ? { tools: null, probed: previews.probed, maxHeight: 0, previews } : null;
+    if (!rawAllowed) return null;
     const messageMaxHeight = links.nativeHeights(c).message;
     const maxHeight =
       transport === 'message' ? messageMaxHeight : c.nativeMaxAuto ? decide.FRAME_SERVER_HEIGHT : c.nativeMaxHeight;

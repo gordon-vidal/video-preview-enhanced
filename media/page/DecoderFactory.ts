@@ -139,11 +139,7 @@ export class DecoderFactory {
     const meta = isRec(clip['meta'])
       ? clip['meta']
       : { size: clip.size || 0, duration: clip.duration || 0, label: clip.name || '', native: !!clip['native'] };
-    const p = new eng.LibavPlayer(meta, {
-      ...(cfg.engine || {}),
-      rotation: Number(clip['rotation']) || 0,
-      hostPreviews: clip['hostPreviews'] === true,
-    });
+    const p = new eng.LibavPlayer(meta, { ...(cfg.engine || {}), rotation: Number(clip['rotation']) || 0 });
     p.engineHost = engineHost;
     p.cv = cv;
     p.key = clip.id;

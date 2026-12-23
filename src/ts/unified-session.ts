@@ -24,8 +24,6 @@ export interface ClipFacts {
   readonly rotation?: number | undefined;
   readonly hasAudio?: boolean | undefined;
   readonly native?: boolean | undefined;
-  /** The host makes the seek-bar previews, also when the page decodes the file. */
-  readonly hostPreviews?: boolean | undefined;
   readonly codec?: string | undefined;
   readonly kind?: string | undefined;
   readonly sourceKind?: SourceKind | undefined;
@@ -69,12 +67,7 @@ export interface OpenTarget {
   readonly fromAutoNext?: boolean | undefined;
 }
 
-export type ClipDescriptorPlus = ClipDescriptor & {
-  sourceKind: SourceKind;
-  hostPreviews?: boolean;
-  goto?: GotoTarget;
-  savedPos?: SavedPos;
-};
+export type ClipDescriptorPlus = ClipDescriptor & { sourceKind: SourceKind; goto?: GotoTarget; savedPos?: SavedPos };
 
 export interface SessionWebview {
   html: string;
@@ -307,7 +300,6 @@ export function clipDescriptor(c: UnifiedClip): ClipDescriptorPlus {
     kind: typeof kind === 'string' && kind ? kind : 'file',
     sourceKind: sourceKindOf(c),
   };
-  if (pick('hostPreviews') === true) d.hostPreviews = true;
   const g = cleanGoto(pick('goto'));
   if (g) d.goto = g;
   const p = cleanPos(pick('savedPos'));

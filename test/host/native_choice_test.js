@@ -23,12 +23,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     fp: 'whatever', complete: true, ffmpeg: tools.version, ffmpegPath: tools.ffmpeg, gpus: [], at: 1, maxHeight: 1440,
     results: { 'hevc/10/2160': { method: 'dxva2', fps: 64, realtimeFactor: 2.1, sw: 142, tried: [{ method: 'd3d11va', ok: true, fps: 58 }, { method: 'dxva2', ok: true, fps: 64 }, { method: 'none', ok: true, fps: 142 }] } },
   };
-  const start = async (remote, file = clip) => {
+  const start = async (remote) => {
     const h = load({ settings });
     h.vscode.window.withProgress = async () => null; // no background probe in this test
     h.vscode.env.remoteName = remote;
     await h.context.globalState.update('videoPreviewEnhanced.probe', record);
-    const s = h.open(file);
+    const s = h.open(clip);
     await s.send({ type: 'ready' });
     await s.until((p) => p.some((m) => m.type === 'sessionState'), 15000);
     return { h, s };
@@ -91,23 +91,6 @@ ${log}`);
     s2.panel.dispose(); h2.dispose();
   }
   delete settings['videoPreviewEnhanced.transcodeMaxBitrate'];
-  // Played directly over SSH, its seek-bar previews still come from the ffmpeg next to the file, not over the link.
-  for (const [transcode, decoder, made] of [['auto', 'auto', true], ['off', 'auto', true], ['auto', 'builtin', false]]) {
-    settings['videoPreviewEnhanced.transcode'] = transcode;
-    settings['videoPreviewEnhanced.decoder'] = decoder;
-    const { h: h3, s: s3 } = await start('ssh-remote', pcm);
-    const direct = s3.cfg().clips[0];
-    const what = `transcode ${transcode}, decoder ${decoder}`;
-    assert.deepStrictEqual([direct.native, direct.hostPreviews === true], [false, made], what);
-    s3.posted.length = 0;
-    await s3.send({ type: 'thumb', clipId: direct.clipId ?? direct.id, id: 1, t: 1, w: 160, h: 120, mode: 'key' });
-    await s3.until((p) => p.some((m) => m.type === 'thumb'), 15000);
-    const reply = s3.posted.find((m) => m.type === 'thumb');
-    assert.deepStrictEqual([reply.id, reply.fmt], [1, made ? 'jpeg' : undefined], what);
-    s3.panel.dispose(); h3.dispose();
-  }
-  delete settings['videoPreviewEnhanced.transcode'];
-  delete settings['videoPreviewEnhanced.decoder'];
   fs.rmSync(dir, { recursive: true, force: true });
   await wait(10);
   finish('native choice: ok');

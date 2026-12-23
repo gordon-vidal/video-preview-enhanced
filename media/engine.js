@@ -2123,7 +2123,6 @@ function createEngine(env) {
         behind: () => this.playbackBehind(),
         decoding: () => this.vmode !== 'none' && !this.eof,
         ahead: () => (this.queue.length ? this.queue[this.queue.length - 1].t - this.now() : 0),
-        readAhead: () => (this.readVT ?? this.now()) - this.now(),
         isClock,
         gen: () => this.gen,
         surface: () => this.gl?.cv,
