@@ -98,13 +98,13 @@ module.exports = [
   {
     name: 'picture-size',
     journey: 'Picture size: Fit / Fill / Stretch / 100 % from the bar button, Z, the settings page and Ctrl+wheel; a drag pans, a click still plays; compare follows together',
-    sources: ['media/playback/picture-geometry.ts', 'media/page/pictureApi.ts', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
+    sources: ['media/playback/picture-geometry.ts', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
     steps: [{ case: 'picture_size' }, { case: 'picture_size_small' }],
   },
   {
     name: 'picture-size-native',
     journey: 'With ffmpeg: native frames grow for Fill and 100 % and wait for the next seek when back to Fit',
-    sources: ['media/playback/picture-geometry.ts', 'media/page/pictureApi.ts', 'media/inspect.js', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
+    sources: ['media/playback/picture-geometry.ts', 'media/inspect.js', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
     steps: [{ case: 'picture_size_native' }],
   },
   {
