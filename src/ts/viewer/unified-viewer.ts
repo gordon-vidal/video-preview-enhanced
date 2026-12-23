@@ -1,4 +1,5 @@
 // One webview panel's viewer: its session, the page's messages, and the lifetime of everything it started.
+import { DirectPlay } from './direct-play';
 import { EXT_ID } from '../activation/core';
 import { WireProblemLog } from '../host-wire';
 import { systemClock } from '../platform/clock';
@@ -12,6 +13,7 @@ import { ClipWatch } from './clip-watch';
 import { defaultDecoderFactory } from './decoder-factory';
 import { FrameRequests } from './frame-requests';
 import { renderHtml } from './page-html';
+import { PanelLink } from './panel-link';
 import type { UnifiedViewer, ViewerClip, ViewerInit, ViewerSession } from './ports';
 import { RailHost } from './rail-host';
 import { ViewerCore } from './viewer-core';
@@ -39,6 +41,7 @@ interface Parts {
   readonly loader: ClipLoader;
   readonly prefs: ViewerPrefs;
   readonly rail: RailHost;
+  readonly link: PanelLink;
 }
 
 function wireSession(
@@ -48,7 +51,6 @@ function wireSession(
   media: ViewerInit['context']['extensionUri'],
 ): ViewerSession {
   const { deps, panel, vscode } = core;
-  const link = core.link;
   const v = (): UnifiedViewer => core.viewer;
   const wireProblems = new WireProblemLog(core.log);
   return createUnifiedSession<ViewerClip>({
@@ -58,20 +60,7 @@ function wireSession(
     renderHtml: (s) => renderHtml(core, media, s),
     openTarget: init.openTarget || null,
     onWireProblem: (problem) => wireProblems.report(problem),
-    onPost: (m) => {
-      if (core.disposed) return;
-      const msg = { ...m, page: core.page };
-      if (link) {
-        // Every message shares the simulated pipe, as on SSH (block replies included); a page that was replaced or a
-        // panel that closed meanwhile never gets it.
-        const at = core.page;
-        link.sendDown(msg, () => {
-          if (!core.disposed && at === core.page) panel.webview.postMessage(msg);
-        });
-        return;
-      }
-      panel.webview.postMessage(msg);
-    },
+    onPost: (m) => p.link.post(m),
     onPickVideo: () => p.loader.pickVideos(),
     onReplacePick: (oldId) => p.loader.replacePick(oldId),
     onReadBlock: (c, m) => p.blocks.read(c, m),
@@ -135,7 +124,11 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     subs: new Subtitles(core),
     prefs: new ViewerPrefs(core, decoders, loader),
     rail: new RailHost(core, loader, openTarget),
+    link: new PanelLink(core, () => decoders.applyBudget()),
   };
+  core.budget = p.link.budget;
+  const directPlay = new DirectPlay(core, loader, () => deps.pipe?.panelKbps() ?? null);
+  core.whenLinkMeasured = (then) => p.link.whenMeasured(then);
   /** Whether this panel showed the video before: not after a reload or a recreated document. */
   const shownVideos = new Set<string>();
   const videoKey = (c: ViewerClip): string => (c.uri ? fileKey(c.uri) : c.id);
@@ -149,6 +142,8 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     if (e !== 'clips') return;
     // Tests read this log line.
     if (!core.disposed && session.clips.length >= 2) core.log(`tiles: ${session.clips.length}`);
+    if (session.clips.length < 2) core.budget?.reset();
+    if (session.ready) directPlay.check();
     const shown = new Set(session.clips.map((c) => c.id));
     for (const id of p.blocks.ids()) if (!shown.has(id)) p.blocks.close(id);
     for (const id of decoders.ids()) if (!shown.has(id)) decoders.close(id);
@@ -167,6 +162,8 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
   const unregister = registry ? registry.add(session) : () => {};
 
   function onPageReady(): void {
+    p.link.measure();
+    if (!p.link.whenMeasured(() => directPlay.check())) directPlay.check();
     p.subs.reset();
     for (const c of core.clips()) sendSubs(c);
     p.prefs.replayHiddenNotices();
@@ -208,6 +205,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
       // A new document (VS Code can recreate one from the same HTML): its decoders and exports start over.
       core.origin = typeof m.origin === 'string' && ORIGIN.test(m.origin) ? m.origin : null;
       decoders.closeAll();
+      core.budget?.reset();
       p.frames.cancelExports();
     }
     if (m.type === 'log') {
@@ -247,6 +245,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
     decoders.closeAll();
     p.blocks.closeAll();
     unregister();
+    p.link.dispose();
     if (core.link) core.link.dispose();
     session.dispose();
     if (viewer.onDispose) viewer.onDispose();
@@ -261,6 +260,7 @@ export function createUnifiedViewer(init: ViewerInit): UnifiedViewer {
       p.frames.abortThumb();
       p.frames.cancelExports({ hidden: true });
     }
+    p.link.setVisible(!!panel.visible);
     decoders.setHidden(!panel.visible);
     session.post({ type: 'setVisible', visible: !!panel.visible, active: !!panel.active });
   });

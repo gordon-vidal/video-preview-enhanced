@@ -95,6 +95,8 @@ export interface RemotePlayer {
   readonly seekTarget: number | null;
   /** The picture on screen is the one the player rests on: no seek or step is on its way. */
   readonly settled: boolean;
+  /** Paused only until its Compare starts by itself. */
+  readonly aboutToPlay: boolean;
   readonly sinceSeekMs: number | null;
   /** The newest decoded picture still queued (seconds). */
   readonly queuedTo: number | null;
@@ -195,7 +197,7 @@ const REMOTE: RouteTraits = Object.freeze({
   viewTellsPlaying: true,
   report: Object.freeze({ native: true, remoteStream: true }),
 });
-const LINK_ADAPTIVE: RouteTraits = Object.freeze({ ...REMOTE, playAheadS: 3.25 });
+const LINK_ADAPTIVE: RouteTraits = Object.freeze({ ...REMOTE, playAheadS: 3.25, startAheadS: 0.8 });
 
 /** Live transcode encodes without B-frames; Direct Stream (`lossy` false) copies the source's. */
 const orderOf = (transcode: TranscodeInfo | null | undefined): PacketOrder =>
@@ -264,6 +266,7 @@ export class RemoteRoute implements DecodeRoute<RemoteBatch> {
         return t === null ? null : { t, gen, count };
       },
       settled: () => player().settled,
+      aboutToPlay: () => player().aboutToPlay,
       gen: () => player().gen,
       seekTarget: () => player().seekTarget,
       sinceSeekMs: () => player().sinceSeekMs,

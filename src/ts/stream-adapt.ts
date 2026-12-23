@@ -84,6 +84,15 @@ const LINK_MEMORY_TTL_MS = 10 * 60 * 1000;
 const SAMPLE_GAP_MS = 3500;
 const QUEUED_SAMPLE_MS = 1000;
 
+/** Where a stream starts on a link that carries `kbps`; undefined: on the top tier, as without a measurement. */
+export function snapshotFor(kbps: number | null, soundKbps: number, timestamp: number): LinkSnapshot | undefined {
+  if (kbps === null) return undefined;
+  const picture = kbps / UP_HEADROOM - soundKbps;
+  const fits = LINK_TIERS.findIndex((t) => (t?.kbps ?? TOP_TIER_CAP_KBPS * UP_HEADROOM) <= picture);
+  if (fits === 0) return undefined;
+  return { fastKbps: kbps, slowKbps: kbps, tier: fits > 0 ? fits : LINK_TIERS.length - 1, timestamp };
+}
+
 export class LinkSessionMemory {
   latest: LinkSnapshot | undefined = undefined;
 

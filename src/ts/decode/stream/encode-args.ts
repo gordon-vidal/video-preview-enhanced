@@ -1,5 +1,5 @@
 // The ffmpeg command line of each encode: live video, sound, the kept-running decoder's, sharp and quick pictures.
-import { buildDirectStreamArgs, buildVideoPipeline, seekArgs } from '../../transcode_args';
+import { buildDirectStreamArgs, buildVideoPipeline, decodeWithoutSession, seekArgs } from '../../transcode_args';
 import { AUDIO_RATE } from '../../stream-buffer';
 import { WARM_INPUT, WARM_OUTPUT, warmKeyArgs, warmSelect } from '../../warm-decoder';
 import { opusArgs } from './audio-track';
@@ -120,6 +120,27 @@ export function encodeArgs(s: StreamView, t: number, audio: boolean, opts: ArgsO
     'pipe:1',
   );
   return args;
+}
+
+export interface SideJob extends ArgsOptions {
+  /** No encoder session is free: the CPU encoder. */
+  readonly onCpu?: boolean;
+}
+
+/** The arguments of a paused one-shot encode beside the live stream, whose own pipeline must read as before. */
+export function sideArgs(s: StreamView, t: number, { onCpu = false, ...opts }: SideJob = {}): string[] {
+  const { pipelineMode, tonemapKind, gpuDecode, encoder, decodeMethod, device, playing } = s;
+  try {
+    s.playing = false;
+    if (onCpu) {
+      s.encoder = String(s.cpuEncoder);
+      s.decodeMethod = decodeWithoutSession(encoder, decodeMethod);
+      s.device = undefined;
+    }
+    return s.args(t, false, opts);
+  } finally {
+    Object.assign(s, { pipelineMode, tonemapKind, gpuDecode, encoder, decodeMethod, device, playing });
+  }
 }
 
 /** The encode settings a held region was made with: only regions of the current ones play again. */

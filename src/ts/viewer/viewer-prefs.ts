@@ -77,11 +77,9 @@ export class ViewerPrefs {
       for (const c of core.clips()) {
         if (decoders.kindOf(c.id) === 'stream' || !isFileClip(c)) continue;
         decoders.builtIn.delete(fileKey(c.uri));
-        await this.loader.reprepare(
-          c.id,
-          'live transcode enabled',
-          (fresh, old) => !!fresh.transcode && !old.transcode,
-        );
+        await this.loader.reprepare(c.id, 'live transcode enabled', {
+          onlyIf: (fresh, old) => !!fresh.transcode && !old.transcode,
+        });
       }
     }
     if (m.maxBitrateMbps !== undefined) {

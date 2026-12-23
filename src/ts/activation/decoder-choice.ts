@@ -8,7 +8,10 @@ import { hlsPlanText } from '../framelink';
 import type { HostToPage } from '../host-wire';
 import { NativeDecoder } from '../native';
 import type { SettingsConfig } from '../settings';
-import { LinkSessionMemory } from '../stream-adapt';
+import type { RemotePipe } from '../remote-pipe/remote-pipe';
+import { systemClock } from '../platform/clock';
+import { OPUS_KBPS, PCM_KBPS } from '../decode/stream/audio-track';
+import { type LinkSnapshot, LinkSessionMemory, snapshotFor } from '../stream-adapt';
 import type { EncodedStreamOptions } from '../decode/stream/stream-view';
 import type { UrlInput } from '../ffmpeg';
 import type { TranscodeVideo } from '../transcode_policy';
@@ -47,6 +50,7 @@ export interface DecoderChoiceDeps {
   readonly nativeQueue: () => number;
   readonly firstBytes: (plan: HlsPlan, opts: Readonly<Record<string, unknown>>) => Promise<Uint8Array | null>;
   readonly netOpts: () => Readonly<Record<string, unknown>>;
+  readonly pipe: RemotePipe;
 }
 
 /** Which decoder plays a file: native ffmpeg frames, a Live transcode, or the built-in one (null). */
@@ -126,7 +130,7 @@ export class DecoderChoice {
     file: string,
     transport: string,
     tile: unknown,
-    o: { readonly compare?: boolean } = {},
+    o: { readonly compare?: boolean; readonly linkKbps?: number | undefined } = {},
   ): Promise<ClipDecision | null> {
     const {
       vscode,
@@ -155,6 +159,7 @@ export class DecoderChoice {
         remote,
         video: pr.video as TranscodeVideo,
         compare: !!o.compare,
+        linkKbps: o.linkKbps ?? 0,
         maxBitrateMbps: c.transcodeMaxBitrate,
         viewHeight,
         sourceKbps: transcodePolicy.fileKbpsOf(pr, stat.size),
@@ -234,6 +239,11 @@ export class DecoderChoice {
     this.deps.tools.refresh();
   }
 
+  private measuredLink(d: StreamDecision): LinkSnapshot | undefined {
+    const sound = d.probed?.audio ? (d.stream.audioEncoder ? OPUS_KBPS : PCM_KBPS) : 0;
+    return snapshotFor(this.deps.pipe.kbps(), sound, systemClock.now());
+  }
+
   createStream(c: ViewerClip, o: StreamStartOptions): ViewerDecoderOf<StreamRequest> {
     const {
       modules: { remotestream, gpuSessions },
@@ -258,7 +268,10 @@ export class DecoderChoice {
       warm: o.warm !== false,
       resolution: o.resolution !== undefined ? o.resolution : config.transcodeResolution,
       stats: switches.debug,
-      initialLink: d.stream.remote ? this.sessionLink.read() : undefined,
+      initialLink: d.stream.remote ? (this.sessionLink.read() ?? this.measuredLink(d)) : undefined,
+      pipe: d.stream.remote ? this.deps.pipe : null,
+      linkHeight: o.linkHeight,
+      group: d.stream.remote ? o.group : null,
       onLinkUpdate: (snapshot) => this.sessionLink.update(snapshot),
       post: o.post,
       log: o.log,

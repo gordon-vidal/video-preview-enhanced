@@ -15,6 +15,8 @@ export interface TileSync {
   fps: number;
   shownCount?: number;
   current?: boolean;
+  /** Comes over a link and has too little queued yet to start without running dry. */
+  filling?: boolean;
 }
 
 export function followerTime(

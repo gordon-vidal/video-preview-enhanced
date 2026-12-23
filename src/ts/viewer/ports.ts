@@ -4,11 +4,14 @@ import type {
   DecoderTools,
   NativeDecoderOptions,
   ProbeResult,
+  StreamLinkReport,
   StreamRequest,
 } from '../decode/contracts';
 import type { FrameSize } from '../geometry';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
+import type { CompareGroup } from '../remote-pipe/link-budget';
+import type { RemotePipe } from '../remote-pipe/remote-pipe';
 import type { FullscreenViewer } from '../fullscreen-controller';
 import type { MetaCache, ProbedMeta, RailPrefs } from '../folder-rail';
 import type {
@@ -120,7 +123,11 @@ export interface ViewerDecoder {
   resize?(maxHeight: number, messageMaxHeight: number): boolean | undefined;
   lossy?(): boolean;
   setHidden?(on: boolean): void;
-  setCompareOutput?(height: number, kbps: unknown, opts?: { deferGrow?: boolean }): boolean;
+  setCompareOutput?(
+    height: number,
+    kbps: unknown,
+    opts?: { deferGrow?: boolean; linkHeight?: number | undefined; onlyPlaying?: boolean },
+  ): boolean;
   setView?(view: { readonly w: number; readonly h: number }, playing?: boolean): void;
   setMaxBitrateMbps?(mbps: number): void;
   setResolution?(height: number): void;
@@ -168,6 +175,9 @@ export interface StreamStartOptions {
   readonly rotation: number;
   readonly hidden: boolean;
   readonly warm: boolean;
+  /** A tile of a Compare whose link budget is shared: the tallest playing picture it pays for, and who hears its reports. */
+  readonly linkHeight?: number | undefined;
+  readonly group?: CompareGroup | null | undefined;
   readonly post: DecoderPostFn;
   readonly log: (line: string) => void;
   readonly onFail: (err: unknown) => void;
@@ -218,7 +228,7 @@ export type NativeFor = (
   file: string,
   transport: string,
   tile: unknown,
-  o?: { compare: boolean },
+  o?: { compare: boolean; linkKbps?: number | undefined },
 ) => Promise<ClipDecision | null | undefined>;
 
 /** Everything the extension hands a viewer; every dep past the first few is optional (without it the feature is off). */
@@ -284,6 +294,8 @@ export interface ViewerDeps {
   ) => unknown;
   readonly adoptMs?: number;
   readonly link?: (name: string) => SimulatedLink | null;
+  /** The connection to the remote window all panels share; null: there is none. */
+  readonly pipe?: RemotePipe | null;
   readonly debug?: boolean;
   readonly remote?: boolean;
 }

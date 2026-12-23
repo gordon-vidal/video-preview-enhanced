@@ -151,4 +151,17 @@ describe('GpuSessionArbiter', () => {
     vi.runAllTimers();
     expect(settled).not.toHaveBeenCalled();
   });
+
+  it('hands a session over to another kind with none free, and a released one is asked for anew', () => {
+    const gpu = arbiter({ limit: 1 });
+    const stream = held(gpu.acquire('stream'));
+    const warm = held(gpu.handOver(stream, 'warm', { preempt: () => undefined }));
+    expect(gpu.used).toBe(1);
+    stream.release();
+    expect(gpu.used).toBe(1);
+    warm.release();
+    expect(gpu.used).toBe(0);
+    held(gpu.handOver(warm, 'warm', { preempt: () => undefined })).release();
+    expect(gpu.used).toBe(0);
+  });
 });

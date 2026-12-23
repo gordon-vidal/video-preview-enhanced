@@ -2,6 +2,7 @@
 import { stillRunning } from '../../platform/process/media-process-host';
 import { isGpuEncoder } from '../../transcode_args';
 import { WARM_ENCODERS, WarmDecoder, warmSourceRefusal } from '../../warm-decoder';
+import type { GpuToken, HoldOptions } from '../../gpu-session-arbiter';
 import type { StreamProc, StreamView } from './stream-view';
 import { messageOf } from '../../activation/errors';
 
@@ -12,6 +13,8 @@ const WARM_RETRY_MAX_MS = 5 * 60000;
 export function warmRefusal(s: StreamView): string {
   if (!s.warmWanted) return 'not the clock';
   if (s.warmOff) return s.warmOff;
+  // Twice the processes at once would hold back the start of a whole Compare.
+  if (s.group && !s.spawns) return 'the first start';
   if (s.hostClock.now() < s.warmRetryAt) return 'stalled a moment ago';
   if (s.disposed || s.failed || s.hidden) return 'stopped';
   if (!s.tools || !s.tools.ffmpeg || s.tools.legacy) return 'this ffmpeg';
@@ -31,14 +34,20 @@ export function warmSegment(s: StreamView, t: number): StreamProc | null {
     s.disposeWarm();
     return null;
   }
-  if (s.playing) return null;
+  // A Compare tile keeps its session in one process: a fresh one per seek would have to win it back from this one.
+  if (s.playing && !s.group) return null;
   // args() records the pipeline it builds: the warm process is this stream's video encoder from here on.
   const argv = s.args(0, false, { warm: true });
   const key = argv.join('\u0001');
-  if (s.warm && (s.warm.key !== key || !s.warm.usable)) s.disposeWarm();
+  let heir: GpuToken | null = null;
+  if (s.warm && (s.warm.key !== key || !s.warm.usable)) {
+    if (s.group) heir = s.warmToken;
+    else s.disposeWarm();
+  }
   // The stream's own session stays until the warm one serves: with all held, it is what keeps this start on the GPU.
   for (let tries = 0; tries < 2; tries++) {
-    if (!s.warm && !s.startWarm(argv, key)) return null;
+    if ((heir || !s.warm) && !s.startWarm(argv, key, heir)) return null;
+    heir = null;
     const seg = s.warm?.segment(t) ?? null;
     if (seg) {
       s.releaseGpu();
@@ -49,21 +58,32 @@ export function warmSegment(s: StreamView, t: number): StreamProc | null {
   return null;
 }
 
-export function startWarm(s: StreamView, argv: string[], key: string): boolean {
+/** The session this tile already holds, if it may go on in the kept-running decoder. */
+function ownSession(s: StreamView): GpuToken | null {
+  const token = s.gpuToken;
+  if (!s.group || !token || token.released) return null;
+  s.gpuToken = null;
+  s.gpuProcs.delete(token);
+  return token;
+}
+
+/** `heir`: the session of the kept-running decoder this one replaces. */
+export function startWarm(s: StreamView, argv: string[], key: string, heir: GpuToken | null = null): boolean {
   const gpu = isGpuEncoder(s.encoder);
   let w: WarmDecoder | null = null;
   // Its session goes back when the decoder has ended and every process it started has exited.
   let alive = 0;
   let ended = false;
-  const token = gpu
-    ? s.gpu.acquire('warm', {
-        preempt: () => {
-          if (s.warm === w) s.disposeWarm('its GPU encoder session goes to a higher-priority stream');
-          else if (w) w.dispose('preempted');
-        },
-        canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && stillRunning(s.proc)),
-      })
-    : null;
+  const hold: HoldOptions = {
+    preempt: () => {
+      if (s.warm === w) s.disposeWarm('its GPU encoder session goes to a higher-priority stream');
+      else if (w) w.dispose('preempted');
+    },
+    canPreempt: () => !(s.warm === w && s.proc && s.proc.warm && stillRunning(s.proc)),
+  };
+  const own = gpu && !heir ? ownSession(s) : heir;
+  const token = own ? s.gpu.handOver(own, 'warm', hold) : gpu ? s.gpu.acquire('warm', hold) : null;
+  if (heir) s.disposeWarm('its settings changed');
   const done = (): void => {
     if (ended && !alive) s.gpu.release(token);
   };
@@ -114,6 +134,7 @@ export function startWarm(s: StreamView, argv: string[], key: string): boolean {
   }
   if (w.dead) return false;
   s.warm = w;
+  s.warmToken = token;
   s.log(
     `live transcode: kept-running decoder started (${s.videoEncoder}, ${s.pipelineMode}${s.gpuDecode ? ', GPU decode' : ''}); it ends after 60 s unused`,
   );
@@ -123,11 +144,12 @@ export function startWarm(s: StreamView, argv: string[], key: string): boolean {
 export function disposeWarm(s: StreamView, why = 'stopped'): void {
   const w = s.warm;
   s.warm = null;
+  s.warmToken = null;
   if (w) w.dispose(why);
 }
 
 export function setWarmWanted(s: StreamView, on: boolean): void {
-  if (on === s.warmWanted) return;
+  if (s.group || on === s.warmWanted) return;
   s.warmWanted = on;
   if (!on && s.warm && !(s.proc && s.proc.warm)) s.disposeWarm('not the clock tile');
 }

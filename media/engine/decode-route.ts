@@ -24,6 +24,8 @@ export interface RouteTraits {
   readonly rebuffers: boolean;
   /** How far playing reads ahead (seconds) while the decoder's pictures can leave the GPU. */
   readonly playAheadS: number;
+  /** What a Compare waits for on each tile before it starts by itself (seconds queued); undefined: the next picture. */
+  readonly startAheadS?: number;
   /**
    * How far a paused player may read ahead (seconds), so the host's short seek history still reaches back: the pictures
    * kept on the page are the steps back. Undefined: no such limit.

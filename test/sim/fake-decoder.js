@@ -194,6 +194,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       return Object.freeze({
         startT: p.startT, shownT: p.shownT, pauseT: p.pauseT, seekTarget: p.seekTarget, nextQueuedT: next ? next.t : null,
         eof: p.eof, gen: p.gen, fps: tm.fps, shownCount: p.shownCount, current: p.shownT !== null && !p.shownStale,
+        filling: false,
       });
     },
     // ---- DecoderPort ----

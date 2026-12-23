@@ -163,6 +163,7 @@ export function takeStandby(s: StreamView, t: number): StreamProc | null {
 }
 
 export function kill(s: StreamView): void {
+  s.host.started(s);
   s.cancelOverlap();
   const video = s.proc;
   const audio = s.audioProc;

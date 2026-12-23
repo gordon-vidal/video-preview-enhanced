@@ -520,6 +520,10 @@ class DecoderPageEngine implements PageEngine {
     this.applySound();
   };
 
+  /** Until a tile was heard it is the first: a Compare is heard from there. */
+  readonly carriesSound = (id: string): boolean =>
+    this.clips.length < 2 || id === (this.soundTile ?? this.clips[0]?.id);
+
   readonly sound = (): { soundSource: string | null; volume: number; muted: boolean } => ({
     soundSource: this.soundSource,
     volume: this.volume,
@@ -568,8 +572,7 @@ class DecoderPageEngine implements PageEngine {
     for (const { id } of this.clips) {
       const p = this.playerOf(id);
       bestEffort(() => p?.setVolume?.(this.volume, id !== this.soundSource || this.muted));
-      const wanted = this.clips.length < 2 || this.soundTile === null || id === this.soundTile;
-      bestEffort(() => p?.setWantsAudio?.(wanted));
+      bestEffort(() => p?.setWantsAudio?.(this.carriesSound(id)));
     }
   }
 

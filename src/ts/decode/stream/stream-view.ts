@@ -8,9 +8,20 @@ import type { SeekHistoryBuffer, StoredAudio, VideoPacket } from '../../stream-b
 import type { PipelineVideo } from '../../transcode_args';
 import type { WarmDecoder, WarmProcess } from '../../warm-decoder';
 import type { ViewSize } from '../../geometry';
-import type { DecoderLog, DecoderPost, DecoderTools, ProbeResult, ProbedAudio, ProbedVideo } from '../contracts';
+import type { GroupPlayhead } from '../../remote-pipe/group-playhead';
+import type { CompareGroup } from '../../remote-pipe/link-budget';
+import type { PipePort } from '../../remote-pipe/remote-pipe';
+import type {
+  DecoderLog,
+  DecoderPost,
+  DecoderTools,
+  ProbeResult,
+  ProbedAudio,
+  ProbedVideo,
+  StreamLinkReport,
+} from '../contracts';
 import type { OggOpus } from '../../remoteopus';
-import type { CpuSharpJob, TranscodeHostState } from './transcode-host-state';
+import type { SlotJob, TranscodeHostState } from './transcode-host-state';
 
 export type StreamVideo = ProbedVideo & PipelineVideo;
 
@@ -90,7 +101,9 @@ export interface GpuFallback {
 
 export interface FillJob {
   readonly id: unknown;
-  readonly proc: FfmpegProc;
+  /** null until its turn comes. */
+  proc: FfmpegProc | null;
+  readonly slot: SlotJob;
   readonly buf: SeekHistoryBuffer;
   sent: number;
   ended: boolean;
@@ -113,13 +126,10 @@ export interface SharpJob {
   ended: boolean;
   failed: string;
   readonly t0: number;
-  readonly token: GpuToken | null;
   readonly w: number;
   readonly h: number;
   readonly level: number;
-  cpuSlot: 'queued' | 'running' | null;
-  cpuJob: CpuSharpJob | null;
-  releaseCpu: (() => void) | null;
+  readonly slot: SlotJob;
 }
 
 export interface QuickJob {
@@ -138,6 +148,9 @@ export interface MoreRequest {
   readonly gen: number;
   readonly limit?: number | undefined;
   readonly videoUntil?: number | undefined;
+  /** Seconds of picture the page has past the one it is on. */
+  readonly aheadS?: number | undefined;
+  readonly at?: number | undefined;
 }
 
 export interface ArgsOptions {
@@ -195,6 +208,12 @@ export interface EncodedStreamOptions {
   readonly resolution?: unknown;
   readonly initialLink?: LinkSnapshot | undefined;
   readonly onLinkUpdate?: ((snapshot: LinkSnapshot) => void) | undefined;
+  /** The connection this stream shares with every other message to the page. */
+  readonly pipe?: PipePort | null | undefined;
+  /** A Compare tile: its group's budget sets size and bitrate, so its reports go there and it has no ladder of its own. */
+  readonly group?: CompareGroup | null | undefined;
+  /** The tallest picture the group's budget pays for; paused stills keep the tile's own size. */
+  readonly linkHeight?: number | undefined;
   readonly gpuSessions?: GpuSessionArbiter | undefined;
   /** The kept-running decoder may serve paused seeks (the clock tile). */
   readonly warm?: boolean | undefined;
@@ -244,6 +263,14 @@ export interface StreamView {
   readonly allowSoftwareFallback: boolean;
   readonly allowOverlap: boolean;
   readonly allowLinkAdapt: boolean;
+  readonly pipe: PipePort | null;
+  readonly group: CompareGroup | null;
+  readonly playhead: GroupPlayhead;
+  linkHeight: number;
+  /** The seek whose first batch went out. */
+  sentGen: number;
+  /** Since when a ready batch waits for its turn on the pipe. */
+  turnSince: number | null;
   directStreamFailed: boolean;
   audioEncoder: string | null;
   w: number;
@@ -254,6 +281,8 @@ export interface StreamView {
   fitView: boolean;
   view: ViewSize | null;
   resizePending: boolean;
+  /** A lower bitrate waits for play or the next seek. */
+  cutPending: boolean;
   growQueued: boolean;
   debugResizeTarget: [number, number] | null;
   debugSlowLink: boolean;
@@ -269,6 +298,7 @@ export interface StreamView {
   readonly gpuPriority: GpuPriority;
   warmWanted: boolean;
   warm: WarmDecoder | null;
+  warmToken: GpuToken | null;
   warmOff: string;
   warmStalls: number;
   warmRetryAt: number;
@@ -300,6 +330,8 @@ export interface StreamView {
   audioPaused: boolean;
   waiting: MoreRequest | null;
   waitingSince: number;
+  /** The group's playhead when the page asked. */
+  playedAtAsk: number;
   videoFragment: { packet: VideoPacket; offset: number } | null;
   gotOutput: boolean;
   sentAt: number;
@@ -391,7 +423,7 @@ export interface StreamView {
   watchVideo(proc: StreamProc, overlap?: Overlap | null): void;
   warmRefusal(): string;
   warmSegment(t: number): StreamProc | null;
-  startWarm(argv: string[], key: string): boolean;
+  startWarm(argv: string[], key: string, heir?: GpuToken | null): boolean;
   disposeWarm(why?: string): void;
   setWarmWanted(on: boolean): void;
   warmFailed(why: string): void;

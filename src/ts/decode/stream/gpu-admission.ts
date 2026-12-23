@@ -1,6 +1,6 @@
 // The stream's GPU encoder session: held while it encodes, given back when the last process that used it has closed.
 import type { Admission, GpuToken } from '../../gpu-session-arbiter';
-import { isGpuEncoder } from '../../transcode_args';
+import { decodeWithoutSession, isGpuEncoder } from '../../transcode_args';
 import type { StreamProc, StreamView } from './stream-view';
 
 /** Takes a session for the video encode, or encodes on the CPU until one is free. */
@@ -18,7 +18,7 @@ export function holdGpu(s: StreamView): void {
   );
   s.gpuFallback = { encoder: enc, decodeMethod: s.decodeMethod, device: s.device };
   s.encoder = s.cpuEncoder;
-  s.decodeMethod = 'none';
+  s.decodeMethod = decodeWithoutSession(enc, s.decodeMethod);
   s.device = undefined;
   s.pipelineMode = s.defaultPipelineMode();
   if (s.gpu.firstNotice()) {
@@ -77,7 +77,7 @@ export function waitForGpu(s: StreamView, then: () => void): boolean {
   if (!gpuWanted || s.useDirectStream()) return false;
   const sb = s.standby;
   if (sb && sb.t === s.vBase) return false;
-  if (!s.playing && s.warmWanted && !s.warmRefusal() && s.warmHasSession()) return false;
+  if ((!s.playing || s.group) && s.warmWanted && !s.warmRefusal() && s.warmHasSession()) return false;
   const ticket = s.gpu.request(s.gpuPriority, { token: s.gpuToken });
   if (ticket.result) {
     s.admit(ticket.result);

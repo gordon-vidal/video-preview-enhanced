@@ -163,10 +163,10 @@ export class GroupSync {
   }
 }
 
-/** On its picture with no seek on its way and the next picture decoded; a tile with only sound has no picture to wait for. */
+/** On its picture with no seek on its way and enough after it to play on; a tile with only sound has no picture to wait for. */
 function canStart(tile: TilePlayback): boolean {
   const p = tile.port;
   if (!p || tile.waiting || tile.queue.hasPendingPos) return false;
   const st = p.syncState();
-  return syncApi.readyToRun(st) || (st.shownT === null && st.seekTarget === null && presented(p));
+  return (syncApi.readyToRun(st) && !st.filling) || (st.shownT === null && st.seekTarget === null && presented(p));
 }

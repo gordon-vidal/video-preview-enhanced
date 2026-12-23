@@ -279,6 +279,7 @@ export class UnifiedPage implements UnifiedApp {
       scheduleTick: () => this.scheduleTick(),
       toast: (text, ms) => this.toast(text, ms),
       syncBudgets: () => this.syncBudgets(),
+      aboutToPlay: () => this.pendingAutoPlay && !this.pageHidden,
       onTracks: (id, pl) => this.onPlayerTracks(id, pl),
       forget: (id) => {
         this.lastShown.delete(id);

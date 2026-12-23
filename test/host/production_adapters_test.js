@@ -227,7 +227,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     const wants = () => ['A', 'B', 'C'].map((id) => players[id].wants);
     for (const id of ['A', 'B', 'C']) players[id].setWantsAudio = (/** @type {boolean} */ on) => { players[id].wants = on; };
     engine.setVolume(0.5, false);
-    assert.deepStrictEqual(wants(), [true, true, true], 'no sound tile chosen yet: every tile keeps its sound');
+    assert.deepStrictEqual(wants(), [true, false, false], 'no sound tile chosen yet: only the first tile, heard first, gets sound');
     engine.setSoundSource('B');
     assert.deepStrictEqual(wants(), [false, true, false]);
     engine.setSoundSource(null);
@@ -236,7 +236,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     engine.setSoundSource('A');
     assert.deepStrictEqual(wants(), [true, false, false], 'the sound moves to A');
     engine.unregisterClip('A');
-    assert.deepStrictEqual([players.B.wants, players.C.wants], [true, true], 'the sound tile closed: the others keep theirs');
+    assert.deepStrictEqual([players.B.wants, players.C.wants], [true, false], 'the sound tile closed: the first one left takes over');
   }
 
   // ---- engine: draw goes to the compositor, else the shown picture is drawn ----

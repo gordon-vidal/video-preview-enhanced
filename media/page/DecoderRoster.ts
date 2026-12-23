@@ -43,6 +43,8 @@ export interface DecoderRosterDeps {
   scheduleTick(): void;
   toast(text: unknown, ms?: unknown): void;
   syncBudgets(): void;
+  /** The group waits for its tiles to start by itself. */
+  aboutToPlay(): boolean;
   onTracks(id: string, pl: PageDecoder): void;
   /** Drops what the page kept of a tile's decoder (its shown count, its debug restore). */
   forget(id: string): void;
@@ -78,6 +80,8 @@ export class DecoderRoster {
       if (p) {
         port = p;
         players.set(id, p);
+        // Before its first request: N soundtracks would take a slow link from the first pictures.
+        if (!deps.engine.carriesSound(id)) p.setWantsAudio?.(false);
         if (replacing) deps.playback().restartTile(id, p);
         else deps.playback().addTile({ id }, p);
         deps.presentations.attach(id, p);
@@ -205,6 +209,7 @@ export class DecoderRoster {
         const t = scope.tabNow();
         return t ? Math.max(1, t.tiles.length) : 1;
       },
+      aboutToPlay: () => deps.aboutToPlay(),
     };
   }
 

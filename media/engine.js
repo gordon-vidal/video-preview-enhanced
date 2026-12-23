@@ -46,6 +46,7 @@ function createEngine(env) {
   const isClock = env.isClock || (() => true);
   const isPriority = env.isPriority || isClock;
   const tileCount = env.tileCount || (() => 1);
+  const aboutToPlay = env.aboutToPlay || (() => false);
   const onEnded = env.onEnded || (() => {});
   const wake = env.wake || (() => {});
 
@@ -122,6 +123,7 @@ function createEngine(env) {
         const view = pictureArea();
         this.worker.postMessage({ type: 'open', ...(hdr && hdr.on ? { hdr: true } : {}), ...(view ? { view } : {}),
           ...(this.wantsAudio === false ? { wantsAudio: false } : {}) });
+        this.openSent = true;
         return;
       }
       try {
@@ -605,7 +607,7 @@ function createEngine(env) {
         player: () => ({
           gen: this.gen, playing: !!this.playing, hidden: !!this.hidden || this.disposed, rate: this.rate, fps: this.fps || FALLBACK_FPS,
           startT: this.startT || 0, shownT: this.shownT, shownCount: this.shownCount || 0, seekTarget: this.seekTarget,
-          settled: this.seekTarget === null && !this.shownStale && !this.pendingStep(),
+          settled: this.seekTarget === null && !this.shownStale && !this.pendingStep(), aboutToPlay: aboutToPlay(),
           sinceSeekMs: this.seekStartMs !== undefined ? Math.round(performance.now() - this.seekStartMs) : null,
           queuedTo: this.queue.length ? this.queue[this.queue.length - 1].t : null, videoEnd: !!this.videoEnd, hasSound: this.amode !== 'none',
           takesPackets: this.vmode === 'webcodecs', videoConfig: this.vconf, lossy: !!this.nativeLossy,
@@ -873,7 +875,9 @@ function createEngine(env) {
         const limit = demand.read && !(bytes < this.budget()) ? demand.limit
           : this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
         this.route.notify('read');
-        this.worker.postMessage({ type: 'more', gen: this.gen, limit, ...(videoUntil !== undefined ? { videoUntil } : {}) });
+        const soundS = this.amode !== 'none' && this.wantsAudio !== false ? aEnd - now : Infinity;
+        const aheadS = Math.max(0, Math.min((this.readVT ?? now) - now, soundS));
+        this.worker.postMessage({ type: 'more', gen: this.gen, limit, aheadS, at: Math.max(0, now - (this.startT ?? now)), ...(videoUntil !== undefined ? { videoUntil } : {}) });
       }
     }
 
@@ -894,6 +898,7 @@ function createEngine(env) {
       return Object.freeze({
         startT, shownT, pauseT, seekTarget, nextQueuedT: this.queue[0]?.t ?? null, eof, gen, fps: this.fps || FALLBACK_FPS,
         shownCount: this.shownCount || 0,
+        filling: !eof && startT !== null && (this.readVT ?? startT) - (shownT ?? startT) < (this.route.traits.startAheadS ?? 0),
         current: shownT !== null && (!this.shownStale || this.vmode === 'none'),
       });
     }
@@ -1967,7 +1972,8 @@ function createEngine(env) {
       on = !!on;
       if ((this.wantsAudio !== false) === on) return;
       this.wantsAudio = on;
-      if (!this.route.traits.hosted || !this.worker) return;
+      // The host starts the decoder on the first message: that must be 'open', which tells the picture's size and this.
+      if (!this.openSent) return;
       const now = this.now();
       const t = on && this.pcm.length ? contiguousAudioEnd(now, this.pcm.chunks) : now;
       this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });

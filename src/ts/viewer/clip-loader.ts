@@ -30,6 +30,12 @@ export async function settleBounded<T, R>(
   return out;
 }
 
+export interface ReprepareOptions {
+  readonly onlyIf?: (fresh: FileClip, old: FileClip) => boolean;
+  /** What the measured link has for this video. */
+  readonly linkKbps?: number;
+}
+
 export class ClipLoader {
   private showGen = 0;
   private readonly replaceGens = new Map<string, number>();
@@ -79,17 +85,13 @@ export class ClipLoader {
   }
 
   /** Prepares a shown file clip again and swaps it in under a new id; null when it is gone or `onlyIf` says no. */
-  async reprepare(
-    id: string,
-    why: string,
-    onlyIf?: (fresh: FileClip, old: FileClip) => boolean,
-  ): Promise<string | null> {
+  async reprepare(id: string, why: string, { onlyIf, linkKbps }: ReprepareOptions = {}): Promise<string | null> {
     const { core } = this;
     const c = core.clipOf(id);
     if (core.disposed || !c || !isFileClip(c)) return null;
     let fresh: FileClip;
     try {
-      fresh = await prepareClip(c.uri, this.prepDeps(c.uri, core.session.clips.length >= 2));
+      fresh = await prepareClip(c.uri, { ...this.prepDeps(c.uri, core.session.clips.length >= 2), linkKbps });
     } catch (e) {
       core.log(`${c.label}: cannot reload (${why}): ${messageOf(e)}`);
       return null;

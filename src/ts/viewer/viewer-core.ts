@@ -2,6 +2,7 @@
 import { TILE_KEYS } from '../comparepick';
 import type { HostToPage } from '../host-wire';
 import type { HostClock } from '../platform/clock';
+import type { LinkBudget } from '../remote-pipe/link-budget';
 import type {
   PanelPort,
   SimulatedLink,
@@ -18,6 +19,10 @@ export class ViewerCore {
   disposed = false;
   /** The page's vscode-webview origin, once a ready page told it. */
   origin: string | null = null;
+  /** What a Compare on a remote link may send; null: no remote link. */
+  budget: LinkBudget | null = null;
+  /** True: an encoder started now would start at a guess; `then` is called when the link is measured. */
+  whenLinkMeasured: (then: () => void) => boolean = () => false;
   private sessionRef: ViewerSession | null = null;
   private viewerRef: UnifiedViewer | null = null;
 

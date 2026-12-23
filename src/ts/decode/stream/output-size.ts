@@ -14,6 +14,7 @@ export const STEP_BACK_LEAD_S = 1;
 export const REMOTE_STEP_BACK_LEAD_S = 2.5;
 const VIEW_HEIGHTS = [540, 720, 1080, 1440, 2160];
 const SOUND_BACK_BUFFER_S = 0.35;
+const SAME_BITRATE = 0.15;
 
 export interface StepBackFrom {
   readonly from: number;
@@ -74,7 +75,7 @@ export function videoOf(s: { readonly pr: { readonly video: StreamVideo | null |
 }
 
 export function fitSize(s: StreamView, linkLimited: boolean): { w: number; h: number } {
-  const tierHeight = linkLimited ? (LINK_TIERS[s.tier]?.height ?? Infinity) : Infinity;
+  const tierHeight = linkLimited ? Math.min(LINK_TIERS[s.tier]?.height ?? Infinity, s.linkHeight) : Infinity;
   return fitSizeOf(videoOf(s), { lockHeight: s.lockHeight, maxHeight: s.maxHeight, viewCap: s.viewCap(), tierHeight });
 }
 
@@ -83,6 +84,8 @@ export function viewCap(s: StreamView): number {
 }
 
 export function activeCapKbps(s: StreamView): number {
+  // The group's budget is what the link carries: no floor above it.
+  if (s.group && s.maxBitrateMbps > 0) return Math.round(s.maxBitrateMbps * 1000);
   const tierCap = LINK_TIERS[s.tier]?.kbps || 0;
   const v = s.pr.video;
   const baseCap =
@@ -105,6 +108,7 @@ export function sizeVideo(s: StreamView): void {
   s.h = h;
   s.w = w;
   s.resizePending = false;
+  s.cutPending = false;
   s.growQueued = false;
 }
 
@@ -160,12 +164,40 @@ export function setResolution(s: StreamView, height: unknown): void {
   s.post({ type: 'transcodeInfo', transcode: s.transcodeInfo() });
 }
 
-// With deferGrow a taller output waits for the caller's seek (returns true): one ffmpeg start for a crisp frame.
-export function setCompareOutput(s: StreamView, height: number, kbps: unknown, { deferGrow = false } = {}): boolean {
+export interface CompareOutputOptions {
+  /** A taller output waits for the caller's seek (then this returns true): one ffmpeg start for a crisp frame. */
+  readonly deferGrow?: boolean;
+  /** The tallest playing picture the link pays for. */
+  readonly linkHeight?: number | undefined;
+  /** A paused tile keeps what it has: it changes at the next seek, or, when it has to send less, at play. */
+  readonly onlyPlaying?: boolean;
+}
+
+/** The picture stays as it is and its bitrate about so: not worth a new encoder and a gap. */
+function sameEncode(s: StreamView, height: number, mbps: number, linkHeight: number): boolean {
+  if (s.lockHeight || Math.abs(mbps - s.maxBitrateMbps) > SAME_BITRATE * s.maxBitrateMbps) return false;
+  const size = (maxHeight: number, link: number): number =>
+    fitSizeOf(videoOf(s), { lockHeight: 0, maxHeight, viewCap: s.viewCap(), tierHeight: link }).h;
+  return size(height, linkHeight) === size(s.maxHeight, s.linkHeight);
+}
+
+export function setCompareOutput(
+  s: StreamView,
+  height: number,
+  kbps: unknown,
+  { deferGrow = false, linkHeight = Infinity, onlyPlaying = false }: CompareOutputOptions = {},
+): boolean {
   const mbps = Number(kbps) > 0 ? Number(kbps) / 1000 : 0;
-  if (s.maxHeight === height && s.maxBitrateMbps === mbps) return false;
+  if (s.maxHeight === height && s.maxBitrateMbps === mbps && s.linkHeight === linkHeight) return false;
   const { w, h } = s;
+  if (s.group && s.fps && sameEncode(s, height, mbps, linkHeight)) {
+    s.maxHeight = height;
+    return false;
+  }
+  const cut = mbps < s.maxBitrateMbps;
+  const hold = onlyPlaying && !s.playing && s.gotOutput;
   s.maxHeight = height;
+  s.linkHeight = linkHeight;
   s.maxBitrateMbps = mbps;
   s.buf.invalidateRegions();
   s.takeStandby(NaN);
@@ -178,6 +210,16 @@ export function setCompareOutput(s: StreamView, height: number, kbps: unknown, {
     }
     return false;
   }
+  if (hold) {
+    holdSize(s, w, h);
+    s.cutPending = cut;
+    return false;
+  }
+  return changeOutput(s, w, h, deferGrow);
+}
+
+/** Restarts at the size just set; true: it grew, and the caller's seek is to do that. */
+function changeOutput(s: StreamView, w: number, h: number, deferGrow: boolean): boolean {
   if (deferGrow && !s.hidden) {
     s.sizeVideo();
     if (s.h > h) {
@@ -192,6 +234,13 @@ export function setCompareOutput(s: StreamView, height: number, kbps: unknown, {
     holdSize(s, w, h);
   }
   return false;
+}
+
+/** A cut that waited for play: what the paused encoder would go on to send is more than the link carries. */
+export function applyCut(s: StreamView): void {
+  if (!s.cutPending || !s.proc || s.hidden || s.startTimer) return;
+  s.sizeVideo();
+  s.restartVideo();
 }
 
 export function setView(
@@ -238,6 +287,11 @@ export function adapt(
 ): void {
   if (!s.allowLinkAdapt || s.lockHeight) return;
   if (m.gen !== s.gen || (!s.proc && s.vNext === s.vAll.length)) return;
+  if (s.group) {
+    // A paused tile that waits for its picture is not short of link.
+    if (s.playing && s.hostClock.now() >= s.link.settleAt) s.group.report(m);
+    return;
+  }
   const pcm = s.linkSound.kbps();
   const timestamp = s.hostClock.now();
   const samples = s.link.bwSamples;

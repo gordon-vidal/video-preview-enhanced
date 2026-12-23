@@ -1,4 +1,6 @@
 // The picture size each running decoder makes as tiles resize: native heights under the transport budget, stream caps.
+import { OPUS_KBPS, PCM_KBPS } from '../decode/stream/audio-track';
+import { shareOut } from '../remote-pipe/compare-budget';
 import { compareCapsKbps, compareTileSize } from '../transcode_policy';
 import type { TileSize } from '../unified-session';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor } from './native-budget';
@@ -19,12 +21,23 @@ function crossesRemoteLink(d: ClipDecision | null | undefined): boolean {
   return !!d?.stream && 'remote' in d.stream && d.stream.remote === true;
 }
 
+export interface StreamOutput {
+  readonly height: number;
+  readonly kbps: number | undefined;
+  /** The tallest playing picture the remote link pays for. */
+  readonly linkHeight?: number;
+}
+
+/** Only one tile of a Compare is heard. */
+function soundKbps(shown: readonly ViewerClip[]): number {
+  const heard = shown.find((x) => x.decision?.probed?.audio);
+  if (!heard) return 0;
+  const stream = heard.decision?.stream;
+  return stream && 'audioEncoder' in stream && stream.audioEncoder ? OPUS_KBPS : PCM_KBPS;
+}
+
 /** A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles. */
-export function streamOutput(
-  core: ViewerCore,
-  c: ViewerClip,
-  opening: ViewSize | null = null,
-): { height: number; kbps: number | undefined } | null {
+export function streamOutput(core: ViewerCore, c: ViewerClip, opening: ViewSize | null = null): StreamOutput | null {
   const { session, deps } = core;
   const shown = core.clips().filter((x) => x.transcode && x.decision?.probed?.video);
   if (!shown.some((x) => x.id === c.id)) return null;
@@ -38,14 +51,19 @@ export function streamOutput(
     return compareTileSize(video, d.maxHeight, size, x.rotation % 180 !== 0);
   });
   const prefs = (deps.transcodePrefs ? deps.transcodePrefs() : null) || {};
-  const caps = compareCapsKbps(
-    outputs,
-    Number(prefs.transcodeMaxBitrate) || 0,
-    prefs.transcodeSplitBitrate !== false,
-    session.clips.length >= 2 && shown.some((x) => crossesRemoteLink(x.decision)),
-  );
+  const shared = session.clips.length >= 2 && shown.some((x) => crossesRemoteLink(x.decision));
+  const chosen = Number(prefs.transcodeMaxBitrate) || 0;
+  const split = prefs.transcodeSplitBitrate !== false;
   const i = shown.findIndex((x) => x.id === c.id);
   const out = outputs[i];
+  if (out && shared && split && core.budget) {
+    // The others play their files as they are, within their part of the link (direct-play.ts).
+    const part = (core.budget.kbps() * shown.length) / session.clips.length;
+    const total = chosen > 0 ? Math.min(chosen * 1000, part) : part;
+    const own = shareOut(outputs, total, soundKbps(shown))[i];
+    return own ? { height: out.h, kbps: own.kbps, linkHeight: own.h } : null;
+  }
+  const caps = compareCapsKbps(outputs, chosen, split, shared);
   return out ? { height: out.h, kbps: caps[i] } : null;
 }
 
@@ -148,7 +166,8 @@ export function resizeDecoders(core: ViewerCore, st: SizingState): string[] {
       } else if (typeof dec.setCompareOutput === 'function') {
         const out = streamOutput(core, c);
         // A grown picture (zoomed in) is not restarted at once: the page seeks it once ('resize').
-        if (out && dec.setCompareOutput(out.height, out.kbps, { deferGrow: true })) resized.push(c.id);
+        if (out && dec.setCompareOutput(out.height, out.kbps, { deferGrow: true, linkHeight: out.linkHeight }))
+          resized.push(c.id);
       }
     }
   }

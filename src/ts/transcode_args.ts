@@ -468,6 +468,11 @@ function cudaDecodeDownload(o: PipelineOptions, fmt: string): EncoderFrame | nul
   };
 }
 
+/** How a stream moved off `encoder` onto the CPU decodes: NVDEC needs no encoder session, so a busy host keeps it. */
+export function decodeWithoutSession(encoder: string, decodeMethod: string): string {
+  return decodeMethod === 'cuda' || (decodeMethod === 'auto' && encoder === 'h264_nvenc') ? 'cuda' : 'none';
+}
+
 function cpuToneMap(v: PipelineVideo, fmt: string): string {
   return (
     `zscale=tin=${hdrTransfer(v)}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,` +

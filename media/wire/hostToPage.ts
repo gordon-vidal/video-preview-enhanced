@@ -265,6 +265,8 @@ export const HOST_TO_PAGE = {
   // Read by no page part: ffmpegState by none, debug by media/debug-probe.js's own window listener.
   ffmpegState: record({ type: lit('ffmpegState'), installed: need(bool), offer: need(bool), mb: drop(finite) }),
   debug: looseRecord({ type: lit('debug'), action: drop(str) }),
+  /** Bytes whose way to the page is timed (src/ts/viewer/panel-link.ts); nothing reads them. */
+  linkProbe: record({ type: lit('linkProbe'), pad: drop(bytes) }),
 } as const;
 
 type Schemas = typeof HOST_TO_PAGE;

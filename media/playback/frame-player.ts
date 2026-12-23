@@ -154,6 +154,7 @@ export function createFramePlayer(deps: FramePlayerDeps) {
         pauseT: this.t,
         seekTarget,
         nextQueuedT,
+        filling: false,
         eof,
         gen: this.gen,
         fps: this.fps,

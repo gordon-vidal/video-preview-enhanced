@@ -7,6 +7,9 @@ import type { HostClock, TimerHandle } from '../../platform/clock';
 import { nodeMediaProcessHost, stillRunning } from '../../platform/process/media-process-host';
 import type { MediaProcessHost } from '../../platform/process/media-process-host';
 import type { OggOpus } from '../../remoteopus';
+import { GroupPlayhead } from '../../remote-pipe/group-playhead';
+import type { CompareGroup } from '../../remote-pipe/link-budget';
+import type { PipePort } from '../../remote-pipe/remote-pipe';
 import { LinkAdaptController } from '../../stream-adapt';
 import type { LinkSnapshot } from '../../stream-adapt';
 import { AUDIO_RATE, SeekHistoryBuffer } from '../../stream-buffer';
@@ -80,6 +83,12 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   readonly allowOverlap: boolean;
   readonly allowLinkAdapt: boolean;
   readonly onLinkUpdate: ((snapshot: LinkSnapshot) => void) | undefined;
+  readonly pipe: PipePort | null;
+  readonly group: CompareGroup | null;
+  readonly playhead: GroupPlayhead;
+  linkHeight: number;
+  sentGen = -1;
+  turnSince: number | null = null;
   post: DecoderPost;
   log: DecoderLog;
   onFail: (why: string) => void;
@@ -93,6 +102,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   gpuFallback: GpuFallback | null = null;
   warmWanted: boolean;
   warm: WarmDecoder | null = null;
+  warmToken: GpuToken | null = null;
   warmOff = '';
   warmStalls = 0;
   warmRetryAt = 0;
@@ -117,10 +127,12 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   h = 0;
   view: ViewSize | null = null;
   resizePending = false;
+  cutPending = false;
   growQueued = false;
   debugResizeTarget: [number, number] | null = null;
   debugSlowLink = false;
   waitingSince = 0;
+  playedAtAsk = 0;
   gen = 0;
   proc: StreamProc | null = null;
   audioProc: StreamProc | null = null;
@@ -185,7 +197,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     this.gpu = o.gpuSessions ?? hostGpuSessions;
     const warm = o.warm ?? true;
     this.clockTile = o.clock !== undefined ? !!o.clock : warm !== false;
-    this.warmWanted = warm !== false;
+    this.warmWanted = warm !== false || !!o.group;
     this.post = o.post;
     this.log = o.log;
     this.maxHeight = o.maxHeight || 1080;
@@ -215,8 +227,12 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     this.hidden = o.hidden ?? false;
     this.allowOverlap = o.allowOverlap === undefined ? true : o.allowOverlap;
     this.onLinkUpdate = this.remote && this.allowLinkAdapt ? o.onLinkUpdate : undefined;
+    this.pipe = o.pipe ?? null;
+    this.group = o.group ?? null;
+    this.playhead = this.group?.playhead ?? new GroupPlayhead();
+    this.linkHeight = o.linkHeight || Infinity;
     this.link = new LinkAdaptController(
-      this.remote && this.allowLinkAdapt && !this.lockHeight ? o.initialLink : undefined,
+      this.remote && this.allowLinkAdapt && !this.lockHeight && !o.group ? o.initialLink : undefined,
     );
     if (this.pr && this.pr.video) this.sizeVideo();
     this.pipelineMode = this.defaultPipelineMode();
@@ -316,6 +332,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
           const held = !!this.quick;
           this.stopQuick();
           if (held) this.answer();
+          size.applyCut(this);
         }
         return undefined;
       case 'wantsAudio':
@@ -457,7 +474,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     this.videoEnded = false;
     this.audioEnded = !this.audioOn;
     this.audioPaused = false;
-    this.waiting = null;
+    this.stopWaiting();
     this.videoFragment = null;
     this.gotOutput = false;
     this.link.waitForOutput();
@@ -526,7 +543,13 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
     this.releaseGpu();
     this.disposeWarm();
     this.buf.clear();
+    this.stopWaiting();
+  }
+
+  private stopWaiting(): void {
     this.waiting = null;
+    this.turnSince = null;
+    this.pipe?.leave(this);
   }
 
   // Each step below is one named method: legacy tests replace them on the instance or the prototype.
@@ -542,7 +565,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   setResolution(height: unknown): void {
     size.setResolution(this, height);
   }
-  setCompareOutput(height: number, kbps: unknown, opts: { deferGrow?: boolean } = {}): boolean {
+  setCompareOutput(height: number, kbps: unknown, opts: size.CompareOutputOptions = {}): boolean {
     return size.setCompareOutput(this, height, kbps, opts);
   }
   setView(view: { readonly w?: unknown; readonly h?: unknown } | null | undefined, playing = false): void {
@@ -734,8 +757,8 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   warmSegment(t: number): StreamProc | null {
     return warmup.warmSegment(this, t);
   }
-  startWarm(argv: string[], key: string): boolean {
-    return warmup.startWarm(this, argv, key);
+  startWarm(argv: string[], key: string, heir: GpuToken | null = null): boolean {
+    return warmup.startWarm(this, argv, key, heir);
   }
   disposeWarm(why = 'stopped'): void {
     warmup.disposeWarm(this, why);
