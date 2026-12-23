@@ -2282,6 +2282,36 @@ async function decodesOnSurfaces(p, from, to, { surfaces, copyable = true }) {
   return null;
 }
 
+test('over a slow link the subtitles from before a seek are read after its picture, while paused with nothing else to read', () => {
+  const leads = (p) => p.worker.msgs.filter((m) => m.type === 'subLead').map((m) => m.t);
+  const seekThere = (cfg, playing = false) => {
+    const p = pausedAt60({ vmode: 'webcodecs', cfg, playing });
+    p.seekAbs(4, playing);
+    return p;
+  };
+  assert.strictEqual(seeksOf(seekThere({})).at(-1).subsLater, undefined, 'a local file: before the picture, as it costs nothing');
+  const p = seekThere({ remote: true });
+  assert.strictEqual(seeksOf(p).at(-1).subsLater, true);
+  P.leadSubs.call(p);
+  assert.deepStrictEqual(leads(p), [], 'the picture is still on its way');
+  p.seekTarget = null;
+  p.shownT = 4;
+  p.shownStale = false;
+  P.leadSubs.call(p);
+  P.leadSubs.call(p);
+  assert.deepStrictEqual(leads(p), [4], 'asked once');
+  P.onWorker.call(p, { type: 'subLead', gen: p.gen - 1, done: false });
+  assert.strictEqual(p.subsOwed, false, 'an answer to an older seek');
+  p.pump = noop;
+  P.onWorker.call(p, { type: 'subLead', gen: p.gen, done: false });
+  P.leadSubs.call(p);
+  assert.deepStrictEqual(leads(p), [4, 4], 'it gave way to another read: asked again');
+  const playing = seekThere({ remote: true }, true);
+  Object.assign(playing, { seekTarget: null, shownT: 4, shownStale: false, playing: true });
+  P.leadSubs.call(playing);
+  assert.deepStrictEqual(leads(playing), [], 'playing on goes first');
+});
+
 test('a long step back lands on a decoder with few output surfaces', async () => {
   const p = pausedAt60({ vmode: 'webcodecs' });
   notches(p, 25);
