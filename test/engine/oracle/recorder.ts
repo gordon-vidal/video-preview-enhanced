@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as Playback from '../../../media/playback/index';
@@ -99,8 +100,9 @@ export class Recorder {
     this.lockstep.install();
     const requireThere = createRequire(path.join(root, 'test', 'engine', 'harness.js'));
     this.harness = requireThere('./harness') as Harness;
-    // The harness leaves it out, and without it the engine plays no sound at any speed but 1.
-    requireThere('../../media/timestretch.js');
+    // On 0.16.0 baselines, the harness leaves timestretch.js out; on post-1B trees, playback-core sets globalThis.TimeStretch.
+    const legacyStretch = path.join(root, 'media', 'timestretch.js');
+    if (existsSync(legacyStretch)) requireThere(legacyStretch);
     this.lockstep.watchThreads((message) => this.asked(message));
     this.createEngine = Reflect.get(globalThis, 'createEngine') as CreateEngine;
     this.watchSound();
