@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **4K videos with ffmpeg open at the size of the picture:** a video larger than its panel used to open at up to full resolution and stay there until the first seek, which cost extra CPU and memory. It now starts at the size you see. Zooming in on a single video also sharpens the picture right away.
+
 ## 0.16.0 (2026-12-22)
 
 Exact variable-frame-rate stepping, unified playback & capture reliability, sharper seek-bar previews, and the public VEK Player browser release (`/frame-by-frame-player` with zoomable detail ruler, precision navigation, drag-and-drop, and upright rotated video support).

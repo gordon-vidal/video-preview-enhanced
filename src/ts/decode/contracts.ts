@@ -147,14 +147,6 @@ export interface HostDecoder<M = DecoderRequest, D extends DecoderDebugBase = De
   dispose(): void;
 }
 
-/** Where a decoder's replies go once the page exists (a prestarted decoder attaches later). */
-export interface DecoderSink {
-  readonly post: DecoderPost;
-  readonly postRaw: DecoderPost;
-  readonly onFail: DecoderFail;
-  readonly origin?: string | null | undefined;
-}
-
 export interface NativeDecoderOptions {
   readonly tools: DecoderTools;
   readonly file?: string | null;

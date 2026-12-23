@@ -54,10 +54,7 @@ ffmpeg installed is the best setup in general, but not strictly better everywher
   ffmpeg and the automatic `nativeMaxHeight`, frames are only as large as the picture is shown (540p, 720p, 1080p, 1440p or 2160p,
   the smallest that covers it in device pixels), capped by the source-rate rule above. Enlarging the panel, fullscreen
   and zooming in grow the frames at once; shrinking waits for the next seek. Users should not notice it; turning the
-  setting off restores the cap above. The last non-zoomed picture size (device pixels) is also remembered across sessions
-  (globalState), as the first guess for the early-started ffmpeg, so the first 4K video of a session doesn't restart
-  ffmpeg at the picture size (~300 ms). Invisible: zoomed sizes are never remembered, `sizeFramesToView` off ignores it,
-  and a number in `nativeMaxHeight` wins. Built-in decoding, compare tiles and pixel tools are unaffected.
+  setting off restores the cap above. Built-in decoding, compare tiles and pixel tools are unaffected.
   (4K HEVC 10-bit in a ~1080 px panel: about 3.7 cores before, 1 core with this and the vendor default; docs/performance.md.)
 - **Invisible optimisations** (2026-11-20: work a user never notices; measurements in docs/performance.md):
   - A hidden tab stops its native ffmpeg, the loop standby and the host's frame queue (remote stream: its encoder); showing it re-seeks.
