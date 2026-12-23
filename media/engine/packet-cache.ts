@@ -1,5 +1,6 @@
 // The H.264 packets and sound a remote Live transcode page keeps, so paused seeks, steps back and the next play start
 // replay them instead of asking the host again.
+import { spsSize } from './sps-size';
 
 /** A run of packets in decode order: one host read (a seek generation) or one fill. */
 export type RunKey = string | number;
@@ -93,7 +94,10 @@ export function trimSound(it: Sound, from: number): Sound | null {
   return { ...it, t, data: it.data.subarray(k * 4) };
 }
 
-/** The SPS and PPS bytes of an Annex B access unit: another value means another stream setup. */
+/**
+ * What makes the pictures of two encodes differ to the eye: their size. A paused picture's fill can come from the CPU
+ * encoder and the read from the GPU one, whose parameter sets never match; those that state no size count by their bytes.
+ */
 function paramSets(d: Uint8Array): string {
   let out = '';
   const at = (i: number): number => d[i] ?? -1;
@@ -107,6 +111,8 @@ function paramSets(d: Uint8Array): string {
     let j = i + 3;
     while (j + 2 < d.length && !(at(j) === 0 && at(j + 1) === 0 && (at(j + 2) === 1 || at(j + 2) === 0))) j++;
     if (j + 2 >= d.length) j = d.length;
+    const size = type === 7 ? spsSize(d.subarray(i + 3, j)) : null;
+    if (size) return size;
     for (let k = i + 3; k < j; k++) out += String.fromCharCode(at(k));
     out += '|';
     i = j - 1;

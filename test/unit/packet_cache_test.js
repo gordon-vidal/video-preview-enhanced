@@ -204,7 +204,7 @@ test('B-frames (decode order is not frame order, a Direct Stream copy): the GOP 
 /** An Annex B IDR: SPS (its bytes stand for the stream's settings), PPS, slice. */
 const idr = (sps) => new Uint8Array([0, 0, 0, 1, 0x67, ...sps, 0, 0, 0, 1, 0x68, 0xce, 0x38, 0x80, 0, 0, 1, 0x65, 0x88, 0x84]);
 
-test('the host changed the stream (new size or encoder: other SPS): the GOPs of the old one go', () => {
+test('the host changed the stream (other settings that state no size): the GOPs of the old one go', () => {
   const c = create();
   const add = (gen, i, sps) => c.add(gen, { t: at(i), key: !!sps, idr: !!sps, data: sps ? idr(sps) : new Uint8Array(10) });
   add(1, 0, [0x64, 0, 0x28]); for (let i = 1; i < 30; i++) add(1, i);
