@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { signal } from '@preact/signals-core';
   import { onDestroy, untrack } from 'svelte';
   import './workbench.css';
   import type { Attachment } from 'svelte/attachments';
   import { MountLifetime } from '../../../media/ui/ViewShell';
   import type { LifecycleError } from '../features/LifecycleOverlay.svelte';
+  import type { OverlayTrack, PictureTiming } from '../lib/overlayTrack';
+  import type { ClipId } from '../lib/session';
   import { createSvelteMount } from '../mount';
   import Button from '../primitives/Button.svelte';
   import SegmentedControl from '../primitives/SegmentedControl.svelte';
   import { DemoSession, DemoSurfaces, demoFolder, demoPlatform, demoSubtitles, demoTracks, demoTranscode, type ScenarioId } from './demo';
   import { DemoInspection, demoMediaInfo, demoQuality, demoSourceActions } from './demoInspect';
+  import { demoDetections } from './demoVision';
   import WebMock from './web/WebMock.svelte';
 
   type Theme = 'vscode-dark' | 'vscode-light' | 'vscode-hc' | 'web-dark' | 'web-light';
@@ -54,10 +58,15 @@
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'messages', label: 'Notice' },
     { id: 'error', label: 'Error card' },
+    { id: 'vision-qa', label: 'Vision QA' },
   ];
   const WEB_SCENARIOS: readonly { id: ScenarioId; label: string }[] = [
     { id: 'web-mobile', label: 'Web mobile' },
     { id: 'web-compare', label: 'Web compare' },
+  ];
+  const TIMINGS: readonly { value: PictureTiming; label: string }[] = [
+    { value: 'source', label: 'Source timing' },
+    { value: 'resampled', label: 'Live transcode timing' },
   ];
   /** `window` fills the real browser window, without the workbench around it: for a phone or a screenshot. */
   type Device = 'small' | 'phone' | 'large' | 'landscape' | 'desktop' | 'window';
@@ -110,6 +119,14 @@
   const mediaInfo = demoMediaInfo(session, transcode.state, () => transcode.useOriginal(), write);
   const quality = demoQuality(write);
   const sourceActions = demoSourceActions(session, write);
+  const NO_OVERLAYS: ReadonlyMap<ClipId, readonly OverlayTrack[]> = new Map();
+  const overlays = signal(NO_OVERLAYS);
+  let timing = $state<PictureTiming>('source');
+
+  function setTiming(next: PictureTiming): void {
+    timing = next;
+    surfaces.setTiming(next);
+  }
 
   function run(id: ScenarioId): void {
     scenario = id;
@@ -118,6 +135,9 @@
     transcode.setActive(id === 'transcoding');
     tracks.setMulti(id === 'tracks');
     quality.setRemote(id === 'stream');
+    surfaces.setUpright('clip-1', id === 'vision-qa');
+    setTiming('source');
+    overlays.value = id === 'vision-qa' ? demoDetections() : NO_OVERLAYS;
     session.scenario(id === 'transcoding' || id === 'tracks' || id === 'stream' ? 'single' : id);
   }
 
@@ -129,7 +149,7 @@
       clearTimeout: (handle) => window.clearTimeout(handle as number),
     });
     const handle = createSvelteMount({
-      folder, subtitles, tracks, transcode, error, inspection, mediaInfo, quality, sourceActions, onAction: (id) => write(`action ${id}`),
+      folder, subtitles, tracks, transcode, error, inspection, mediaInfo, quality, sourceActions, overlays, onAction: (id) => write(`action ${id}`),
     })({
       root, session, platform, surfaces, scope,
     });
@@ -171,6 +191,9 @@
       <SegmentedControl label="Device" value={device} options={DEVICES} onChange={(next) => { device = next; }} />
     {:else}
       <SegmentedControl label="Width" value={width} options={WIDTHS} onChange={(next) => { width = next; }} />
+    {/if}
+    {#if scenario === 'vision-qa'}
+      <SegmentedControl label="Picture timing" value={timing} options={TIMINGS} onChange={setTiming} />
     {/if}
   </header>
   <nav aria-label="Scenarios" class="flex flex-wrap gap-1.5">

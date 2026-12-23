@@ -1,5 +1,5 @@
 import { computed, signal, type ReadonlySignal } from '@preact/signals-core';
-import { objectFitRect } from '../../../media/ui/PixelProbe';
+import { pictureRect } from '../../../media/playback/picture-geometry';
 import {
   LOUPE_PX,
   type ChapterMark,
@@ -19,9 +19,8 @@ import {
 } from '../lib/inspect';
 import type { QualityControls, StreamQualityView } from '../lib/quality';
 import type { TranscodeStatus } from '../lib/transcode';
-import type { DemoSession, DemoSurfaces } from './demo';
+import { DURATION, type DemoSession, type DemoSurfaces } from './demo';
 
-const DURATION = 12;
 const GOP = 2;
 const CHAPTERS: readonly ChapterMark[] = [
   { start: 0, title: 'Harbour at dawn' },
@@ -216,15 +215,11 @@ export class DemoInspection implements InspectionPort {
   }
 
   picture(): PixelTarget | null {
-    const id = this.#session.layoutState.peek().clockId;
-    const canvas = id ? this.#surfaces.canvasOf(id) : null;
+    const { clockId, picture } = this.#session.layoutState.peek();
+    const canvas = clockId ? this.#surfaces.canvasOf(clockId) : null;
     if (!canvas?.isConnected) return null;
-    const rect = objectFitRect(
-      canvas.getBoundingClientRect(),
-      canvas.width,
-      canvas.height,
-      getComputedStyle(canvas).objectFit || 'fill',
-    );
+    const drawn = { w: canvas.width, h: canvas.height };
+    const rect = pictureRect(picture.mode, canvas.getBoundingClientRect(), drawn);
     return rect ? { rect, width: canvas.width, height: canvas.height } : null;
   }
 

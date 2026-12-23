@@ -1,22 +1,17 @@
-import { batch, signal } from '@preact/signals-core';
-import { PictureTransformController } from '../../../../media/session/PictureTransformController';
+import { batch } from '@preact/signals-core';
 import type { ClipId, LayoutMode, LayoutView, PlatformCapabilities, SessionCommand, TileView } from '../../lib/session';
-import { DemoSession, tileOf } from '../demo';
+import { DemoSession, FPS, tileOf } from '../demo';
 
 export type WebPage = 'player' | 'compare';
 
-const FPS = 24;
 const SAMPLE_DELAY_FRAMES = 12;
 /** The moving disc sits on the middle of the picture, so the wipe shows both clips' halves of it. */
 const SHOWN_AT = 6;
-const SOURCE = { w: 640, h: 360 };
 
 /** The demo session as a web page would lend it: local files only, at most two clips, and one picture view for both. */
 export class WebDemoSession extends DemoSession {
   override readonly capabilities: Readonly<PlatformCapabilities>;
   readonly #layout: LayoutMode;
-  readonly #picture = new PictureTransformController('fit', signal(SOURCE));
-  readonly #unfollow: () => void;
   #nextClip = 2;
 
   constructor(log: (line: string) => void, page: WebPage, layout: LayoutMode = 'split') {
@@ -35,7 +30,6 @@ export class WebDemoSession extends DemoSession {
     this.scenario(page === 'compare' ? 'split' : 'single');
     this.#show({ layout, canAdd: false });
     this.seekTo(SHOWN_AT);
-    this.#unfollow = this.#picture.view.subscribe((picture) => this.#show({ picture }));
   }
 
   override sceneDelay(clipId: ClipId): number {
@@ -44,21 +38,6 @@ export class WebDemoSession extends DemoSession {
 
   override execute(command: SessionCommand): void {
     switch (command.type) {
-      case 'setViewport':
-        this.#picture.setViewport(command.size, command.dpr, command.source);
-        return;
-      case 'zoomBy':
-        this.#picture.zoomBy(command.factor, command.at);
-        return;
-      case 'panBy':
-        this.#picture.panBy(command.dx, command.dy);
-        return;
-      case 'setPicture':
-        this.#picture.setMode(command.mode);
-        return;
-      case 'resetPicture':
-        this.#picture.reset();
-        return;
       case 'setOffset':
         this.#showTiles((t) => (t.clipId === command.clipId ? { ...t, offset: command.offset } : t));
         return;
@@ -111,11 +90,6 @@ export class WebDemoSession extends DemoSession {
       this.#show({ mode: 'empty', tiles: [], clockId: null, soundId: null, canAdd: true });
       this.#followClock();
     });
-  }
-
-  override dispose(): void {
-    this.#unfollow();
-    super.dispose();
   }
 
   #show(patch: Partial<LayoutView>): void {

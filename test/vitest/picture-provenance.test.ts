@@ -365,7 +365,7 @@ function inspection(slot: Slot, player: ProbePlayer, exact: ExactPicture | null 
     doc: null,
     canvasOf: () => null,
     clockId: () => 'a',
-    win: { getComputedStyle: () => ({ objectFit: 'fill' }) },
+    mode: () => 'fit',
   });
   return { surface, yuvAt };
 }

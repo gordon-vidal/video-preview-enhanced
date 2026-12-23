@@ -1,6 +1,9 @@
 import { batch, signal, type Signal } from '@preact/signals-core';
+import { PresentedEmitter } from '../../../media/engine/video-sink';
+import { PictureTransformController } from '../../../media/session/PictureTransformController';
 import type { ClipSurfacePort, PlaybackClockSnapshot } from '../lib/clock';
 import type { FolderRailSource } from '../lib/folder';
+import type { PictureTiming, ShownPicture } from '../lib/overlayTrack';
 import type {
   ChromeView,
   ClipId,
@@ -38,11 +41,14 @@ export type ScenarioId =
   | 'shortcuts'
   | 'messages'
   | 'error'
+  | 'vision-qa'
   | 'web-mobile'
   | 'web-compare';
 
-const FPS = 24;
-const DURATION = 12;
+export const FPS = 24;
+export const DURATION = 12;
+const LAST_FRAME = DURATION * FPS - 1;
+const PICTURE = { w: 640, h: 360 };
 const MAX_VIDEOS = 16;
 const NAMES = ['harbour-dawn.mp4', 'harbour-dawn_x265.mkv', 'harbour-dawn_av1.webm', 'harbour-dawn_vp9.webm'];
 const HUES = [205, 25, 140, 285, 50, 330];
@@ -80,6 +86,8 @@ export class DemoSession implements ISessionController {
     detailRuler: false,
   };
   readonly #log: (line: string) => void;
+  readonly #picture = new PictureTransformController('fit', signal(PICTURE));
+  readonly #unfollow: () => void;
   #toastId = 0;
   #toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -124,6 +132,7 @@ export class DemoSession implements ISessionController {
         inspector: false,
       },
     });
+    this.#unfollow = this.#picture.view.subscribe((picture) => this.#patchLayout({ picture }));
   }
 
   get transport(): Signal<TransportView> {
@@ -151,7 +160,7 @@ export class DemoSession implements ISessionController {
       syncMode: false,
       maxVideos: MAX_VIDEOS,
       canAdd: count < MAX_VIDEOS,
-      picture: { mode: 'fit', zoom: 1, cx: 0.5, cy: 0.5, zoomed: false, pannable: false },
+      picture: this.#picture.view.peek(),
     };
   }
 
@@ -168,6 +177,7 @@ export class DemoSession implements ISessionController {
         rail: { ...chrome.rail, open: false },
       };
       this.transportState.value = { ...this.transportState.value, loading: [], previewed: [] };
+      this.#picture.setMode('fit');
       switch (id) {
         case 'single':
           this.layoutState.value = this.#layoutFor(1, 'grid');
@@ -225,6 +235,14 @@ export class DemoSession implements ISessionController {
           this.#toast('Loop on');
           break;
         case 'error':
+          break;
+        case 'vision-qa':
+          this.layoutState.value = { ...this.#layoutFor(2, 'grid'), syncMode: true };
+          this.#patchTiles((tile) =>
+            tile.clipId === 'clip-1' ? { ...tile, offset: { unit: 'frames', value: 6 } } : tile,
+          );
+          // The discs are mid-picture here, so Split Wipe cuts through both boxes.
+          this.#seekFrame(144, false);
           break;
       }
     });
@@ -329,7 +347,19 @@ export class DemoSession implements ISessionController {
         this.#patchTiles((x) => ({ ...x, isSound: x.clipId === command.clipId }));
         return;
       case 'setPicture':
-        this.#patchLayout({ picture: { ...l.picture, mode: command.mode } });
+        this.#picture.setMode(command.mode);
+        return;
+      case 'setViewport':
+        this.#picture.setViewport(command.size, command.dpr, command.source);
+        return;
+      case 'zoomBy':
+        this.#picture.zoomBy(command.factor, command.at);
+        return;
+      case 'panBy':
+        this.#picture.panBy(command.dx, command.dy);
+        return;
+      case 'resetPicture':
+        this.#picture.reset();
         return;
       case 'pickVideo':
         this.#addClip();
@@ -444,6 +474,7 @@ export class DemoSession implements ISessionController {
   handlePlaybackEvent(): void {}
   adoptTab(): void {}
   dispose(): void {
+    this.#unfollow();
     if (this.#toastTimer !== null) clearTimeout(this.#toastTimer);
   }
 
@@ -541,11 +572,24 @@ export class DemoSession implements ISessionController {
   }
 }
 
+/** The disc that crosses a `w`×`h` picture, `scene` seconds into the take. */
+export function discAt(w: number, h: number, scene: number): { x: number; y: number; r: number } {
+  const k = Math.min(w, h) / 360;
+  return {
+    x: (scene / DURATION) * (w + 120 * k) - 60 * k,
+    y: h * 0.45 + Math.sin(scene * 2) * h * 0.15,
+    r: 44 * k,
+  };
+}
+
 /** Animated test-pattern canvases, one per clip, drawn from the session's clock. */
 export class DemoSurfaces implements ClipSurfacePort {
   readonly clock: Signal<PlaybackClockSnapshot>;
   readonly #canvases = new Map<ClipId, HTMLCanvasElement>();
+  readonly #sinks = new Map<ClipId, PresentedEmitter>();
+  readonly #upright = new Set<ClipId>();
   readonly #session: DemoSession;
+  #timing: PictureTiming = 'source';
   #raf = 0;
   #last = 0;
   readonly #unsubscribe: () => void;
@@ -569,11 +613,34 @@ export class DemoSurfaces implements ClipSurfacePort {
     let canvas = this.#canvases.get(clipId);
     if (!canvas) {
       canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 360;
       this.#canvases.set(clipId, canvas);
+      this.#sizeCanvas(clipId, canvas);
     }
     return canvas;
+  }
+
+  picture(clipId: ClipId): ShownPicture | null {
+    const committed = this.#sinks.get(clipId)?.committed;
+    return committed ? { ...committed, timing: this.#timing } : null;
+  }
+
+  onPicture(clipId: ClipId, poke: () => void): () => void {
+    return this.#sinkOf(clipId).on(poke);
+  }
+
+  /** Shows `clipId` as a phone clip: stored lying on its side and turned 90° to stand upright. */
+  setUpright(clipId: ClipId, on: boolean): void {
+    if (on) this.#upright.add(clipId);
+    else this.#upright.delete(clipId);
+    const canvas = this.#canvases.get(clipId);
+    if (canvas) this.#sizeCanvas(clipId, canvas);
+    this.#paint(true);
+  }
+
+  /** 'resampled': the pictures' times as a Live transcode would give them. */
+  setTiming(timing: PictureTiming): void {
+    this.#timing = timing;
+    this.#paint(true);
   }
 
   /** Paints the test pattern as it looks at `seconds` for the seek preview; its label names the frame, the picture does not. */
@@ -582,13 +649,14 @@ export class DemoSurfaces implements ClipSurfacePort {
     if (!ctx) return false;
     const time = clamp(seconds, 0, DURATION);
     this.#paintFrame(ctx, target.width, target.height, clipId, time, 0, false);
-    shown(Math.min(DURATION * FPS - 1, Math.round(time * FPS)));
+    shown(Math.min(LAST_FRAME, Math.round(time * FPS)));
     return true;
   }
 
   dispose(): void {
     cancelAnimationFrame(this.#raf);
     this.#unsubscribe();
+    for (const sink of this.#sinks.values()) sink.dispose();
   }
 
   #snapshot(): PlaybackClockSnapshot {
@@ -604,12 +672,42 @@ export class DemoSurfaces implements ClipSurfacePort {
     };
   }
 
-  #paint(): void {
+  #sizeCanvas(clipId: ClipId, canvas: HTMLCanvasElement): void {
+    const upright = this.#upright.has(clipId);
+    canvas.width = upright ? PICTURE.h : PICTURE.w;
+    canvas.height = upright ? PICTURE.w : PICTURE.h;
+  }
+
+  #sinkOf(clipId: ClipId): PresentedEmitter {
+    const sink = this.#sinks.get(clipId) ?? new PresentedEmitter();
+    this.#sinks.set(clipId, sink);
+    return sink;
+  }
+
+  /** Draws each clip's frame and, as a decoder's sink does, tells of every new picture (`again`: of all of them). */
+  #paint(again = false): void {
     let i = 0;
     for (const [clipId, canvas] of this.#canvases) {
+      const frame = Math.min(LAST_FRAME, Math.floor(this.#session.clipTime(clipId) * FPS + 1e-6));
+      const time = frame / FPS;
       const ctx = canvas.getContext('2d');
-      if (ctx) this.#paintFrame(ctx, canvas.width, canvas.height, clipId, this.#session.clipTime(clipId), i);
+      if (ctx) this.#paintFrame(ctx, canvas.width, canvas.height, clipId, time, i);
       i++;
+      const sink = this.#sinkOf(clipId);
+      if (!again && sink.committed?.frame === frame) continue;
+      sink.emit({
+        pts: time,
+        srcPts: this.#timing === 'source' ? time : null,
+        sourceTime: time,
+        frame,
+        width: PICTURE.w,
+        height: PICTURE.h,
+        sourceWidth: PICTURE.w,
+        sourceHeight: PICTURE.h,
+        rotation: this.#upright.has(clipId) ? 90 : 0,
+        quality: 'full',
+        gen: 0,
+      });
     }
   }
 
@@ -623,24 +721,24 @@ export class DemoSurfaces implements ClipSurfacePort {
     stamp = true,
   ): void {
     const hue = HUES[Number(clipId.replace(/\D/g, '')) % HUES.length] ?? HUES[i % HUES.length]!;
-    const k = h / 360;
+    const k = Math.min(w, h) / 360;
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, `hsl(${hue} 55% 22%)`);
     sky.addColorStop(1, `hsl(${(hue + 40) % 360} 60% 48%)`);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
     const scene = time - this.#session.sceneDelay(clipId);
-    const x = (scene / DURATION) * (w + 120 * k) - 60 * k;
+    const disc = discAt(w, h, scene);
     ctx.fillStyle = `hsl(${(hue + 180) % 360} 80% 65%)`;
     ctx.beginPath();
-    ctx.arc(x, h * 0.45 + Math.sin(scene * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
+    ctx.arc(disc.x, disc.y, disc.r, 0, Math.PI * 2);
     ctx.fill();
     if (!stamp) return;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
     ctx.fillRect(12 * k, h - 44 * k, 210 * k, 32 * k);
     ctx.fillStyle = '#ffffff';
     ctx.font = `${Math.max(9, Math.round(20 * k))}px ui-monospace, Consolas, monospace`;
-    const frame = Math.min(DURATION * FPS - 1, Math.floor(time * FPS + 1e-6));
+    const frame = Math.min(LAST_FRAME, Math.floor(time * FPS + 1e-6));
     ctx.fillText(k < 0.6 ? `f${frame}` : `${clipId}  ${time.toFixed(2)}s  f${frame}`, 22 * k, h - 21 * k);
   }
 }

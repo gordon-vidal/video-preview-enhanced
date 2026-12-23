@@ -1,4 +1,5 @@
 import { signal, type ReadonlySignal } from '@preact/signals-core';
+import { type FitMode, pictureRect } from '../playback/picture-geometry';
 import type { ClipId } from '../session/contracts';
 import type { ChapterMark, InspectionControls, InspectionView, InspectorMode, ScopeMode } from '../session/HostPorts';
 import type { InspectionPort, ScopesHandle, XrayHandle, XrayParts } from '../ui/inspectionPort';
@@ -6,7 +7,6 @@ import type { PictureBoundary } from '../ui/PictureProvenance';
 import {
   type InspectMath,
   LOUPE_PX,
-  objectFitRect,
   type PixelRead,
   type PixelTarget,
   type ProbeDecoder,
@@ -73,7 +73,8 @@ export interface InspectionSurfaceOptions {
   /** The Svelte stage's canvases (ClipSurfacePort.canvasOf): the only stage the page has. */
   readonly canvasOf: (clipId: ClipId) => HTMLCanvasElement | null;
   readonly clockId: () => ClipId | null;
-  readonly win: { getComputedStyle(el: Element): { readonly objectFit: string } };
+  /** How the stage lays the picture out (the session's picture mode). */
+  readonly mode: () => FitMode;
 }
 
 /**
@@ -152,8 +153,7 @@ export class InspectionSurface implements InspectionPort {
     const id = this.o.clockId();
     const canvas = id === null ? null : this.o.canvasOf(id);
     if (!canvas || !canvas.isConnected || !(canvas.width > 0 && canvas.height > 0)) return null;
-    const fit = this.o.win.getComputedStyle(canvas).objectFit || 'fill';
-    const rect = objectFitRect(canvas.getBoundingClientRect(), canvas.width, canvas.height, fit);
+    const rect = pictureRect(this.o.mode(), canvas.getBoundingClientRect(), { w: canvas.width, h: canvas.height });
     const ex = this.o.tools.exactHost.of(this.o.tools.clockPlayer());
     const size = ex ? { width: ex.w, height: ex.h } : { width: canvas.width, height: canvas.height };
     return rect ? { rect, ...size } : null;

@@ -10,6 +10,14 @@ export interface Rect extends Size {
   readonly y: number;
 }
 
+/** A box on screen, in the CSS pixels of getBoundingClientRect. */
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** `cx`, `cy` are the picture point (0..1) at the viewport's middle, so one view serves tiles of any size. */
 export interface PanZoom {
   readonly mode: FitMode;
@@ -101,4 +109,23 @@ export function panBy(v: PanZoom, dx: number, dy: number, g: PictureGeometry): P
   const r = rectOf(v, g);
   if (!(r.w > 0 && r.h > 0)) return { ...v };
   return { ...v, cx: clampAxis(v.cx - dx / r.w, r.w, g.viewport.w), cy: clampAxis(v.cy - dy / r.h, r.h, g.viewport.h) };
+}
+
+/**
+ * Where the whole picture lies on screen, given its canvas's box as measured there: the box already carries the zoom,
+ * the pan and any drag. Fit leaves bars inside the box, Fill reaches past it (the crop), Stretch fills it, and at 100 %
+ * the canvas is laid out at the picture's own size, so its box is the picture at every zoom. `drawn` is the canvas's
+ * size, a turned picture's sides already swapped. Null without a box or a picture.
+ */
+export function pictureRect(mode: FitMode, box: ScreenBox, drawn: Size): ScreenBox | null {
+  if (!(box.width > 0 && box.height > 0 && drawn.w > 0 && drawn.h > 0)) return null;
+  if (mode === 'stretch' || mode === 'actual')
+    return { left: box.left, top: box.top, width: box.width, height: box.height };
+  const { w, h } = baseSize(mode, { drawn, source: drawn, viewport: { w: box.width, h: box.height }, dpr: 1 });
+  return { left: box.left + (box.width - w) / 2, top: box.top + (box.height - h) / 2, width: w, height: h };
+}
+
+/** A picture point (0..1) as drawn, for a point of the stored picture that is shown turned `deg` clockwise. */
+export function storedToDisplay(u: number, v: number, deg: number): [number, number] {
+  return deg === 90 ? [1 - v, u] : deg === 180 ? [1 - u, 1 - v] : deg === 270 ? [v, 1 - u] : [u, v];
 }

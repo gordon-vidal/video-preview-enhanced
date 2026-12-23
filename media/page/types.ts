@@ -220,6 +220,8 @@ export interface PageDecoder extends Decoder {
   onFrame?(index: unknown, data: unknown, req: unknown): void;
   /** The receipt of the picture on screen now (media/engine/video-sink.ts), null before the first. */
   committedPicture?(): CommittedPicture | null;
+  /** Runs `listener` for every picture put on screen, in the turn it is drawn; returns the unsubscribe. */
+  onPresented?(listener: () => void): () => void;
 }
 
 export interface PlayerHooks {

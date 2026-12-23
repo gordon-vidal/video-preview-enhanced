@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 after(() => finish('page surfaces: all tests ran'));
 const U = require('../../media/dist/page-entry');
+const { NullVideoSink } = require('../../media/dist/engine-core');
 const { watchTeardown } = require('../lib/teardown');
 const { withPage, stubPlayer, fakeSvelteUi } = require('./unified-page-fixture');
 
@@ -18,6 +19,7 @@ function surfacesOver(tiles, engine) {
     canvasOf: () => null,
     tiles: () => state.tiles,
     feed: new U.PlaybackClockFeed(),
+    presentations: { picture: () => null, onPicture: () => () => {} },
     engine,
   }, scope.signal);
   return { surfaces, state, scope };
@@ -114,6 +116,40 @@ test('the page: the clock of a one-frame clip has one frame, and shows frame 0',
     const c = spy.contexts[0].surfaces.clock.peek();
     assert.deepEqual({ frames: c.frames, frame: c.frame, duration: c.duration }, { frames: 1, frame: 0, duration: 1 / 25 });
   }, { extraWidgets: spy.widgets, cfg: { clips: [one] } });
+});
+
+/** Stub decoders that present through a sink, as media/engine.js does. */
+function presenting(clip, host, hooks) {
+  const sink = new NullVideoSink();
+  return Object.assign(withCanvas(clip, host, hooks), {
+    sink, onPresented: (fn) => sink.onPresented(fn), committedPicture: () => sink.committed(),
+    show: (sourceTime) => sink.presentYuv(null, { pts: sourceTime, srcPts: sourceTime, sourceTime, frame: 0, width: 2, height: 1,
+      sourceWidth: 2, sourceHeight: 1, rotation: 0, quality: 'full', gen: 0 }),
+  });
+}
+
+test('the page: a picture watcher outlives its clip\'s decoder restart and ends with the page', () => {
+  const spy = contextSpy();
+  const seen = [];
+  let decoders = [];
+  withPage(({ app, made, send }) => {
+    send({ type: 'open' });
+    const { surfaces } = spy.contexts[0];
+    decoders = made;
+    surfaces.onPicture('A', () => seen.push(surfaces.picture('A')?.sourceTime ?? null));
+    made[0].show(1);
+    send({ type: 'libav', clipId: 'A', key: 'A', index: 0, meta: {} });
+    assert.equal(made.length, 2, 'the clip has a new decoder');
+    made[1].show(2);
+    assert.deepEqual(seen, [1, null, null, 2], 'each picture, and the clip bare while the decoder is replaced');
+    assert.equal(surfaces.picture('A').timing, 'source');
+    assert.equal(made[0].sink.listenerCount, 0, 'the old decoder is let go');
+    app.dispose();
+  }, { extraWidgets: spy.widgets, createPlayer: presenting });
+  assert.equal(decoders[1].sink.listenerCount, 0, 'the page lets go of the last decoder too');
+  const n = seen.length;
+  decoders[1].show(3);
+  assert.equal(seen.length, n, 'and nothing is told after it');
 });
 
 test('the seek preview goes to the engine for a clip shown, and nowhere once the mount ended', () => {

@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals-core';
 import type { ClipId, IPagePlatform, ISessionController } from '../session/contracts';
+import type { ShownPicture } from './PictureProvenance';
 import type { MountScope } from './ViewShell';
 
 export interface PlaybackClockSnapshot {
@@ -14,6 +15,13 @@ export interface PlaybackClockSnapshot {
 
 export interface ClipSurfacePort {
   canvasOf(clipId: ClipId): HTMLCanvasElement | null;
+  /** The clip's picture on screen now; null before its first one and while its decoder is being replaced. */
+  picture(clipId: ClipId): ShownPicture | null;
+  /**
+   * `poke` runs in the turn a picture of the clip is drawn, and when its decoder comes, goes or is replaced: read
+   * picture() then. Returns the unsubscribe.
+   */
+  onPicture(clipId: ClipId, poke: () => void): () => void;
   /** Event-driven: updated every animation frame while playing, idle when paused. */
   readonly clock: ReadonlySignal<PlaybackClockSnapshot>;
   /**
