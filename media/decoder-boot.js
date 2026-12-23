@@ -37,9 +37,9 @@
     return w >= 16 && h >= 16 ? { w, h } : null;
   }
 
-  /** The host's numbers (cfg.mem) over the 32 GB values, else sized from the browser's deviceMemory (media/membudget.js). */
+  /** The host's numbers (cfg.mem) over the 32 GB values, else sized from the browser's deviceMemory (media/engine/mem-budget.ts). */
   function memFor(cfg) {
-    const MB = page.MemBudget || commonJs?.require?.('./membudget.js');
+    const MB = (page.VpeEngine || commonJs?.require?.('./dist/engine-core.js')).memBudget;
     if (cfg.mem) return { ...MB.budgets(null), ...cfg.mem };
     return MB.fromDeviceMemory(page.navigator?.deviceMemory);
   }

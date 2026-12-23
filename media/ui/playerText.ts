@@ -14,7 +14,7 @@ export const zoomFeedback = (v: { readonly zoomed: boolean; readonly zoom: numbe
   v.zoomed ? `Zoom ${Math.round(v.zoom * 100)}%` : 'Zoom off';
 
 export const speedText = (v: number | string): string => `${+Number(v).toFixed(2)}×`;
-/** 0.25–4× in 0.05 steps: the range where timestretch.js keeps the pitch, so the sound never drops out. */
+/** 0.25–4× in 0.05 steps: the range where playback/time-stretch.ts keeps the pitch, so the sound never drops out. */
 export const clampRate = (r: number | string): number =>
   Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(Number(r) * 20) / 20));
 

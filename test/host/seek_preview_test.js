@@ -91,7 +91,7 @@ function virtualTime() {
     ctx.OffscreenCanvas = FakeOffscreen;
     const vt = virtualTime();
     const reqs = [];
-    const floor = require('../../media/membudget.js').budgets(1).thumbs; // the smallest mem.thumbs
+    const floor = require('../../media/dist/engine-core').memBudget.budgets(1).thumbs; // the smallest mem.thumbs
     const mkCap = (duration, cap, extra) => new ThumbService({
       duration, startT: 10, size: 1e9, fps: 30, cap, log: () => {}, idleMs: 50, clock: vt.clock,
       request: async (t, w, h) => {
@@ -557,7 +557,7 @@ function virtualTime() {
     ectx.VpePlatform = require('../../media/dist/platform-core');
     ectx.VpeGlRenderer = require('../../media/gl-renderer');
     ectx.VpePlayback = require('../../media/dist/playback-core');
-    ectx.VpeCodecUtils = require('../../media/codec-utils');
+    ectx.VpeCodecUtils = require('../../media/dist/playback-core').codecUtils;
     ectx.VpeDecoderBoot = require('../../media/decoder-boot');
     ectx.VpeEngine = require('../../media/dist/engine-core');
     const engine = vm.runInNewContext(`${fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8')}\ncreateEngine`, ectx);
@@ -586,7 +586,7 @@ function virtualTime() {
     ectx.VpePlatform = require('../../media/dist/platform-core');
     ectx.VpeGlRenderer = require('../../media/gl-renderer');
     ectx.VpePlayback = require('../../media/dist/playback-core');
-    ectx.VpeCodecUtils = require('../../media/codec-utils');
+    ectx.VpeCodecUtils = require('../../media/dist/playback-core').codecUtils;
     ectx.VpeDecoderBoot = require('../../media/decoder-boot');
     ectx.VpeEngine = require('../../media/dist/engine-core');
     const engine = vm.runInNewContext(`${fs.readFileSync(path.join(root, 'media', 'engine.js'), 'utf8')}\ncreateEngine`, ectx);

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
-const { budgets } = require('../../media/membudget');
+const { budgets } = require('../../media/dist/engine-core').memBudget;
 
 const media = path.join(__dirname, '..', '..', 'media');
 const ctx = { performance: { now: () => ctx.perfNow }, perfNow: 0, console, setTimeout, clearTimeout, queueMicrotask, AbortController, globalThis: null };
@@ -17,11 +17,10 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(media, 'dist/platform-core.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(media, 'gl-renderer.js'), 'utf8'), ctx);
-for (const file of ['membudget.js', 'dist/playback-core.js', 'dist/engine-core.js', 'codec-utils.js', 'decoder-boot.js']) {
+for (const file of ['dist/playback-core.js', 'dist/engine-core.js', 'decoder-boot.js']) {
   vm.runInContext(fs.readFileSync(path.join(media, file), 'utf8'), ctx, { filename: file });
 }
 vm.runInContext(`${fs.readFileSync(path.join(media, 'engine.js'), 'utf8')}\n;globalThis.createEngine = createEngine;`, ctx);
-vm.runInContext(fs.readFileSync(path.join(media, 'timestretch.js'), 'utf8'), ctx);
 const noop = () => {};
 const posted = [];
 const { LibavPlayer } = ctx.createEngine({

@@ -16,7 +16,7 @@ const { START_S, RESUME_S } = require('../../media/dist/playback-core');
 /** The least a run of sound after a start / a resume lasts: its watermark, less the fades and a render quantum. */
 const START_RUN_MS = START_S * 1000 - 20;
 const RESUME_RUN_MS = RESUME_S * 1000 - 50;
-const { budgets } = require('../../media/membudget');
+const { budgets } = require('../../media/dist/engine-core').memBudget;
 
 test.after(() => finish('audio crackle: all tests ran'));
 

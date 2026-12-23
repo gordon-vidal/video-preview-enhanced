@@ -2,8 +2,6 @@ import type { BootEnv, PageWidgets } from './types';
 import type { UnifiedApp } from './UnifiedPage';
 
 declare const VpeAbLoop: unknown;
-declare const VpePicture: unknown;
-declare const VpeModes: unknown;
 declare const VpeScopes: unknown;
 declare const VpeInspect: unknown;
 declare const createXray: unknown;
@@ -24,8 +22,6 @@ interface PageGlobals {
 export function browserWidgets(): PageWidgets {
   return {
     VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
-    VpePicture: typeof VpePicture !== 'undefined' ? VpePicture : undefined,
-    VpeModes: typeof VpeModes !== 'undefined' ? VpeModes : undefined,
     VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
     VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
     createXray: typeof createXray !== 'undefined' ? createXray : undefined,

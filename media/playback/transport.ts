@@ -1,4 +1,4 @@
-import { engineLoops, natural } from '../autoplay.js';
+import { engineLoops, natural } from './autoplay';
 
 export type EndReason = 'natural' | 'stopped' | 'error';
 export type EndReport = {

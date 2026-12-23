@@ -71,11 +71,11 @@ const BasePool = globalThis.DecoderPool;
 globalThis.DecoderPool = class extends BasePool { postMessage(m, tr) { super.postMessage(withInit(m), tr); } };
 
 // The page's scripts the engine uses, in the page's order (src/extension.js): HDR helpers, then the engine.
-for (const f of ['membudget.js', 'hdr.js']) vm.runInThisContext(fs.readFileSync(path.join(MEDIA, f), 'utf8'), { filename: path.join(MEDIA, f) });
+for (const f of ['hdr.js']) vm.runInThisContext(fs.readFileSync(path.join(MEDIA, f), 'utf8'), { filename: path.join(MEDIA, f) });
 globalThis.VpePlatform = require('../../media/dist/platform-core');
 globalThis.VpeGlRenderer = require('../../media/gl-renderer');
 globalThis.VpePlayback = require('../../media/dist/playback-core');
-globalThis.VpeCodecUtils = require('../../media/codec-utils');
+globalThis.VpeCodecUtils = require('../../media/dist/playback-core').codecUtils;
 globalThis.VpeDecoderBoot = require('../../media/decoder-boot');
 globalThis.VpeEngine = require('../../media/dist/engine-core');
 const src = fs.readFileSync(path.join(MEDIA, 'engine.js'), 'utf8');
@@ -163,7 +163,7 @@ async function open(file, o = {}) {
     onTracks: () => {},
     onEnded: (p, info) => { if (P.onEnded) P.onEnded(info); },
   });
-  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem || globalThis.MemBudget.budgets(32) },
+  P.player = new engine.LibavPlayer({ size }, { workerUrl: 'decoder-worker.js', loader: 'libav.js', variant: 'vpe', whenSlow: 'every', mem: o.mem || globalThis.VpeEngine.memBudget.budgets(32) },
     o.videoSink ? { videoSink: o.videoSink } : undefined);
   P.player.setLoop && P.player.setLoop(!!o.loop);
   if ('loop' in P.player) P.player.loop = !!o.loop;

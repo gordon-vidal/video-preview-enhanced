@@ -61,6 +61,31 @@ describe('InputRouter opt-in predicates and OverlayRoot guard', () => {
     expect(ownsPlayerKey(esc)).toBe(true);
   });
 
+  it.each([
+    ['textarea', {}, ' '],
+    ['select', {}, 'ArrowDown'],
+    ['div', { contenteditable: 'true' }, 'k'],
+    ['input', { type: 'checkbox' }, ' '],
+    ['input', { type: 'radio' }, ' '],
+    ['input', { type: 'range' }, 'ArrowLeft'],
+    ['div', { role: 'menuitemradio' }, ' '],
+  ] as const)('ownsPlayerKey keeps the key inside %s %o', (tag, attributes, key) => {
+    const el = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+    document.body.append(el);
+    cleanups.push(() => el.remove());
+
+    const event = new KeyboardEvent('keydown', { key, bubbles: true });
+    Object.defineProperty(event, 'target', { value: el });
+    expect(ownsPlayerKey(event)).toBe(true);
+  });
+
+  it('ownsPlayerKey leaves keys sent to the document to the player', () => {
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true });
+    Object.defineProperty(event, 'target', { value: document });
+    expect(ownsPlayerKey(event)).toBe(false);
+  });
+
   it('ownsPlayerWheel blocks Ctrl/Meta pinch and panel/dialog/rail wheel surfaces', () => {
     const plain = document.createElement('div');
     const panel = document.createElement('div');

@@ -1,5 +1,5 @@
 export interface FrameBudgetInput {
-  /** The page's frame memory in bytes (media/membudget.js, or a Compare grid's share). */
+  /** The page's frame memory in bytes (media/engine/mem-budget.ts, or a Compare grid's share). */
   readonly frames: number;
   readonly hidden?: boolean;
   /** A remote stream's host keeps a short seek history: the pictures kept here are its steps back. */

@@ -12,6 +12,7 @@ export type {
   Sound,
   SoundRun,
 } from './packet-cache';
+export * as memBudget from './mem-budget';
 export { frameBytes } from './frame-bytes';
 export { resolveFrameBudget } from './frame-budget';
 export type { FrameBudget, FrameBudgetInput } from './frame-budget';

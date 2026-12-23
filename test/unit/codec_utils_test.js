@@ -3,7 +3,7 @@
 const { finish } = require('../lib/finish');
 const assert = require('node:assert/strict');
 const { toWebAudio, h264Config, hdrLabel, speedText, measureRate, snapRate, nv12ToI420 } =
-  require('../../media/codec-utils');
+  require('../../media/dist/playback-core').codecUtils;
 const hdr = require('../../media/hdr');
 
 const plane = (...samples) => Float32Array.of(...samples);

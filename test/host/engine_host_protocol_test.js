@@ -24,7 +24,7 @@ function loadEngine() {
   }
   ctx.VpeGlRenderer = require('../../media/gl-renderer');
   ctx.VpePlayback = require('../../media/dist/playback-core');
-  ctx.VpeCodecUtils = require('../../media/codec-utils');
+  ctx.VpeCodecUtils = require('../../media/dist/playback-core').codecUtils;
   ctx.VpeDecoderBoot = require('../../media/decoder-boot');
   ctx.VpeEngine = require('../../media/dist/engine-core');
   vm.runInContext(`${fs.readFileSync(path.join(MEDIA, 'engine.js'), 'utf8')}\nglobalThis.createEngine = createEngine;`, ctx);

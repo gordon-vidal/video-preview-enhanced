@@ -7,8 +7,6 @@ const { asPort } = require('../lib/stub-port');
 
 const widgets = () => ({
   VpeAbLoop: require('../../media/abloop'),
-  VpePicture: require('../../media/picture'),
-  VpeModes: require('../../media/modes'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 test.after(() => finish('audio output: all tests ran'));
 const { AudioOutput } = require('../../media/dist/playback-core');
-const TimeStretch = require('../../media/timestretch');
+const TimeStretch = require('../../media/dist/playback-core').TimeStretch;
 const { createVirtualClock } = require('../lib/virtual-clock');
 const { backendLease } = require('../lib/backend_lease');
 

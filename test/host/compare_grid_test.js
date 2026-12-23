@@ -35,7 +35,7 @@ assert.strictEqual(Grid.offText({ v: 2, unit: 'frames' }, true), '+2 frames');
 assert.strictEqual(Grid.offText({ v: 2, unit: 'frames' }), '+2 f');
 assert.strictEqual(Grid.offText({ v: -40.24, unit: 'ms' }), '−40.2 ms');
 assert.strictEqual(Grid.esc('<a href="b&c">'), '&lt;a href=&quot;b&amp;c&quot;&gt;');
-const { budgets } = require('../../media/membudget');
+const { budgets } = require('../../media/dist/engine-core').memBudget;
 
 // A raw Compare grid also resumes when the document reveals after VS Code's panel event.
 {
@@ -232,17 +232,16 @@ assert.strictEqual(nativeHeightFor(tileClip(90), { w: 1920, h: 1080, cols: 4, ro
 // 100 % ('actual'): the source's own size, whatever the cell.
 assert.deepStrictEqual(heights(16, { w: 1920, h: 1080, cols: 4, rows: 4, actual: true }), Array(16).fill(1080));
 
-// ---- the page: compare-grid.js and membudget.js always (one page for 1 to 16 videos) ----
+// ---- the page: compare-grid.js always (one page for 1 to 16 videos) ----
 {
   const { unifiedHtml } = require('../../src/unified-html');
   const html = unifiedHtml({ uri: (...p) => `https://webview/${p.join('/')}`, cspSource: 'x', nonce: 'n', cfg: {}, base: 'b', loader: 'l.js', transport: 'message' });
   const scripts = [...html.matchAll(/<script nonce="n" src="https:\/\/webview\/([^"]+)"><\/script>/g)].map((match) => match[1]);
   for (const [dependency, entry] of [
-    ['codec-utils.js', 'engine.js'], ['decoder-boot.js', 'engine.js'], ['dist/engine-core.js', 'engine.js'], ['compare-compositor.js', 'dist/vpe-ui.js'],
+    ['dist/playback-core.js', 'engine.js'], ['decoder-boot.js', 'engine.js'], ['dist/engine-core.js', 'engine.js'], ['compare-compositor.js', 'dist/vpe-ui.js'],
   ]) {
     assert.ok(scripts.includes(dependency) && scripts.indexOf(dependency) < scripts.indexOf(entry), `${dependency} loads with a nonce before ${entry}`);
   }
-  assert.ok(scripts.includes('membudget.js'), 'membudget.js (remote windows size from the client\'s memory)');
 }
 
 // ---- the setting caps what opens and what can be added ----

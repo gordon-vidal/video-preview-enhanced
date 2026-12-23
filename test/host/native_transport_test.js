@@ -24,7 +24,7 @@ async function droppedStream(outstandingSeek) {
   ctx.VpePlatform = require('../../media/dist/platform-core');
   ctx.VpeGlRenderer = require('../../media/gl-renderer');
   ctx.VpePlayback = require('../../media/dist/playback-core');
-  ctx.VpeCodecUtils = require('../../media/codec-utils');
+  ctx.VpeCodecUtils = require('../../media/dist/playback-core').codecUtils;
   ctx.VpeDecoderBoot = require('../../media/decoder-boot');
   ctx.VpeEngine = { ...require('../../media/dist/engine-core'), FrameStream: { open(opts) { callbacks = opts; return { close: noop }; } } };
   const engine = vm.runInNewContext(`${fs.readFileSync(path.join(__dirname, '../../media/engine.js'), 'utf8')}\ncreateEngine`, ctx);

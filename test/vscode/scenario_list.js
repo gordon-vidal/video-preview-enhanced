@@ -10,12 +10,12 @@
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
 const UNIFIED_MEDIA = ['media/page', 'ui/src', 'media/player-ui-input.js'];
 const UNIFIED_SRC = ['src/ts/unified-viewer.ts', 'src/ts/viewer', 'src/ts/unified-session.ts', 'src/ts/clip-roster.ts', 'src/ts/tile-sizes.ts', 'src/ts/unified-html.ts'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/modes.js', 'media/abloop.js', 'media/autoplay.js', 'media/player.css'];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/abloop.js', 'media/playback/autoplay.ts', 'media/player.css'];
 const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/ts/folder-rail.ts', ...UNIFIED_SRC];
 const ENGINE_CORE = [
-  'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',
+  'media/engine.js', 'media/playback/codec-utils.ts', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',
 ];
-const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/hdr.js'];
+const ENGINE = [...ENGINE_CORE, 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/playback/time-stretch.ts', 'media/hdr.js'];
 const ACTIVATION = ['src/ts/extension.ts', 'src/ts/activation', 'src/ts/vscode'];
 const HOST = [...ACTIVATION, ...UNIFIED_SRC, 'src/ts/decide.ts', 'src/ts/avi.ts', 'src/ts/rotation.ts'];
 const STREAM = ['src/ts/stream.ts', 'src/ts/decode/stream'];
@@ -98,13 +98,13 @@ module.exports = [
   {
     name: 'picture-size',
     journey: 'Picture size: Fit / Fill / Stretch / 100 % from the bar button, Z, the settings page and Ctrl+wheel; a drag pans, a click still plays; compare follows together',
-    sources: ['media/picture.js', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
+    sources: ['media/playback/picture-geometry.ts', 'media/page/pictureApi.ts', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
     steps: [{ case: 'picture_size' }, { case: 'picture_size_small' }],
   },
   {
     name: 'picture-size-native',
     journey: 'With ffmpeg: native frames grow for Fill and 100 % and wait for the next seek when back to Fit',
-    sources: ['media/picture.js', 'media/inspect.js', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
+    sources: ['media/playback/picture-geometry.ts', 'media/page/pictureApi.ts', 'media/inspect.js', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
     steps: [{ case: 'picture_size_native' }],
   },
   {
@@ -160,7 +160,7 @@ module.exports = [
   {
     name: 'invisible',
     journey: 'Work a user never notices: a hidden native tab stops ffmpeg, paused players read only about 1 s ahead, the frame loop rests while paused',
-    sources: [...NATIVE, ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/membudget.js'],
+    sources: [...NATIVE, ...ENGINE_CORE, ...UNIFIED_MEDIA, 'media/engine/mem-budget.ts'],
     steps: [{ case: 'perf-invisible', skip: '^audio-rest$' }],
   },
   {
