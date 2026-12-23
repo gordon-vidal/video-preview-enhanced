@@ -3,8 +3,9 @@
 // The A–B loop on the assembled static web app (tools/build-web.js) in headless Chromium, on a numbered clip with a
 // 440 Hz tone, through WebCodecs (H.264) and the WebAssembly decoder (MPEG-4 Part 2):
 // - A by its key and B from the seek bar's menu set the marks at the paused picture, and the bar's pins say so;
-// - playing, every picture the screen shows (each composited frame, read off the picture) stays within A..B: three
-//   or more passes each start on A and end on B, with no picture past B or before A, and the tone sounds in each;
+// - playing, every picture the player draws (read off the canvas inside the draw call) stays within A..B: six or more
+//   passes each start on A and end on B, and the tone sounds in each (test/lib/loop-passes.js). The composited frames
+//   (CDP screencast) show nothing past B or before A either; it drops frames on a busy machine, so it proves no more;
 // - Backspace clears the range while playing and the picture runs on past B;
 // - opening another file clears the first file's range: no pin, and it plays past the old B.
 //   npm ci && npm --prefix ui ci && npm run build && node test/web/ab-loop.js [--no-build]
@@ -15,15 +16,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { buildWeb } = require('../../tools/build-web');
+const { judgeLoop } = require('../lib/loop-passes');
 const { removeTempDir } = require('../lib/remove-temp-dir');
 const { audioTap, tone } = require('./hardening');
 const { CLIPS, NUMBERED, chooseFile, playwright, runCase } = require('./local-session');
 
 const A = 15;
 const B = 30;
-const PASSES = 3;
-const LOOP_MS = (PASSES + 2) * ((B - A + 1) / 30) * 1000 + 1000;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PASSES = 6;
 
 /** A numbered clip (test/web/local-session.js) of 120 frames at 30 fps with a 440 Hz tone. */
 function makeClip(dir, clip) {
@@ -60,8 +60,37 @@ async function setMarks(p) {
 }
 
 /**
+ * Before any page script, after audioTap: `__vpeDrawn` gets { n, ms, windowMs, loudest } for every picture drawn on
+ * the player's canvas, read back inside the draw call, so no picture can be missed however busy the machine is.
+ */
+function drawTap() {
+  const drawn = [];
+  window.__vpeDrawn = drawn;
+  const draw = WebGL2RenderingContext.prototype.drawArrays;
+  WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+    draw.apply(this, args);
+    if (this.getParameter(this.FRAMEBUFFER_BINDING) || !this.canvas.closest?.('[data-canvas-slot]')) return;
+    const w = this.drawingBufferWidth, h = this.drawingBufferHeight;
+    const rows = [0.3, 0.5, 0.7].map((fy) => {
+      const row = new Uint8Array(w * 4);
+      this.readPixels(0, Math.round(h * fy), w, 1, this.RGBA, this.UNSIGNED_BYTE, row);
+      return row;
+    });
+    let n = 0;
+    for (let k = 0; k < 8 && n !== null; k++) {
+      const green = rows.map((row) => row[4 * Math.floor((k + 0.5) * (w / 8)) + 1]);
+      if (green.every((y) => y > 170)) n |= 1 << k;
+      else if (!green.every((y) => y < 70)) n = null;
+    }
+    const sounds = window.__vpeAudio();
+    const loudest = sounds.reduce((x, y) => (y.rms > x.rms ? y : x), { rms: 0, hz: 0 });
+    drawn.push({ n, ms: performance.now(), windowMs: loudest.windowMs || 0, loudest });
+  };
+}
+
+/**
  * Every frame the compositor paints while `during` runs (CDP screencast), read off the picture by `decoder` (a blank
- * page of its own, so decoding never slows the player): [{ n, ms }] with n null where no clean number shows.
+ * page of its own, so decoding never slows the player); only the clean numbers.
  */
 async function screenFrames(p, decoder, during) {
   const box = await p.page.evaluate(() => {
@@ -71,8 +100,8 @@ async function screenFrames(p, decoder, during) {
   });
   const cdp = await p.page.context().newCDPSession(p.page);
   const raw = [];
-  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-    raw.push({ data, ms: metadata.timestamp * 1000 });
+  cdp.on('Page.screencastFrame', ({ data, sessionId }) => {
+    raw.push(data);
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
@@ -81,8 +110,7 @@ async function screenFrames(p, decoder, during) {
     await cdp.detach();
   }
   const out = [];
-  // Under load CDP delivers screencast frames out of capture order: read them in the order they were painted.
-  for (const f of raw.sort((x, y) => x.ms - y.ms)) {
+  for (const data of raw) {
     const n = await decoder.evaluate(async ({ b64, box }) => {
       const img = new Image();
       img.src = `data:image/png;base64,${b64}`;
@@ -106,10 +134,10 @@ async function screenFrames(p, decoder, during) {
         else if (!ys.every((y) => y < 70)) return null;
       }
       return n;
-    }, { b64: f.data, box });
-    out.push({ n, ms: f.ms });
+    }, { b64: data, box });
+    out.push(n);
   }
-  return out;
+  return out.filter((n) => n !== null);
 }
 
 function loopChecks(file, other, decoder) {
@@ -120,35 +148,20 @@ function loopChecks(file, other, decoder) {
       await setMarks(p);
     }],
     [`playing, ${PASSES}+ passes each run ${A}..${B} with no other picture, and the tone sounds in each`, async () => {
-      const sound = [];
-      const frames = await screenFrames(p, decoder, async () => {
+      let presented;
+      const screen = await screenFrames(p, decoder, async () => {
+        await p.page.evaluate(() => { window.__vpeDrawn.length = 0; });
         await p.button('Play').click();
-        // A screenshot here would stall the compositor and drop screencast frames: only the analyser is read.
-        for (const t0 = Date.now(); Date.now() - t0 < LOOP_MS; await sleep(25)) {
-          const loudest = (await p.page.evaluate(() => window.__vpeAudio())).reduce((x, y) => (y.rms > x.rms ? y : x), { rms: 0, hz: 0 });
-          sound.push({ ms: Date.now(), ok: tone(440)(loudest), loudest });
-        }
+        // A screenshot here would stall the compositor: wait on the draw record alone.
+        // A wrap is a fall in the drawn numbers; a timeout is left to the verdict, which names what was drawn.
+        await p.page.waitForFunction((wraps) => window.__vpeDrawn.filter((f, i, all) => i && f.n < all[i - 1].n).length >= wraps,
+          PASSES + 2, { timeout: 30000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+        presented = await p.page.evaluate(() => window.__vpeDrawn.slice());
       });
       await p.button('Pause').click();
-      const seen = frames.filter((f) => f.n !== null);
-      assert.ok(seen.length > 20, `the screencast read ${seen.length} numbered pictures of ${frames.length}`);
-      const outside = seen.filter((f) => f.n < A || f.n > B).map((f) => f.n);
-      assert.deepStrictEqual(outside, [], `pictures outside ${A}..${B}`);
-      const runs = [];
-      for (const f of seen) {
-        const run = runs[runs.length - 1];
-        if (!run || f.n < run.at(-1).n) runs.push([f]);
-        else if (f.n !== run.at(-1).n) run.push(f);
-      }
-      const passes = runs.slice(1, -1);
-      console.log(`       ${frames.length} screen frames, passes: ${runs.map((r) => `${r[0].n}..${r.at(-1).n}`).join(' ')}`);
-      assert.ok(passes.length >= PASSES, `${passes.length} whole passes on screen`);
-      for (const [i, run] of passes.entries()) {
-        assert.deepStrictEqual([run[0].n, run.at(-1).n], [A, B], `pass ${i + 1} runs ${run.map((f) => f.n).join(',')}`);
-        const next = runs[i + 2][0].ms;
-        const heard = sound.filter((s) => s.ms >= run[0].ms && s.ms <= next);
-        assert.ok(heard.some((s) => s.ok), `pass ${i + 1} is silent: ${JSON.stringify(heard.map((s) => s.loudest))}`);
-      }
+      assert.ok(screen.length > 20, `the screencast read ${screen.length} numbered pictures`);
+      const runs = judgeLoop({ a: A, b: B, passes: PASSES, presented, screen, heard: tone(440) });
+      console.log(`       ${presented.length} drawn, ${screen.length} screen frames, passes: ${runs.map((r) => `${r[0].n}..${r.at(-1).n}`).join(' ')}`);
     }],
     ['Backspace clears the range while playing: no pin, and the picture runs on past B', async () => {
       await p.button('Play').click();
@@ -186,7 +199,7 @@ async function main() {
     for (const [i, clip] of CLIPS.entries()) {
       console.log(clip.name);
       const checks = loopChecks(files[i], files[1 - i], decoder);
-      problems.push(...(await runCase(browser, null, null, checks, { init: [audioTap] })).map((n) => `${clip.name}: ${n}`));
+      problems.push(...(await runCase(browser, null, null, checks, { init: [audioTap, drawTap] })).map((n) => `${clip.name}: ${n}`));
     }
   } finally {
     await browser.close();
