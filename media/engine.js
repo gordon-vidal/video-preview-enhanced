@@ -13,7 +13,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
   const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeLink, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
-    StepHistory, SubtitleCues, ThumbFeed, WorkerWaits, contiguousAudioEnd, frameBytes } = VpeEngine;
+    StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, frameBytes } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -86,9 +86,6 @@ function createEngine(env) {
       this.portOp = 0;
       this.hold = null;
       this.tsSeen = [];
-      this.vdec = null;
-      this.adec = null;
-      this.outCount = 0;
       canvas.hidden = false;
       if (cfg.noWebgl) throw new Error('WebGL2 is not available'); // test hook (VPE_NO_WEBGL)
       // Chromium allows 16 WebGL contexts per page: Compare's large grid shares one renderer.
@@ -284,15 +281,10 @@ function createEngine(env) {
         else if (v.codec === 'vp8') conf = { codec: 'vp8', codedWidth: v.width, codedHeight: v.height };
         // WebCodecs frames in WebGL stay PQ/HLG in BT.2020, not tone-mapped (Edge 2026-11): HDR goes to software.
         this.setHdrPeak(v.hdrPeak || 0);
-        this.wcInfo = conf ? { codec: conf.codec } : null;
-        if (conf && (v.colorTrc === 16 || v.colorTrc === 18)) { this.wcInfo.skipped = 'HDR, exact tone mapping'; conf = null; log('HDR video: decoded in software for tone mapping'); }
+        const skipped = conf && (v.colorTrc === 16 || v.colorTrc === 18) ? 'HDR, exact tone mapping' : null;
+        if (skipped) log('HDR video: decoded in software for tone mapping');
         this.setupHdr(v);
-        if (conf && typeof VideoDecoder !== 'undefined') {
-          try {
-            const r = await VideoDecoder.isConfigSupported(conf);
-            if (r.supported) { video = 'webcodecs'; this.vconf = conf; } else this.wcInfo.skipped = 'not supported here';
-          } catch (e) { log(`VideoDecoder check failed: ${e}`); }
-        }
+        if (conf && await this.webCodecs().supportsVideo(conf, skipped)) { video = 'webcodecs'; this.webCodecs().useVideo(conf); }
         this.meta.width = v.width;
         this.meta.height = v.height;
         const dur = this.meta.duration || 0;
@@ -302,7 +294,7 @@ function createEngine(env) {
       if (a) {
         const r = await this.audioConfig(a);
         audio = r.mode;
-        if (r.conf) this.aconf = r.conf;
+        if (r.conf) this.webCodecs().useAudio(r.conf);
         this.audioId = a.id === undefined ? null : a.id;
       }
       this.meta.label = `${v ? v.codec : 'no video'}${a ? ` + ${a.codec}` : ''}${hdrLabel(v, this.hdrOutput)} · decoded: video ${video === 'webcodecs' ? 'by the GPU (WebCodecs)' : video === 'soft' ? 'by the built-in decoder' : '–'}, audio ${audio === 'webcodecs' ? 'WebCodecs' : audio === 'soft' ? 'built-in decoder' : '–'}`;
@@ -320,20 +312,58 @@ function createEngine(env) {
       if (!this.disposed) this.worker.postMessage({ type: 'config', video, audio, deep: !!this.gl.norm16 });
     }
 
+    /** How to decode the sound track `a`: with WebCodecs when it takes the codec here. */
     async audioConfig(a) {
       const codec = AUDIO_CODECS[a.codec];
-      const failed = wcFailed.has(`audio-${a.codec}`) || (this.cfg.wcFailed || []).includes(`audio-${a.codec}`);
-      if (failed) log(`WebCodecs not used for ${a.codec} sound: it failed earlier in this session`);
-      if (codec && !failed && typeof AudioDecoder !== 'undefined') {
-        const conf = { codec, sampleRate: a.sampleRate, numberOfChannels: a.channels };
-        if (a.extradata && a.codec !== 'mp3') conf.description = a.extradata;
-        try {
-          const r = await AudioDecoder.isConfigSupported(conf);
-          if (r.supported) return { mode: 'webcodecs', conf };
-        } catch (e) { log(`AudioDecoder check failed: ${e}`); }
-      }
-      return { mode: 'soft', conf: null };
+      return codec ? this.webCodecs().chooseAudio(a, codec) : { mode: 'soft', conf: null };
     }
+
+    webCodecs() {
+      return (this.ownWebCodecs ??= new WebCodecsStage({
+        codecs: globalThis,
+        epochs: this.epochs(),
+        onPicture: (t, vf) => {
+          const fr = { t, vf, bytes: frameBytes({ vf }) };
+          // Chromium can default untagged SD to BT.709 or miss a container-only tag: our shader converts instead.
+          if (!this.noSpill && this.frameMatrix(vf) !== (taggedMatrix(vf.colorSpace && vf.colorSpace.matrix) || 709)) this.frameCopier().toMemory(fr);
+          this.addFrame(fr);
+        },
+        onSound: (t, sampleRate, planes) => this.addAudio(t, sampleRate, planes),
+        onPacketTime: (t) => this.trackTs(t),
+        countedTime: (from, count) => timeline.countedTime(from, count, this.fps),
+        onVideoOpened: () => { this.decodeRun = null; },
+        onVideoRestarted: (from) => {
+          this.loopCache = null;
+          if (from === null || this.cfg.native) return null;
+          const gen = this.pipeline().beginReread(); // blocks pump and EOF until 'videoReread'
+          this.worker.postMessage({ type: 'rereadVideo', gen, t: from });
+          return { readTo: this.readVT };
+        },
+        onVideoToSoft: () => {
+          this.loopCache = null;
+          this.vmode = 'soft';
+          this.pipeline().reconfigure();
+          this.worker.postMessage({ type: 'config', video: 'soft', audio: this.amode, deep: !!this.gl.norm16 });
+        },
+        onAudioToSoft: () => this.switchSoundToSoftware(),
+        audioCodec: () => this.info.audio.codec,
+        hasFailed: (codec) => wcFailed.has(codec) || (this.cfg.wcFailed || []).includes(codec),
+        onCodecFailed: (codec, reason) => {
+          wcFailed.add(codec);
+          host.report({ type: 'wcFailed', codec, reason });
+        },
+        now: () => performance.now(),
+        wake,
+        log,
+      }));
+    }
+
+    // Read views of the stage: the statistics panel, the previews and the paused stills.
+    get vdec() { return this.ownWebCodecs?.video ?? null; }
+
+    get vconf() { return this.ownWebCodecs?.videoConfig ?? null; }
+
+    get wcInfo() { return this.ownWebCodecs?.info ?? null; }
 
     onConfigured(m) {
       if (this.pipeline().configured()) { this.vmode = m.video; this.resumeInSoftware(); return; }
@@ -348,8 +378,8 @@ function createEngine(env) {
       }
       if (this.info.video && this.vmode === 'none') showMessage('The picture uses a codec the built-in decoder does not include.', m.videoError || '');
       if (this.info.audio && this.amode === 'none') toast(`No sound: ${this.info.audio.codec} is not in the built-in decoder`);
-      if (this.vmode === 'webcodecs') this.makeVideoDecoder();
-      if (this.amode === 'webcodecs') this.makeAudioDecoder();
+      if (this.vmode === 'webcodecs') this.webCodecs().openVideo();
+      if (this.amode === 'webcodecs') this.webCodecs().openAudio();
       this.ensureAudio();
       env.onReady(this);
       this.beginLoopCache();
@@ -359,60 +389,12 @@ function createEngine(env) {
 
     resumeInSoftware() { this.noteRendition(); this.seekAbs(this.shownT !== null ? this.shownT : this.pauseT); }
 
-    makeVideoDecoder(resume = false) {
-      const token = this.epochs().nextDecoder('video');
-      if (!resume) { this.vOutT = undefined; this.vKeyT = undefined; this.keyAfter = undefined; this.vRereadTo = undefined; }
-      this.vdec = new VideoDecoder({
-        output: (vf) => {
-          wake();
-          if (!this.epochs().decoderLive(token) || vf.timestamp % 2 !== 0) { vf.close(); return; }
-          let t = vf.timestamp / 2e6;
-          if (this.noPts) t = timeline.countedTime(this.ptsBase || 0, this.outCount, this.fps);
-          this.outCount++;
-          if (!(t <= this.vOutT)) this.vOutT = t;
-          const fr = { t, vf, bytes: frameBytes({ vf }) };
-          // Chromium can default untagged SD to BT.709 or miss a container-only tag: our shader converts instead.
-          if (!this.noSpill && this.frameMatrix(vf) !== (taggedMatrix(vf.colorSpace && vf.colorSpace.matrix) || 709)) this.frameCopier().toMemory(fr);
-          this.addFrame(fr);
-        },
-        error: (e) => {
-          log(`VideoDecoder error: ${e.message}`);
-          if (!this.epochs().decoderLive(token) || this.vmode !== 'webcodecs') return;
-          this.loopCache = null;
-          this.vErrors = (this.vErrors || 0) + 1;
-          if (this.vErrors < 3) { this.resumeAfterVideoError(); return; }
-          log('VideoDecoder keeps failing; decoding the picture in software');
-          this.wcInfo = { ...(this.wcInfo || {}), failed: `${this.vErrors} decode errors` };
-          this.vdec = null;
-          this.vmode = 'soft';
-          this.pipeline().reconfigure();
-          this.worker.postMessage({ type: 'config', video: 'soft', audio: this.amode, deep: !!this.gl.norm16 });
-        },
-      });
-      // decodeQueueSize falling can let pump() read on: wake a resting page.
-      this.vdec.ondequeue = () => wake();
-      this.vdec.configure(this.vconf);
-      this.needKey = true;
-      this.decodeRun = null; // a new decoder may resume past pictures the old one never output
-    }
-
-    // The failed decoder took all its queued packets (in a short file, to the end): re-read from the failure.
-    resumeAfterVideoError() {
-      const from = Math.max(this.vOutT ?? -Infinity, this.vKeyT ?? -Infinity);
-      this.makeVideoDecoder(true);
-      if (this.noPts || !Number.isFinite(from) || this.cfg.native) return;
-      this.keyAfter = from;
-      this.vRereadTo = this.readVT;
-      const gen = this.pipeline().beginReread(); // blocks pump and EOF until 'videoReread'
-      this.worker.postMessage({ type: 'rereadVideo', gen, t: from });
-    }
-
     onAudioReread(m) {
       const done = this.soundIn().answer(m.gen, this.gen, !!m.rewound); if (!done) return;
       if (done.rewound) {
         this.pcm.clear();
         this.audioKeepUntil = undefined;
-        if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
+        this.ownWebCodecs?.reopenAudio();
         this.pipeline().rewound();
         this.readVT = undefined;
       } else log('the sound could not be read again; it continues where it was read to');
@@ -432,9 +414,7 @@ function createEngine(env) {
     openGopToSoft() {
       if (!this.pipeline().switchToSoftware()) return; // no reads until videoMode
       log('open-GOP H.264: no IDR to start WebCodecs at; decoding the picture in software');
-      this.wcInfo = { ...(this.wcInfo || {}), failed: 'open GOP, no IDR' };
-      try { this.vdec.close(); } catch {}
-      this.vdec = null;
+      this.webCodecs().giveUpVideo('open GOP, no IDR');
       this.worker.postMessage({ type: 'videoMode', video: 'soft' });
     }
 
@@ -451,62 +431,18 @@ function createEngine(env) {
       this.seekAbs(t);
     }
 
-    makeAudioDecoder() {
-      const token = this.epochs().nextDecoder('audio');
-      this.aSubmitT = undefined;
-      this.aLagFrom = null;
-      this.adec = new AudioDecoder({
-        output: (ad) => {
-          wake();
-          if (!this.epochs().decoderLive(token)) { ad.close(); return; }
-          const planes = [];
-          for (let c = 0; c < ad.numberOfChannels; c++) {
-            const p = new Float32Array(ad.numberOfFrames);
-            ad.copyTo(p, { planeIndex: c, format: 'f32-planar' });
-            planes.push(p);
-          }
-          this.addAudio(ad.timestamp / 1e6, ad.sampleRate, planes);
-          ad.close();
-        },
-        error: (e) => { if (this.epochs().decoderLive(token)) this.audioToSoft(`AudioDecoder error: ${e && e.message || e}`, !!e && e.name === 'NotSupportedError'); },
-      });
-      this.adec.ondequeue = () => wake();
-      this.adec.configure(this.aconf);
-    }
-
-    // Edge's AAC WebCodecs decoder releases sound at about real time, so 2x starved for seconds.
     checkAudioLag() {
-      if (this.amode !== 'webcodecs' || !this.adec || !this.playing || this.aToSoft || this.seekTarget !== null || this.aSubmitT === undefined || this.cfg.native) { this.aLagFrom = null; this.aOutWin = []; return; }
-      const now = this.now();
-      const aEnd = this.pcm.end() ?? now;
-      const t = performance.now();
-      const w = this.aOutWin && this.aOutWin.rate === this.rate ? this.aOutWin : (this.aOutWin = Object.assign([], { rate: this.rate }));
-      w.push([t, aEnd]);
-      while (w.length > 2 && t - w[1][0] >= 500) w.shift();
-      const outRate = t - w[0][0] >= 500 ? (aEnd - w[0][1]) / ((t - w[0][0]) / 1000) : null;
-      const backlog = this.aSubmitT - Math.max(aEnd, now);
-      const slow = this.rate > 1 && outRate !== null && outRate < 0.85 * this.rate;
-      const dry = aEnd - now < 0.3 * Math.max(1, this.rate);
-      if (backlog <= 1 || !(slow || dry)) { this.aLagFrom = null; return; }
-      if (this.aLagFrom === null || this.aLagFrom === undefined) { this.aLagFrom = t; return; }
-      if (t - this.aLagFrom < 400) return;
-      this.audioToSoft(`WebCodecs ${this.info.audio.codec} sound lags at ${this.rate}x (out at ${outRate === null ? '?' : outRate.toFixed(2)}x, ${backlog.toFixed(1)} s in the decoder, ${this.adec.decodeQueueSize} chunks queued)`);
+      if (!this.ownWebCodecs) return;
+      const heard = this.amode === 'webcodecs' && this.playing && this.seekTarget === null && !this.cfg.native;
+      this.ownWebCodecs.checkAudioLag(heard ? { now: this.now(), end: this.pcm.end(), rate: this.rate } : null);
     }
 
-    audioToSoft(why, codecFailed = true) {
-      if (this.aToSoft || this.disposed) return undefined;
-      this.aToSoft = true;
-      const codec = this.info.audio.codec;
-      if (codecFailed) {
-        wcFailed.add(`audio-${codec}`);
-        host.report({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
-      }
-      log(`${why}; the built-in decoder takes over the sound`);
+    switchSoundToSoftware() {
       return this.workerWaits().run(async () => {
         if (this.disposed) return;
         this.loopCache = null;
         const now = this.now();
-        if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
+        this.webCodecs().closeAudio();
         const end = this.pcm.end();
         const from = end !== undefined ? Math.max(now, end) : now;
         this.audioKeepUntil = from;
@@ -516,7 +452,7 @@ function createEngine(env) {
         try { r = await reply; } catch (e) { if (e && e.disposed) return; log(`sound to the built-in decoder failed: ${e && e.message || e}`); return; }
         if (this.disposed) return;
         this.amode = r.audio;
-        this.aconf = null;
+        this.webCodecs().useAudio(null);
         if (r.audioError) log(r.audioError);
         if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         this.pump();
@@ -673,28 +609,9 @@ function createEngine(env) {
         if (it.t !== null && it.t !== undefined && !(it.t <= this.readVT)) this.readVT = it.t;
         if (keep && it.kind === 'packet') keep.add(m.gen, it);
         if (it.kind === 'packet') {
-          if (!this.vdec || this.vdec.state !== 'configured') continue;
           if (this.pipeline().rereading) continue;
-          if (this.needKey && this.keyAfter !== undefined && it.t !== null && !(it.t > this.keyAfter + 5e-4)) continue;
-          // WebCodecs needs an IDR after configure/flush: open-GOP I-frames are no entry, IDRs can be minutes apart.
-          if (this.needKey && it.key && it.idr === false) {
-            this.openGopToSoft();
-            // Return, not continue: the software decoder re-reads this batch; its EOF must not clear the pending seek.
-            return;
-          }
-          if (this.needKey && !it.key) continue;
-          if (this.needKey) this.vKeyT = it.t === null ? undefined : it.t;
-          this.needKey = false;
-          if (it.t === null) { this.noPts = true; if (this.ptsBase === undefined) this.ptsBase = it.dts || 0; }
-          const ts = Math.round((it.t === null ? (it.dts || 0) : it.t) * 1e6);
-          if (!(it.t <= this.vRereadTo)) this.trackTs(it.t === null ? (Number.isFinite(it.dts) ? it.dts : null) : it.t);
-          try {
-            // Discard rides on the timestamp's low bit: edits can give a visible and a decode-only packet one time.
-            const timestamp = ts * 2 + (it.discard ? 1 : 0);
-            this.vdec.decode(new EncodedVideoChunk({ type: it.key ? 'key' : 'delta', timestamp, data: it.data }));
-          } catch (e) {
-            log(`decode: ${e.message}`);
-          }
+          // Return, not continue: the software decoder re-reads this batch; its EOF must not clear the pending seek.
+          if (this.ownWebCodecs?.decodeVideo(it) === 'open-gop') { this.openGopToSoft(); return; }
         } else if (it.kind === 'yuv') {
           const t = it.t === null ? timeline.countedTime(this.lastT || 0, 1, this.fps) : it.t;
           this.trackTs(t);
@@ -703,11 +620,7 @@ function createEngine(env) {
       }
       for (const it of this.soundIn().take(m.gen, m.audio, this.audioId)) {
         if (it.kind === 'packet') {
-          if (!this.adec || this.adec.state !== 'configured' || it.t === null) continue;
-          try {
-            this.adec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(it.t * 1e6), data: it.data }));
-            this.aSubmitT = Math.max(this.aSubmitT === undefined ? -Infinity : this.aSubmitT, it.t);
-          } catch (e) { log(`audio decode: ${e.message}`); }
+          this.ownWebCodecs?.decodeAudio(it);
         } else {
           const got = SoundIntake.decoded(it, this.audioKeepUntil);
           if (got) this.addAudio(got.t, got.sampleRate, got.planes, got.mask);
@@ -718,8 +631,7 @@ function createEngine(env) {
     }
 
     finishEof() {
-      const flushes = [this.vdec, this.adec].filter((d) => d && d.state === 'configured').map((d) => d.flush());
-      this.pipeline().whenFlushed(flushes, (outcome) => {
+      this.pipeline().whenFlushed(this.ownWebCodecs?.flush() ?? [], (outcome) => {
         if (outcome === 'rewound') this.pump();
         if (outcome !== 'eof') return;
         if (!this.fps && this.tsSeen.length >= 3 && this.tsSeen.length < 24) this.measureRate();
@@ -979,7 +891,7 @@ function createEngine(env) {
       const videoUntil = this.remoteStream && !this.playing ? now + 10 : undefined;
       if (videoUntil !== undefined && this.readVT >= videoUntil) return;
       const vAhead = this.queue.length ? this.queue[this.queue.length - 1].t - now : 0;
-      const pending = (this.vdec ? this.vdec.decodeQueueSize : 0);
+      const pending = this.ownWebCodecs?.videoQueue ?? 0;
       const bytes = Math.max(this.queuedBytes(), this.loopCache ? this.loopCache.bytes : 0) + this.keptBytes();
       const aEnd = this.pcm.end() ?? 0;
       const playingAhead = this.remoteReadAhead() ? REMOTE_AHEAD_S : 1;
@@ -989,7 +901,7 @@ function createEngine(env) {
       const needV = this.vmode !== 'none' && (this.queue.length + pending < 8 || vAhead < ahead) && bytes < this.budget() && pending < 30 && !gpuFull;
       const aStalled = this.vmode !== 'none' && this.readVT !== undefined && this.readVT > Math.max(aEnd, now) + 3;
       // Edge's AAC decoder releases sound at about real time: at 2x 500+ packets queued while the sound ran dry.
-      const aInDecoder = this.amode === 'webcodecs' && this.aSubmitT !== undefined ? this.aSubmitT - Math.max(aEnd, now) : 0;
+      const aInDecoder = this.amode === 'webcodecs' ? this.ownWebCodecs?.audioBacklog(Math.max(aEnd, now)) ?? 0 : 0;
       const needA = this.amode !== 'none' && this.wantsAudio !== false && this.info?.transcode?.audioMuted !== true && aEnd - now < 1.5 * Math.max(1, this.rate) && !aStalled && aInDecoder < 2 * Math.max(1, this.rate);
       // Sound running low reads on past a full picture budget, within a bounded overshoot and in small reads.
       const demand = audioDemand({ needAudio: needA, soundAheadS: aEnd - now, rate: this.rate, playing: !!this.playing, bytes, budget: this.budget() });
@@ -1287,7 +1199,7 @@ function createEngine(env) {
       const ratio = rate !== null && this.fps ? rate / this.fps : null;
       const ahead = this.queue.length ? this.rel(this.queue[this.queue.length - 1].t) - this.currentTime() : 0;
       const behind = this.behindUntil && now < this.behindUntil;
-      if (this.eof && !(this.vdec && this.vdec.decodeQueueSize) && this.seekTarget === null) {
+      if (this.eof && !this.ownWebCodecs?.videoQueue && this.seekTarget === null) {
         return { text: 'Fully decoded', level: 'ok', title: 'The rest of the video is decoded and in memory: playback and stepping are instant.' };
       }
       // Live transcode adapts through ABR and never frame-skips: local slow-playback notices don't apply.
@@ -1816,10 +1728,7 @@ function createEngine(env) {
       // No picture (vmode none): nothing would clear a seek target.
       Object.assign(this, timeline.seekStart(t, { picture: this.vmode !== 'none' }));
       this.seekStartMs = clock.now();
-      this.outCount = 0;
-      this.ptsBase = undefined;
-      if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
-      if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
+      this.ownWebCodecs?.restart();
       this.playing = wasPlaying;
       this.jumpTo(t);
       this.cancelSharp();
@@ -1853,7 +1762,7 @@ function createEngine(env) {
     // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
     seekFromPackets(t) {
       const cache = this.packetCache;
-      if (!cache || this.vmode !== 'webcodecs' || !this.vdec || this.vdec.state !== 'configured') return false;
+      if (!cache || this.vmode !== 'webcodecs' || !this.ownWebCodecs?.videoReady) return false;
       const plan = cache.find(t);
       if (!plan) return false;
       const epoch = this.epochs().request;
@@ -1868,8 +1777,7 @@ function createEngine(env) {
       queueMicrotask(() => {
         if (!epoch.current) return;
         this.onBatch({ gen: epoch.gen, video: packets, audio: [], local: true });
-        const dec = this.vdec;
-        if (dec && dec.state === 'configured') dec.flush().catch(() => {});
+        this.ownWebCodecs?.flushVideo();
       });
       return true;
     }
@@ -1981,8 +1889,7 @@ function createEngine(env) {
       this.pipeline().restart();
       this.seekTarget = null;
       this.shownStale = true;
-      if (this.vdec) { try { this.vdec.close(); } catch {} this.makeVideoDecoder(); }
-      if (this.adec) { try { this.adec.close(); } catch {} this.makeAudioDecoder(); }
+      this.ownWebCodecs?.reopen();
       this.reanchor(this.now()); // same time: restarts the stretcher
       this.pcm.clear();
       this.audioKeepUntil = undefined;
@@ -2108,7 +2015,7 @@ function createEngine(env) {
         seekTarget: () => this.seekTarget,
         canCopy: () => !this.noSpill,
         skipping: () => !!(this.nonRefUsed || this.fast || this.fastUsed || this.skipping),
-        decoderIdle: () => !this.shownLate && !(this.vdec && this.vdec.decodeQueueSize > 2),
+        decoderIdle: () => !this.shownLate && !(this.ownWebCodecs?.videoQueue > 2),
         covers: coveredBack,
       }));
     }
@@ -2265,7 +2172,7 @@ function createEngine(env) {
         this.loopCache = null;
         this.loopOverBudget = false;
         this.audioId = id;
-        if (this.adec) { try { this.adec.close(); } catch {} this.adec = null; }
+        this.ownWebCodecs?.closeAudio();
         this.pcm.clear();
         this.audioKeepUntil = undefined;
         if (this.playing) this.reanchor(now, 'source');
@@ -2275,10 +2182,10 @@ function createEngine(env) {
         try { r = await reply; } catch (e) { this.audioId = prev; throw e; }
         this.workerWaits().assertLive();
         this.amode = r.audio;
-        this.aconf = conf;
+        this.ownWebCodecs?.useAudio(conf);
         this.info.audio = tr;
         if (r.audioError) { log(r.audioError); toast(`No sound: ${tr.codec} is not in the built-in decoder`); }
-        if (this.amode === 'webcodecs') this.makeAudioDecoder();
+        if (this.amode === 'webcodecs') this.webCodecs().openAudio();
         this.ensureAudio();
         if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         log(`audio track ${id} (${tr.codec}${tr.lang ? ` ${tr.lang}` : ''}): ${this.amode}${r.rewound ? '' : ', not rewound'}`);
@@ -2458,7 +2365,7 @@ function createEngine(env) {
       this.lastShown = null;
       this.queue = [];
       this.releaseHold();
-      for (const d of [this.vdec, this.adec]) if (d && d.state !== 'closed') { try { d.close(); } catch {} }
+      this.ownWebCodecs?.dispose();
       this.sink?.dispose();
       this.gl?.dispose?.();
       this.revokeBlobs();

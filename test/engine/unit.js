@@ -31,23 +31,34 @@ const P = LibavPlayer.prototype;
 ctx.Worker = class { constructor() { this.msgs = []; } postMessage(m) { this.msgs.push(m); } terminate() { this.dead = true; } };
 vm.runInContext(fs.readFileSync(path.join(media, 'pool.js'), 'utf8'), ctx);
 
-/** A LibavPlayer without its constructor (no WebGL): the fields the constructor sets. */
-function player(extra, prototype = P) {
+/** `fake` as the decoder the player's WebCodecs stage opens with `open`. */
+function openAs(kind, fake, open) {
+  const saved = ctx[kind];
+  ctx[kind] = function () { return Object.assign(fake, { configure: noop }); };
+  try { open(); } finally { ctx[kind] = saved; }
+}
+
+/** A LibavPlayer without its constructor (no WebGL): the fields the constructor sets, and its open WebCodecs decoders. */
+function player({ vconf, aconf, vdec, adec, ...extra } = {}, prototype = P) {
   const p = Object.create(prototype);
   Object.assign(p, {
     meta: { duration: 10, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 300, gen: 0, startT: 0, queue: [],
     requesting: false, eof: false, playing: false, pauseT: 0, shownT: null, seekTarget: null, hold: null, tsSeen: [],
-    vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: true, whenSlow: 'every',
+    ac: null, rate: 1, loop: true, whenSlow: 'every',
     gl: { drawFrame: noop, drawYuv: noop }, vmode: 'soft', amode: 'soft', worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate: noop },
   });
   // Getters on the prototype (decodeRate, mediaRate) can't be assigned: stub them as own values.
-  for (const [k, val] of Object.entries(extra || {})) {
+  for (const [k, val] of Object.entries(extra)) {
     const d = Object.getOwnPropertyDescriptor(P, k);
     if (d && d.get && !d.set) Object.defineProperty(p, k, { value: val, writable: true, configurable: true, enumerable: true });
     else p[k] = val;
   }
   p.audioOutput = p.createAudioOutput();
   if (p.ac) p.attachAudio(p.ac);
+  if (vconf) p.webCodecs().useVideo(vconf);
+  if (aconf) p.webCodecs().useAudio(aconf);
+  if (vdec) openAs('VideoDecoder', vdec, () => p.webCodecs().openVideo());
+  if (adec) openAs('AudioDecoder', adec, () => p.webCodecs().openAudio());
   return p;
 }
 const fakeGain = () => ({ gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() {} });
@@ -394,7 +405,7 @@ test('DecodePipeline: an unasked videoMode reply neither switches the decoder no
 
 test('open-GOP fallback preserves the seek target when the key arrives with EOF', async () => {
   const target = 9.5;
-  const p = player({ vmode: 'webcodecs', needKey: true, shownT: 1, seekTarget: target, pauseT: target,
+  const p = player({ vmode: 'webcodecs', shownT: 1, seekTarget: target, pauseT: target,
     vdec: { state: 'configured', close: noop } });
   p.onBatch({ gen: p.gen, eof: true, video: [{ kind: 'packet', key: true, idr: false, t: 9 }], audio: [] });
   await Promise.resolve(); // let the old batch's EOF handling run before the worker replies
@@ -445,13 +456,11 @@ test('#10 a WebCodecs error restarts the decoder at a keyframe, then falls back 
   const made = [];
   ctx.VideoDecoder = class { constructor(cb) { this.cb = cb; this.state = 'configured'; this.decodeQueueSize = 0; made.push(this); } configure() {} decode() {} close() { this.state = 'closed'; } };
   const p = player({ vmode: 'webcodecs', vconf: {}, gl: { norm16: null } });
-  P.makeVideoDecoder.call(p);
-  p.needKey = false;
+  p.webCodecs().openVideo();
   made[0].state = 'closed';
   made[0].cb.error(new Error('damaged packet'));
   assert.strictEqual(made.length, 2, 'no new decoder after the error');
   assert.strictEqual(p.vdec, made[1]);
-  assert.ok(p.needKey);
   made[1].cb.error(new Error('again'));
   made[2].cb.error(new Error('and again'));
   assert.strictEqual(p.vdec, null);
@@ -483,7 +492,7 @@ test('a WebCodecs error reads the picture again from the failure; the end of the
   const start = () => {
     const p = player({ vmode: 'webcodecs', amode: 'none', vconf: {}, noSpill: true, gl: { norm16: null }, addFrame: noop });
     made.length = 0;
-    p.makeVideoDecoder();
+    p.webCodecs().openVideo();
     return p;
   };
   const sent = (p, type) => p.worker.msgs.filter((m) => m.type === type);
@@ -604,10 +613,12 @@ test('the sound is the clock only while it plays; without it the clock waits for
 
 test('WebCodecs sound: no file-long backlog, and the built-in decoder takes over when it lags at 2x', async () => {
   ctx.perfNow = 0;
-  const adec = { state: 'configured', decodeQueueSize: 400, close() { this.state = 'closed'; } };
+  const adec = { state: 'configured', decodeQueueSize: 400, decode: noop, close() { this.state = 'closed'; } };
   const p = player({ vmode: 'none', amode: 'webcodecs', adec, ac: fakeAc(), playing: true, rate: 2, info: { audio: { codec: 'aac' } }, audioId: 1 });
   P.anchor.call(p, 0);
-  p.aSubmitT = 8; // 8 s of sound sent to the decoder, 2 s out
+  ctx.EncodedAudioChunk = class {};
+  p.webCodecs().decodeAudio({ t: 8 }); // 8 s of sound sent to the decoder, 2 s out
+  delete ctx.EncodedAudioChunk;
   P.addAudio.call(p, 0, 48000, [new Float32Array(96000)]);
   P.pump.call(p);
   assert.ok(!p.worker.msgs.some((m) => m.type === 'more'), 'read more sound while seconds of it wait in the decoder');
@@ -617,10 +628,9 @@ test('WebCodecs sound: no file-long backlog, and the built-in decoder takes over
     if (t && t % 200 === 0) { const l = p.audio[p.audio.length - 1]; P.addAudio.call(p, l.t + l.dur, 48000, [new Float32Array(9600)]); }
     P.checkAudioLag.call(p);
   }
-  assert.ok(p.aToSoft, 'lag not detected');
   await new Promise((r) => setTimeout(r, 0)); // the switch runs in the track-change queue
   const sel = p.worker.msgs.find((m) => m.type === 'selectAudio');
-  assert.ok(sel && sel.mode === 'soft' && sel.id === 1, JSON.stringify(sel));
+  assert.ok(sel && sel.mode === 'soft' && sel.id === 1, `lag not detected: ${JSON.stringify(sel)}`);
   // Sound already decoded keeps playing: the re-read continues at its end.
   assert.ok(p.audio.length > 1, 'decoded sound dropped');
   const end = p.audio[p.audio.length - 1].t + p.audio[p.audio.length - 1].dur;
@@ -647,15 +657,16 @@ test('WebCodecs sound: an AudioDecoder error hands the sound to the built-in dec
   try {
     ctx.perfNow = 0;
     const p = player({ vmode: 'none', amode: 'webcodecs', aconf: { codec: 'opus' }, ac: fakeAc(), playing: true, info: { audio: { codec: 'opus' } }, audioId: 2 });
-    P.makeAudioDecoder.call(p);
-    P.makeAudioDecoder.call(p); // a seek replaces the decoder: the old one's late error is no reason to switch
+    p.webCodecs().openAudio();
+    p.webCodecs().reopenAudio(); // a seek replaces the decoder: the old one's late error is no reason to switch
     made[0].cb.error(new Error('stale'));
-    assert.ok(!p.aToSoft, 'an error from a replaced decoder switched the sound');
-    made[1].cb.error(new Error('EncodingError: decoding failed'));
-    assert.ok(p.aToSoft, 'the sound stayed on a failed AudioDecoder until the next seek');
     await new Promise((r) => setTimeout(r, 0));
-    const sel = p.worker.msgs.find((m) => m.type === 'selectAudio');
-    assert.ok(sel && sel.mode === 'soft' && sel.id === 2, JSON.stringify(sel));
+    const selected = () => p.worker.msgs.find((m) => m.type === 'selectAudio');
+    assert.ok(!selected(), 'an error from a replaced decoder switched the sound');
+    made[1].cb.error(new Error('EncodingError: decoding failed'));
+    await new Promise((r) => setTimeout(r, 0));
+    const sel = selected();
+    assert.ok(sel && sel.mode === 'soft' && sel.id === 2, `the sound stayed on a failed AudioDecoder until the next seek: ${JSON.stringify(sel)}`);
     assert.strictEqual(made[1].state, 'closed', 'the failed decoder was not closed');
   } finally {
     ctx.AudioDecoder = saved;
@@ -677,9 +688,8 @@ test('WebCodecs sound: a corrupt packet fails this file only; a refused configur
   try {
     for (const [codec, name, poisoned] of [['opus', 'EncodingError', false], ['flac', 'NotSupportedError', true]]) {
       const p = player({ vmode: 'none', amode: 'webcodecs', aconf: { codec }, ac: fakeAc(), playing: true, info: { audio: { codec } }, audioId: 1 });
-      P.makeAudioDecoder.call(p);
+      p.webCodecs().openAudio();
       made.at(-1).cb.error(domError(name));
-      assert.ok(p.aToSoft, `${name}: the sound stayed on the failed decoder`);
       await new Promise((r) => setTimeout(r, 0));
       assert.ok(p.worker.msgs.some((m) => m.type === 'selectAudio' && m.mode === 'soft'), `${name}: no switch to the built-in decoder`);
       assert.strictEqual(reports().includes(`audio-${codec}`), poisoned, `${name}: host told the codec failed`);
@@ -1773,7 +1783,7 @@ test('WebCodecs keeps only visible packets in a generated two-edit MP4', async (
     };
     const shown = [];
     const p = player({ vmode: 'webcodecs', noSpill: true, addFrame: (f) => shown.push([f.t, f.vf.data]), pump: noop });
-    p.makeVideoDecoder();
+    p.webCodecs().openVideo();
     p.onBatch({ gen: 0, audio: [], video: packets });
     for (const chunk of decoded) p.vdec.output({ ...chunk, close: noop });
     assert.equal(shown.length, visible.length);
@@ -1852,6 +1862,18 @@ test('dispose, hide, play and pause make no step history that was never needed',
   P.dispose.call(p);
   assert.strictEqual(p.ownStepHistory, undefined);
   assert.strictEqual(p.frames, null, 'reading the kept pictures makes none');
+});
+
+test('playback, a seek, a skip, the end and dispose make no WebCodecs stage that was never needed', () => {
+  const p = player({ playing: true, amode: 'none' });
+  P.onBatch.call(p, { gen: 0, eof: true, video: [{ kind: 'yuv', t: 0, data: new Uint8Array(1) }], audio: [] });
+  P.tick.call(p, 0);
+  P.status.call(p);
+  P.seekAbs.call(p, 1);
+  P.skipTo.call(p, 2);
+  P.dispose.call(p);
+  assert.strictEqual(p.ownWebCodecs, undefined);
+  assert.deepStrictEqual([p.vdec, p.vconf, p.wcInfo], [null, null, null], 'the read views make none either');
 });
 
 test('stepBack from a GPU VideoFrame preserves frame N so step-back then step-forward shows N -> N-1 -> N', () => {
@@ -2036,14 +2058,12 @@ test('a decoder recovery starts a new run: the keyframe after it links to nothin
   const p = player({ firstShown: true, fps: 30, startT: 0, meta: { duration: 10 }, amode: 'none', vmode: 'webcodecs',
     vconf: {}, cfg: {} });
   for (let i = 0; i <= 74; i++) P.addFrame.call(p, yuvFrame(i / 30));
-  const Real = ctx.VideoDecoder;
-  ctx.VideoDecoder = class { configure() {} close() {} };
+  const decs = fakeVideoDecoders();
   try {
-    p.vOutT = 74 / 30;
-    P.resumeAfterVideoError.call(p);
-  } finally {
-    ctx.VideoDecoder = Real;
-  }
+    p.webCodecs().openVideo();
+    P.addFrame.call(p, yuvFrame(74 / 30));
+    decs.made[0].cb.error(new Error('damaged packet'));
+  } finally { decs.restore(); }
   const k = yuvFrame(90 / 30);
   P.addFrame.call(p, k);
   assert.strictEqual(k.prevT, undefined, `the keyframe after the failure claims ${k.prevT * 30} as its predecessor`);
@@ -2161,7 +2181,7 @@ test('decoder burst, seek, hide and dispose close every created VideoFrame', asy
     decoder.output(vf);
   }
   try {
-    p.makeVideoDecoder();
+    p.webCodecs().openVideo();
     const first = p.vdec;
     for (let i = 0; i < 40; i++) output(first, i * 80_000);
     p.seekAbs(4);
@@ -2903,13 +2923,14 @@ test('a stream without presentation times: a picture gets the same time whicheve
   try {
     for (const fps of [30, 25, 24000 / 1001]) {
       const seen = [];
-      const p = player({ vmode: 'webcodecs', noPts: true, fps, noSpill: true, addFrame(fr) { seen.push(fr.t); } });
-      P.makeVideoDecoder.call(p);
+      const p = player({ vmode: 'webcodecs', fps, noSpill: true, pump: noop, addFrame(fr) { seen.push(fr.t); } });
+      p.webCodecs().openVideo();
       /** The times of pictures `from`..`to` in a decode that starts at keyframe `key` (its DTS on the frame grid). */
       const decode = (key, from, to) => {
         seen.length = 0;
-        Object.assign(p, { ptsBase: key / fps, outCount: 0 });
-        for (let n = key; n <= to; n++) decs.made[0].cb.output(videoFrame(0));
+        p.webCodecs().restart();
+        p.onBatch({ gen: 0, audio: [], video: [{ kind: 'packet', key: true, t: null, dts: key / fps }] });
+        for (let n = key; n <= to; n++) decs.made.at(-1).cb.output(videoFrame(0));
         return seen.slice(from - key);
       };
       const played = decode(0, 290, 300);
@@ -2945,23 +2966,20 @@ test('epoch: a decoder replaced in place (WebCodecs recovery) keeps the gen and 
   try {
     const added = [];
     const p = player({ vmode: 'webcodecs', vconf: {}, noSpill: true, addFrame: (fr) => added.push(fr), gl: { norm16: null } });
-    P.makeVideoDecoder.call(p);
+    p.webCodecs().openVideo();
     const old = decs.made[0];
     p.decodeRun = { gen: p.gen, t: 1 };
-    p.needKey = false;
     const gen = p.gen;
-    P.makeVideoDecoder.call(p, true);
+    old.cb.error(new Error('damaged packet'));
     assert.strictEqual(p.gen, gen, 'no new presentation generation');
     assert.strictEqual(p.vdec, decs.made[1]);
     assert.strictEqual(p.decodeRun, null, 'the adjacency chain restarts with the new decoder');
-    assert.ok(p.needKey, 'the new decoder starts at a keyframe');
     const late = videoFrame(1);
     old.cb.output(late);
     assert.ok(late.closed, 'a late picture of the old decoder is closed');
     assert.deepStrictEqual(added, [], 'and not shown');
     old.cb.error(new Error('late'));
-    assert.strictEqual(p.vErrors, undefined, 'a late error of the old decoder does not count');
-    assert.strictEqual(decs.made.length, 2, 'nor makes another decoder');
+    assert.strictEqual(decs.made.length, 2, 'a late error of the old decoder makes no other');
     const fresh = videoFrame(1);
     decs.made[1].cb.output(fresh);
     assert.ok(!fresh.closed && added.length === 1, 'the new decoder\'s pictures are taken');
@@ -2978,7 +2996,7 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
       vmode: 'webcodecs', vconf: {}, noSpill: true, addFrame: (fr) => added.push(fr), gl: { norm16: null, drawFrame: noop, drawYuv: noop },
       packetCache: { add: (g, it) => fills.push(it), close: noop, find: () => null }, remoteStream: false,
     });
-    P.makeVideoDecoder.call(p);
+    p.webCodecs().openVideo();
     const old = decs.made[0];
     const gen = p.gen;
     p.seekAbs(2);
@@ -3048,7 +3066,7 @@ test('epoch: dispose mid-flight cancels pending fill and sharp timers, local see
     assert.strictEqual(timers.pending.size, 2, 'the sharp-frame wait');
     p.scheduleSharp();
     assert.strictEqual(timers.pending.size, 2, 'a new sharp wait replaces the old one');
-    P.makeVideoDecoder.call(p);
+    p.webCodecs().openVideo();
     assert.ok(P.seekFromPackets.call(p, 1), 'a paused seek served from the page\'s packets');
     const wait = p.workerWaits().wait('audioSelected', 'selectAudio');
     P.dispose.call(p);
