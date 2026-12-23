@@ -25,6 +25,13 @@
   }
 
   type PinEnd = 'a' | 'b';
+  interface TrackPoint {
+    readonly seconds: number;
+    readonly ratio: number;
+    readonly width: number;
+    readonly room: number;
+    readonly clientX: number;
+  }
   interface PinDrag {
     readonly end: PinEnd;
     readonly pointerId: number;
@@ -50,16 +57,14 @@
   let previewEl = $state<HTMLElement>();
   let pointerId = $state<number | null>(null);
   let dragTime = $state<number | null>(null);
-  let hover = $state<{ seconds: number; ratio: number; width: number; room: number; clientX: number } | null>(null);
+  let hover = $state.raw<TrackPoint | null>(null);
   let pinDrag = $state.raw<PinDrag | null>(null);
   let menuOpen = $state(false);
   let seekMenu = $state<{ seconds: number; frame: number } | null>(null);
 
   function onOpenAt(event: MouseEvent): void {
     if (!track || !duration) return;
-    const box = track.getBoundingClientRect();
-    const ratio = box.width ? clamp((event.clientX - box.left) / box.width, 0, 1) : 0;
-    const seconds = ratio * duration;
+    const seconds = pointAt(event.clientX)?.seconds ?? 0;
     const frame = byFrame ? clamp(Math.round(seconds * fps), 0, maxFrame) : Math.round(seconds * 30);
     seekMenu = { seconds, frame };
   }
@@ -79,6 +84,7 @@
   const shownFrame = $derived(dragTime === null ? clockFrame : clamp(Math.round(dragTime * fps), 0, maxFrame));
   const ab = $derived(transport.current.ab);
   const scrubbing = $derived(dragTime !== null);
+  const loading = $derived(transport.current.loading.length > 0);
   const aTime = $derived(pinDrag?.end === 'a' ? pinDrag.seconds : (ab.a?.time ?? null));
   const bTime = $derived(pinDrag?.end === 'b' ? pinDrag.seconds : (ab.b?.time ?? null));
   const pins = $derived(
@@ -109,12 +115,9 @@
     const view = el.ownerDocument.defaultView;
     const refit = (): void => {
       if (!hover || !duration) return;
-      const box = el.getBoundingClientRect();
-      if (!box.width) { hover = null; return; }
-      const ratio = clamp((hover.clientX - box.left) / box.width, 0, 1);
-      const seconds = ratio * duration;
-      if (box.width !== hover.width || box.top !== hover.room || ratio !== hover.ratio || seconds !== hover.seconds) {
-        hover = { seconds, ratio, width: box.width, room: box.top, clientX: hover.clientX };
+      const at = pointAt(hover.clientX);
+      if (!at || at.width !== hover.width || at.room !== hover.room || at.ratio !== hover.ratio || at.seconds !== hover.seconds) {
+        hover = at;
       }
     };
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refit);
@@ -150,30 +153,44 @@
     return `${duration ? clamp((seconds / duration) * 100, 0, 100) : 0}%`;
   }
 
-  function timeAt(clientX: number): number {
-    if (!track) return 0;
+  /** Measures the track: call it once per event, a second read can force another layout. */
+  function pointAt(clientX: number): TrackPoint | null {
+    if (!track || !duration) return null;
     const box = track.getBoundingClientRect();
-    return box.width ? clamp((clientX - box.left) / box.width, 0, 1) * duration : 0;
-  }
-
-  function updateHover(clientX: number): void {
-    if (!track || !duration) { hover = null; return; }
-    const box = track.getBoundingClientRect();
-    if (!box.width) { hover = null; return; }
+    if (!box.width) return null;
     const ratio = clamp((clientX - box.left) / box.width, 0, 1);
-    hover = { seconds: ratio * duration, ratio, width: box.width, room: box.top, clientX };
+    return { seconds: ratio * duration, ratio, width: box.width, room: box.top, clientX };
   }
 
   function capture(el: HTMLElement, id: number): void {
     try { el.setPointerCapture(id); } catch { /* synthetic pointer (the layer-3 probe) */ }
   }
 
+  let seekFrame = 0;
+  let soughtTime: number | null = null;
+
   function scrub(event: PointerEvent): void {
-    const seconds = timeAt(event.clientX);
-    dragTime = seconds;
-    updateHover(event.clientX);
-    session.execute({ type: 'seekTime', seconds });
+    hover = pointAt(event.clientX);
+    if (hover) dragTime = hover.seconds;
   }
+
+  function cancelSeekFrame(): void {
+    if (seekFrame) cancelAnimationFrame(seekFrame);
+    seekFrame = 0;
+  }
+
+  function seekNow(): void {
+    cancelSeekFrame();
+    if (dragTime === null || dragTime === soughtTime) return;
+    soughtTime = dragTime;
+    session.execute({ type: 'seekTime', seconds: dragTime });
+  }
+
+  function seekNextFrame(): void {
+    seekFrame ||= requestAnimationFrame(() => { seekFrame = 0; seekNow(); });
+  }
+
+  $effect(() => cancelSeekFrame);
 
   function onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || pointerId !== null || !duration || !track) return;
@@ -181,12 +198,16 @@
     pointerId = event.pointerId;
     track.focus({ preventScroll: true });
     capture(track, event.pointerId);
+    soughtTime = null;
     scrub(event);
+    seekNow();
   }
 
   function onPointerMove(event: PointerEvent): void {
-    if (event.pointerId === pointerId) scrub(event);
-    else if (pointerId === null && event.pointerType !== 'touch') updateHover(event.clientX);
+    if (event.pointerId === pointerId) {
+      scrub(event);
+      seekNextFrame();
+    } else if (pointerId === null && event.pointerType !== 'touch') hover = pointAt(event.clientX);
   }
 
   function onPointerLeave(): void {
@@ -199,25 +220,28 @@
     event.stopPropagation();
     if (event.button !== 0 || pinDrag || pointerId !== null || !duration || !byFrame) return;
     event.preventDefault();
+    const at = pointAt(event.clientX);
+    if (!at) return;
     const el = event.currentTarget as HTMLElement;
     el.focus({ preventScroll: true });
     capture(el, event.pointerId);
-    pinDrag = { end, pointerId: event.pointerId, el, seconds: frameSeconds(timeAt(event.clientX)) };
-    updateHover(event.clientX);
+    pinDrag = { end, pointerId: event.pointerId, el, seconds: frameSeconds(at.seconds) };
+    hover = at;
   }
 
   function onPinMove(event: PointerEvent): void {
     if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
     event.stopPropagation();
-    pinDrag = { ...pinDrag, seconds: frameSeconds(timeAt(event.clientX)) };
-    updateHover(event.clientX);
+    hover = pointAt(event.clientX);
+    if (hover) pinDrag = { ...pinDrag, seconds: frameSeconds(hover.seconds) };
   }
 
   function onPinUp(event: PointerEvent): void {
     event.stopPropagation();
     if (!pinDrag || event.pointerId !== pinDrag.pointerId) return;
     const { end } = pinDrag;
-    const frame = Math.round(frameSeconds(timeAt(event.clientX)) * fps);
+    const at = pointAt(event.clientX);
+    const frame = Math.round((at ? frameSeconds(at.seconds) : pinDrag.seconds) * fps);
     endPinDrag();
     hover = null;
     session.execute({ type: 'setAbMark', end, frame });
@@ -268,10 +292,28 @@
     leavePreview?.(false);
   };
 
-  function release(event: PointerEvent): void {
-    if (event.pointerId !== pointerId) return;
+  function endScrub(): void {
+    cancelSeekFrame();
     pointerId = null;
     dragTime = null;
+  }
+
+  function onPointerUp(event: PointerEvent): void {
+    if (event.pointerId !== pointerId) return;
+    scrub(event);
+    seekNow();
+    endScrub();
+  }
+
+  function onPointerCancel(event: PointerEvent): void {
+    if (event.pointerId === pointerId) endScrub();
+  }
+
+  // Also follows every pointerup and pointercancel, which ended the scrub already. Its clientX is no pointer position.
+  function onLostCapture(event: PointerEvent): void {
+    if (event.pointerId !== pointerId) return;
+    seekNow();
+    endScrub();
   }
 
   function keyCommand(key: string): SessionCommand | null {
@@ -320,12 +362,13 @@
     aria-valuetext="{formatClock(shownTime)} of {formatClock(duration)}"
     aria-disabled={duration ? undefined : 'true'}
     data-scrubbing={dragTime === null ? undefined : ''}
+    data-seek-loading={loading ? '' : undefined}
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
     onpointerleave={onPointerLeave}
-    onpointerup={release}
-    onpointercancel={release}
-    onlostpointercapture={release}
+    onpointerup={onPointerUp}
+    onpointercancel={onPointerCancel}
+    onlostpointercapture={onLostCapture}
     onkeydown={onKeyDown}
     class={[
       'vpe-focus-ring relative box-border h-[16px] w-full shrink-0 touch-none rounded-btn select-none',
@@ -389,6 +432,9 @@
       {/if}
       {#if duration && bTime !== null}
         <rect data-seek-b y="2" height="12" width="2" x={pct(bTime)} transform="translate(-1 0)" class="fill-focus" />
+      {/if}
+      {#if loading}
+        <circle data-seek-activity cx={pct(shownTime)} cy="8" r="10" class="animate-pulse fill-fg opacity-25 motion-reduce:animate-none" />
       {/if}
       <circle data-seek-thumb cx={pct(shownTime)} cy="8" r="6" class="fill-fg" />
     </svg>

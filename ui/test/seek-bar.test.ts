@@ -1,10 +1,11 @@
 import { signal } from '@preact/signals-core';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DesktopInputAdapter } from '../../media/ui/DesktopInputAdapter';
 import type { PlaybackClockSnapshot } from '../src/lib/clock';
+import { unpreviewed } from '../src/lib/stageKind';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
 import SeekBarHarness from './fixtures/SeekBarHarness.svelte';
 import { bindPlayerKeys } from './fixtures/keyRouting';
@@ -100,11 +101,196 @@ describe('SeekBar pointers', () => {
     const { session, seek, pointer } = await mount();
     pointer('pointerdown', 0.5);
     pointer('pointermove', 1.5);
-    expect(seconds(session.commands.at(-1))).toBeCloseTo(10, 3);
     pointer('pointerup', 1.5);
+    expect(seconds(session.commands.at(-1))).toBeCloseTo(10, 3);
     await tick();
     expect(seek.hasAttribute('data-scrubbing')).toBe(false);
     expect(seek.getAttribute('aria-valuenow')).toBe('60');
+  });
+});
+
+describe('SeekBar scrub: one seek per animation frame', () => {
+  const asked = (session: { readonly commands: readonly unknown[] }): number[] =>
+    session.commands.map((c) => Math.round(seconds(c) * 1000) / 1000);
+
+  async function mountFramed(snapshot = clockAt(2.5), options: FakeOptions = {}) {
+    const mounted = await mount(snapshot, options);
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    return mounted;
+  }
+
+  afterEach(() => {
+    const left = vi.isFakeTimers() ? vi.getTimerCount() : 0;
+    vi.useRealTimers();
+    expect(left, 'an animation frame outlived the test').toBe(0);
+  });
+
+  it('seeks at once on the press, then only to the latest place of each frame', async () => {
+    const { session, pointer } = await mountFramed();
+    pointer('pointerdown', 0.1);
+    expect(asked(session)).toEqual([1]);
+    for (const f of [0.2, 0.3, 0.4]) pointer('pointermove', f);
+    expect(asked(session), 'the moves wait for the frame').toEqual([1]);
+    vi.advanceTimersToNextFrame();
+    expect(asked(session)).toEqual([1, 4]);
+    for (const f of [0.5, 0.6]) pointer('pointermove', f);
+    vi.advanceTimersToNextFrame();
+    expect(asked(session)).toEqual([1, 4, 6]);
+    pointer('pointerup', 0.6);
+    expect(asked(session), 'the release repeats no seek already made').toEqual([1, 4, 6]);
+  });
+
+  it('moves the thumb on every move, before the frame that seeks', async () => {
+    const { screen, seek, pointer } = await mountFramed();
+    const thumb = screen.container.querySelector('[data-seek-thumb]')!;
+    pointer('pointerdown', 0.1);
+    for (const [f, frame] of [
+      [0.25, '60'],
+      [0.5, '120'],
+      [0.75, '180'],
+    ] as const) {
+      pointer('pointermove', f);
+      await tick();
+      expect([thumb.getAttribute('cx'), seek.getAttribute('aria-valuenow')]).toEqual([`${f * 100}%`, frame]);
+    }
+    pointer('pointerup', 0.75);
+  });
+
+  it.each([
+    ['at the last move', 0.8, 8],
+    ['past the last move', 0.9, 9],
+  ])('seeks to the release place before its frame, released %s', async (_, up, want) => {
+    const { session, seek, pointer } = await mountFramed();
+    pointer('pointerdown', 0.1);
+    pointer('pointermove', 0.8);
+    pointer('pointerup', up);
+    expect(asked(session)).toEqual([1, want]);
+    expect(vi.getTimerCount(), 'the pending frame is cancelled').toBe(0);
+    await tick();
+    expect(seek.hasAttribute('data-scrubbing')).toBe(false);
+  });
+
+  it('keeps the last place when the capture is lost without a release', async () => {
+    const { session, pointer } = await mountFramed();
+    pointer('pointerdown', 0.1);
+    pointer('pointermove', 0.8);
+    pointer('lostpointercapture', 0);
+    expect(asked(session)).toEqual([1, 8]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('drops the seek still waiting for its frame on pointercancel', async () => {
+    const { session, seek, pointer } = await mountFramed();
+    pointer('pointerdown', 0.1);
+    pointer('pointermove', 0.8);
+    expect(vi.getTimerCount()).toBe(1);
+    pointer('pointercancel', 0);
+    expect(vi.getTimerCount()).toBe(0);
+    await tick();
+    expect(seek.hasAttribute('data-scrubbing')).toBe(false);
+    expect(asked(session)).toEqual([1]);
+  });
+
+  it('cancels the pending frame when the bar unmounts mid-scrub', async () => {
+    const { session, screen, pointer } = await mountFramed();
+    pointer('pointerdown', 0.1);
+    pointer('pointermove', 0.8);
+    expect(vi.getTimerCount()).toBe(1);
+    await screen.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    pointer('pointermove', 0.9);
+    pointer('pointerup', 0.9);
+    expect(asked(session)).toEqual([1]);
+  });
+
+  it('measures the track once per hover, press, move and release', async () => {
+    const { seek, pointer } = await mountFramed();
+    const measure = vi.spyOn(seek, 'getBoundingClientRect');
+    const reads = (type: string, fraction: number): number => {
+      measure.mockClear();
+      pointer(type, fraction);
+      return measure.mock.calls.length;
+    };
+    expect({
+      hover: reads('pointermove', 0.2),
+      press: reads('pointerdown', 0.3),
+      move: reads('pointermove', 0.4),
+      release: reads('pointerup', 0.5),
+    }).toEqual({ hover: 1, press: 1, move: 1, release: 1 });
+  });
+
+  it('measures the track once per event of an A–B pin drag', async () => {
+    const mark = (time: number) => ({ frame: time * 24, time });
+    const { session, screen, seek } = await mountFramed(clockAt(5), {
+      ab: { a: mark(2.5), b: mark(7.5), isRange: true, endTarget: 180 },
+    });
+    const pin = screen.container.querySelector<HTMLElement>('[data-seek-pin="a"]')!;
+    const box = seek.getBoundingClientRect();
+    const measure = vi.spyOn(seek, 'getBoundingClientRect');
+    const reads = ['pointerdown', 'pointermove', 'pointerup'].map((type) => {
+      measure.mockClear();
+      const at = { clientX: box.left + box.width * 0.4, button: 0, pointerId: 7, bubbles: true, cancelable: true };
+      pin.dispatchEvent(new PointerEvent(type, at));
+      return measure.mock.calls.length;
+    });
+    expect(reads).toEqual([1, 1, 1]);
+    expect(session.commands).toEqual([{ type: 'setAbMark', end: 'a', frame: 96 }]);
+  });
+});
+
+describe('SeekBar loading cue', () => {
+  const cue = (seek: HTMLElement) => seek.querySelector('[data-seek-activity]');
+  const wait = (session: ReturnType<typeof fakeSession>, clipIds: string[], previewed: string[] = []): void => {
+    session.handlePlaybackEvent({ type: 'waiting', clipIds, previewed });
+    session.flushTimers();
+  };
+
+  it('shows while a seek loads and clears when it lands', async () => {
+    const { session, seek } = await mount();
+    expect([seek.hasAttribute('data-seek-loading'), cue(seek)]).toEqual([false, null]);
+    wait(session, ['clip-0']);
+    await tick();
+    expect(seek.hasAttribute('data-seek-loading')).toBe(true);
+    expect(cue(seek)?.getAttribute('cx'), 'the cue sits on the thumb').toBe('25%');
+    wait(session, []);
+    await tick();
+    expect([seek.hasAttribute('data-seek-loading'), cue(seek)]).toEqual([false, null]);
+  });
+
+  it('stays while a quick preview hides the central ring', async () => {
+    const { session, seek } = await mount();
+    wait(session, ['clip-0'], ['clip-0']);
+    await tick();
+    expect(unpreviewed(session.transport.peek()), 'no central ring').toEqual([]);
+    expect(seek.hasAttribute('data-seek-loading')).toBe(true);
+    expect(cue(seek)).not.toBeNull();
+    wait(session, []);
+    await tick();
+    expect(seek.hasAttribute('data-seek-loading')).toBe(false);
+  });
+
+  it('leaves the bar usable: it takes no pointer and moves with the scrub', async () => {
+    const { session, seek, pointer } = await mount(clockAt(2.5), { loading: true });
+    expect(getComputedStyle(cue(seek)!).pointerEvents).toBe('none');
+    pointer('pointerdown', 0.5);
+    await tick();
+    expect(cue(seek)!.getAttribute('cx')).toBe('50%');
+    expect(seconds(session.commands.at(-1))).toBeCloseTo(5, 3);
+    pointer('pointerup', 0.5);
+  });
+
+  it('pulses, and stands still with reduced motion', async () => {
+    const { seek } = await mount(clockAt(2.5), { loading: true });
+    expect(getComputedStyle(cue(seek)!).animationName).toBe('pulse');
+    const reduce = (value: string) =>
+      cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await reduce('reduce');
+    try {
+      expect(getComputedStyle(cue(seek)!).animationName).toBe('none');
+      expect(Number(getComputedStyle(cue(seek)!).opacity), 'still visible').toBeGreaterThan(0);
+    } finally {
+      await reduce('');
+    }
   });
 });
 
