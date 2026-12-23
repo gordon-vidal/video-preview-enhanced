@@ -1,14 +1,10 @@
-import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { describeDivergence, firstDivergence, recordProblems, type TraceRecord } from './compare';
+import { OracleProcesses, type Runner } from './processes';
 import type { ClipName } from './traces';
-
-const execute = promisify(execFile);
-const run = (command: string, args: readonly string[], cwd: string) =>
-  execute(command, args, { cwd, windowsHide: true });
 
 /** 0.16.0: the last engine before the strangler extractions. */
 export const PINNED_BASELINE = '2f65c762';
@@ -30,6 +26,8 @@ const RECIPE = createHash('sha1')
   .update(JSON.stringify([TREE, BUNDLES]))
   .digest('hex')
   .slice(0, 8);
+const GIT_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 180_000;
 const RECORD_TIMEOUT_MS = 180_000;
 
 export interface RecordJob {
@@ -40,6 +38,8 @@ export interface RecordJob {
 
 export interface OracleOptions {
   readonly repo: string;
+  /** A ProcessRunner, injected by the entry. */
+  readonly runner: Runner;
   /** The JS entry a child process records with. */
   readonly entry: string;
   readonly baseline: string;
@@ -47,28 +47,47 @@ export interface OracleOptions {
   readonly clips: Readonly<Record<ClipName, string>>;
 }
 
-async function build(root: string): Promise<void> {
-  await Promise.all(BUNDLES.map((name) => run(process.execPath, [path.join('tools', 'build.js'), name], root)));
+async function build(processes: OracleProcesses, root: string): Promise<void> {
+  await processes.together(
+    BUNDLES.map((name) =>
+      processes.run({
+        label: `building ${name} in ${root}`,
+        command: process.execPath,
+        args: [path.join('tools', 'build.js'), name],
+        cwd: root,
+        timeoutMs: BUILD_TIMEOUT_MS,
+      }),
+    ),
+  );
 }
 
 /** The engine at `ref`, built once per commit and recipe under test/out/oracle/. */
-async function baselineTree(repo: string, ref: string): Promise<{ root: string; sha: string }> {
-  const { stdout } = await run('git', ['rev-parse', '--verify', `${ref}^{commit}`], repo);
-  const sha = stdout.trim();
+async function baselineTree(
+  processes: OracleProcesses,
+  repo: string,
+  ref: string,
+): Promise<{ root: string; sha: string }> {
+  const git = (label: string, args: readonly string[]) =>
+    processes.run({ label, command: 'git', args, cwd: repo, timeoutMs: GIT_TIMEOUT_MS });
+  const sha = (await git(`resolving ${ref}`, ['rev-parse', '--verify', `${ref}^{commit}`])).stdout.trim();
   const root = path.join(repo, 'test', 'out', 'oracle', `${sha}-${RECIPE}`);
   if (existsSync(root)) return { root, sha };
   // Renamed into place once built: an interrupted run leaves no half tree that looks ready.
   const partial = `${root}.${process.pid}`;
   mkdirSync(partial, { recursive: true });
   try {
-    await run(
-      'git',
-      ['archive', '--format=tar', `--output=${path.join(partial, 'tree.tar')}`, sha, '--', ...TREE],
-      repo,
-    );
-    await run('tar', ['-xf', 'tree.tar'], partial);
+    const output = `--output=${path.join(partial, 'tree.tar')}`;
+    await git(`archiving ${sha}`, ['archive', '--format=tar', output, sha, '--', ...TREE]);
+    // A relative archive name: GNU tar reads "C:" as a remote host.
+    await processes.run({
+      label: `unpacking ${sha}`,
+      command: 'tar',
+      args: ['-xf', 'tree.tar'],
+      cwd: partial,
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
     rmSync(path.join(partial, 'tree.tar'));
-    await build(partial);
+    await build(processes, partial);
     renameSync(partial, root);
   } finally {
     rmSync(partial, { recursive: true, force: true });
@@ -76,33 +95,50 @@ async function baselineTree(repo: string, ref: string): Promise<{ root: string; 
   return { root, sha };
 }
 
-function record(entry: string, job: RecordJob): Promise<readonly TraceRecord[]> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [entry, '--record'], {
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-      timeout: RECORD_TIMEOUT_MS,
-      windowsHide: true,
+/** The job and the record travel through files: ProcessRunner gives a child no stdin and no IPC channel. */
+async function record(processes: OracleProcesses, entry: string, job: RecordJob): Promise<readonly TraceRecord[]> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'vpe-oracle-'));
+  try {
+    const jobFile = path.join(dir, 'job.json');
+    const recordFile = path.join(dir, 'record.json');
+    writeFileSync(jobFile, JSON.stringify(job));
+    const { stdout, stderr } = await processes.run({
+      label: `recording ${job.root}`,
+      command: process.execPath,
+      args: [entry, '--record', jobFile, recordFile],
+      timeoutMs: RECORD_TIMEOUT_MS,
     });
-    let records: readonly TraceRecord[] | null = null;
-    child.on('message', (message) => {
-      records = message as readonly TraceRecord[];
-    });
-    child.on('error', reject);
-    child.on('exit', (code, signal) => {
-      if (records && code === 0) resolve(records);
-      else reject(new Error(`recording ${job.root} ended without a record (exit ${code ?? signal})`));
-    });
-    child.send(job);
-  });
+    process.stdout.write(stdout);
+    process.stderr.write(stderr);
+    if (!existsSync(recordFile)) throw new Error(`recording ${job.root} ended without a record`);
+    return JSON.parse(readFileSync(recordFile, 'utf8')) as readonly TraceRecord[];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function replay(processes: OracleProcesses, o: OracleOptions) {
+  const [baseline] = await processes.together([
+    baselineTree(processes, o.repo, o.baseline),
+    build(processes, o.repo).then(() => null),
+  ]);
+  if (!baseline) throw new Error('no baseline tree');
+  console.log(`differential replay: ${baseline.sha.slice(0, 8)} (${o.baseline}) against the working tree`);
+  const [before, after] = await processes.together(
+    [baseline.root, o.repo].map((root) => record(processes, o.entry, { root, clips: o.clips, grep: o.grep })),
+  );
+  return { before, after };
 }
 
 /** Replays every trace on both engines at once and prints one line per trace; true when nothing observable differs. */
 export async function compareEngines(o: OracleOptions): Promise<boolean> {
-  const [baseline] = await Promise.all([baselineTree(o.repo, o.baseline), build(o.repo)]);
-  console.log(`differential replay: ${baseline.sha.slice(0, 8)} (${o.baseline}) against the working tree`);
-  const [before, after] = await Promise.all(
-    [baseline.root, o.repo].map((root) => record(o.entry, { root, clips: o.clips, grep: o.grep })),
-  );
+  const processes = new OracleProcesses(o.runner);
+  // On POSIX each child leads its own process group, so an interrupted terminal does not reach it.
+  const interrupt = (): void => processes.dispose();
+  process.once('SIGINT', interrupt).once('SIGTERM', interrupt);
+  const { before, after } = await replay(processes, o).finally(() => {
+    process.off('SIGINT', interrupt).off('SIGTERM', interrupt);
+  });
   if (!before?.length || before.length !== after?.length) throw new Error(`no trace matches "${o.grep}"`);
   writeFileSync(
     path.join(o.repo, 'test', 'out', 'oracle', 'last-run.json'),

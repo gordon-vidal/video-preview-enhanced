@@ -15,6 +15,7 @@ export interface RunRequest {
   readonly command: string;
   readonly args: readonly string[];
   readonly timeoutMs: number;
+  readonly cwd?: string | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -157,13 +158,14 @@ class ProcessRun {
   }
 
   start(): void {
-    const { command, args, timeoutMs, signal } = this.request;
+    const { command, args, timeoutMs, cwd, signal } = this.request;
     if (signal?.aborted) return this.finish({ kind: 'aborted' });
     try {
       this.child = this.spawn(command, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
         detached: this.killer.ownProcessGroup,
+        ...(cwd === undefined ? {} : { cwd }),
       });
     } catch (error) {
       return this.finish({ kind: 'spawnFailed', error: asError(error) });
