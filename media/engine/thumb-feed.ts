@@ -131,8 +131,6 @@ export interface ThumbClip {
   readonly cap: number;
   readonly cfg: {
     readonly native?: boolean;
-    /** The host makes the previews of a clip the page decodes itself (Remote-SSH with ffmpeg there). */
-    readonly hostPreviews?: boolean;
     readonly net?: boolean;
     readonly remote?: boolean;
     readonly rotation?: number;
@@ -157,8 +155,6 @@ export interface ThumbFeedOptions {
   readonly decoding: () => boolean;
   /** Seconds of video decoded ahead of the clock. */
   readonly ahead: () => number;
-  /** Seconds of video read ahead of the clock, decoded or not. */
-  readonly readAhead: () => number;
   /** The tile that sets the time (Compare): the only one that fills previews ahead of a hover. */
   readonly isClock: () => boolean;
   readonly gen: () => number;
@@ -187,18 +183,16 @@ type ReadyClip = ThumbClip & {
   readonly duration: number;
 };
 
-const madeByHost = ({ native, hostPreviews }: ThumbClip['cfg']): boolean => !!(native || hostPreviews);
-
 /** Clips from a URL have no previews (docs/urls.md). */
 function canPreview(clip: ThumbClip): clip is ReadyClip {
   const { video, vmode, startT, duration = 0, libav, cfg } = clip;
   if (!video || vmode === undefined || vmode === 'none' || startT === null) return false;
-  return duration > 0 && !cfg.net && (madeByHost(cfg) || !!libav);
+  return duration > 0 && !cfg.net && (!!cfg.native || !!libav);
 }
 
 function firstFrameMs({ video, cfg }: ReadyClip): number {
   const px = (video.sourceWidth || video.width || 0) * (video.sourceHeight || video.height || 0) || UNKNOWN_PX;
-  return px * (madeByHost(cfg) ? NATIVE_MS_PER_PX : WASM_MS_PER_PX);
+  return px * (cfg.native ? NATIVE_MS_PER_PX : WASM_MS_PER_PX);
 }
 
 /** The player's seek-bar previews: makes the preview service once the clip can have one, and feeds it shown pictures. */
@@ -321,19 +315,17 @@ export class ThumbFeed {
       passOn: () => !this.passOff && isClock(),
       pass: cfg.thumbPass === false ? undefined : {},
       playing,
-      hw: !madeByHost(cfg) && clip.vmode === 'webcodecs' && clip.vconf ? clip.vconf : null,
+      hw: !cfg.native && clip.vmode === 'webcodecs' && clip.vconf ? clip.vconf : null,
       hwOn: () => !this.previewDecoderOff,
       frameMs: firstFrameMs(clip),
-      request: madeByHost(cfg) ? (...args) => this.requestNative(startT, args) : undefined,
+      request: cfg.native ? (...args) => this.requestNative(startT, args) : undefined,
     });
     return this.service;
   }
 
   private busy(): boolean {
-    const { behind, playing, decoding, ahead, readAhead, clip } = this.options;
-    // Previews from the host cost the page only link time: a hardware decoder holds its pictures back, 0.2 s decoded of 2 s read.
-    const spare = clip().cfg.hostPreviews ? readAhead : ahead;
-    return behind() || (playing() && decoding() && spare() < SPARE_AHEAD_S);
+    const { behind, playing, decoding, ahead } = this.options;
+    return behind() || (playing() && decoding() && ahead() < SPARE_AHEAD_S);
   }
 
   private async requestNative(

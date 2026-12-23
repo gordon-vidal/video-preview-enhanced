@@ -85,13 +85,6 @@ export interface ClipDecision {
   readonly method?: string | null | undefined;
   readonly methodGuessed?: boolean | undefined;
   readonly reason?: string | undefined;
-  /** This machine's ffmpeg makes the seek-bar previews of a file the page decodes itself. */
-  readonly previews?: HostPreviews | undefined;
-}
-
-export interface HostPreviews {
-  readonly tools: DecoderTools;
-  readonly probed: ProbeResult;
 }
 
 export interface ViewerClip extends UnifiedClip {
@@ -103,7 +96,6 @@ export interface ViewerClip extends UnifiedClip {
   readonly native: boolean;
   readonly transcode?: boolean | undefined;
   readonly decision: ClipDecision | null;
-  readonly previews?: HostPreviews | undefined;
   readonly kind?: SourceKind | undefined;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
