@@ -18,8 +18,10 @@ class FakeWorker implements OpusWorker {
   readonly asks: Ask[] = [];
   onmessage: OpusWorker['onmessage'] = null;
   onerror: OpusWorker['onerror'] = null;
+  onAsk: () => void = () => {};
   postMessage(m: Ask): void {
     this.asks.push(m);
+    this.onAsk();
   }
 }
 
@@ -56,9 +58,15 @@ async function running(asks: number) {
   const results = Array.from({ length: asks }, (_, i) => made.decoder.decode([opus(i)]));
   const [boot] = made.boots;
   if (!boot) throw new Error('no worker started');
+  const { worker } = boot;
+  const allAsked = new Promise<void>((resolve) => {
+    worker.onAsk = () => {
+      if (worker.asks.length === asks) resolve();
+    };
+  });
   boot.up();
-  await vi.waitFor(() => expect(boot.worker.asks).toHaveLength(asks));
-  return { ...made, boot, worker: boot.worker, results };
+  await allAsked;
+  return { ...made, boot, worker, results };
 }
 
 describe('RemoteOpusDecoder', () => {

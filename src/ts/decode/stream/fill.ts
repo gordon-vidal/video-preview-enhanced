@@ -112,7 +112,7 @@ export function fill(s: StreamView, m: FillRequest): void {
     // A failed run's last bytes may be a frame cut off: only whole frames (each ended by the next one's delimiter).
     buf.split(code === 0);
     f.ended = true;
-    // Part way is a failure too: the page holds only what arrived (media/engine.js onFillBatch), never the range asked.
+    // Part way is a failure too: the page holds only what arrived (media/engine/paused-fill.ts onBatch), never the range asked.
     if (code !== 0) f.failed = preempted ? 'busy' : err.trim().split(/\r?\n/).pop() || `ffmpeg exit ${code}`;
     else if (buf.vAll.length < frames) f.failed = `only ${buf.vAll.length} of ${frames} frames`;
     if (s.filling === f && f.waiting) s.fillMore({ id });

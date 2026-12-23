@@ -391,7 +391,7 @@ function virtualTime() {
       request: async (t, w, h, signal, mode) => {
         const call = { t, mode, signal };
         calls.push(call);
-        // Like engine.js hostThumb: an abort answers null at once.
+        // Like the host thumbnails (media/platform/host-thumbnails.ts): an abort answers null at once.
         await new Promise((r) => { vc.setTimeout(r, mode === 'exact' ? exactDelay : 2); signal.addEventListener('abort', r); });
         if (signal.aborted) return null;
         const data = new Uint8Array(w * h * 4);
