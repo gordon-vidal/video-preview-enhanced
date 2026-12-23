@@ -199,6 +199,74 @@ describe('UnifiedSession: clips', () => {
   });
 });
 
+describe('UnifiedSession: tile sizes and capture across clip changes', () => {
+  async function compareRig(): Promise<Rig> {
+    const r = await readyRig({ capture: true });
+    r.s.addClip(clip('b'));
+    await r.s.onMessage({ type: 'tiles', tiles: ['a', 'b'] });
+    await r.s.onMessage({ type: 'tileSize', clipId: 'a', w: 320, h: 180 });
+    await r.s.onMessage({ type: 'tileSize', clipId: 'b', w: 640, h: 360 });
+    return r;
+  }
+
+  it('replacing a clip drops its tile size, even under the same id; the last size stays', async () => {
+    const { s } = await compareRig();
+    s.replaceClip('a', { ...clip('a'), label: 'again' });
+    expect(s.tileSize('a')).toBeNull();
+    s.replaceClip('b', clip('c'));
+    expect(s.tileSize('b')).toBeNull();
+    expect(s.tileSize('c')).toBeNull();
+    expect(s.lastTileSize).toEqual({ w: 640, h: 360 });
+  });
+
+  it('clips reloaded together each take their own tile size to the new id', async () => {
+    const { s } = await compareRig();
+    s.reloadClip('a', { ...clip('a'), id: 'a2' });
+    s.reloadClip('b', { ...clip('b'), id: 'b2' });
+    expect(s.tileSize('a')).toBeNull();
+    expect(s.tileSize('a2')).toEqual({ w: 320, h: 180 });
+    expect(s.tileSize('b2')).toEqual({ w: 640, h: 360 });
+  });
+
+  it('a page report that leaves one tile keeps capture on and drops the closed tile', async () => {
+    const { s } = await compareRig();
+    await s.onMessage({ type: 'pos', clipId: 'b', t: 3, d: 10 });
+    await s.onMessage({ type: 'tiles', tiles: ['a'] });
+    expect(s.order).toEqual(['a']);
+    expect(s.capture).toBe(true);
+    expect(s.tileSize('b')).toBeNull();
+    expect(s.positionOf('b')).toBeNull();
+  });
+
+  it.each([
+    ['removing down to one clip', (s: UnifiedSession) => s.removeClip('b')],
+    ['leaving Compare', (s: UnifiedSession) => s.leaveCompare('a')],
+  ])('%s turns capture off and keeps the size of the tile left and the last size', async (_name, edit) => {
+    const { s } = await compareRig();
+    expect(edit(s)).toBe(true);
+    expect(s.order).toEqual(['a']);
+    expect(s.capture).toBe(false);
+    expect(s.tileSize('b')).toBeNull();
+    expect(s.tileSize('a')).toEqual({ w: 320, h: 180 });
+    expect(s.lastTileSize).toEqual({ w: 640, h: 360 });
+  });
+
+  it('once disposed, no edit or page report changes the clips or their sizes', async () => {
+    const { s } = await compareRig();
+    s.dispose();
+    s.addClip(clip('c'));
+    s.replaceClip('a', clip('c'));
+    s.reloadClip('a', clip('c'));
+    s.removeClip('a');
+    s.leaveCompare('b');
+    await s.onMessage({ type: 'tiles', tiles: ['a'] });
+    await s.onMessage({ type: 'tileSize', clipId: 'a', w: 1, h: 1 });
+    expect(s.order).toEqual(['a', 'b']);
+    expect(s.tileSize('a')).toEqual({ w: 320, h: 180 });
+    expect(s.lastTileSize).toEqual({ w: 640, h: 360 });
+  });
+});
+
 describe('UnifiedSession: page message routing', () => {
   it('picks videos through the host and adds what it returns', async () => {
     const onPickVideo = vi.fn((exclude: string[]) => {
