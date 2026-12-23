@@ -26,7 +26,7 @@ export function streamOutput(
   if (!shown.some((x) => x.id === c.id)) return null;
   const outputs = shown.map((x) => {
     const own = session.tileSize(x.id);
-    // Before the first tile report, the page's picture at its 'open' is the same box: a later report restarts nothing.
+    // Until the first tile report, the picture the page measured at its 'open' approximates this tile's box.
     const size = own ? { ...own, cols: 1, rows: 1 } : session.lastTileSize || opening || {};
     const d = x.decision;
     const video = d?.probed?.video;

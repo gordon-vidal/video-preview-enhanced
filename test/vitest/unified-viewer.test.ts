@@ -637,6 +637,15 @@ describe('preparing several clips', () => {
     ]);
   });
 
+  it.each([
+    ['no items', []],
+    ['one item', [1]],
+    ['fewer items than the limit', [1, 2, 3]],
+  ])('settles %s', async (_name, items) => {
+    const done = await settleBounded(items, 6, async (n) => n * 10);
+    expect(done).toEqual(items.map((n) => ({ status: 'fulfilled', value: n * 10 })));
+  });
+
   it('prepares picked videos side by side, keeps the picked order and names the one that fails', async () => {
     const g = gates(2);
     const missing = Uri.file(path.join(dir, 'missing.mp4'));
@@ -696,6 +705,17 @@ describe('Compare live transcode opening size', () => {
     const h = await compare();
     expect((await openStreams(h, view)).map((s) => s.height)).toEqual([1080, 1080]);
     h.page.close();
+  });
+
+  // One video's maxHeight and bitrate cap are fixed at the start: a small panel must not limit a later, larger one.
+  it('does not cap a single video to the view it opened from', async () => {
+    const withView = await open(streamDecision, { nativeFor: async () => streamDecision });
+    const without = await open(streamDecision, { nativeFor: async () => streamDecision });
+    const started = await openStreams(withView, tile);
+    expect(started.map((s) => s.height)).toEqual([1080]);
+    expect(started).toEqual(await openStreams(without, undefined));
+    withView.page.close();
+    without.page.close();
   });
 
   it('prefers a tile size already reported over the view', async () => {
