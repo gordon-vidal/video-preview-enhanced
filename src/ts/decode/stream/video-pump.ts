@@ -234,7 +234,8 @@ function firstOutput(s: StreamView, proc: StreamProc, t0: number): void {
     );
   }
   s.link.noteFirstOutput(now);
-  if (s.spawns > 1) s.post({ type: 'transcodeInfo', transcode: s.transcodeInfo() });
+  // A start that waited for the GPU may have been resized since the page heard the size.
+  if (s.spawns > 1 || s.postedSize !== `${s.w}x${s.h}`) s.post({ type: 'transcodeInfo', transcode: s.transcodeInfo() });
 }
 
 /** A failed live video encode: the next tone-mapper, re-encoding, CPU decode, the CPU encoder, or the stream fails. */

@@ -127,6 +127,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   standby: StreamProc | null = null;
   seekStart = false;
   spawns = 0;
+  postedSize = '';
   lastSpawnAt = -Infinity;
   lastSeekAt = -Infinity;
   deferredSince: number | null = null;
@@ -276,6 +277,8 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
       maxKbps: cap,
       hdrTonemap: this.hdr,
     });
+    // Every result goes to the page, so this is the size it knows.
+    this.postedSize = `${this.w}x${this.h}`;
     return {
       encoder: this.videoEncoder,
       mode: this.pipelineMode,
