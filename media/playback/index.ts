@@ -1,3 +1,11 @@
+import * as codecUtils from './codec-utils';
+import { TimeStretch } from './time-stretch';
+
+// media/engine.js is a classic script that reads these two by name: VpeCodecUtils as it loads, TimeStretch for audio.
+Object.assign(globalThis, { VpeCodecUtils: codecUtils, TimeStretch });
+
+export { codecUtils, TimeStretch };
+export * as autoplay from './autoplay';
 export type { PictureAnchor } from './anchor';
 export { PICTURE_PTS_SLACK_S } from './anchor';
 export * as clock from './clock';

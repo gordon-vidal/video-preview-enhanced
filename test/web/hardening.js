@@ -100,9 +100,9 @@ function layoutChecks(viewport, memory) {
       const mem = await p.page.evaluate(() => ({
         reported: navigator.deviceMemory,
         frames: VpeDecoderBoot.memFor({ mem: null }).frames,
-        expected: MemBudget.fromDeviceMemory(navigator.deviceMemory).frames,
-        unknown: MemBudget.budgets(MemBudget.UNKNOWN_DEVICE_GB).frames,
-        desktop: MemBudget.budgets(null).frames,
+        expected: VpeEngine.memBudget.fromDeviceMemory(navigator.deviceMemory).frames,
+        unknown: VpeEngine.memBudget.budgets(VpeEngine.memBudget.UNKNOWN_DEVICE_GB).frames,
+        desktop: VpeEngine.memBudget.budgets(null).frames,
       }));
       assert.strictEqual(mem.frames, mem.expected, JSON.stringify(mem));
       if (memory === 'hidden' || memory === 0) {

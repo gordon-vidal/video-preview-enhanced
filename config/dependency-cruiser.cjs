@@ -4,11 +4,11 @@ module.exports = {
   forbidden: [
     {
       name: 'playback-core-pure-imports',
-      comment: 'media/playback/ is below the session and the page: it imports only its own modules and the two pure '
-        + 'modules autoplay.js and abloop.js; the session and the page import its leaves, never the reverse.',
+      comment: 'media/playback/ is below the session and the page: it imports only its own modules and the pure '
+        + 'module abloop.js; the session and the page import its leaves, never the reverse.',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|(?:autoplay|abloop)\\.js$)' },
+      to: { pathNot: '^media/(?:playback/|abloop\\.js$)' },
     },
     {
       name: 'session-core-pure-imports',
@@ -179,18 +179,10 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/(abloop|membudget))\\.(js|ts)$',
+        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/abloop)\\.(js|ts)$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/(?:ts/)?hwaccel\\.(?:js|ts))$' },
-    },
-    {
-      name: 'picture-imports-playback-core-only',
-      comment: 'media/picture.js is the page-script face of media/playback/picture-geometry.ts: it reads that geometry '
-        + 'only through the playback bundle.',
-      severity: 'error',
-      from: { path: '^media/picture\\.js$' },
-      to: { pathNot: '^media/dist/playback-core\\.js$' },
     },
     // The 3-way UI / State / Engine boundary (AGENTS.md, Rules; docs/adr/0005-typescript-oop-and-headless-session.md).
     {

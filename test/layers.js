@@ -206,11 +206,11 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
   ...simTests.map((f) => ({ file: rel('test/sim', f), ...(PAGE_SIMS.has(f) ? { sources: PAGE_SIM_SRC } : {}) })),
-  { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
+  { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
-  { file: 'test/timestretch/run.js', sources: ['media/timestretch.js'] },
+  { file: 'test/timestretch/run.js', sources: ['media/playback/time-stretch.ts'] },
   { file: 'test/unit/abloop_test.js', sources: ['media/abloop.js', 'media/session/timeText.ts', 'media/page'] },
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/web_page_platform_test.js', sources: ['media/session', 'media/dist/session-core.js'] },
@@ -223,7 +223,7 @@ const unit = [
   { file: 'test/unit/frame_stream_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'src/frameserver.js', 'src/nativepts.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
   { file: 'test/unit/memory_policy_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'media/page', 'media/dist/page-entry.js'] },
   { file: 'test/unit/video_sink_test.js', sources: ['media/engine', 'media/dist/engine-core.js', 'test/lib/teardown.js', 'test/host/fake-dom.js'] },
-  { file: 'test/unit/codec_utils_test.js', sources: ['media/codec-utils.js', 'media/engine.js'] },
+  { file: 'test/unit/codec_utils_test.js', sources: ['media/playback/codec-utils.ts', 'media/engine.js'] },
   { file: 'test/unit/compare_metrics_test.js', sources: ['media/compare-metrics.js', 'media/compare-compositor.js', 'media/page'] },
   { file: 'test/unit/decoder_port_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js', 'test/lib/decoder_port_contract.js', 'test/lib/core_route_checks.js'] },
   { file: 'test/unit/playback_single_route_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
@@ -236,10 +236,10 @@ const unit = [
   { file: 'test/unit/player_resume_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js', 'test/lib/stub-port.js'] },
   { file: 'test/unit/player_play_start_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
   { file: 'test/unit/frame_landing_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
-  { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js', 'media/timestretch.js'] },
+  { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
   { file: 'test/unit/audio_transport_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },
-  { file: 'test/unit/audio_underrun_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/membudget.js', 'media/timestretch.js', 'test/lib/indexed_pcm.js'] },
-  { file: 'test/unit/audio_crackle_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/membudget.js', 'test/unit/audio_underrun_test.js', 'test/lib/indexed_pcm.js', 'test/lib/virtual-clock.js'] },
+  { file: 'test/unit/audio_underrun_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'media/membudget.js', 'media/timestretch.js', 'test/lib/indexed_pcm.js'] },
+  { file: 'test/unit/audio_crackle_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'media/membudget.js', 'test/unit/audio_underrun_test.js', 'test/lib/indexed_pcm.js', 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/media_clock_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
@@ -250,7 +250,7 @@ const unit = [
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
 
 // ---- layer 2: the engine in Node, about a minute ------------------------------------------
-const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/codec-utils.js', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
+const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
 const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.

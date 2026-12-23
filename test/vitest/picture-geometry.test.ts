@@ -1,5 +1,4 @@
 /// <reference lib="dom" />
-import { createRequire } from 'node:module';
 import { signal } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
 import { objectFitRect } from '../../media/ui/PixelProbe';
@@ -101,36 +100,6 @@ describe('session picture controller on the shared geometry', () => {
     const c = rig();
     expect(c.zoomBy(0)).toBe(false);
     expect(c.panBy(10, 10)).toBe(false);
-  });
-});
-
-describe('page script picture.js on the shared geometry', () => {
-  const picture = createRequire(import.meta.url)('../../media/picture.js') as {
-    baseSize: (mode: string, nat: unknown, src: unknown, view: unknown, o?: unknown) => unknown;
-    rectOf: (v: unknown, nat: unknown, src: unknown, view: unknown, o?: unknown) => unknown;
-    zoomAt: (
-      v: unknown,
-      zoom: number,
-      px: number,
-      py: number,
-      nat: unknown,
-      src: unknown,
-      view: unknown,
-      o?: unknown,
-    ) => unknown;
-  };
-
-  it('returns what the TypeScript geometry returns', () => {
-    const g = geo({ dpr: 2 });
-    for (const mode of ['fit', 'fill', 'stretch', 'actual'] as const) {
-      expect(picture.baseSize(mode, g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(baseSize(mode, g));
-      expect(picture.rectOf(view(mode, 1.5, 0.4, 0.6), g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(
-        rectOf(view(mode, 1.5, 0.4, 0.6), g),
-      );
-    }
-    expect(picture.zoomAt(view('fit'), 3, 100, 200, g.drawn, g.source, g.viewport, { dpr: 2 })).toEqual(
-      zoomAt(view('fit'), 3, 100, 200, g),
-    );
   });
 });
 

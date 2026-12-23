@@ -434,7 +434,6 @@ export interface KnownWidgets {
   VpePlayerProbe: PageModuleApi<PageProbes>;
   VpeExact: ExactModule;
   VpeInspect: InspectModule;
-  VpePicture: unknown;
   VpeWebviewUi: { readonly PlayerPanels?: unknown; facts?(o: FactsInput): Facts };
   VpeAbLoop: { create(): AbLoop };
   VpePlayerUiInput: VisibilityApi;

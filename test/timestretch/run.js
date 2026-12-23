@@ -1,5 +1,5 @@
 /*
- * Node tests for media/timestretch.js (no browser):  node test/timestretch/run.js [wavDir]
+ * Node tests for media/playback/time-stretch.ts (no browser):  node test/timestretch/run.js [wavDir]
  * Checks length, pitch, chunk-boundary continuity, rate-1 pass-through, shared channel
  * alignment, odd sample rates / channel counts, and speed. Writes a few WAVs to wavDir
  * (default: $TS_WAV_DIR or skip) for listening. Exit code 1 on any failure.
@@ -8,7 +8,7 @@
 const { finish } = require('../lib/finish');
 const fs = require('fs');
 const path = require('path');
-const TimeStretch = require('../../media/timestretch.js');
+const TimeStretch = require('../../media/dist/playback-core').TimeStretch;
 
 const RATES = [0.25, 0.5, 0.75, 1.25, 1.5, 2, 4];
 const wavDir = process.argv[2] || process.env.TS_WAV_DIR || null;

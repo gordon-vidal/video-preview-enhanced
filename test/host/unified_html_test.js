@@ -11,10 +11,10 @@ const { earlyFetchScript } = require('../../src/page-assets');
 // The decoder and media utilities in the order their globals need (the single player's page had this order before
 // the unified page replaced it; engine.js reads the four modules before it).
 const BASE_ORDER = [
-  'membudget.js', 'timestretch.js', 'pool.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
-  'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js', 'engine.js', 'picture.js',
+  'pool.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
+  'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'decoder-boot.js', 'engine.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
-  'xray.js', 'modes.js',
+  'xray.js',
   'abloop.js',
 ];
 
@@ -80,8 +80,8 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const before = (a, b) => assert.ok(at(a) < at(b), `${a} before ${b}`);
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
-  for (const dep of ['dist/platform-core.js', 'dist/engine-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
-  for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'picture.js']) {
+  for (const dep of ['dist/platform-core.js', 'dist/engine-core.js', 'gl-renderer.js', 'decoder-boot.js']) before(dep, 'engine.js');
+  for (const consumer of ['thumbs.js', 'engine.js']) {
     before('dist/playback-core.js', consumer);
   }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (media/page/ holdLagging)');
@@ -140,12 +140,12 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
 { // Inlined CSS and small scripts keep the nonce and can never close their elements early.
   const html = unifiedHtml(input({
     inlineCss: ['body{color:red}</style><script>x', '.cell{}', '.rail{}'],
-    inlineScripts: { 'modes.js': 'const s="</script><!--";' },
+    inlineScripts: { 'abloop.js': 'const s="</script><!--";' },
   }));
   assert.ok(!html.includes('<link rel="stylesheet"'), 'inlined CSS replaces the link tags');
   assert.ok(html.includes('<style nonce="NONCE123">body{color:red}<\\/style><script>x</style>'));
-  assert.ok(html.includes('<script nonce="NONCE123" data-src="modes.js">const s="<\\/script><\\!--";</script>'));
-  assert.ok(!html.includes('src="vsc:/media/modes.js"'), 'the inlined script is not also loaded');
+  assert.ok(html.includes('<script nonce="NONCE123" data-src="abloop.js">const s="<\\/script><\\!--";</script>'));
+  assert.ok(!html.includes('src="vsc:/media/abloop.js"'), 'the inlined script is not also loaded');
   assert.strictEqual(srcsOf(html).length, UNIFIED_SCRIPTS.length - 1);
 }
 

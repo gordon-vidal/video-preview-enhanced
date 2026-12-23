@@ -1,23 +1,26 @@
 'use strict';
-// node test/host/picture_test.js: picture size maths (media/picture.js): the rectangles of Fit, Fill, Stretch and
-// 100 %, zoom around a point, pan and zoom limits, what Z does, and the native frame size each view needs.
+// node test/host/picture_test.js: picture size maths (media/playback/picture-geometry.ts, as the page hands it to the
+// engine adapter): the rectangles of Fit, Fill, Stretch and 100 %, zoom around a point, pan and zoom limits.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const P = require('../../media/picture');
+const G = require('../../media/dist/playback-core').pictureGeometry;
+const { pictureApi } = require('../../media/dist/page-entry');
+
+const geo = (drawn, source, viewport, o = {}) => ({ drawn, source, viewport, dpr: o.dpr || 1 });
+const P = {
+  fresh: (mode) => ({ mode, zoom: 1, cx: 0.5, cy: 0.5 }),
+  rectOf: (v, nat, src, view, o = {}) => pictureApi.rectOf(v, nat, src, view, o),
+  baseSize: (mode, nat, src, view, o) => G.baseSize(mode, geo(nat, src, view, o)),
+  clamp: (v, nat, src, view, o) => G.clampView(v, geo(nat, src, view, o)),
+  zoomAt: (v, zoom, px, py, nat, src, view, o) => G.zoomAt(v, zoom, px, py, geo(nat, src, view, o)),
+  panBy: (v, dx, dy, nat, src, view, o) => G.panBy(v, dx, dy, geo(nat, src, view, o)),
+};
 
 const near = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-6, `${m || ''} ${a} vs ${b}`);
 const rect = (r, x, y, w, h, m) => { near(r.x, x, `${m} x`); near(r.y, y, `${m} y`); near(r.w, w, `${m} w`); near(r.h, h, `${m} h`); };
 
 const vid = { w: 1920, h: 1080 };
 const view = { w: 1000, h: 800 };
-
-// Modes: names and the cycle.
-assert.deepStrictEqual(P.MODES, ['fit', 'fill', 'stretch', 'actual']);
-assert.deepStrictEqual(P.MODES.map(P.name), ['Fit', 'Fill', 'Stretch', '100%']);
-assert.strictEqual(P.next('fit'), 'fill');
-assert.strictEqual(P.next('actual'), 'fit');
-assert.strictEqual(P.parse('nonsense'), 'fit');
-assert.strictEqual(P.parse('stretch'), 'stretch');
 
 // Fit: the whole picture, bars on the short side (a 16:9 picture in a 1000x800 area: 1000x562.5).
 rect(P.rectOf(P.fresh('fit'), vid, vid, view), 0, 118.75, 1000, 562.5, 'fit');
@@ -91,15 +94,6 @@ near(far.x, 0, 'drag clamped'); near(far.y, 0, 'drag clamped');
 const fp = P.panBy(P.fresh('fill'), 100, 100, nat, vid, view);
 const fr = P.rectOf(fp, nat, vid, view);
 near(fr.y, 0, 'fill: nothing to pan vertically'); near(fr.x, -(1422.2222222 - 1000) / 2 + 100, 'fill: panned along the crop');
-// Compare: a tile that fits its cell can start a pan while another overflows; the overflowing tile sets the pace.
-const fits = { w: 400, h: 300, full: { w: 400, h: 300 }, tiles: [0] };
-const over = { w: 400, h: 300, full: { w: 1200, h: 900 }, tiles: [1] };
-const addCell = { w: 400, h: 300, full: { w: 1200, h: 900 }, add: true, tiles: [] };
-assert.ok(!P.overflows(fits) && P.overflows(over) && !P.overflows(addCell), 'overflow: only a picture larger than its cell');
-assert.strictEqual(P.panCell([fits, over], fits), over, 'a fitting tile pans by the overflowing one');
-assert.strictEqual(P.panCell([fits, over], over), over, 'an overflowing tile pans by itself');
-assert.strictEqual(P.panCell([fits, fits], fits), null, 'nothing overflows: no pan');
-assert.strictEqual(P.panCell([addCell, fits], fits), null, 'the Add cell never counts');
 // 100 % of a large picture pans; the pan survives a resize through clamp().
 const big = P.panBy(P.fresh('actual'), 5000, 0, nat, vid, view);
 near(P.rectOf(big, nat, vid, view).x, 0, '100 %: left edge pinned');
@@ -114,47 +108,5 @@ const mid = (tile) => { const rr = P.rectOf(shared, tile.nat, tile.nat, tile.vie
 const ma = mid(tileA), mb = mid(tileB);
 near(ma[0], mb[0], 'same relative x'); near(ma[1], mb[1], 'same relative y');
 near(P.rectOf(shared, tileB.nat, tileB.nat, tileB.view, o).w / P.baseSize('fit', tileB.nat, tileB.nat, tileB.view, o).w, 5, 'same relative zoom');
-
-// Z: plain modes cycle; a zoomed view goes back to Fit first.
-let cyc = P.fresh('fit');
-const seen = [];
-for (let i = 0; i < 5; i++) { seen.push(cyc.mode); cyc = P.cycle(cyc); }
-assert.deepStrictEqual(seen, ['fit', 'fill', 'stretch', 'actual', 'fit']);
-assert.deepStrictEqual(P.cycle({ mode: 'fill', zoom: 2, cx: 0.5, cy: 0.5 }), P.fresh('fit'), 'zoomed: Z is back to Fit');
-assert.deepStrictEqual(P.cycle({ mode: 'actual', zoom: 1, cx: 0.7, cy: 0.5 }), P.fresh('fit'), 'panned: back to Fit');
-assert.strictEqual(P.plain(P.fresh('fill')), true);
-assert.strictEqual(P.plain({ mode: 'fit', zoom: 2, cx: 0.5, cy: 0.5 }), false);
-
-// Percent: video pixels per device pixel.
-assert.strictEqual(P.percent({ w: 1920 }, vid), 100);
-assert.strictEqual(P.percent({ w: 960 }, vid, 2), 100);
-assert.strictEqual(P.percent({ w: 3840 }, vid), 200);
-
-// Native frames: the plain Fit leaves it to the area; others ask for a picture covering their rectangle at the video's shape.
-assert.strictEqual(P.frameNeed(P.fresh('fit'), P.rectOf(P.fresh('fit'), nat, vid, view, o), nat), null);
-const fill = P.frameNeed(P.fresh('fill'), P.rectOf(P.fresh('fill'), nat, vid, view), nat);
-near(fill.h, 800, 'fill needs the area height'); near(fill.w, 1422.2222222, 'fill width');
-const str = P.frameNeed(P.fresh('stretch'), { x: 0, y: 0, w: 1000, h: 800 }, nat);
-near(str.w / str.h, 16 / 9, 'stretch asks for the video shape'); near(str.w, 1422.2222222, 'stretch covers the width and height');
-const act = P.frameNeed(P.fresh('actual'), P.rectOf(P.fresh('actual'), { w: 1280, h: 720 }, { w: 3840, h: 2160 }, { w: 5000, h: 3000 }), { w: 1280, h: 720 });
-near(act.w, 3840, '100 % needs the video\'s own width'); near(act.h, 2160, '100 % needs its height');
-const zoomedNeed = P.frameNeed(z1, after, nat);
-near(zoomedNeed.w, after.w, 'zoomed Fit needs the zoomed width');
-
-// Source size: the file's, turned when the canvas is the other way round (a phone video).
-assert.deepStrictEqual(P.sourceSize({ w: 1280, h: 720 }, { w: 3840, h: 2160 }), { w: 3840, h: 2160 });
-assert.deepStrictEqual(P.sourceSize({ w: 720, h: 1280 }, { w: 3840, h: 2160 }), { w: 2160, h: 3840 });
-assert.deepStrictEqual(P.sourceSize({ w: 640, h: 360 }, null), { w: 640, h: 360 });
-
-// Toasts: the mode with its percent at the mode's own size (also after zooming back out to it), "Zoom N%" once zoomed.
-assert.strictEqual(P.pictureToast('fit', 67, false), 'Fit (67%)');
-assert.strictEqual(P.pictureToast('fill', 112, false), 'Fill (112%)');
-assert.strictEqual(P.pictureToast('stretch', 67, false), 'Stretch (67%)');
-assert.strictEqual(P.pictureToast('actual', 100, false), '100%', 'no "100% (100%)"');
-assert.strictEqual(P.pictureToast('fit', 150, true), 'Zoom 150%');
-assert.strictEqual(P.pictureToast('fit', null, false), 'Fit');
-assert.ok(!P.isZoomed({ mode: 'fit', zoom: 1.0005 }) && P.isZoomed({ mode: 'fit', zoom: 1.5 }), 'fit: zoomed past 1x');
-assert.ok(!P.isZoomed({ mode: 'fill', zoom: 1 }) && !P.isZoomed({ mode: 'stretch', zoom: 1 }), 'floor = picture size');
-assert.ok(P.isZoomed({ mode: 'actual', zoom: 0.5 }) && P.isZoomed({ mode: 'actual', zoom: 2 }) && !P.isZoomed({ mode: 'actual', zoom: 1 }), 'actual: either side');
 
 finish('picture_test: ok');

@@ -68,7 +68,7 @@ Videos never leave the browser.
 - **Browser host:** `WebPagePlatform`'s capabilities (`WEB_BROWSER`) are the session's: no folder, native ffmpeg,
   Live transcode or Compare (`maxVideos: 1`) and no host commands (`hostCommands: false`: settings page, Open video
   URL…, system player, A–B exports), so the shared page leaves those actions out. A browser without
-  `navigator.deviceMemory` gets the small-device memory budget of [`media/membudget.js`](../../media/membudget.js).
+  `navigator.deviceMemory` gets the small-device memory budget of [`media/engine/mem-budget.ts`](../../media/engine/mem-budget.ts).
   [`test/web/hardening.js`](../../test/web/hardening.js) checks both, 360×640 to 1280×800 layouts and focus, that
   reserved browser shortcuts pass through, real sound after Play, a seek, a loop and a replacement, rapid A→B→C picks,
   and that no file name reaches a request, the console, storage, IndexedDB, CacheStorage, a cookie or the address.

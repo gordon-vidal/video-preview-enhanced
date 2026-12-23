@@ -1,6 +1,6 @@
 'use strict';
 // node test/host/folder_rail_test.js: the folder rail (src/folder-rail.js host controller, the session's rail
-// formatting (media/session/FolderRailFormat.ts), Autoplay (media/autoplay.js, settings resolution) and the folder navigation of
+// formatting (media/session/FolderRailFormat.ts), Autoplay (media/playback/autoplay.ts, settings resolution) and the folder navigation of
 // src/extension.js (tab swap with a handoff intent, an already open target, Autoplay's next video), with a fake
 // file system and the mock vscode module.
 const { finish } = require('../lib/finish');
@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const R = require('../../src/folder-rail');
 const RailPage = require('../../media/dist/session-core');
-const Autoplay = require('../../media/autoplay');
+const Autoplay = require('../../media/dist/playback-core').autoplay;
 const { load, webviewConfig } = require('./mock_vscode');
 
 const P = path.posix;
@@ -429,7 +429,7 @@ function rail(fsys, o = {}) {
     assert.strictEqual(RailPage.clampWidth('abc'), 218);
   }
 
-  // ---- Autoplay at the end (media/autoplay.js; the decision is the session's decideEnd) ----
+  // ---- Autoplay at the end (media/playback/autoplay.ts; the decision is the session's decideEnd) ----
   {
     const { decideEnd } = require('../../media/dist/session-core');
     const at = (o) => decideEnd(

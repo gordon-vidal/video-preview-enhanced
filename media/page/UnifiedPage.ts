@@ -38,6 +38,7 @@ import { OpeningOverlay } from './OpeningOverlay';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
 import { EngineApi } from './PageEngine';
 import { PageScope } from './PageScope';
+import { pictureApi } from './pictureApi';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
 import { SubtitleRouter } from './SubtitleRouter';

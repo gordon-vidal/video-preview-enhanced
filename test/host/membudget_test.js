@@ -1,5 +1,5 @@
 'use strict';
-// node test/host/membudget_test.js: memory budgets from the machine's memory (media/membudget.js):
+// node test/host/membudget_test.js: memory budgets from the machine's memory (media/engine/mem-budget.ts):
 // the 32 GB values are the old fixed sizes, 8 GB gets less, a busy machine sizes from what is free;
 // the player's page gets them (cfg.engine.mem), VPE_TOTALMEM (tests, VPE_LOG only) emulates a machine,
 // and native ffmpeg's lookup + ffprobe start with the session (before the page's 'ready').
@@ -8,7 +8,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const mb = require('../../media/membudget.js');
+const mb = require('../../media/dist/engine-core').memBudget;
 const { load } = require('./mock_vscode');
 
 const GB = mb.GB;
@@ -55,7 +55,7 @@ assert.strictEqual(mb.basisGB(0), null);
     let mem = cfgOf(await pageOf(s)).engine.mem;
     assert.strictEqual(mem.gb, 8, 'VPE_TOTALMEM emulates 8 GB');
     assert.strictEqual(mem.frames, 160e6);
-    assert.ok(/membudget\.js/.test(s.panel.webview.html), 'the page loads membudget.js');
+    assert.ok(/dist\/engine-core\.js/.test(s.panel.webview.html), 'the page loads the budgets');
     // The page reads free memory once, between these two readings; a busy machine moves it across a GB boundary.
     const before = mb.basisGB(os.totalmem(), os.freemem());
     h = load({ settings: { 'videoPreviewEnhanced.decoder': 'builtin' }, env: { VPE_LOG: undefined } });

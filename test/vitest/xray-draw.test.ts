@@ -90,7 +90,7 @@ function rig() {
       frames.delete(id);
     },
     performance: { now: () => now },
-    VpeModes: undefined,
+
     VpePlayback: { FALLBACK_FPS },
   };
   const createXray = new Function(...Object.keys(globals), `${SRC}\nreturn createXray;`)(...Object.values(globals)) as (

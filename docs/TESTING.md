@@ -42,14 +42,14 @@ Five layers, numbered as in `node test/run.js` (`unit`, `engine`, `twin`, `vscod
 | Running commands (`run()` in `src/ts/ffmpeg/run.ts`, `src/ts/process-runner.ts`) | `native`, `clip-export` |
 | Finding ffmpeg (`src/ts/ffmpeg-locator.ts`, `src/ts/ffmpeg-places.ts`, `src/ts/host-context.ts`) | `onboarding`, `remote-stream` |
 | The host's notifications (`src/ts/notices/`: the "No ffmpeg found" prompt, the GPU test offer, the NVENC driver notice) and the setup list (`src/ts/setup-list.ts`) | `onboarding`, thin `vscode-platform/first-open-popup` |
-| Drawn picture size, zoom, pan (`media/picture.js`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
+| Drawn picture size, zoom, pan (`media/playback/picture-geometry.ts`, `media/inspect.js` geometry) | `picture-size`, `compare`, `inspect` |
 | The viewer's host and Compare commands (`src/ts/viewer/`, `src/ts/unified-session.ts`, `src/ts/unified-sources.ts`, `src/ts/activation/`) | `compare`, `multiview`, `ui` |
 | Remote stream (`src/ts/remotestream.ts`) | `remote-stream` |
 | URLs (`src/ts/urlsource.ts`, `src/ts/sources/url/`) | `url`, `url-native` |
 | The bar, panels, keys (`ui/src/features/PlayerBar.svelte`, `SettingsPanel.svelte`) | `ui` |
 | The page and its workspace (the page root `media/page/`: `SveltePageView.ts`, `WorkspaceBridge.ts`, `WorkspaceModel.ts`) | `ui`, `compare`, `folder-rail` |
 | Subtitles, tracks | `subtitles` |
-| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/ts/folder-rail.ts`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/autoplay.js`) | `folder-rail`, `ui`, `compare` |
+| Folder rail, the bar's capsule, Autoplay, folder navigation (`src/ts/folder-rail.ts`, `media/session/FolderRail*.ts`, `ui/src/features/FolderRail.svelte`, `media/playback/autoplay.ts`) | `folder-rail`, `ui`, `compare` |
 | The page lifecycle: ready, saved state, folder rail handoff, frame links (`media/session/VsCodePagePlatform.ts` and its parts) | `folder-rail`, `restore`, `remote-stream` |
 | The start target: links and resume (`media/session/StartTarget.ts`, its wiring in `media/page/`) | `playback` (resume), `compare` (`compare_link`), `folder-rail` |
 - **GitHub Actions:** static checks, layers 1-2, the twin, the `ui/` tests and `npm run test:web` on every pull request

@@ -1,10 +1,10 @@
 'use strict';
-// The end of a file with Autoplay (setting onEnd, media/autoplay.js) in the WebAssembly decoder: the matrix of
+// The end of a file with Autoplay (setting onEnd, media/playback/autoplay.ts) in the WebAssembly decoder: the matrix of
 // Off / Play next in folder / Loop and an A–B range against natural playback, a seek to the end and stepping.
 // The page's part is the session's one end decision (media/session/EndPolicy.ts decideEnd), driven here on the
 // engine's report.
 const { runJobs, J } = require('./frames_lib');
-const Autoplay = require('../../media/autoplay');
+const Autoplay = require('../../media/dist/playback-core').autoplay;
 const AbLoop = require('../../media/abloop');
 const { decideEnd } = require('../../media/dist/session-core');
 const { transport } = require('../../media/dist/playback-core');
