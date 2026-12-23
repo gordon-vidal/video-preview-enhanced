@@ -408,4 +408,4 @@ class TwinServer {
   }
 }
 
-module.exports = { TwinServer, ROOT };
+module.exports = { TwinServer, TwinPanel, ROOT };

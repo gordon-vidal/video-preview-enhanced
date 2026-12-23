@@ -106,6 +106,9 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
       jitterMs: 10,
       blackoutEveryMs: 0,
       blackoutDurationMs: 0,
+      dipMbps: 0,
+      dipFromMs: 0,
+      dipToMs: 0,
       seed: 1,
     });
     expect(parseLinkSpec('FLAKY-SSH')).toMatchObject({ blackoutEveryMs: 8000, blackoutDurationMs: 1500 });
@@ -124,6 +127,9 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
       jitterMs: 15,
       blackoutEveryMs: 8000,
       blackoutDurationMs: 1500,
+      dipMbps: 0,
+      dipFromMs: 0,
+      dipToMs: 0,
       seed: 42,
     });
     expect(parseLinkSpec('down=10,up=2')).toMatchObject({
@@ -154,6 +160,9 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
       jitterMs: 20,
       blackoutEveryMs: 0,
       blackoutDurationMs: 0,
+      dipMbps: 0,
+      dipFromMs: 0,
+      dipToMs: 0,
       seed: 1,
     });
     expect(parseLinkSpec('preset=flaky-ssh,blackout=0/8000')).toMatchObject({
@@ -323,6 +332,19 @@ describe('createLinkSimulator timing', () => {
     ]);
   });
 
+  it('slows down between two times and recovers', () => {
+    expect(() => parseLinkSpec('mbps=8,dip=1/2000')).toThrow(/dip needs/);
+    const { sim, clock } = rig('mbps=8,dip=1/1000/2000');
+    const took = (at: number): number => {
+      clock.advance(at - clock.now());
+      return (sim.sendDown(new Uint8Array(10000), () => undefined)?.at ?? 0) - at;
+    };
+    const [before, during, after] = [took(500), took(1500), took(3000)];
+    expect(during).toBeGreaterThan(7 * before);
+    expect(after).toBe(before);
+    sim.dispose();
+  });
+
   it('jitters each flight around half the round trip, and not at all without jitter', () => {
     const jittered = rig('mbps=100,rtt=100,jitter=40', { seed: 7 });
     for (let i = 0; i < 40; i++) {
@@ -395,6 +417,9 @@ describe('createLinkSimulator timing', () => {
       jitterMs: 0,
       blackoutEveryMs: 0,
       blackoutDurationMs: 0,
+      dipMbps: 0,
+      dipFromMs: 0,
+      dipToMs: 0,
       seed: 1,
     });
     expect(() => createLinkSimulator('off', { clock: new FakeClock() })).toThrow('nothing to simulate');

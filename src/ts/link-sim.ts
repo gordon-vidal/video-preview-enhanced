@@ -8,6 +8,10 @@ export interface LinkConfig {
   jitterMs?: number;
   blackoutEveryMs?: number;
   blackoutDurationMs?: number;
+  /** The rate both ways between two times after the start. */
+  dipMbps?: number;
+  dipFromMs?: number;
+  dipToMs?: number;
   seed?: number;
 }
 
@@ -119,6 +123,9 @@ function normalizeConfig(raw: Partial<LinkConfig>): Required<LinkConfig> {
     jitterMs: num('jitterMs', raw.jitterMs ?? 0, false),
     blackoutEveryMs: blackoutDurationMs > 0 ? blackoutEveryMs : 0,
     blackoutDurationMs: blackoutEveryMs > 0 ? blackoutDurationMs : 0,
+    dipMbps: num('dipMbps', raw.dipMbps ?? 0, false),
+    dipFromMs: num('dipFromMs', raw.dipFromMs ?? 0, false),
+    dipToMs: num('dipToMs', raw.dipToMs ?? 0, false),
     seed: Math.floor(num('seed', raw.seed ?? 1, false)) || 1,
   };
 }
@@ -131,7 +138,7 @@ export function parseLinkSpec(spec: string | null | undefined): Required<LinkCon
   if (named) return normalizeConfig(named);
   if (!text.includes('=')) {
     throw new Error(
-      `link simulator: unknown spec "${text}" (presets: ${Object.keys(LINK_PRESETS).join(', ')}; or key=val,... with mbps, down, up, rtt, jitter, blackout=<ms>/<every ms>, seed)`,
+      `link simulator: unknown spec "${text}" (presets: ${Object.keys(LINK_PRESETS).join(', ')}; or key=val,... with mbps, down, up, rtt, jitter, blackout=<ms>/<every ms>, dip=<mbps>/<from ms>/<to ms>, seed)`,
     );
   }
   const cfg: Partial<LinkConfig> = {};
@@ -182,6 +189,15 @@ export function parseLinkSpec(spec: string | null | undefined): Required<LinkCon
           throw new Error(`link simulator: blackout needs <ms>/<every ms>, got "${val}"`);
         cfg.blackoutDurationMs = num('blackout duration', dur, false);
         cfg.blackoutEveryMs = num('blackout period', every, false);
+        break;
+      }
+      case 'dip': {
+        const [mbps, from, to, extra] = val.split('/');
+        if (extra !== undefined || to === undefined)
+          throw new Error(`link simulator: dip needs <mbps>/<from ms>/<to ms>, got "${val}"`);
+        cfg.dipMbps = num('dip rate', mbps, true);
+        cfg.dipFromMs = num('dip start', from, false);
+        cfg.dipToMs = num('dip end', to, true);
         break;
       }
       default:
@@ -381,7 +397,9 @@ export function createLinkSimulator(
     if (disposed) return null;
     const bytes = estimateMessageBytes(msg);
     const now = clock.now();
-    const done = sendEnd(Math.max(now, d.free), bytes / d.bytesPerMs);
+    const start = Math.max(now, d.free);
+    const dip = start - t0 >= cfg.dipFromMs && start - t0 < cfg.dipToMs;
+    const done = sendEnd(start, bytes / (dip ? cfg.dipMbps * 125 : d.bytesPerMs));
     d.free = done;
     const flight = cfg.rttMs / 2 + (cfg.jitterMs ? (rand() - 0.5) * cfg.jitterMs : 0);
     // Round to whole ms first, then test the blackout: rounding up must not land on a blackout's first ms.
@@ -484,7 +502,8 @@ export function createLinkSimulator(
 function describeLink(c: Required<LinkConfig>): string {
   const rate = c.downMbps === c.upMbps ? `${c.downMbps} Mb/s` : `${c.downMbps} down / ${c.upMbps} up Mb/s`;
   const dark = c.blackoutEveryMs ? `, ${c.blackoutDurationMs} ms blackout every ${c.blackoutEveryMs} ms` : '';
-  return `${c.label}: ${rate}, ${c.rttMs} ms RTT, ${c.jitterMs} ms jitter${dark}, seed ${c.seed}`;
+  const dip = c.dipMbps ? `, ${c.dipMbps} Mb/s from ${c.dipFromMs} to ${c.dipToMs} ms` : '';
+  return `${c.label}: ${rate}, ${c.rttMs} ms RTT, ${c.jitterMs} ms jitter${dark}${dip}, seed ${c.seed}`;
 }
 
 export type LinkEnv = Readonly<Record<string, string | undefined>>;
