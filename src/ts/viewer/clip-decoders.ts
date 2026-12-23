@@ -1,5 +1,7 @@
 // Each clip's host decoder: started on the page's first request, routed by kind, closed when its tile leaves.
 import type { DecoderRequest, DecoderReply, StreamRequest } from '../decode/contracts';
+import { viewOf } from '../decode/native/native-size';
+import type { ViewSize } from '../geometry';
 import type { NativeReply } from '../unified-session';
 import { sourceKindOf } from '../unified-session';
 import { clipIdOf, fileKey, isFileClip } from './clip-prepare';
@@ -23,6 +25,7 @@ type NativeDecision = ClipDecision & { readonly tools: NonNullable<ClipDecision[
 interface PageRequest {
   readonly type?: unknown;
   readonly t?: unknown;
+  readonly view?: unknown;
 }
 
 const forPage = (msg: DecoderReply): NativeReply => msg as NativeReply;
@@ -79,7 +82,7 @@ export class ClipDecoders implements SizingState {
   route(c: ViewerClip, envelope: { readonly m?: unknown }): unknown {
     const m = envelope.m as PageRequest | null | undefined;
     if (!m || (m.type === 'seek' && !(typeof m.t === 'number' && Number.isFinite(m.t) && m.t >= 0))) return undefined;
-    const e = this.running.get(c.id) || this.start(c);
+    const e = this.running.get(c.id) || this.start(c, m.type === 'open' ? viewOf(m.view) : null);
     if (!e) return undefined;
     switch (e.kind) {
       case 'native':
@@ -93,12 +96,13 @@ export class ClipDecoders implements SizingState {
     }
   }
 
-  start(c: ViewerClip): DecoderEntry | null {
+  /** `opening`: the picture the page asked from, for a decoder whose tile has not reported its size yet. */
+  start(c: ViewerClip, opening: ViewSize | null = null): DecoderEntry | null {
     if (!c.native) return null;
     if (!isFileClip(c)) return this.startSource(c);
     const d = c.decision;
     if (!d) return null;
-    if (c.transcode) return this.factory.stream ? this.startStream(c, d) : null;
+    if (c.transcode) return this.factory.stream ? this.startStream(c, d, opening) : null;
     return d.tools ? this.startNative(c, { ...d, tools: d.tools }) : null;
   }
 
@@ -166,12 +170,12 @@ export class ClipDecoders implements SizingState {
     this.core.postAny({ ...msg, key: id, clipId: id } as Parameters<ViewerCore['postAny']>[0]);
   }
 
-  private startStream(c: FileClip, d: ClipDecision): DecoderEntry | null {
+  private startStream(c: FileClip, d: ClipDecision, opening: ViewSize | null): DecoderEntry | null {
     const { core, factory } = this;
     const create = factory.stream;
     if (!create) return null;
     const multi = core.session.clips.length >= 2;
-    const out = streamOutput(core, c);
+    const out = streamOutput(core, c, opening);
     core.clipLog(c, `live transcode (${d.stream?.encoder || 'stream'})`);
     let stream: ViewerDecoder | undefined;
     const current = (): boolean => !core.disposed && this.running.get(c.id)?.decoder === stream;

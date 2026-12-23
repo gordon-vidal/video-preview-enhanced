@@ -16,6 +16,7 @@ import { isLocalVideo } from '../framelink';
 import { VIDEO_EXT, videoPickerOptions } from '../open-video';
 import type { GotoTarget } from '../unified-session';
 import { isViewable } from '../unified-viewer';
+import { PREPARE_LIMIT, settleBounded } from '../viewer/clip-loader';
 import type { FileClip, UnifiedViewer, ViewerUri } from '../viewer/ports';
 import { linkWebview, setPanelIcon, symlinkType, tabGroupsOf, toUri, type Vscode } from '../vscode/api';
 import { COMPARE_VIEW_TYPE, FS_SCHEMES } from './burst-capture';
@@ -61,16 +62,13 @@ export class CompareCommands {
   }
 
   private async prepareUris(uris: readonly ViewerUri[]): Promise<FileClip[]> {
-    const out: FileClip[] = [];
-    for (const u of uris) {
-      if (!isViewable(u)) continue;
-      try {
-        out.push(await this.deps.prepare(u, true));
-      } catch (e) {
-        this.core.log(`compare: cannot open ${path.basename(u.fsPath)}: ${messageOf(e)}`);
-      }
-    }
-    return out;
+    const viewable = uris.filter(isViewable);
+    const settled = await settleBounded(viewable, PREPARE_LIMIT, (u) => this.deps.prepare(u, true));
+    return settled.flatMap((r, i) => {
+      if (r.status === 'fulfilled') return [r.value];
+      this.core.log(`compare: cannot open ${path.basename(viewable[i]?.fsPath ?? '')}: ${messageOf(r.reason)}`);
+      return [];
+    });
   }
 
   private rememberRecent(uris: readonly ViewerUri[]): void {

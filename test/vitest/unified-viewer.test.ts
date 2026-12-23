@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NativeDecoderOptions } from '../../src/ts/decode/contracts';
 import { createMetaCache } from '../../src/ts/folder-rail';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
+import { settleBounded } from '../../src/ts/viewer/clip-loader';
 import { clipIdOf, prepareClip, sourceClip } from '../../src/ts/viewer/clip-prepare';
 import { pictureView } from '../../src/ts/viewer/decoder-sizing';
 import { applyNativeBudget, isLargeGrid, nativeHeightFor, nativeQueuePerTile } from '../../src/ts/viewer/native-budget';
@@ -95,6 +96,7 @@ class FakeDecoder {
   readonly handled: Msg[] = [];
   readonly hidden: boolean[] = [];
   readonly resolutions: number[] = [];
+  readonly outputs: Array<{ height: number; kbps: unknown }> = [];
   disposed = 0;
   constructor(
     readonly kind: 'native' | 'stream' | 'source',
@@ -113,6 +115,10 @@ class FakeDecoder {
   }
   lossy(): boolean {
     return this.isLossy;
+  }
+  setCompareOutput(height: number, kbps: unknown): boolean {
+    this.outputs.push({ height, kbps });
+    return false;
   }
   setResolution(h: number): void {
     this.resolutions.push(h);
@@ -586,6 +592,116 @@ describe('prefs, frame requests and block reads', () => {
     await h.page.send({ type: 'copyLink', page: 1, clipId: h.clip.id, frame: 3, t: 0.1 });
     expect(copied.at(-1)).toBe('link#3');
     expect(h.page.posts.filter((m) => m['type'] === 'toast').map((m) => m['text'])).toContain('Link to frame 3 copied');
+    h.page.close();
+  });
+});
+
+describe('preparing several clips', () => {
+  /** A promise per call, answered by the test; `started` resolves once `count` calls wait together. */
+  function gates(count: number) {
+    const waiting: Array<() => void> = [];
+    let all = (): void => {};
+    const started = new Promise<void>((resolve) => {
+      all = resolve;
+    });
+    const wait = (): Promise<void> =>
+      new Promise((resolve) => {
+        waiting.push(resolve);
+        if (waiting.length === count) all();
+      });
+    return { waiting, started, wait };
+  }
+
+  it('runs at most the limit at once and returns in input order, a failure in its own place', async () => {
+    const running: number[] = [];
+    const answers = new Map<number, () => void>();
+    const work = (n: number): Promise<number> => {
+      running.push(n);
+      return new Promise((resolve, reject) => {
+        answers.set(n, () => (n === 2 ? reject(new Error('two')) : resolve(n * 10)));
+      });
+    };
+    const done = settleBounded([0, 1, 2, 3, 4, 5], 3, work);
+    expect(running).toEqual([0, 1, 2]);
+    for (const n of [2, 1, 0, 5, 4, 3]) {
+      while (!answers.has(n)) await settle();
+      answers.get(n)?.();
+    }
+    expect((await done).map((r) => (r.status === 'fulfilled' ? r.value : 'failed'))).toEqual([
+      0,
+      10,
+      'failed',
+      30,
+      40,
+      50,
+    ]);
+  });
+
+  it('prepares picked videos side by side, keeps the picked order and names the one that fails', async () => {
+    const g = gates(2);
+    const missing = Uri.file(path.join(dir, 'missing.mp4'));
+    const picked = [Uri.file(fileB), missing, Uri.file(path.join(dir, 'sub', 'c.mp4'))];
+    const h = await open(null, {
+      pick: async () => picked,
+      nativeFor: async () => {
+        await g.wait();
+        return null;
+      },
+    });
+    const sent = h.page.send({ type: 'pickVideo', page: 1 });
+    await g.started;
+    for (const answer of [...g.waiting].reverse()) answer();
+    await sent;
+    await settle();
+    expect(h.viewer.session.clips.map((c) => c.label)).toEqual(['a.mp4', 'b.mp4', 'c.mp4']);
+    expect(h.page.posts.filter((m) => m['type'] === 'toast').map((m) => m['text'])).toEqual([
+      'missing.mp4 cannot be opened.',
+    ]);
+    h.page.close();
+  });
+});
+
+describe('Compare live transcode opening size', () => {
+  const tile = { w: 640, h: 360 };
+
+  async function compare(): Promise<Harness> {
+    const h = await open(streamDecision, { nativeFor: async () => streamDecision });
+    expect(await h.viewer.addUri(Uri.file(fileB))).toBe(true);
+    await settle();
+    return h;
+  }
+  async function openStreams(h: Harness, view: unknown): Promise<Array<{ height: number; kbps: unknown }>> {
+    for (const c of h.viewer.session.clips)
+      await h.page.send({ type: 'nd', page: 1, clipId: c.id, m: { type: 'open', ...(view ? { view } : {}) } });
+    return h.made.map((d) => {
+      const o = d.opts as StreamStartOptions;
+      return { height: o.maxHeight, kbps: o.maxKbps };
+    });
+  }
+
+  it("starts each stream at the size of the page's picture, so the first tile report restarts nothing", async () => {
+    const h = await compare();
+    const started = await openStreams(h, tile);
+    expect(started.map((s) => s.height)).toEqual([360, 360]);
+    await h.page.send({ type: 'tileSize', page: 1, tile });
+    expect(h.made.map((d) => d.outputs)).toEqual(started.map((s) => [s]));
+    h.page.close();
+  });
+
+  it.each([
+    ['no view', undefined],
+    ['a view that is no size', { w: 'wide', h: 360 }],
+    ['an empty view', { w: 0, h: 0 }],
+  ])('starts at the full cap with %s', async (_name, view) => {
+    const h = await compare();
+    expect((await openStreams(h, view)).map((s) => s.height)).toEqual([1080, 1080]);
+    h.page.close();
+  });
+
+  it('prefers a tile size already reported over the view', async () => {
+    const h = await compare();
+    await h.page.send({ type: 'tileSize', page: 1, tile: { w: 960, h: 540 } });
+    expect((await openStreams(h, tile)).map((s) => s.height)).toEqual([540, 540]);
     h.page.close();
   });
 });

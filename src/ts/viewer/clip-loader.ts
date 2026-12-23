@@ -6,6 +6,30 @@ import type { FileClip, ViewerUri } from './ports';
 import type { ViewerCore } from './viewer-core';
 import { messageOf } from '../activation/errors';
 
+// Each preparation starts an ffprobe: a large folder must not start one per video at once.
+export const PREPARE_LIMIT = 6;
+
+/** `work` over every item, at most `limit` at once; the outcomes are in the items' order. */
+export async function settleBounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = [];
+  const queue = items.entries();
+  const worker = async (): Promise<void> => {
+    for (const [i, item] of queue) {
+      try {
+        out[i] = { status: 'fulfilled', value: await work(item) };
+      } catch (reason) {
+        out[i] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 export class ClipLoader {
   private showGen = 0;
   private readonly replaceGens = new Map<string, number>();
@@ -35,13 +59,14 @@ export class ClipLoader {
     const uris = (picked || []).filter(isViewable);
     const out: FileClip[] = [];
     const failed: string[] = [];
-    for (const u of uris) {
-      try {
-        out.push(await prepareClip(u, this.prepDeps(u, compare)));
-      } catch (e) {
+    const settled = await settleBounded(uris, PREPARE_LIMIT, (u) => prepareClip(u, this.prepDeps(u, compare)));
+    for (const [i, r] of settled.entries()) {
+      if (r.status === 'fulfilled') out.push(r.value);
+      else {
         // The full error (an ENOENT names the path) stays in the host log; the page hears only the file's name.
-        core.log(`cannot open ${path.basename(u.fsPath)}: ${messageOf(e)}`);
-        failed.push(path.basename(u.fsPath));
+        const name = path.basename(uris[i]?.fsPath ?? '');
+        core.log(`cannot open ${name}: ${messageOf(r.reason)}`);
+        failed.push(name);
       }
     }
     if (failed.length && !core.disposed) {
