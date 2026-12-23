@@ -68,17 +68,17 @@ export class TabReadings {
   }
 
   effectiveLoop(t: TabIntent | null): boolean {
-    const abSet = Boolean(this.sessionAbRange() || this.prefsNow()?.abSet);
+    const abSet = this.abTimes() !== null;
     return this.deps.api.transport.decoderLoop(t?.tiles?.length ?? 1, this.loopPref(this.prefsNow()) && !abSet);
   }
 
   /** The A–B range the clock repeats, or null when the marks set none (no B after A). */
   abRangeOf(t: TabIntent | null) {
     const { timeline } = this.deps.api;
-    const abRange = this.sessionAbRange() ?? this.prefsNow()?.abRange;
-    if (!abRange) return null;
-    const start = abRange.a ?? 0;
-    const end = abRange.b ?? this.durationOf(t);
+    const marks = this.abTimes();
+    if (!marks) return null;
+    const start = marks.a ?? 0;
+    const end = marks.b ?? this.durationOf(t);
     return end > start ? { start: timeline.timelineSec(start), end: timeline.timelineSec(end) } : null;
   }
 
@@ -131,7 +131,8 @@ export class TabReadings {
     return { fps, frames, duration };
   }
 
-  private sessionAbRange(): { a: number | null; b: number | null } | null {
+  /** The session's A–B marks as clock times, or null when neither is set. */
+  abTimes(): { a: number | null; b: number | null } | null {
     const ab = this.deps.session()?.transport.peek().ab;
     if (!ab || (!ab.a && !ab.b)) return null;
     return { a: ab.a?.time ?? null, b: ab.b?.time ?? null };

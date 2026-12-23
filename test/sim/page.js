@@ -15,7 +15,6 @@ const { createVirtualClock, mulberry32 } = require('../lib/virtual-clock');
 const { createFakeDecoderFactory } = require('./fake-decoder');
 
 const WIDGETS = {
-  VpeAbLoop: require('../../media/abloop'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),
@@ -147,6 +146,8 @@ function createPage(o) {
     /** The live decoder of a clip (the newest one after a restart). */
     player: (id) => app.players.get(id || tab().tiles[0]) || null,
     clockId: () => { const t = tab(); return t.clockId && t.tiles.includes(t.clockId) ? t.clockId : t.tiles[0]; },
+    /** An A or B mark is set. */
+    abSet: () => { const { a, b } = app.playerSession.transport.peek().ab; return !!(a || b); },
     /** What the bar shows: the session's frame and the loading rings (ui/src/lib/stageKind.ts: a previewed tile has none). */
     bar() {
       const t = app.playerSession.transport.peek();
@@ -157,7 +158,6 @@ function createPage(o) {
       push({ k: 'intent', act: name, args });
       const control = CONTROLS[name];
       if (!control) return ui.dispatch(name, ...args);
-      if (name === 'setMarkAt') return ui.bridge.setMarkAt(args[0], args[1]);
       ui.bridge.run([].concat(control(tab(), ...args) || []));
       return undefined;
     },

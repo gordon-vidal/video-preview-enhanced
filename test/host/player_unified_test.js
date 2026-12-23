@@ -1322,12 +1322,16 @@ test('debug probe: thumb draws the real decoder canvas, seek moves controller an
     assert.strictEqual(app.ui.getPrefs().onEnd === 'loop', !loop0);
     send({ type: 'debug', action: 'a11y', id: 23 });
     assert.strictEqual(answer('a11y').loop, !loop0, 'the probe\'s loop follows the controller');
+    const abRange = () => { send({ type: 'debug', action: 'state', id: 24 }); return answer('state').abRange; };
+    assert.strictEqual(abRange(), null, 'no marks');
     pageAct(app, 'seek', 25);
     pageAct(app, 'setA');
+    assert.deepStrictEqual(abRange(), { a: 1, b: null }, 'A alone');
     pageAct(app, 'seek', 75);
     pageAct(app, 'setB');
     const { ab } = app.playerSession.transport.peek();
     assert.deepStrictEqual([ab.a && ab.a.frame, ab.b && ab.b.frame], [25, 75], 'the session has the A-B range');
+    assert.deepStrictEqual(abRange(), { a: 1, b: 3 }, 'the probe answers the marks as clock times');
   }, { cfg: { debug: true }, createPlayer: realPlayer, extraWidgets: { VpeDebugProbe, VpeScopes } });
 });
 

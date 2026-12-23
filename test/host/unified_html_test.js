@@ -15,7 +15,6 @@ const BASE_ORDER = [
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'decoder-boot.js', 'engine.js',
   'inspect.js', 'scopes.js', 'exactframe.js',
   'xray.js',
-  'abloop.js',
 ];
 
 const MEDIA = path.join(__dirname, '..', '..', 'media');
@@ -140,12 +139,12 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
 { // Inlined CSS and small scripts keep the nonce and can never close their elements early.
   const html = unifiedHtml(input({
     inlineCss: ['body{color:red}</style><script>x', '.cell{}', '.rail{}'],
-    inlineScripts: { 'abloop.js': 'const s="</script><!--";' },
+    inlineScripts: { 'xray.js': 'const s="</script><!--";' },
   }));
   assert.ok(!html.includes('<link rel="stylesheet"'), 'inlined CSS replaces the link tags');
   assert.ok(html.includes('<style nonce="NONCE123">body{color:red}<\\/style><script>x</style>'));
-  assert.ok(html.includes('<script nonce="NONCE123" data-src="abloop.js">const s="<\\/script><\\!--";</script>'));
-  assert.ok(!html.includes('src="vsc:/media/abloop.js"'), 'the inlined script is not also loaded');
+  assert.ok(html.includes('<script nonce="NONCE123" data-src="xray.js">const s="<\\/script><\\!--";</script>'));
+  assert.ok(!html.includes('src="vsc:/media/xray.js"'), 'the inlined script is not also loaded');
   assert.strictEqual(srcsOf(html).length, UNIFIED_SCRIPTS.length - 1);
 }
 

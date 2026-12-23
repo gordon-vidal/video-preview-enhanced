@@ -113,7 +113,6 @@ const TIMEOUTS = {
   'test/timestretch/run.js': 25000,
   'test/tracks/engine_smoke.js': 115000,
   'test/tracks/run.js': 210000,
-  'test/unit/abloop_test.js': 20000,
   'test/xray/index_test.js': 20000,
 };
 const STALLS = {
@@ -195,7 +194,6 @@ const STALLS = {
   'test/timestretch/run.js': 25000,
   'test/tracks/engine_smoke.js': 50000,
   'test/tracks/run.js': 50000,
-  'test/unit/abloop_test.js': 20000,
   'test/xray/index_test.js': 20000,
 }; // longest allowed silence per file; default 30 s
 // :timeouts
@@ -211,7 +209,6 @@ const unit = [
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
   { file: 'test/timestretch/run.js', sources: ['media/playback/time-stretch.ts'] },
-  { file: 'test/unit/abloop_test.js', sources: ['media/abloop.js', 'media/session/timeText.ts', 'media/page'] },
   { file: 'test/unit/block_cache_test.js', sources: ['media/platform', 'media/dist/platform-core.js'] },
   { file: 'test/unit/web_page_platform_test.js', sources: ['media/session', 'media/dist/session-core.js'] },
   { file: 'test/unit/byte_source_test.js', sources: ['media/platform', 'media/dist/platform-core.js', 'test/lib/byte_source_contract.js'] },
@@ -250,7 +247,7 @@ const unit = [
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
 
 // ---- layer 2: the engine in Node, about a minute ------------------------------------------
-const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
+const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/session/AbRangeManager.ts', 'media/page/AbProvenance.ts', 'test/lib/ab-marks.js', 'test/engine/harness.js', 'test/lib/frames.js'];
 const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.

@@ -26,7 +26,6 @@ import type { clampRate, muteFeedback, NavSize, speedText, zoomFeedback } from '
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
-  AbLoop,
   EndInfo,
   OverlayPart,
   PageViewApi,
@@ -73,7 +72,6 @@ export interface SveltePageViewDeps {
   readonly engine: PageEngine;
   readonly transport: Playback['transport'];
   readonly ui: WebviewUiApi;
-  readonly ab: AbLoop;
   readonly visibility: VisibilityApi | null;
   readonly initial: WorkspaceState;
   readonly audio: AudioTrackSource | null;
@@ -222,7 +220,6 @@ export class SveltePageView implements PageViewApi {
       sessionApi: Sess,
       transport: d.transport,
       engine: d.engine,
-      ab: d.ab,
       initial: d.initial,
       prefs: {
         rate: num(shared.rate ?? init['rate'], 1),
@@ -371,8 +368,10 @@ export class SveltePageView implements PageViewApi {
       beforeSnapshot: () => this.exactTool(),
       log: () => {},
       range: (kind) =>
-        kind === 'clipRange' ? d.ab.presentationRange() : d.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1),
-      clipRanges: () => this.bridge.clipRanges(),
+        kind === 'clipRange'
+          ? this.bridge.ab.presentationRange()
+          : this.bridge.ab.exportRange(this.bridge.fps(), this.tab().maxFrame + 1),
+      clipRanges: () => this.bridge.ab.clipRanges(),
       refuse: () => {
         this.notices.showClipRefusal();
       },
@@ -419,7 +418,6 @@ export class SveltePageView implements PageViewApi {
 
   getPrefs() {
     const T = this.d.session.transport.peek();
-    const { ab } = this.d;
     return {
       ...this.prefs,
       rate: T.rate,
@@ -428,8 +426,6 @@ export class SveltePageView implements PageViewApi {
       onEnd: T.onEnd,
       loop: T.onEnd === 'loop',
       picMode: this.tab().picMode,
-      abSet: ab.isSet(),
-      abRange: ab.isSet() ? { a: ab.a, b: ab.b } : null,
     };
   }
 
@@ -1004,7 +1000,8 @@ export class SveltePageView implements PageViewApi {
     setA: (): void => this.bridge.markAb('a'),
     setB: (): void => this.bridge.markAb('b'),
     clearAB: (): void => {
-      if (this.d.ab.isSet()) this.bridge.run([{ type: 'clearAb' }]);
+      const { a, b } = this.d.session.transport.peek().ab;
+      if (a || b) this.bridge.run([{ type: 'clearAb' }]);
       else this.toast(AB_CLEARED_TOAST);
     },
     copyTime: (): void => {

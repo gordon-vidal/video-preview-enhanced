@@ -75,11 +75,11 @@ const csp = (html) => /Content-Security-Policy" content="([^"]*);"/.exec(html)[1
 { // Zero-FOUC inlined CSS and remote inlined small scripts keep the CSP nonce and escape closing tags.
   const html = unifiedHtml(input({
     inlineCss: ['body{color:red}</style><script>x'],
-    inlineScripts: { 'abloop.js': 'const s="</script><!--";' },
+    inlineScripts: { 'xray.js': 'const s="</script><!--";' },
   }));
   assert.ok(!html.includes('<link rel="stylesheet"'), 'inlined CSS replaces link tag');
   assert.ok(html.includes('<style nonce="NONCE123">body{color:red}<\\/style><script>x</style>'));
-  assert.ok(html.includes('<script nonce="NONCE123" data-src="abloop.js">const s="<\\/script><\\!--";</script>'));
+  assert.ok(html.includes('<script nonce="NONCE123" data-src="xray.js">const s="<\\/script><\\!--";</script>'));
   assert.strictEqual(escapeStyle('a</STYLE>b'), 'a<\\/style>b');
   assert.strictEqual(escapeScript('a</SCRIPT><!--b'), 'a<\\/script><\\!--b');
 

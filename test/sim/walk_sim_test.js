@@ -175,7 +175,7 @@ function walk(kind, seed, steps) {
       check(clockStill < 60, '6 (clock)', `${cid} outside its clip, timeline still for 1 s; ${at()}`,
         { target: want(cid, t), clockPlaying: c.isPlaying(), framesStill: clockStill });
       // 7: once playback is inside [A, B], it never shows a picture outside for more than one frame.
-      if (t.playing && page.ui.getPrefs().abSet && !multi()) {
+      if (t.playing && page.abSet() && !multi()) {
         const [a, b] = abFrames;
         const outside = t.frame < a || t.frame > b;
         if (!outside) abEntered = true;
@@ -272,7 +272,7 @@ function walk(kind, seed, steps) {
       } else if (name === 'rate') page.act('rateSet', [0.5, 1, 2][pick(3)]);
       else if (name === 'loop') page.act('loop');
       else if (name === 'ab') {
-        if (page.ui.getPrefs().abSet) page.act('clearAB');
+        if (page.abSet()) page.act('clearAB');
         else {
           const a = pick(max - 20);
           const b = a + 10 + pick(20);
