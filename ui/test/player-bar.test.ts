@@ -905,6 +905,14 @@ describe('PlayerBar audio and subtitle buttons', () => {
     expect(button.getBoundingClientRect().height).toBe(30);
   });
 
+  it('picks an audio track without claiming it: the host that switches says so', async () => {
+    const { screen, tracks, feedback } = await mountWith({ tiles: 1 });
+    await screen.getByRole('button', { name: 'Audio track' }).click();
+    await page.getByRole('radio', { name: /English/ }).click();
+    expect(tracks.state.value.activeAudioId).toBe(1);
+    expect(feedback).toEqual([]);
+  });
+
   it('shows the Captions icon with the active subtitle language, and no tag when off or unnamed', async () => {
     const { screen, tracks } = await mountWith({ tiles: 1 });
     const button = screen.getByRole('button', { name: 'Subtitles' }).element();

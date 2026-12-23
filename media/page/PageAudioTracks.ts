@@ -10,11 +10,13 @@ export interface AudioTracksDeps {
   /** Null until the view is mounted. */
   tab(): TabState | null;
   soundSource(): string | null;
-  toast(text: string): void;
+  toast(text: string, ms?: number): void;
   log(line: string): void;
 }
 
 const NONE: readonly StreamInfo[] = [];
+/** Long enough for a switch that re-reads the file; the confirmation replaces it sooner. */
+const SWITCHING_MS = 4000;
 
 const disposed = (err: unknown): boolean => !!(err as { disposed?: unknown } | null)?.disposed;
 const messageOf = (err: unknown): unknown => (err as { message?: unknown } | null)?.message || err;
@@ -33,6 +35,7 @@ const audioOf = (tr: DecoderTracks | null): readonly StreamInfo[] => (Array.isAr
 export class PageAudioTracks implements AudioTracks {
   private readonly prefs = new Map<string, StreamInfo['id']>();
   private readonly listeners = new Set<() => void>();
+  private picks = 0;
 
   constructor(private readonly deps: AudioTracksDeps) {}
 
@@ -89,15 +92,17 @@ export class PageAudioTracks implements AudioTracks {
     if (!cid || !p || !track || typeof p.selectAudio !== 'function') return false;
     this.prefs.set(cid, track.id);
     const name = this.deps.labels.streamLabel(track, i, this.deps.locale).main;
+    const pick = ++this.picks;
+    if (tracksOf(p)?.audioId !== track.id) this.deps.toast(`Switching audio to ${name}…`, SWITCHING_MS);
     this.select(p, track.id)?.then(
       () => {
-        this.deps.toast(`Audio: ${name}`);
+        if (pick === this.picks) this.deps.toast(`Audio: ${name}`);
         this.refreshPanels();
       },
       (err: unknown) => {
         if (disposed(err)) return;
         this.deps.log(`selectAudio failed: ${messageOf(err)}`);
-        this.deps.toast('Could not switch the audio track');
+        if (pick === this.picks) this.deps.toast('Could not switch the audio track');
       },
     );
     return true;

@@ -379,7 +379,7 @@
               type="button"
               role="radio"
               aria-checked={active}
-              onclick={() => { tracks.selectAudio(track.id); onFeedback?.(`Audio: ${track.label}`); }}
+              onclick={() => tracks.selectAudio(track.id)}
               class={[
                 'vpe-focus-ring flex h-[28px] w-full cursor-pointer items-center justify-between gap-2 rounded-btn border border-transparent px-2 text-left text-fg hover:bg-row-hover',
                 active ? 'bg-hover font-medium' : 'bg-transparent',

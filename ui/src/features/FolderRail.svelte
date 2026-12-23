@@ -128,10 +128,10 @@
     cursorId = row.id;
     if (folder?.compareRow) {
       folder.compareRow(row.id);
-      onFeedback?.(`Added ${row.name} to Compare`);
+      onFeedback?.(`Adding ${row.name} to Compare…`);
     } else if (folder?.compare) {
       folder.compare(row.id);
-      onFeedback?.(`Added ${row.name} to Compare`);
+      onFeedback?.(`Adding ${row.name} to Compare…`);
     } else {
       session.execute({ type: 'pickVideo' });
     }
