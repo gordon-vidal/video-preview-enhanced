@@ -206,7 +206,7 @@ const limits = (f) => ({ timeout: TIMEOUTS[f] || DEFAULT_TIMEOUT, stall: STALLS[
 const unit = [
   ...hostTests.map((f) => ({ file: rel('test/host', f), args: HOST_ARGS[f], media: HOST_MEDIA[f], needs: HOST_NEEDS[f] })),
   ...simTests.map((f) => ({ file: rel('test/sim', f), ...(PAGE_SIMS.has(f) ? { sources: PAGE_SIM_SRC } : {}) })),
-  { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/timestretch.js', 'media/membudget.js', 'media/decoder-worker.js'] },
+  { file: 'test/engine/unit.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/pool.js', 'media/decoder-worker.js'] },
   { file: 'test/inspect/inspect_test.js', sources: ['media/inspect.js'] },
   { file: 'test/subtitles/run.js', sources: ['media/session/subtitles'] },
   { file: 'test/subtitles/sidecars.js', sources: ['src/sidecars.js'] },
@@ -238,8 +238,8 @@ const unit = [
   { file: 'test/unit/frame_landing_test.js', sources: [...PLAYBACK_SRC, 'test/sim/fake-decoder.js'] },
   { file: 'test/unit/audio_output_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
   { file: 'test/unit/audio_transport_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js'] },
-  { file: 'test/unit/audio_underrun_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'media/membudget.js', 'media/timestretch.js', 'test/lib/indexed_pcm.js'] },
-  { file: 'test/unit/audio_crackle_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'media/membudget.js', 'test/unit/audio_underrun_test.js', 'test/lib/indexed_pcm.js', 'test/lib/virtual-clock.js'] },
+  { file: 'test/unit/audio_underrun_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'test/lib/indexed_pcm.js'] },
+  { file: 'test/unit/audio_crackle_test.js', sources: [...PLAYBACK_SRC, 'media/engine.js', 'media/engine', 'media/dist/engine-core.js', 'media/dist/platform-core.js', 'media/gl-renderer.js', 'media/playback', 'media/decoder-boot.js', 'test/unit/audio_underrun_test.js', 'test/lib/indexed_pcm.js', 'test/lib/virtual-clock.js'] },
   { file: 'test/unit/timeline_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/transport_test.js', sources: PLAYBACK_SRC },
   { file: 'test/unit/media_clock_test.js', sources: [...PLAYBACK_SRC, 'test/lib/virtual-clock.js', 'test/lib/backend_lease.js'] },
@@ -250,7 +250,7 @@ const unit = [
 ].filter((e) => fs.existsSync(path.join(ROOT, e.file)));
 
 // ---- layer 2: the engine in Node, about a minute ------------------------------------------
-const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/membudget.js', 'media/timestretch.js', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
+const ENGINE_SRC = [...PLAYBACK_SRC, 'media/engine.js', 'media/playback', 'media/decoder-boot.js', 'media/platform', 'media/dist/platform-core.js', 'media/engine', 'media/dist/engine-core.js', 'media/gl-renderer.js', 'media/decoder-worker.js', 'media/pool.js', 'media/libav-vpe', 'media/abloop.js', 'test/engine/harness.js', 'test/lib/frames.js'];
 const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.

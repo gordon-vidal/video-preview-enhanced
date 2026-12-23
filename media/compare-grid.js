@@ -219,12 +219,6 @@
     if (p && p.meta && p.meta.width && p.meta.height) return { w: p.meta.width, h: p.meta.height };
     return { w: 1600, h: 900 };
   }
-  const tileSrc = (p, Pic) => {
-    const stream = p?.info?.remoteStream;
-    return Pic.sourceSize(tileNat(p), stream
-      ? { w: stream.sourceWidth, h: stream.sourceHeight }
-      : { w: p?.meta?.width, h: p?.meta?.height });
-  };
   function placed(r, x, y, w, h) {
     const full = { x: x + r.x, y: y + r.y, w: r.w, h: r.h };
     const x0 = Math.max(x, full.x), y0 = Math.max(y, full.y), x1 = Math.min(x + w, full.x + full.w), y1 = Math.min(y + h, full.y + full.h);
@@ -279,7 +273,7 @@
   }
 
   const api = {
-    aspectOf, fitRect, tileNat, tileSrc, placed, computeCells, frameFactor, offText, esc,
+    aspectOf, fitRect, tileNat, placed, computeCells, frameFactor, offText, esc,
     TILE_KEYS, MAX_VIDEOS, DEFAULT_MAX, LARGE, GRID_PIXELS, GAP,
     SPOTLIGHT_MIN, SPOTLIGHT_MAX, SPOTLIGHT_DEFAULT, DOCKS,
     clampMax, clampHeroRatio, clampDock, detectEdgeDock, spotlightLayout, tileStatsRows,
