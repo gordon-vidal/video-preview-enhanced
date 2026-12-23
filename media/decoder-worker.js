@@ -457,10 +457,8 @@ async function seekNow(m) {
   V.drained = false;
   A.drained = false;
   const seekTo = async (t) => {
-    const [lo, hi] = libav.f64toi64(Math.max(0, Math.round(t * 1e6)));
-    // _max: latest keyframe at or before t (accurate); _min: first at or after t (fast).
     // Fast (real-time catch-up): first keyframe at or after the target.
-    const r = m.fast ? await libav.avformat_seek_file_min(fmt, -1, lo, hi, 0) : await libav.avformat_seek_file_max(fmt, -1, lo, hi, 0);
+    const r = await seekFile(m.fast ? 'min' : 'max', t);
     if (r < 0) log(`seek to ${t} returned ${r}`);
   };
   await seekTo(m.t);
@@ -501,9 +499,24 @@ async function readToKey(until) {
   }
 }
 
+const discarded = new Set();
 async function discard(index, all) {
   const st = await libav.AVFormatContext_streams_a(fmt, index);
   await libav.AVStream_discard_s(st, all ? 48 : 0); // AVDISCARD_ALL / AVDISCARD_DEFAULT
+  if (all) discarded.add(index);
+  else discarded.delete(index);
+}
+
+// _max: latest keyframe at or before t (accurate); _min: first at or after t (fast).
+// The demuxer seeks by a stream that is not discarded, and an MKV index usually lists the video only: by the sound it
+// would read the whole file up to t, minutes over a slow link. So the video is always there to seek by.
+async function seekFile(mode, t) {
+  const [lo, hi] = libav.f64toi64(Math.max(0, Math.round(t * 1e6)));
+  const without = V.idx >= 0 && discarded.has(V.idx);
+  if (without) await discard(V.idx, false);
+  try {
+    return await (mode === 'min' ? libav.avformat_seek_file_min(fmt, -1, lo, hi, 0) : libav.avformat_seek_file_max(fmt, -1, lo, hi, 0));
+  } finally { if (without) await discard(V.idx, true); }
 }
 
 // Resuming needs a seek.
@@ -560,10 +573,7 @@ function segKick(s) {
 }
 
 async function segSeek(s, mode, t) {
-  const ts = Math.max(0, Math.round(t * 1e6));
-  const [lo, hi] = libav.f64toi64(ts);
-  // 'max': latest keyframe at or before t (accurate seek); 'min': first at or after t.
-  const r = mode === 'min' ? await libav.avformat_seek_file_min(fmt, -1, lo, hi, 0) : await libav.avformat_seek_file_max(fmt, -1, lo, hi, 0);
+  const r = await seekFile(mode, t);
   await libav.avcodec_flush_buffers(V.c);
   s.pending = null;
   return r;
@@ -782,9 +792,7 @@ async function rewind(t, keepAudio, keepVideo = true) {
     target = Math.min(target, mark.t);
   }
   endRun();
-  const ts = Math.max(0, Math.round(target * 1e6));
-  const [lo, hi] = libav.f64toi64(ts);
-  const r = await libav.avformat_seek_file_max(fmt, -1, lo, hi, 0);
+  const r = await seekFile('max', target);
   if (r < 0) { log(`rewind to ${target} returned ${r}`); return false; }
   pendingRead = null;
   readPos = target;
@@ -1011,9 +1019,8 @@ async function subPrescan(t) {
   if (!clock) return;
   const t0 = performance.now();
   for (const s of streams) await discard(s.index, s.index !== clock.idx && s.index !== S.idx);
-  const [lo, hi] = libav.f64toi64(Math.max(0, Math.round((t - S.window) * 1e6)));
   let n = 0;
-  if (await libav.avformat_seek_file_max(fmt, -1, lo, hi, 0) >= 0) {
+  if (await seekFile('max', t - S.window) >= 0) {
     for (; n < 5000; n++) {
       const [res, packets] = await libav.ff_read_frame_multi(fmt, pkt, { limit: 16 * 1024 });
       await onSubPackets(packets[S.idx], packets, true);
