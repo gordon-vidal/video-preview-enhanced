@@ -353,7 +353,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
       if (p.hidden) return;
       if (!p.playing) {
         // The last picture due at the paused time (pause() stopped the clock inside the next picture's slot, a forward
-        // step within the decoded run) shows now; media/engine.js passTo keeps the ones it passes without drawing them.
+        // step within the decoded run) shows now; step-history.ts passTo keeps the ones it passes without drawing them.
         let k = p.shownK;
         while (k < Math.min(run.hi, lastPic) && pics[k + 1].t <= pausedHorizon()) k++;
         if (k !== p.shownK) show(k, 'full');
