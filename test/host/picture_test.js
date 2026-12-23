@@ -4,12 +4,11 @@
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const G = require('../../media/dist/playback-core').pictureGeometry;
-const { pictureApi } = require('../../media/dist/page-entry');
 
 const geo = (drawn, source, viewport, o = {}) => ({ drawn, source, viewport, dpr: o.dpr || 1 });
 const P = {
   fresh: (mode) => ({ mode, zoom: 1, cx: 0.5, cy: 0.5 }),
-  rectOf: (v, nat, src, view, o = {}) => pictureApi.rectOf(v, nat, src, view, o),
+  rectOf: (v, nat, src, view, o = {}) => G.rectOf(v, geo(nat, src, view, o)),
   baseSize: (mode, nat, src, view, o) => G.baseSize(mode, geo(nat, src, view, o)),
   clamp: (v, nat, src, view, o) => G.clampView(v, geo(nat, src, view, o)),
   zoomAt: (v, zoom, px, py, nat, src, view, o) => G.zoomAt(v, zoom, px, py, geo(nat, src, view, o)),
