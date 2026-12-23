@@ -48,6 +48,7 @@ const clip = looseRecord({
   rotation: drop(finite),
   hasAudio: drop(bool),
   native: drop(bool),
+  hostPreviews: drop(bool),
   codec: drop(str),
   kind: drop(str),
 });
