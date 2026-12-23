@@ -71,10 +71,9 @@ export class FrameCopier {
     });
   }
 
-  /** Copies the queued VideoFrames the decoder has no surface to spare for. */
-  spill(queue: readonly QueuedPicture[]): void {
+  /** Copies the queued VideoFrames the decoder has no surface to spare for; `room`: how many may stay. */
+  spill(queue: readonly QueuedPicture[], room = this.options.gpuRoom()): void {
     if (this.noSpill) return;
-    let room = this.options.gpuRoom();
     for (const picture of queue) if (picture.vf && !picture.spilling && room-- <= 0) this.toMemory(picture);
   }
 

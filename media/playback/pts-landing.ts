@@ -159,6 +159,11 @@ export class PtsLanding {
     return next;
   }
 
+  /** The time of the picture a step back lands on, as far as the decode has come; null before its first one. */
+  get backTo(): number | null {
+    return this.run[0] ?? null;
+  }
+
   /** Tries the goal on picture times before any is decoded: true at the picture that needs no later one. */
   rehearsal(): (t: number) => boolean {
     const dry = new PtsLanding(this.goal, this.seekAt, this.source, this.tried);
