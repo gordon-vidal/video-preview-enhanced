@@ -776,4 +776,6 @@ export interface SessionDeps {
   readonly engine: IMediaEngine;
   readonly host: IPlatformHost;
   readonly scheduler: IScheduler;
+  /** Told before A or B is marked at the picture on screen, whoever asked; never for a mark that names its frame. */
+  readonly onMarkPicture?: (frame: number, fps: number) => void;
 }

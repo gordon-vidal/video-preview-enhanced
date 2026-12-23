@@ -59,6 +59,7 @@ export class SessionController implements ISessionController {
 
   private readonly engine: IMediaEngine;
   private readonly host: IPlatformHost;
+  private readonly onMarkPicture: SessionDeps['onMarkPicture'];
   private readonly prefs: PreferencesStore;
   private readonly compare: CompareCoordinator;
   private readonly clock: TransportCoordinator;
@@ -81,6 +82,7 @@ export class SessionController implements ISessionController {
     const scheduler: IScheduler = deps.scheduler;
     this.engine = deps.engine;
     this.host = deps.host;
+    this.onMarkPicture = deps.onMarkPicture;
     this.capabilities = Object.freeze({ ...deps.host.capabilities });
     const caps = this.capabilities;
     this.available = Object.freeze({
@@ -529,12 +531,12 @@ export class SessionController implements ISessionController {
   private markAb(end: AbEnd, reset: boolean, at?: number): void {
     const c = this.compare.clock.peek();
     if (!c) return;
-    const frame =
-      at !== undefined && Number.isFinite(at)
-        ? Math.max(0, Math.min(this.clock.maxFrame(), Math.round(at)))
-        : this.clock.frame.peek();
-    if (reset) this.ab.set(end, frame, this.clock.fps());
-    else this.ab.toggle(end, frame, this.clock.fps());
+    const fps = this.clock.fps();
+    const named = at !== undefined && Number.isFinite(at);
+    const frame = named ? Math.max(0, Math.min(this.clock.maxFrame(), Math.round(at))) : this.clock.frame.peek();
+    if (!named) this.onMarkPicture?.(frame, fps);
+    if (reset) this.ab.set(end, frame, fps);
+    else this.ab.toggle(end, frame, fps);
     this.tell({ type: 'settings' });
     if (at !== undefined) return;
     const { a, b } = this.ab.view.peek();
