@@ -725,3 +725,100 @@ describe('Compare live transcode opening size', () => {
     h.page.close();
   });
 });
+
+describe('remote Compare Auto bitrate', () => {
+  const remoteStream = { encoder: 'libx264', remote: true };
+  const remoteDecision: ClipDecision = { ...nativeDecision, stream: remoteStream };
+  const auto = { transcodeMaxBitrate: 0, transcodeSplitBitrate: true };
+
+  async function compare(
+    decisions: ReadonlyArray<ClipDecision | null>,
+    prefs: { transcodeMaxBitrate: number; transcodeSplitBitrate: boolean } = auto,
+  ): Promise<Harness> {
+    const [first = null, ...rest] = decisions;
+    const files = rest.map((_d, i) => path.join(dir, `remote${i}.mp4`));
+    for (const f of files) fs.writeFileSync(f, Buffer.from([1]));
+    const h = await open(first, {
+      maxVideos: () => 16,
+      transcodePrefs: () => prefs,
+      nativeFor: async (file) => rest[files.indexOf(file)] ?? null,
+    });
+    for (const f of files) expect(await h.viewer.addUri(Uri.file(f))).toBe(true);
+    await settle();
+    for (const c of h.viewer.session.clips)
+      await h.page.send({ type: 'nd', page: 1, clipId: c.id, m: { type: 'open' } });
+    return h;
+  }
+  const started = (h: Harness): unknown[] =>
+    h.made.filter((d) => d.kind === 'stream').map((d) => (d.opts as StreamStartOptions).maxKbps);
+
+  it.each([
+    [2, 6000],
+    [4, 3000],
+    [16, 750],
+  ])('starts each of %i tiles with an equal share of 12 Mb/s: %i kb/s', async (count, kbps) => {
+    const tiles = Array.from({ length: count }, () => remoteDecision);
+    const h = await compare(tiles);
+    expect(started(h)).toEqual(tiles.map(() => kbps));
+    h.page.close();
+  });
+
+  it('counts only transcoded tiles when others play directly', async () => {
+    const h = await compare([remoteDecision, null, remoteDecision, null]);
+    expect(started(h)).toEqual([6000, 6000]);
+    h.page.close();
+  });
+
+  it('applies the ceiling to the only transcoded tile of a Compare', async () => {
+    const uhd: ClipDecision = {
+      ...remoteDecision,
+      maxHeight: 2160,
+      probed: { video: { ...video, width: 3840, height: 2160 }, audio: null, duration: 10 },
+    };
+    const h = await compare([uhd, null]);
+    expect(started(h)).toEqual([12000]);
+    h.page.close();
+  });
+
+  it('gives a large Spotlight tile the same share as the small ones', async () => {
+    const h = await compare([remoteDecision, remoteDecision, remoteDecision, remoteDecision]);
+    for (const [i, c] of h.viewer.session.clips.entries()) {
+      const tile = i ? { w: 480, h: 270 } : { w: 1920, h: 1080 };
+      await h.page.send({ type: 'tileSize', page: 1, clipId: c.id, tile });
+    }
+    expect(h.made.map((d) => d.outputs.at(-1))).toEqual([
+      { height: 1080, kbps: 3000 },
+      { height: 270, kbps: 3000 },
+      { height: 270, kbps: 3000 },
+      { height: 270, kbps: 3000 },
+    ]);
+    h.page.close();
+  });
+
+  it('keeps the full Auto cap for a single remote video', async () => {
+    const uhd: ClipDecision = {
+      ...remoteDecision,
+      maxHeight: 2160,
+      probed: { video: { ...video, width: 3840, height: 2160 }, audio: null, duration: 10 },
+    };
+    const h = await compare([uhd]);
+    expect(started(h)).toEqual([16000]);
+    h.page.close();
+  });
+
+  it.each([
+    ['Auto with the split off', { transcodeMaxBitrate: 0, transcodeSplitBitrate: false }, 8000],
+    ['an explicit cap with the split off', { transcodeMaxBitrate: 20, transcodeSplitBitrate: false }, 20000],
+    ['an explicit cap with the split on', { transcodeMaxBitrate: 20, transcodeSplitBitrate: true }, 10000],
+  ])('keeps the caps of %s', async (_name, prefs, kbps) => {
+    const h = await compare([remoteDecision, remoteDecision], prefs);
+    expect(started(h)).toEqual([kbps, kbps]);
+    h.page.close();
+  });
+
+  it('keeps the cap for each tile size in a local Compare', async () => {
+    const h = await compare([streamDecision, streamDecision]);
+    expect(started(h)).toEqual([8000, 8000]);
+    h.page.close();
+  });
+});

@@ -214,6 +214,36 @@ describe('bitrate caps', () => {
     expect(compareCapsKbps(tiles, 10, false)).toEqual([10000, 10000]);
     expect(compareCapsKbps(tiles, 0.3)).toEqual([MIN_BITRATE_KBPS, MIN_BITRATE_KBPS]);
   });
+
+  it.each([
+    [1, 8000],
+    [2, 6000],
+    [4, 3000],
+    [16, 750],
+    [64, MIN_BITRATE_KBPS],
+  ])('shares 12 Mb/s between %i remote Compare tiles in Auto: %i kb/s each', (count, kbps) => {
+    const tiles = Array.from({ length: count }, () => ({ w: 1920, h: 1080, fps: 30 }));
+    expect(compareCapsKbps(tiles, 0, true, true)).toEqual(tiles.map(() => kbps));
+  });
+
+  it('keeps a remote Auto share within the cap for each tile size', () => {
+    const tiles = [
+      { w: 1920, h: 1080, fps: 60 },
+      { w: 640, h: 360, fps: 60 },
+    ];
+    expect(compareCapsKbps(tiles, 0, true, true)).toEqual([6000, 4000]);
+  });
+
+  it('leaves the split opt-out and explicit caps alone in a remote Compare', () => {
+    const tiles = [
+      { w: 1920, h: 1080 },
+      { w: 3840, h: 2160, fps: 60 },
+    ];
+    expect(compareCapsKbps(tiles, 0, false, true)).toEqual([8000, 24000]);
+    expect(compareCapsKbps(tiles, 10, false, true)).toEqual([10000, 10000]);
+    expect(compareCapsKbps(tiles, 40, true, true)).toEqual([20000, 20000]);
+    expect(compareCapsKbps([], 0, true, true)).toEqual([]);
+  });
 });
 
 describe('compareTileSize', () => {

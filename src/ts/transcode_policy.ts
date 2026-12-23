@@ -113,6 +113,7 @@ export const STALL_WINDOWS = 3;
 export const STALL_SETTLE_MS = 1500;
 const REMOTE_H264_AUTO_BPS = 12e6; // 12 Mb/s: transcode high-bitrate H.264 over remote links
 const REMOTE_H264_DOWNSCALE_BPS = 6e6; // 6 Mb/s when downscaling > 1.3x over remote links
+const REMOTE_COMPARE_AUTO_KBPS = REMOTE_H264_AUTO_BPS / 1000; // all remote Compare tiles together, in Auto
 export const ZOOM_UPGRADE_THRESHOLD = 1.5; // Compare tiles upgrade toward the source's size when zoomed in this far
 export const RESOLUTIONS: readonly number[] = [2160, 1440, 1080, 720, 480, 360];
 
@@ -228,12 +229,17 @@ export function effectiveMaxKbps(o: BitrateCapInput): number {
   return autoMaxKbps(o);
 }
 
+/** Bitrate caps of a Compare's transcoded tiles; `sharedLink`: they all cross one remote link, which Auto splits too. */
 export function compareCapsKbps(
   tiles: readonly TileSpec[],
   maxBitrateMbps: number | null | undefined,
   split = true,
+  sharedLink = false,
 ): number[] {
-  if (!positive(maxBitrateMbps)) return tiles.map((tile) => autoMaxKbps(tile));
+  if (!positive(maxBitrateMbps)) {
+    const autoShare = split && sharedLink ? Math.floor(REMOTE_COMPARE_AUTO_KBPS / tiles.length) : Infinity;
+    return tiles.map((tile) => Math.max(MIN_BITRATE_KBPS, Math.min(autoMaxKbps(tile), autoShare)));
+  }
   const share = (maxBitrateMbps * 1000) / (split ? tiles.length : 1);
   return tiles.map(() => Math.max(MIN_BITRATE_KBPS, Math.floor(share)));
 }
