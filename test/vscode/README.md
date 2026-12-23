@@ -70,7 +70,7 @@ minutes for CPU load to fall to 25% or less. It names the busiest processes when
 bypasses the wait. A failed check is labelled from its last ten appearances: a regression when it failed in all of them
 or the last three in a row, flaky when failures mix with passes (`failLabel` in `tools/flake-report.js`).
 `node tools/flake-report.js --scenarios` reports fail rates over this worktree's saved history, excluding skips.
-`npm run test:flakes` (`tools/flake-report.js`) reads the saved layer 1-2 and layer 4 reports, finds tests that both passed and failed on the same clean commit, and lists quarantine candidates.
+`npm run test:flakes` (`tools/flake-report.js`) reads the saved layer 1-2 and layer 4 reports, finds tests that both passed and failed on the same clean commit, and lists the flakes to fix first.
 
 To schedule a nightly run, configure Windows Task Scheduler to run Node with arguments
 `test/run.js vscode --nightly` and the checkout as the working directory. Use a session with GPU access and

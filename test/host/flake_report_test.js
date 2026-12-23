@@ -53,24 +53,24 @@ try {
   assert.equal(row('b_test.js').failed, 1);
   assert.equal(row('c_test.js').alwaysFails, true);
   assert.equal(row('c_test.js').flaky, false);
-  assert.equal(row('c_test.js').quarantine, false);
+  assert.equal(row('c_test.js').fixFirst, false);
 
   const s = row('seek/a');
   assert.deepEqual([s.suite, s.total, s.failed, s.flaky], ['l3:thin', 2, 1, true], 'duplicate names in one run collapse to failed');
-  assert.equal(s.quarantine, false, 'two runs are too few to quarantine');
-  assert.equal(analyze(runs, { minRuns: 2 }).rows.find((x) => x.name === 'seek/a').quarantine, true);
-  assert.equal(a.quarantine, true, 'six runs, mixed on a clean commit');
+  assert.equal(s.fixFirst, false, 'two runs are too few to judge');
+  assert.equal(analyze(runs, { minRuns: 2 }).rows.find((x) => x.name === 'seek/a').fixFirst, true);
+  assert.equal(a.fixFirst, true, 'six runs, mixed on a clean commit');
 
   assert.equal(rep.rows[0].flaky, true, 'flaky rows first');
 
   const text = format(rep);
   assert.match(text, /# Flake report \(8 saved runs\)/);
   assert.match(text, /## Flaky: .*\(2\)/);
-  assert.match(text, /2\/6 \(33\.3%\) `a_test\.js` \[unit\], mixed on 1 commit \*\*quarantine candidate\*\*/);
+  assert.match(text, /2\/6 \(33\.3%\) `a_test\.js` \[unit\], mixed on 1 commit \*\*fix first\*\*/);
   assert.match(text, /## Failing every run, not flaky \(1\)\n- 3\/3 .*`c_test\.js`/);
-  assert.match(text, /Quarantine candidates: `a_test\.js`$/);
+  assert.match(text, /Fix first: `a_test\.js`$/);
 
-  assert.match(format(analyze([])), /Quarantine candidates: none/);
+  assert.match(format(analyze([])), /Fix first: none/);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

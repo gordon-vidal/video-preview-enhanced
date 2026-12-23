@@ -473,7 +473,11 @@ module.exports = [{
       try { state = await lib.waitProbe(() => lib.compareState(vs), settled, 'four native tiles at the cell size'); }
       catch (e) { if (!e.message.startsWith('TIMEOUT')) throw e; state = await lib.compareState(vs); }
       if (!ok(state && state.tiles.length === 4, `compare state: ${JSON.stringify(state)}`)) return;
-      state.tiles.forEach((t, i) => ok.expect(t.size[1], fitOf(state), `tile ${TILE_KEYS[i]} frame height at stage ${state.stage.w}x${state.stage.h}`, { tol: 2 }));
+      state.tiles.forEach((t, i) => {
+        ok(t.frame !== null, `tile ${TILE_KEYS[i]} shows no picture`);
+        ok.expect(t.decision, 'native', `tile ${TILE_KEYS[i]} decoder`);
+        ok.expect(t.size[1], fitOf(state), `tile ${TILE_KEYS[i]} frame height at stage ${state.stage.w}x${state.stage.h}`, { tol: 2 });
+      });
     });
     out.push(...R.out);
     if (h.scenario && !['frame-server', 'play', 'lockstep', 'resize-and-budget', 'seek-through-resize'].some((n) => lib.selected(`native/${n}`))) {

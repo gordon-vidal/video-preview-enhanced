@@ -4,56 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { mightMatch, exactNames, isUnder } = require('./pattern');
 
-const QUARANTINE_FILE = path.join(__dirname, 'quarantine.json');
-
-/** @returns {{ id: string, reason: string, added: string, expires: string }[]} */
-function loadQuarantine(file = QUARANTINE_FILE) {
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
-}
-
-/** A quarantined id covers that exact check and anything below it (id/...). */
-function quarantineEntry(name, entries) {
-  return entries.find((e) => name === e.id || name.startsWith(e.id + '/'));
-}
-
-/** @param {{ expires: string }[]} entries @param {Date} [now] entries whose expiry day has passed */
-function expiredQuarantine(entries, now = new Date()) {
-  const today = now.toISOString().slice(0, 10);
-  return entries.filter((e) => e.expires < today);
-}
-
-function quarantineProblems(entries, now) {
-  return expiredQuarantine(entries, now).map((e) =>
-    `quarantine entry ${e.id} expired ${e.expires}: fix the check or renew the entry in test/vscode/quarantine.json`);
-}
-
-/** Throws when any entry is past its expiry: an expired quarantine must not keep hiding a failure. */
-function assertQuarantineCurrent(entries, now) {
-  const problems = quarantineProblems(entries, now);
-  if (problems.length) throw new Error(problems.join('\n'));
-  return entries;
-}
-
-/**
- * Quarantined checks stay in the report but stop gating: a failure keeps `ok: false` (flake history and
- * --rerun-failed must see it) and gains `quarantined` plus `quarantinedFailure: true`, which the runner's exit
- * code ignores. Setup aborts and skips are never quarantined.
- */
-function tagQuarantined(results, entries) {
-  return results.map((r) => {
-    const entry = r.name && !r.skipped && !r.abort && quarantineEntry(r.name, entries);
-    if (!entry) return r;
-    return r.ok ? { ...r, quarantined: entry.reason } : { ...r, quarantined: entry.reason, quarantinedFailure: true };
-  });
-}
-
-let committed;
-/** The committed list; throws when an entry has expired. */
-function committedQuarantine() {
-  if (!committed) committed = assertQuarantineCurrent(loadQuarantine());
-  return committed;
-}
-
 /** Narrows the list to what --grep / --sub / a rerun can select; `resultText(scenario, step)` is the source that names a step's results. */
 function selectScenarios(list, grep, sub, failed, resultText) {
   const includes = isUnder;
@@ -98,15 +48,14 @@ function resultSources(caseFiles) {
   };
 }
 
-function collectResults(base, results, selected, expected = [], quarantine = committedQuarantine()) {
+function collectResults(base, results, selected, expected = []) {
   const kept = results.filter((r) => r.abort || r.skipped || selected(r.name))
     .map((r) => ({ ...r, name: r.name ? `${base}/${r.name}` : base }));
   const ran = new Set(kept.filter((r) => !r.skipped).map((r) => r.name));
-  const tagged = tagQuarantined(kept, quarantine);
   for (const name of expected) {
-    if (!ran.has(name)) tagged.push({ name, ok: false, problems: ['the selected result did not run'] });
+    if (!ran.has(name)) kept.push({ name, ok: false, problems: ['the selected result did not run'] });
   }
-  return tagged;
+  return kept;
 }
 
 function rerunTargets(report) {
@@ -122,4 +71,4 @@ function unstartedScenarios(selected, completed) {
   return selected.filter((s) => !ran.has(s.name)).map((s) => s.name);
 }
 
-module.exports = { loadQuarantine, quarantineEntry, expiredQuarantine, quarantineProblems, assertQuarantineCurrent, committedQuarantine, tagQuarantined, selectScenarios, resultSources, collectResults, rerunTargets, unstartedScenarios };
+module.exports = { selectScenarios, resultSources, collectResults, rerunTargets, unstartedScenarios };

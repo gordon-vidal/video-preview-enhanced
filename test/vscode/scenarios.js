@@ -26,7 +26,7 @@ const H = require('./hidden');
 const lib = require('./lib');
 const T = require('./timing');
 const { formatFailureDump } = require('./diagnostics');
-const { selectScenarios, resultSources, collectResults, committedQuarantine, rerunTargets, unstartedScenarios } = require('./selection');
+const { selectScenarios, resultSources, collectResults, rerunTargets, unstartedScenarios } = require('./selection');
 const { readHistory, failLabel, printReport } = require('../../tools/flake-report');
 const loadmon = require('../loadmon');
 const { BUDGETS, DEFAULT: DEFAULT_BUDGET } = require('./budgets');
@@ -110,7 +110,7 @@ async function runScenario(sc, ctx, attempt = 1, carry = { t0: Date.now(), retry
     if (expired) return; // a step still running after the budget ended the scenario
     if (!r.ok && (r.problems || []).some((p) => TIMEOUT_RE.test(p))) r.timeout = true;
     results.push(r);
-    console.log(`${r.quarantinedFailure ? 'quar' : r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
+    console.log(`${r.ok ? (r.skipped ? 'skip' : 'ok  ') : r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.skipped ? `: ${r.skipped}` : ''}${r.problems && r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
     if (!r.ok && !r.skipped) dumpFailure(r);
   };
   // A failed check explains itself (test/vscode/diagnostics.js): the first one of a case gets the page state and log, the others their expected/actual values.
@@ -310,7 +310,6 @@ async function main() {
   if (flag('--serve') && Number(opt('--parallel', process.env.VPE_PARALLEL || 1)) !== 1) {
     throw new Error('--serve requires one instance');
   }
-  committedQuarantine();
   const legacy = require('./scenario_list');
   const cases = !thin || flag('--release') ? loadCases() : {};
   const list = thin ? require('./thin-list').load(cases) : legacy;
@@ -401,8 +400,7 @@ async function main() {
     }
   }));
   const all = out.flatMap((s) => s.results);
-  const failed = all.filter((r) => !r.ok && !r.quarantinedFailure);
-  const quarantined = all.filter((r) => r.quarantinedFailure);
+  const failed = all.filter((r) => !r.ok);
   const caseTimings = out.flatMap((s) => s.cases || []);
   const ffVersion = ff && spawnSync(ff, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
   const res = {
@@ -429,9 +427,8 @@ async function main() {
 ${T.summaryLine(out, Date.now() - t0)}`);
   for (const l of T.topLines(caseTimings, 10)) console.log(l);
   for (const r of failed) console.log(`${r.timeout ? 'TIMEOUT' : 'FAIL'} ${r.name}${r.history ? ` [${r.history}]` : ''}: ${(r.problems || []).join('; ')}`);
-  for (const r of quarantined) console.log(`FAIL [quarantined: ${r.quarantined}] ${r.name}: ${(r.problems || []).join('; ')}`);
   const hung = failed.filter((r) => r.timeout);
-  console.log(`\nlayer vscode: ${all.length - failed.length - quarantined.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''}${quarantined.length ? `, ${quarantined.length} quarantined failures (not gating)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);
+  console.log(`\nlayer vscode: ${all.length - failed.length} passed, ${failed.length} failed${hung.length ? ` (${hung.length} TIMEOUT)` : ''} of ${all.length} in ${out.length} scenarios, ${res.seconds} s wall, ${parallel} at a time${res.noWebGl.length ? `; instances without WebGL2: ${res.noWebGl.join(', ')}` : ''}; ${file}`);
   if (nightly) printReport([res, ...history]);
   if (refusal) console.error(refusal);
   if (!all.some((r) => r && !r.skipped) && !refusal) { console.error('layer vscode: no check ran (every result skipped or none produced); refusing to report success for zero checks'); return 1; }
