@@ -151,6 +151,7 @@ describe('exactFrameArgs', () => {
       String.raw`select=lte(t\,0.1000),reverse,scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=rgb24`,
     );
     expect(a).toContain('-noautorotate');
+    expect(a).toContain('png');
     expect(a.slice(0, 7)).toEqual([
       '-hide_banner',
       '-loglevel',

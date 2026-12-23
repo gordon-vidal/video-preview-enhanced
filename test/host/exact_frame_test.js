@@ -1,6 +1,6 @@
 'use strict';
-// Exact frames during reduced-quality playback: src/exact_frame.js (host: ffmpeg arguments, one
-// cancellable run, stale-page check) and media/exactframe.js (page: one request at a time, cache per frame).
+// Exact frames during reduced-quality playback: real extraction by src/exact_frame.js and media/exactframe.js
+// (page: one request at a time, cache per frame). Arguments and the cancellable run: test/vitest/exact-frame.test.ts.
 // A real ffmpeg is used for the picture itself when it is on PATH (the test skips that part otherwise).
 const { finish } = require('../lib/finish');
 const { removeTempDir } = require('../lib/remove-temp-dir');
@@ -9,159 +9,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
-const { EventEmitter } = require('events');
 const { spawnSync } = require('child_process');
-const { ExactFrameGrabber, exactFrameArgs, windows, rotationFilters, matrixFor, unsupported, pngSize } = require('../../src/exact_frame');
+const { ExactFrameGrabber } = require('../../src/exact_frame');
 const { exactPixel } = require('../../media/inspect.js');
 const { load, webviewConfig } = require('./mock_vscode');
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-/** A fake ffmpeg process: the test decides when and what it writes. */
-function fakeProc() {
-  const p = new EventEmitter();
-  p.stdout = new EventEmitter();
-  p.stderr = new EventEmitter();
-  p.killed = false;
-  p.signals = [];
-  p.kill = (sig) => { p.killed = true; p.signals.push(sig || 'SIGTERM'); if (!p.wedged || sig === 'SIGKILL') setImmediate(() => p.emit('close', null)); };
-  return p;
-}
 const PNG_1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const opts = (over = {}) => ({ tools: { ffmpeg: 'ffmpeg' }, file: 'clip.mp4', t: 1.5, video: { index: 0, width: 1920, height: 1080 }, page: 1, isCurrent: () => true, ...over });
-
-function args() {
-  const a = exactFrameArgs('a b.mp4', 12.3456, { video: { index: 2, height: 1080, colorSpace: 'bt709' }, rotation: 0 });
-  assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 6), ['-ss', '12.2461', '-t', '0.6000', '-i', 'a b.mp4'],
-    'bound the input after the seek so reverse does not read through EOF');
-  assert.ok(a[a.indexOf('-vf') + 1].startsWith('select=lte(t\\,0.1000),reverse,'), 'the last frame at or before t');
-  assert.deepEqual(windows({ fps: 50 }).map((w) => +w.toFixed(2)), [0.05, 2, 30]);
-  assert.ok(a.includes('-noautorotate') && a.includes('0:2') && a.includes('png'), 'noautorotate, the video stream, PNG');
-  assert.equal(a[a.length - 1], '-', 'PNG on stdout');
-  assert.ok(a[a.indexOf('-vf') + 1].includes('in_color_matrix=bt709') && a[a.indexOf('-vf') + 1].endsWith('format=rgb24'));
-  assert.ok(!exactFrameArgs('f.mp4', 0).includes('-ss'), 't = 0: no seek');
-  const start = exactFrameArgs('f.mp4', 0);
-  assert.deepEqual(start.slice(start.indexOf('-i') - 2, start.indexOf('-i')), ['-t', '0.5005']);
-  assert.deepEqual(rotationFilters(90), ['transpose=1']);
-  assert.deepEqual(rotationFilters(180), ['hflip', 'vflip']);
-  assert.deepEqual(rotationFilters(270), ['transpose=2']);
-  assert.deepEqual(rotationFilters(0), []);
-  assert.deepEqual(rotationFilters(-90), ['transpose=2']);
-  assert.equal(matrixFor({ colorSpace: 'smpte170m', height: 1080 }), 'bt601');
-  assert.equal(matrixFor({ colorSpace: 'bt2020nc', height: 2160 }), 'bt2020');
-  assert.equal(matrixFor({ colorSpace: '', height: 1080 }), 'bt709');
-  assert.equal(matrixFor({ colorSpace: '', height: 480 }), 'bt601');
-  assert.equal(matrixFor({ colorSpace: '', width: 1920, height: 600 }), 'bt709', 'wide and short is HD, like the player');
-  assert.equal(matrixFor({ colorSpace: '', width: 640, height: 480 }), 'bt601');
-  assert.ok(unsupported('https://x/y.mp4', { height: 10 }), 'URLs have no exact frame');
-  assert.equal(unsupported('C:\\v\\a.mp4', { height: 10 }), null, 'a Windows drive is no URL');
-  assert.ok(unsupported('/v/a.mp4', { colorTransfer: 'smpte2084' }), 'HDR stays on the canvas');
-  assert.ok(unsupported('/v/a.mp4', null));
-}
-
-async function runs() {
-  // Success: the PNG and its size.
-  let proc;
-  let g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()) });
-  let r = g.grab(opts());
-  proc.stdout.emit('data', PNG_1x1);
-  proc.emit('close', 0);
-  r = await r;
-  assert.equal(r.w, 1);
-  assert.equal(r.h, 1);
-  assert.ok(r.png.equals(PNG_1x1));
-  assert.deepEqual(pngSize(Buffer.from('nope')), null);
-
-  // No picture (ffmpeg wrote nothing): an error, not a hang.
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()) });
-  r = g.grab(opts());
-  proc.stderr.emit('data', 'boom');
-  proc.emit('close', 1);
-  assert.ok((await r).error);
-
-  // A newer request from the same player kills the running one; only the newer answers.
-  const procs = [];
-  g = new ExactFrameGrabber({ spawn: () => { const p = fakeProc(); procs.push(p); return p; } });
-  const first = g.grab(opts({ t: 1 }));
-  const second = g.grab(opts({ t: 2 }));
-  assert.equal(procs[0].killed, true, 'superseded ffmpeg is killed');
-  assert.equal((await first).cancelled, true);
-  procs[1].stdout.emit('data', PNG_1x1);
-  procs[1].emit('close', 0);
-  assert.equal((await second).w, 1);
-
-  // cancel() (a reload) and dispose() (tab closed) kill the run; a closed grabber refuses new ones.
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()) });
-  let p1 = g.grab(opts());
-  g.cancel();
-  assert.equal(proc.killed, true);
-  assert.equal((await p1).cancelled, true);
-  p1 = g.grab(opts());
-  g.dispose();
-  assert.equal((await p1).cancelled, true);
-  assert.ok((await g.grab(opts())).error, 'closed');
-
-  // Stale page: the picture arrives after the page was replaced; it is dropped.
-  let cur = 1;
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()) });
-  p1 = g.grab(opts({ page: 1, isCurrent: (pg) => pg === cur }));
-  cur = 2;
-  proc.stdout.emit('data', PNG_1x1);
-  proc.emit('close', 0);
-  const stale = await p1;
-  assert.equal(stale.stale, true);
-  assert.equal(stale.png, undefined);
-
-  // An empty window (no frame at or before t yet) retries with a wider one; the answer carries the matrix.
-  const runsArgs = [];
-  g = new ExactFrameGrabber({ spawn: (_c, a) => { runsArgs.push(a); proc = fakeProc(); if (runsArgs.length === 2) setImmediate(() => { proc.stdout.emit('data', PNG_1x1); proc.emit('close', 0); }); else setImmediate(() => proc.emit('close', 0)); return proc; } });
-  r = await g.grab(opts());
-  assert.equal(runsArgs.length, 2);
-  assert.notEqual(runsArgs[0][runsArgs[0].indexOf('-ss') + 1], runsArgs[1][runsArgs[1].indexOf('-ss') + 1], 'wider window');
-  assert.equal(r.matrix, 'bt709');
-  // Every window empty: an error, after exactly the three tries.
-  let n = 0;
-  g = new ExactFrameGrabber({ spawn: () => { n++; proc = fakeProc(); setImmediate(() => proc.emit('close', 0)); return proc; } });
-  assert.ok((await g.grab(opts())).error);
-  assert.equal(n, 3);
-  // A newer request stops the older one's retries.
-  n = 0;
-  const olds = [];
-  g = new ExactFrameGrabber({ spawn: () => { n++; const p = fakeProc(); olds.push(p); return p; } });
-  const older = g.grab(opts({ t: 1 }));
-  olds[0].emit('close', 0); // empty: would retry
-  g.cancel();
-  assert.equal((await older).cancelled, true);
-  assert.equal(n, 1, 'no further window after cancel');
-
-  // A wedged ffmpeg (ignores SIGTERM) gets SIGKILL after the grace time, once, and the timer is dropped on close.
-  g = new ExactFrameGrabber({ spawn: () => { proc = fakeProc(); proc.wedged = true; return proc; }, killGraceMs: 30 });
-  const wedged = g.grab(opts());
-  g.cancel();
-  assert.equal((await wedged).cancelled, true);
-  assert.deepEqual(proc.signals, ['SIGTERM']);
-  await tick(80);
-  assert.deepEqual(proc.signals, ['SIGTERM', 'SIGKILL']);
-  // A grace far above a busy runner's stall: the close (setImmediate) must come first.
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()), killGraceMs: 300 });
-  g.grab(opts());
-  g.cancel();
-  await tick(350);
-  assert.deepEqual(proc.signals, ['SIGTERM'], 'closed in time: no SIGKILL');
-
-  // Timeout kills ffmpeg.
-  g = new ExactFrameGrabber({ spawn: () => (proc = fakeProc()), timeoutMs: 20 });
-  r = await g.grab(opts());
-  assert.equal(proc.killed, true);
-  assert.match(r.error, /timed out/);
-
-  // Not a video file / bad time: nothing is spawned.
-  let spawned = 0;
-  g = new ExactFrameGrabber({ spawn: () => { spawned++; return fakeProc(); } });
-  assert.ok((await g.grab(opts({ file: 'https://x/v.mp4' }))).error);
-  assert.ok((await g.grab(opts({ t: NaN }))).error);
-  assert.equal(spawned, 0);
-}
 
 function haveFfmpeg() {
   const r = spawnSync('ffmpeg', ['-version'], { windowsHide: true });
@@ -338,8 +194,6 @@ async function page() {
 }
 
 (async () => {
-  args();
-  await runs();
   await real();
   await page();
   finish('exact_frame_test: ok');

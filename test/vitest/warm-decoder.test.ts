@@ -183,6 +183,7 @@ describe('warmSourceRefusal', () => {
     ['VFR', probe({ cfr: false }), /variable frame rate/],
     ['an older probe without cfr', probe({ cfr: undefined }), /variable frame rate/],
     ['interlaced', probe({ fieldOrder: 'bt' }), /interlaced/],
+    ['interlaced top first', probe({ fieldOrder: 'tt' }), /interlaced/],
     ['no fps', probe({ fps: 0 }), /no start time/],
     ['no file start', probe({ fileStart: null }), /no start time/],
     ['half a frame off the grid', probe({ startTime: 0.02 }), /time grid/],
@@ -232,6 +233,12 @@ describe('arguments', () => {
     expect(remuxArgs({ file: 'f', streamIndex: 0, t: 0, fps: 25, fileStart: 0, S: 600 })).toContain('0.0100');
   });
 
+  it('copies the stream and keeps its times in the remux', () => {
+    const a = remuxArgs({ file: 'in.mp4', streamIndex: 0, t: 1, fps: 25, fileStart: 0, S: 600 });
+    expect(a).toContain('-copyts');
+    expect(a[a.indexOf('-c') + 1]).toBe('copy');
+  });
+
   it('exports the constants the stream builds on', () => {
     expect(WARM_CODECS).toEqual(['h264', 'hevc']);
     expect(WARM_ENCODERS).toEqual(['libx264', 'h264_nvenc']);
@@ -265,6 +272,7 @@ describe('MPEG-TS helpers', () => {
     expect(startsDecoder(Buffer.from(IDR))).toBe(true);
     expect(startsDecoder(Buffer.from([0, 0, 0, 1, 0x65, 0x88]))).toBe(false);
     expect(startsDecoder(Buffer.from(P_FRAME))).toBe(false);
+    expect(startsDecoder(Buffer.from([0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x41, 1]))).toBe(false);
     expect(startsDecoder(Buffer.alloc(0))).toBe(false);
   });
 
@@ -288,6 +296,37 @@ describe('MPEG-TS helpers', () => {
     expect(ps[1]?.subarray(TS - 5)).toEqual(Buffer.from([0, 0, 0, 1, 0x0a]));
     expect(cc(ps[2])).toBe(3);
     expect(f2.maxPts).toBeCloseTo(700.04, 4);
+  });
+
+  it('holds a half packet and a multi-packet frame until the next frame begins', () => {
+    const f1 = new TsFeed({ cc: new Map(), codec: 'hevc', eos: false, S: 600, fps: 25 });
+    f1.push(Buffer.concat([tsPacket(0), tsPacket(0x100, { pes: { pts: 599.92 } }), tsPacket(0x100)]));
+    expect(f1.push(tsPacket(0x100, { pes: { pts: 600 } }).subarray(0, 100)).length).toBe(0);
+    expect(f1.push(tsPacket(0x100, { pes: { pts: 600 } }).subarray(100)).length).toBe(2 * TS);
+    expect(f1.maxPts).toBeCloseTo(600, 6);
+  });
+
+  it('sends the HEVC end of sequence on the video PID, timed like the frame it precedes', () => {
+    const counters = new Map<number, number>();
+    const f1 = new TsFeed({ cc: counters, codec: 'hevc', eos: false, S: 600, fps: 25 });
+    f1.push(Buffer.concat([tsPacket(0), tsPacket(0x100, { pes: { pts: 599.92 } }), tsPacket(0x100)]));
+    f1.push(tsPacket(0x100, { pes: { pts: 600 } }));
+    f1.end();
+    const f2 = new TsFeed({ cc: counters, codec: 'hevc', eos: true, S: 700, fps: 25 });
+    const ps = packets(
+      f2.push(
+        Buffer.concat([tsPacket(0), tsPacket(0x100, { pes: { pts: 699 } }), tsPacket(0x100, { pes: { pts: 699.04 } })]),
+      ),
+    );
+    expect(ps.length).toBe(3);
+    const eos = ps[1] ?? Buffer.alloc(TS);
+    expect((((eos[1] ?? 0) & 31) << 8) | (eos[2] ?? 0)).toBe(0x100);
+    const q = 5 + (eos[4] ?? 0);
+    expect([...eos.subarray(q, q + 4)]).toEqual([0, 0, 1, 0xe0]);
+    expect(eos[q + 7]).toBe(0x80);
+    expect(readPts(eos, q + 9)).toBeCloseTo(699, 4);
+    expect([...eos.subarray(q + 14, q + 20)]).toEqual([0, 0, 0, 1, 0x48, 0x01]);
+    expect([cc(eos), cc(ps[2])]).toEqual([3, 4]);
   });
 
   it('keeps the counter on packets without payload and resynchronises on stray bytes', () => {
@@ -379,6 +418,7 @@ describe('WarmDecoder', () => {
     warm.stdout.write(Buffer.concat([outFrame(600, true), outFrame(600 + 2 / 25, false)]));
     expect(await code).toBe(1);
     expect(seg.err.text).toMatch(/frame 1 came out as 2\.00/);
+    expect(dec.segment(5)).not.toBeNull();
   });
 
   it('fails a segment that does not start on an IDR with SPS/PPS', async () => {
@@ -388,6 +428,7 @@ describe('WarmDecoder', () => {
     warm.stdout.write(outFrame(600, false));
     expect(await code).toBe(1);
     expect(seg.err.text).toMatch(/not an IDR/);
+    expect(dec.segment(59)).not.toBeNull();
   });
 
   it('ends a segment that gets no picture after the target was fed', async () => {
@@ -491,6 +532,29 @@ describe('WarmDecoder', () => {
     dec.dispose();
     expect(release).toHaveBeenCalledTimes(1);
     expect(dec.segment(5)).toBeNull();
+  });
+
+  it('ends itself after its idle time when the last segment failed', async () => {
+    const { dec, warm, onEnd } = rig({ idleMs: 20 });
+    segmentOf(dec, 1);
+    warm.stdout.write(outFrame(600, false));
+    await vi.waitFor(() => expect(dec.dead).toBe(true), { timeout: 5000 });
+    expect(onEnd).toHaveBeenCalledWith('unused for 0 s');
+  });
+
+  it("kills a killed segment's remux", () => {
+    const { dec, procs } = rig();
+    segmentOf(dec, 1).kill();
+    expect(procs[1]?.signalCode).toBe('SIGKILL');
+  });
+
+  it.each([24000 / 1001, 30000 / 1001, 48000 / 1001])('starts every segment on the frame grid at %d fps', (fps) => {
+    const { dec } = rig({ fps });
+    for (const t of [1, 30]) {
+      const seg = segmentOf(dec, t);
+      expect(Math.abs(seg.S * fps - Math.round(seg.S * fps))).toBeLessThan(1e-6);
+      seg.kill();
+    }
   });
 
   it('keeps running while a new segment replaces an idle one', async () => {
