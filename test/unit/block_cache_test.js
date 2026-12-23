@@ -361,5 +361,46 @@ function setup(options = {}) {
     cache.dispose();
   }
 
+  // A Matroska file's fonts are passed over as a Void element of the same length: every later position stays right.
+  for (let sizeLength = 1; sizeLength <= 8; sizeLength++) {
+    const { cache, replies, logs, receive } = setup();
+    const size = sizeLength === 1 ? 90 : sizeLength === 2 ? 9000 : 300_000;
+    const vint = Array.from({ length: sizeLength }, (_, i) => Math.floor(size / 256 ** (sizeLength - 1 - i)) % 256);
+    vint[0] |= 0x80 >> (sizeLength - 1);
+    const before = [0x1a, 0x45, 0xdf, 0xa3, 0x82, 7, 7, 0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0x15, 0x49, 0xa9, 0x66, 0x83, 1, 2, 3];
+    const head = new Uint8Array(before.length + 4 + sizeLength + 40).fill(0x55);
+    head.set([...before, 0x19, 0x41, 0xa4, 0x69, ...vint]);
+    const sent = head.slice();
+    cache.read(0, 1, 0);
+    await receive(0, head);
+    const got = replies[0].data;
+    const end = before.length + 4 + sizeLength;
+    let at = before.length;
+    while (at < end) {
+      assert.equal(got[at], 0xec, `${sizeLength}-byte size: a Void element at ${at}`);
+      const n = Math.clz32(got[at + 1]) - 23;
+      let length = got[at + 1] & (0xff >> n);
+      for (let i = 1; i < n; i++) length = length * 256 + got[at + 1 + i];
+      at += 1 + n + length;
+    }
+    assert.equal(at, end + size, `${sizeLength}-byte size: what follows starts where it did`);
+    assert.deepEqual([...got.slice(0, before.length)], before);
+    assert.deepEqual([...got.slice(end)], [...sent.slice(end)]);
+    assert.match(logs.join(), /attachments .* skipped/);
+    cache.dispose();
+  }
+  for (const [name, bytes] of [
+    ['an MP4', [0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70]],
+    ['clusters first', [0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xff, 0x1f, 0x43, 0xb6, 0x75, 0x84, 0x19, 0x41, 0xa4, 0x69]],
+    ['a cut header', [0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xff, 0x19, 0x41, 0xa4]],
+  ]) {
+    const { cache, replies, receive } = setup();
+    cache.read(0, 1, 0);
+    await receive(0, Uint8Array.from(bytes));
+    assert.deepEqual([...replies[0].data], bytes, `${name}: as it is`);
+    cache.dispose();
+  }
+
   finish('block cache checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

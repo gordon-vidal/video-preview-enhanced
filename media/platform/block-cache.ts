@@ -1,4 +1,5 @@
 import type { ByteSource } from './byte-source';
+import { skipAttachments } from './matroska-attachments';
 import { systemTimerClock, type TimerClock, type TimerHandle } from './timer';
 
 export type ReaderId = number | string;
@@ -207,6 +208,8 @@ export class BlockCache {
       this.unreadable = false;
       this.log(`file readable again at block ${pos}`);
     }
+    const skipped = pos === 0 ? skipAttachments(data) : 0;
+    if (skipped) this.log(`${(skipped / 1e6).toFixed(1)} MB of attachments (fonts, covers) skipped`);
     this.bytes -= this.blocks.get(pos)?.byteLength ?? 0;
     this.blocks.set(pos, data);
     this.bytes += data.byteLength;
