@@ -7,7 +7,9 @@ import FolderRail from '../src/features/FolderRail.svelte';
 import type { SessionCommand } from '../src/lib/session';
 import { fakeFolder, row, type FakeFolder } from './fixtures/fakeFolder';
 import { fakeSession } from './fixtures/fakeSession';
+import { fakeSurfaces } from './fixtures/fakeSurfaces';
 import { bindPlayerKeys, type KeyRouting } from './fixtures/keyRouting';
+import ShellHarness from './fixtures/ShellHarness.svelte';
 
 async function mountRail(folderRail = true, folder: FakeFolder = fakeFolder(), side: 'left' | 'right' = 'left') {
   const session = fakeSession({ folderRail });
@@ -455,6 +457,29 @@ describe('FolderRail Folder-to-Compare', () => {
     });
     await screen.getByRole('button', { name: 'Add city.mkv to Compare' }).click({ force: true });
     expect(feedback).toEqual(['Adding city.mkv to Compare…']);
+  });
+
+  it('keeps the pending toast up in the player until the session says how the add went', async () => {
+    const session = fakeSession({ folderRail: true });
+    const folder: FakeFolder = { ...fakeFolder(), compare: () => {} };
+    const screen = await render(ShellHarness, { session, surfaces: fakeSurfaces(['clip-0']), folder });
+    await screen.getByRole('button', { name: 'Add city.mkv to Compare' }).click({ force: true });
+    const toast = () => session.chrome.peek().toast?.text ?? null;
+    session.advanceTimers(9_999);
+    await tick();
+    expect(toast()).toBe('Adding city.mkv to Compare…');
+    await expect.element(screen.getByTestId('toast-live')).toHaveTextContent('Adding city.mkv to Compare…');
+    session.handleHostEvent({
+      type: 'openVideo',
+      clip: { id: 'v2', name: 'city.mkv', fps: 24, frames: 240, duration: 10, width: 1920, height: 1080 },
+      compare: true,
+    });
+    await expect.element(screen.getByTestId('toast-live')).toHaveTextContent('Added city.mkv (2 videos)');
+    session.advanceTimers(10_000);
+    expect(toast()).toBeNull();
+    expect(session.pendingTimers()).toBe(0);
+    await screen.unmount();
+    session.dispose();
   });
 
   it('asks the session to pick a video when the folder cannot add one, and honours row.inCompare', async () => {
