@@ -1142,6 +1142,108 @@ test('notches while a step decodes add up to one goal counted from the picture s
   assert.ok(Math.abs(p.pauseT - 52 / 30) < 1e-6, `from the shown picture: ${p.pauseT * 30}`);
 });
 
+/** Paused on frame 60 with nothing kept: the first step back has to decode. */
+const pausedAt60 = (extra) => player({ firstShown: true, shownT: 2, shownCount: 1, pauseT: 2, amode: 'none', ...extra });
+const decodes = (p, from, to) => { for (let k = from; k <= to; k++) P.addFrame.call(p, yuvFrame(k / 30)); };
+const notches = (p, n, d = -1) => { for (let i = 0; i < n; i++) P.stepFrame.call(p, d); };
+const nextFrame = (p) => Math.round(p.queue[0].t * 30);
+
+test('five quick notches back on a decode miss cost one seek and land five pictures back', () => {
+  // Before the first picture, on the way, and once the decode passed pictures the longer step needs again.
+  for (const reached of [49, 52, 58, 59]) {
+    const p = pausedAt60();
+    notches(p, 1);
+    const { gen } = p;
+    decodes(p, 50, reached);
+    assert.strictEqual(p.portFacts().amendable, true, `after frame ${reached}: the step takes more`);
+    notches(p, 4);
+    assert.deepStrictEqual([seeksOf(p).length, p.gen], [1, gen], `after frame ${reached}: no second seek`);
+    assert.deepStrictEqual([p.stepTo.origin, p.stepTo.count], [2, -5]);
+    decodes(p, reached + 1, 60);
+    assert.deepStrictEqual([p.seekTarget, nextFrame(p), Math.round(p.pauseT * 30)], [null, 55, 55], `after frame ${reached}`);
+    assert.deepStrictEqual([...p.queue].map((f) => Math.round(f.t * 30)), [55, 56, 57, 58, 59, 60], 'and the way forward again, each once');
+  }
+});
+
+test('quick notches forward on a decode miss cost one seek and land that many pictures on', () => {
+  const p = pausedAt60();
+  notches(p, 1, 1);
+  decodes(p, 50, 60);
+  assert.strictEqual(p.portFacts().amendable, true, 'the picture stepped from is no landing yet');
+  notches(p, 4, 1);
+  decodes(p, 61, 65);
+  assert.deepStrictEqual([seeksOf(p).length, p.seekTarget, nextFrame(p)], [1, null, 65]);
+});
+
+test('a longer step seeks again only when the pictures it needs again are gone', () => {
+  const p = pausedAt60();
+  notches(p, 1);
+  decodes(p, 50, 58);
+  p.stepHistory().clear();
+  assert.strictEqual(p.portFacts().amendable, false, 'the next one waits for the landing instead');
+  notches(p, 1);
+  assert.strictEqual(seeksOf(p).length, 2, 'asked all the same, it decodes them again');
+  decodes(p, 50, 60);
+  assert.deepStrictEqual([p.seekTarget, nextFrame(p)], [null, 58]);
+});
+
+test('native ffmpeg: five quick notches start it once, with pictures enough before the first target', () => {
+  const p = pausedAt60({ cfg: { native: true } });
+  p.shownFrame = yuvFrame(2);
+  notches(p, 5);
+  const seeks = seeksOf(p);
+  assert.strictEqual(seeks.length, 1, 'one ffmpeg start');
+  assert.ok(seeks[0].back >= 5, `it decodes ${seeks[0].back} pictures before its target`);
+  decodes(p, 60 - seeks[0].back, 60);
+  assert.deepStrictEqual([p.seekTarget, nextFrame(p), seeksOf(p).length], [null, 55, 1]);
+});
+
+test('a step takes more only while that cannot keep a slow decoder from landing', () => {
+  const amendable = (p) => p.portFacts().amendable;
+  const p = pausedAt60();
+  assert.strictEqual(amendable(p), false, 'nothing on its way');
+  notches(p, 1, 1);
+  decodes(p, 55, 60);
+  assert.strictEqual(amendable(p), true);
+  notches(p, 1, 1);
+  decodes(p, 61, 61);
+  assert.strictEqual(amendable(p), false, 'past the picture stepped from: a held key would move the target on forever');
+  decodes(p, 62, 62);
+  assert.deepStrictEqual([p.seekTarget, amendable(p)], [null, false], 'landed, not drawn: it is drawn first');
+  shown(p);
+  decodes(p, 63, 66);
+  notches(p, 1, 1);
+  assert.deepStrictEqual([p.seekTarget, amendable(p)], [null, true], 'from memory: until it is drawn');
+  shown(p);
+  assert.strictEqual(amendable(p), false, 'drawn');
+  // Served from packets the page holds, which end at the picture that decided the first step.
+  const local = pausedAt60();
+  notches(local, 1, 1);
+  local.epochs().mark('local');
+  assert.strictEqual(amendable(local), false, 'no producer reads on');
+  notches(local, 1, 1);
+  assert.strictEqual(seeksOf(local).length, 2, 'asked all the same, it seeks');
+});
+
+test('notches past the last picture rest on it without another decode', () => {
+  const p = pausedAt60({ eof: true });
+  p.shownFrame = yuvFrame(2);
+  decodes(p, 61, 62);
+  for (let i = 0; i < 2; i++) assert.strictEqual(p.stepFrame(1), true);
+  assert.strictEqual(p.stepFrame(1), false, 'no picture that way');
+  assert.deepStrictEqual([seeksOf(p).length, Math.round(p.pauseT * 30)], [0, 62]);
+});
+
+test('a kept picture a grown step waits with is not handed back to the decoder', () => {
+  const p = pausedAt60();
+  notches(p, 1);
+  decodes(p, 50, 58);
+  notches(p, 2);
+  assert.deepStrictEqual([...p.holdRun].map((f) => Math.round(f.t * 30)), [56, 57, 58], 'two of them from memory');
+  p.stepHistory().clear();
+  assert.ok(p.holdRun.every((f) => p.holdsBuffer(f.yuv.data.buffer)), 'its planes stay the player\'s');
+});
+
 test('a buffered seek clears a pending step even without a generation change', () => {
   const p = player({ shownT: 1, shownCount: 1, queue: [frame(2), frame(3)] });
   p.stepTo = { t: 2, gen: p.gen, shown: p.shownCount, at: 0 };

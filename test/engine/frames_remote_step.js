@@ -17,6 +17,19 @@ const FPS = 30; // the scripted host's (oracle/remote-host.ts): it starts an enc
 // Paused on frame 150, a keyframe, with the fill behind it held: 90..149, a keyframe every 15 frames.
 const ON_KEYFRAME = [settle, { k: 'seek', frame: 150 }, settle, { k: 'wait', ms: 600 }];
 
+/** The host seeks that `moves` at once take on frame 150 before any packet behind it is held, and where they rest. */
+async function miss(moves) {
+  const { events } = await recorder.record({
+    name: 'miss', clip: 'vp8', route: 'remote', covers: [], ops: [settle, { k: 'seek', frame: 150 }, settle, ...moves, settle],
+  });
+  const after = events.slice(events.findIndex((e) => e.kind === 'op' && e.what.startsWith('step')));
+  return {
+    rest: Math.round(after.filter((e) => e.kind === 'rest').at(-1).fields.committed * FPS),
+    shown: after.filter((e) => e.kind === 'picture').length,
+    hostSeeks: after.filter((e) => e.kind === 'ask' && e.what === 'seek').length,
+  };
+}
+
 /** Runs `moves` from frame 150, each settled: the picture on screen after each, and the host seeks they took. */
 async function walk(moves) {
   const { events } = await recorder.record({
@@ -56,6 +69,16 @@ const seek = (frame) => ({ k: 'seek', frame });
   });
   await c.run('a step forward past every packet held asks the host', async () => {
     assert.deepEqual(await walk([seek(149), step(80)]), { shown: [149, 229], hostSeeks: 1 });
+  });
+  // The host's encode starts at the seek's target, not at a source keyframe: one picture back per seek would be one encoder start per notch.
+  await c.run('several pictures back with no packets held take one host seek', async () => {
+    assert.deepEqual(await miss([step(-5)]), { rest: 145, shown: 1, hostSeeks: 1 });
+  });
+  await c.run('five quick notches back with no packets held take one more host seek, not one each', async () => {
+    assert.deepEqual(await miss([-1, -1, -1, -1, -1].map(step)), { rest: 145, shown: 1, hostSeeks: 2 });
+  });
+  await c.run('a reversal after quick notches back takes no host seek of its own', async () => {
+    assert.deepEqual(await miss([-1, -1, -1, 1].map(step)), { rest: 148, shown: 2, hostSeeks: 2 });
   });
   recorder.close();
   await c.done();

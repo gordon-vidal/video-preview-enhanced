@@ -936,6 +936,48 @@ async function exactFrameOfDensePictures(file, gap) {
   }
 }
 
+/**
+ * Notches quicker than the decoder through the playback core, from a cold and a warm cache: every burst is one landing
+ * on exactly the picture the notches add up to, and a burst within the GOP on its way is one seek.
+ */
+async function quickNotches(file, gap) {
+  const P = await open(file);
+  try {
+    if (gap) near = gap / 4;
+    const refs = await P.refs();
+    const p = P.player;
+    const r = coreOn([P]);
+    const landings = [];
+    r.core.on('landed', ({ receipt }) => landings.push(refs.findIndex((x) => Math.abs(x.t + (p.startT || 0) - receipt.pts) < near)));
+    assert.ok(await r.until(r.settled, 'opened'), 'opened');
+    const start = gap ? denseAt(refs, gap) + 3 : refs.findIndex((x) => x.t >= 2.5);
+    r.core.step(start);
+    assert.ok(await r.until(r.settled, 'the start'), 'the start');
+    let at = start;
+    const cases = [
+      ['five back', [-1, -1, -1, -1, -1], true, 1], ['five on', [1, 1, 1, 1, 1], true, 1],
+      ['three back, one on', [-1, -1, -1, 1], true, 1], ['five back from memory', [-1, -1, -1, -1, -1], false, 0],
+      ['two on, three back', [1, 1, -1, -1, -1], false, 0],
+    ];
+    for (const [what, by, cold, seeks] of cases) {
+      if (cold) forget(p);
+      const { gen } = p;
+      landings.length = 0;
+      for (const d of by) r.core.step(d);
+      at += by.reduce((n, d) => n + d, 0);
+      assert.ok(await r.until(r.settled, what), `${what}: settles`);
+      await expectPicture(P, refs, at, what);
+      const legs = by.filter((d, i) => i === 0 || Math.sign(d) !== Math.sign(by[i - 1])).length;
+      assert.deepEqual([landings.length, landings.at(-1)], [legs, at], `${what}: one landing each way`);
+      assert.equal(p.gen - gen, seeks, `${what}: decodes started`);
+    }
+    r.core.dispose();
+  } finally {
+    near = 0.00025;
+    P.close();
+  }
+}
+
 (async () => {
   const { vfr, vfrB, dense, micro } = makeStepping();
   for (const [apart, file, gap] of [['half a millisecond', dense, 0.0005], ['a microsecond', micro, 0.000001]]) {
@@ -944,6 +986,7 @@ async function exactFrameOfDensePictures(file, gap) {
   for (const [apart, file, gap] of [['half a millisecond', dense, 0.0005], ['a microsecond', micro, 0.000001]]) {
     await c.run(`two pictures ${apart} apart, steps and paused seeks: VFR H.264`, () => denseSteps(file, gap));
     await c.run(`two pictures ${apart} apart through the playback core: VFR H.264`, () => denseCoreSteps(file, gap));
+    await c.run(`two pictures ${apart} apart, notches quicker than the decoder: VFR H.264`, () => quickNotches(file, gap));
   }
   const xvid = path.join(ROOT, 'test', 'media', 'cases', 's_xvid.avi');
   for (const [name, file] of [['VFR H.264', vfr], ['VFR H.264 with B-frames', vfrB], ['MPEG-4 Part 2', xvid]]) {
@@ -952,6 +995,7 @@ async function exactFrameOfDensePictures(file, gap) {
     await c.run(`hide and show during a cold step: ${name}`, () => hiddenStep(file));
     await c.run(`hide and show before a step from memory is drawn: ${name}`, () => hiddenCachedStep(file));
     await c.run(`playback core steps and restart: ${name}`, () => coreSteps(file));
+    await c.run(`notches quicker than the decoder: ${name}`, () => quickNotches(file));
   }
   await c.run('a decoder replaced before Seek, Next, Next, Play lands: VFR H.264 with B-frames', () => resumeAfterReplacement(vfrB));
   await c.run('a forward seek to a label without a picture, held or replaced under Play: VFR H.264 with B-frames', () => forwardGapUnderPlay(vfrB));

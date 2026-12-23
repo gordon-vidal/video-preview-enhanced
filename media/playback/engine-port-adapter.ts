@@ -191,18 +191,35 @@ export class EnginePortAdapter {
     const sent = { revision: stage?.revision ?? 0, fromGen: d.portFacts().gen };
     const step = pos.step;
     if (!step) {
-      if (pos.anchor) d.seekTime(pos.anchor.pts, false, false, pos.land ?? 0);
-      else d.seekFrame(pos.frame, false, pos.land ?? 0);
+      this.seek(pos);
       return { ...pos, ...sent, ...this.after(), base: null, phase: 'seek' };
     }
     const prior = this.position;
     const retry = pos.request !== undefined && prior?.request === pos.request && !!prior.step;
+    const grown = retry ? this.grow(prior, pos, step.steps) : null;
+    if (grown) return grown;
     // No base to seek back to: the step already sent goes on under the retry's generation, never a second time.
     if (retry && !prior.base) return { ...prior, gen: pos.gen, op: d.portFacts().op };
     const base = retry ? prior.base : (step.from ?? stage);
     if (!base || (!retry && stage && samePts(stage, base))) return this.step({ ...pos, ...sent, base, phase: 'step' });
     d.seekTime(base.pts - (d.portInfo()?.startT ?? 0), false, false, 0);
     return { ...pos, ...sent, ...this.after(), base, phase: 'base' };
+  }
+
+  private seek({ anchor, frame, land = 0 }: WantPosition): void {
+    if (anchor) this.decoder.seekTime(anchor.pts, false, false, land);
+    else this.decoder.seekFrame(frame, false, land);
+  }
+
+  /**
+   * The step on its way grown to `steps`: the decoder is asked for the difference, and with no picture further that way
+   * lands where it already goes. Null when it did not grow, or has to go again from its base.
+   */
+  private grow(prior: PendingPosition, pos: WantPosition, steps: number): PendingPosition | null {
+    const more = prior.phase === 'step' ? steps - (prior.step?.steps ?? 0) : 0;
+    if (more === 0 || superseded(prior, this.decoder.portFacts())) return null;
+    this.decoder.stepFrame(more);
+    return { ...prior, ...pos, ...this.after() };
   }
 
   private step(pending: Omit<PendingPosition, 'decoderGen' | 'op'>): PendingPosition {
