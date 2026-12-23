@@ -34,41 +34,12 @@
   }
 
   /**
-   * @typedef {{ kind: 'frame' | 'delta', frame: number } | { kind: 'time' | 'percent', time: number }} GotoTarget
-   */
-  /**
-   * Frames come back 0-based and clamped to the clip; times are clamped to the duration.
-   * @param {string} raw
-   * @param {{ fps?: number, duration?: number, frames?: number, current?: number }} [clip]
-   * @returns {GotoTarget | null}
-   */
-  function parseGoto(raw, { duration = 0, frames = 0, current = 0 } = {}) {
-    const s = String(raw == null ? '' : raw).trim().replace(/^#\s*/, '');
-    const last = frames > 0 ? frames - 1 : Infinity;
-    const clampFrame = (/** @type {number} */ f) => clamp(f, 0, last);
-    const clampTime = (/** @type {number} */ t) => (duration > 0 ? clamp(t, 0, duration) : Math.max(0, t));
-    let m;
-    if ((m = /^([+-])\s*(\d+)$/.exec(s))) return { kind: 'delta', frame: clampFrame(current + (m[1] === '-' ? -1 : 1) * Number(m[2])) };
-    if (/^\d+$/.test(s)) return { kind: 'frame', frame: clampFrame(Number(s) - 1) };
-    if ((m = /^(\d+(?:\.\d*)?|\.\d+)\s*%$/.exec(s))) {
-      if (!(duration > 0)) return null;
-      return { kind: 'percent', time: clampTime(Math.min(100, Number(m[1])) / 100 * duration) };
-    }
-    if ((m = /^(\d+(?:\.\d*)?|\.\d+)\s*s$/i.exec(s))) return { kind: 'time', time: clampTime(Number(m[1])) };
-    if ((m = /^(?:(\d+):)?(\d+):(\d+(?:\.\d*)?)$/.exec(s))) {
-      if ((m[1] !== undefined && Number(m[2]) >= 60) || Number(m[3]) >= 60) return null; // 1:75 is a typo
-      return { kind: 'time', time: clampTime(Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3])) };
-    }
-    if ((m = /^(\d*\.\d+)$/.exec(s))) return { kind: 'time', time: clampTime(Number(m[1])) };
-    return null;
-  }
-
-  /**
    * @param {{ doc: any, win?: any, inputEl: any, boxEl: any,
    *   getClipMeta: () => { fps?: number, duration?: number, frames?: number, current?: number } | null | undefined,
-   *   onSeek: (target: GotoTarget) => void, onToast?: (text: string) => void, formatTime: (t: number) => string }} o
+   *   parseGoto: typeof import('./playback/index').parseGoto,
+   *   onSeek: (target: import('./playback/index').GotoTarget) => void, onToast?: (text: string) => void, formatTime: (t: number) => string }} o
    */
-  function createGotoBox({ doc, inputEl, boxEl, getClipMeta, onSeek, onToast, formatTime }) {
+  function createGotoBox({ doc, inputEl, boxEl, getClipMeta, parseGoto, onSeek, onToast, formatTime }) {
     const setBad = (/** @type {boolean} */ bad) => {
       boxEl.classList.toggle('bad', bad);
       if (bad) inputEl.setAttribute('aria-invalid', 'true'); else inputEl.removeAttribute('aria-invalid');
@@ -112,7 +83,7 @@
     };
   }
 
-  const api = { createVisibilityController, parseGoto, createGotoBox };
+  const api = { createVisibilityController, createGotoBox };
   // checkJs: end
 
   if (typeof window !== 'undefined') /** @type {any} */ (window).VpePlayerUiInput = api;

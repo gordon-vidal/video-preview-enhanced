@@ -13,7 +13,7 @@ const { earlyFetchScript } = require('../../src/page-assets');
 const BASE_ORDER = [
   'pool.js', 'hdr.js', 'dist/platform-core.js', 'dist/engine-core.js',
   'dist/playback-core.js', 'thumbs.js', 'gl-renderer.js', 'decoder-boot.js', 'engine.js',
-  'inspect.js', 'scopes.js', 'exactframe.js',
+  'scopes.js', 'exactframe.js',
   'xray.js',
 ];
 

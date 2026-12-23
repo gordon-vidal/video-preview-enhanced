@@ -219,8 +219,8 @@ describe('native-args', () => {
     expect(stillRunning({ exitCode: null })).toBe(true);
   });
 
-  it('mirrors media/compare-grid.js nativeCredits', () => {
-    const grid = createRequire(import.meta.url)('../../media/compare-grid.js') as {
+  it('mirrors media/playback/compare-grid.ts nativeCredits', () => {
+    const grid = createRequire(import.meta.url)('../../media/dist/playback-core.js').compareGrid as {
       nativeCredits(large: boolean): unknown;
     };
     expect(nativeCredits(false)).toEqual(grid.nativeCredits(false));

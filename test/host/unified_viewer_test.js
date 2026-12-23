@@ -13,7 +13,7 @@ const { createUnifiedViewer, prepareClip, sourceClip, isViewable, clipIdOf, ENTR
 
 const ROOT = path.join(__dirname, '..', '..');
 const comparePick = require('../../src/comparepick');
-const Grid = require('../../media/compare-grid');
+const Grid = require('../../media/dist/playback-core').compareGrid;
 const pageAssets = require('../../src/page-assets');
 
 const { Uri, fakePanel, vscode, deps, logs, cfgOf, context } = require('./unified-viewer-fixture');
@@ -56,8 +56,8 @@ async function until(ready, why, ms = 10000) {
       assert.ok(tags.scripts.includes('<script nonce="n" data-src="x.js">a<\\/script>b</script>'), 'inlined, escaped');
       assert.ok(tags.scripts.includes('<script nonce="n" src="https://w/y.js"></script>'));
       assert.deepStrictEqual(pageAssets.frameSourcesOf({ framePort: 9, transport: 'ws', debug: false }), ['ws://127.0.0.1:9']);
-      const inl = pageAssets.inlineAssetsFor(path.join(ROOT, 'media'), { cssFiles: ['player.css'], scriptFiles: ['inspect.js'], inlineScripts: true });
-      assert.ok(inl.inlineCss.length === 1 && typeof inl.inlineScripts['inspect.js'] === 'string', 'reads media/ files');
+      const inl = pageAssets.inlineAssetsFor(path.join(ROOT, 'media'), { cssFiles: ['player.css'], scriptFiles: ['exactframe.js'], inlineScripts: true });
+      assert.ok(inl.inlineCss.length === 1 && typeof inl.inlineScripts['exactframe.js'] === 'string', 'reads media/ files');
     }
     { // Which videos the lane takes: files on disk, local or remote; never a URL or a virtual file.
       assert.strictEqual(isViewable(a), true);

@@ -97,7 +97,7 @@ async function test(name, fn) { await fn(); n++; console.log(`ok - ${name}`); }
     const decoder = (id) => ({ setBudget: (b) => calls.push([id, b]) });
     for (const id of ['a', 'b', 'c', 'd']) decoders.set(id, decoder(id));
     decoders.set('seq', {}); // an image sequence's player has no frame memory to share
-    const tileMemory = (count) => (count <= 2 ? 250 : 120) * MB; // media/compare-grid.js tileMemory, at 32 GB
+    const tileMemory = (count) => (count <= 2 ? 250 : 120) * MB; // media/playback/compare-grid.ts tileMemory, at 32 GB
     const budgets = new TileBudgets(undefined, tileMemory);
     const of = (id) => decoders.get(id);
     const roles = (spec) => Object.entries(spec).map(([id, role]) => ({ id, role }));

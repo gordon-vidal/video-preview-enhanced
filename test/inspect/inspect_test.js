@@ -1,8 +1,8 @@
 'use strict';
-// Unit tests for the pure helpers in media/inspect.js: node test/inspect/inspect_test.js
+// Unit tests for the pure helpers in media/playback/inspect.ts: node test/inspect/inspect_test.js
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const I = require('../../media/inspect.js');
+const I = require('../../media/dist/playback-core').inspect;
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; };

@@ -5,7 +5,7 @@
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { createTileRenderers } = require('../../media/compare-compositor');
-const Grid = require('../../media/compare-grid');
+const Grid = require('../../media/dist/playback-core').compareGrid;
 
 let contexts = 0;
 const canvas = () => {

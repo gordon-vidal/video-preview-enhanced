@@ -522,7 +522,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     const players = /** @type {any} */ ({ A: { portFacts, snapshotSource: () => canvas } });
     const engine = engineOver([{ id: 'A' }, { id: 'G' }, { id: 'W' }], players);
     assert.deepStrictEqual(engine.pixelAt('A', 3, 1), { r: 30, g: 20, b: 7, a: 255, text: 'x=3 y=1 rgb=(30,20,7) #1e1407' },
-      'the presented canvas, read 1×1 as media/inspect.js does');
+      'the presented canvas, read 1×1 as media/playback/inspect.ts does');
     assert.deepStrictEqual(reads.pop(), [3, 1, 1, 1]);
     assert.strictEqual(engine.pixelAt('A', 4, 0), null, 'right of the picture: null');
     assert.strictEqual(engine.pixelAt('A', -1, 0), null, 'left of the picture: null');

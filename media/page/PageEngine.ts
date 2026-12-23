@@ -43,7 +43,7 @@ export interface PageEngineOptions {
   readonly hostCommands?: boolean;
   /** The remote stream's variants (HLS); null for a file. */
   quality(clipId: string): StreamQualityView | null;
-  /** The decoder's stats text since `mark`, and the next mark; null without media/inspect.js. */
+  /** The decoder's stats text since `mark`, and the next mark; null without media/playback/inspect.ts. */
   stats(p: PageDecoder, mark: unknown): { readonly text: string; readonly mark: unknown } | null;
   /** The tool hosts: made after the engine, so read at each call. */
   tools(): Pick<ToolHosts, 'pictureClientRect' | 'chaptersOf'> & {
@@ -82,7 +82,7 @@ interface Still {
 const FALLBACK = { fps: FALLBACK_FPS, frames: 240, width: 1920, height: 1080 };
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const EXACT_TOOLS = new Set(['inspector', 'scopes', 'save', 'copy']);
-/** CSS px per video pixel from which pixels show as squares, as in media/inspect.js. */
+/** CSS px per video pixel from which pixels show as squares, as in media/playback/inspect.ts. */
 const NEAREST_AT = 2;
 const FIT_MODES: readonly pictureGeometry.FitMode[] = ['fit', 'fill', 'stretch', 'actual'];
 
@@ -161,7 +161,7 @@ type Rgba = ArrayLike<number>;
 
 /** One pixel of the picture `gl` shows, y counted from its top. */
 function glPixel(gl: WebGL2RenderingContext, x: number, y: number, h: number): Rgba {
-  // GL rows start at the bottom; read the default framebuffer, as media/inspect.js does.
+  // GL rows start at the bottom; read the default framebuffer, as media/playback/inspect.ts does.
   const buf = new Uint8Array(4);
   const prev: unknown = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);

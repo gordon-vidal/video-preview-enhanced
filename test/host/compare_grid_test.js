@@ -1,11 +1,11 @@
 'use strict';
-// Compare with more than 4 videos (media/compare-grid.js, compare.maxVideos):
+// Compare with more than 4 videos (media/playback/compare-grid.ts, compare.maxVideos):
 // the grid, the per-tile memory, texture and native budgets,
 // the host's native frame sizes for 9 and 16 tiles, and that 2-4 tiles keep the budgets they had.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
-const Grid = require('../../media/compare-grid');
+const Grid = require('../../media/dist/playback-core').compareGrid;
 
 assert.deepStrictEqual(Grid.fitRect(10, 20, 100, 100, 2), { x: 10, y: 45, w: 100, h: 50 });
 assert.deepStrictEqual(Grid.fitRect(10, 20, 100, 100, 0.5), { x: 35, y: 20, w: 50, h: 100 });
@@ -232,7 +232,7 @@ assert.strictEqual(nativeHeightFor(tileClip(90), { w: 1920, h: 1080, cols: 4, ro
 // 100 % ('actual'): the source's own size, whatever the cell.
 assert.deepStrictEqual(heights(16, { w: 1920, h: 1080, cols: 4, rows: 4, actual: true }), Array(16).fill(1080));
 
-// ---- the page: compare-grid.js always (one page for 1 to 16 videos) ----
+// ---- the page: compare-grid always (one page for 1 to 16 videos) ----
 {
   const { unifiedHtml } = require('../../src/unified-html');
   const html = unifiedHtml({ uri: (...p) => `https://webview/${p.join('/')}`, cspSource: 'x', nonce: 'n', cfg: {}, base: 'b', loader: 'l.js', transport: 'message' });

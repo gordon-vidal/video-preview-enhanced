@@ -23,7 +23,7 @@ const NATIVE = ['src/ts/native.ts', 'src/ts/decode', 'src/ts/nativepts.ts', 'src
 const COMPARE = [
   ...UNIFIED_SRC, 'src/ts/burst.ts', 'src/ts/comparepick.ts', 'src/ts/framelink.ts',
   ...UNIFIED_MEDIA, 'media/compare-compositor.js', 'media/compare-metrics.js',
-  'media/compare-debug.js', 'media/compare.css', 'media/compare-grid.js',
+  'media/compare-debug.js', 'media/compare.css', 'media/playback/compare-grid.ts',
 ];
 
 module.exports = [
@@ -54,19 +54,19 @@ module.exports = [
   {
     name: 'seeking',
     journey: 'Frame stepping, seeking, the ends of a file and the A-B loop on the GPU decoder, the frame player and the WebGL picture',
-    sources: [...ENGINE, ...PLAYER, 'src/ts/avi.ts', ...ACTIVATION, 'media/inspect.js'],
+    sources: [...ENGINE, ...PLAYER, 'src/ts/avi.ts', ...ACTIVATION, 'media/playback/inspect.ts'],
     steps: [{ case: 'seeking' }],
   },
   {
     name: 'inspect',
     journey: 'Go to frame / time, pixel inspector, zoom, stats, frame links, HDR tone mapping, seek-bar thumbnails, X-ray; VS Code keybindings that collide with the player keys',
-    sources: ['media/inspect.js', 'media/hdr.js', 'media/xray.js', 'media/xray-worker.js', 'media/thumbs.js', 'media/thumbs-worker.js', ...PLAYER, ...ENGINE, ...ACTIVATION],
+    sources: ['media/playback/inspect.ts', 'media/hdr.js', 'media/xray.js', 'media/xray-worker.js', 'media/thumbs.js', 'media/thumbs-worker.js', ...PLAYER, ...ENGINE, ...ACTIVATION],
     steps: [{ case: 'inspect' }, { case: 'keyconflicts' }],
   },
   {
     name: 'scopes-export',
     journey: 'Waveform, parade, vectorscope and histogram; A-B frame export and Save Frame',
-    sources: ['media/scopes.js', 'media/inspect.js', 'src/ts/rangecmd.ts', ...ACTIVATION, 'src/ts/avi.ts', ...PLAYER, ...ENGINE],
+    sources: ['media/scopes.js', 'media/playback/inspect.ts', 'src/ts/rangecmd.ts', ...ACTIVATION, 'src/ts/avi.ts', ...PLAYER, ...ENGINE],
     steps: [{ case: 'scopes_export' }],
   },
   {
@@ -86,7 +86,7 @@ module.exports = [
   {
     name: 'ui',
     journey: 'The bar and panels: accessibility, keys, panels, speed, time formats, jump sizes (panel and settings), About this video, the context menu',
-    sources: [...PLAYER, ...ACTIVATION, 'media/scopes.js', 'media/inspect.js', 'package.json'],
+    sources: [...PLAYER, ...ACTIVATION, 'media/scopes.js', 'media/playback/inspect.ts', 'package.json'],
     steps: [{ case: 'ui' }, { case: 'ui_jumps' }, { case: 'ui_jumps_settings' }, { case: 'ui_info' }, { case: 'ctxmenu' }],
   },
   {
@@ -98,13 +98,13 @@ module.exports = [
   {
     name: 'picture-size',
     journey: 'Picture size: Fit / Fill / Stretch / 100 % from the bar button, Z, the settings page and Ctrl+wheel; a drag pans, a click still plays; compare follows together',
-    sources: ['media/playback/picture-geometry.ts', 'media/inspect.js', ...PLAYER, ...COMPARE, 'package.json'],
+    sources: ['media/playback/picture-geometry.ts', 'media/playback/inspect.ts', ...PLAYER, ...COMPARE, 'package.json'],
     steps: [{ case: 'picture_size' }, { case: 'picture_size_small' }],
   },
   {
     name: 'picture-size-native',
     journey: 'With ffmpeg: native frames grow for Fill and 100 % and wait for the next seek when back to Fit',
-    sources: ['media/playback/picture-geometry.ts', 'media/inspect.js', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
+    sources: ['media/playback/picture-geometry.ts', 'media/playback/inspect.ts', ...ENGINE_CORE, ...NATIVE, ...UNIFIED_SRC],
     steps: [{ case: 'picture_size_native' }],
   },
   {

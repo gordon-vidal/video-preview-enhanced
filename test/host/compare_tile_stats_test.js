@@ -1,11 +1,11 @@
 'use strict';
-// Compare's per-tile ⓘ details card (media/compare-grid.js toggleStats, media/compare.css) and
+// Compare's per-tile ⓘ details card (media/playback/compare-grid.ts toggleStats, media/compare.css) and
 // why a 5-video Compare over Remote-SSH can mix Live transcode and WebCodecs tiles (src/transcode_policy.js).
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const Grid = require('../../media/compare-grid');
+const Grid = require('../../media/dist/playback-core').compareGrid;
 const policy = require('../../src/transcode_policy');
 
 const ROOT = path.resolve(__dirname, '..', '..');

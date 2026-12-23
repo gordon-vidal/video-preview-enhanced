@@ -13,7 +13,7 @@ export interface BudgetTarget {
   setBudget?(bytes: number | undefined): void;
 }
 
-/** media/compare-grid.js tileMemory: the frame memory one tile of an `n`-tile grid had before it was shared. */
+/** media/playback/compare-grid.ts tileMemory: the frame memory one tile of an `n`-tile grid had before it was shared. */
 export type AutoTileBytes = (n: number) => number;
 
 export function frameCacheSettingOf(v: unknown): FrameCacheSetting {

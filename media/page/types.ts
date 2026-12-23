@@ -385,6 +385,7 @@ export interface GotoBoxApi {
     inputEl: HTMLInputElement;
     boxEl: HTMLElement;
     getClipMeta(): { fps: number; duration: number; frames: number; current: number };
+    parseGoto: Playback['parseGoto'];
     onSeek(target: { frame: number } | { time: number }): void;
     onToast?(text: string): void;
     formatTime(sec: number): string;
