@@ -88,14 +88,13 @@
     }
     /** @returns {{ left: number, top: number, width: number, height: number } | null} */
     function pictureClientRect() {
-      const adapter = getAdapter();
       if (!getUi()) return null;
       const cellCv = visibleCellCanvas();
       const box = layoutBoxOf(cellCv);
       const base = box && typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect() : null;
-      if (!base || !(base.width > 0 && base.height > 0) || typeof adapter.pictureRect !== 'function') return null;
+      if (!base || !(base.width > 0 && base.height > 0)) return null;
       const t = S.getTab(getUi().getState());
-      const r = adapter.pictureRect(clockIdOf(t), base.width, base.height, t.picMode, t.zoom, t.panX, t.panY);
+      const r = getAdapter().pictureRect(clockIdOf(t), base.width, base.height, t.picMode, t.zoom, t.panX, t.panY);
       if (!r || !(r.w > 0 && r.h > 0)) return null;
       return { left: base.left + r.x, top: base.top + r.y, width: r.w, height: r.h };
     }

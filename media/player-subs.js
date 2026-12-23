@@ -49,8 +49,8 @@
     function soundIdNow() {
       if (!getUi()) return null;
       const t = S.getTab(getUi().getState());
-      const s = typeof /** @type {any} */ (getAdapter()).sound === 'function' ? /** @type {any} */ (getAdapter()).sound() : null;
-      return syncApi.soundIdOf(t.tiles, { source: s && s.soundSource, soundId: t.soundId, clockId: t.clockId });
+      const s = getAdapter().sound();
+      return syncApi.soundIdOf(t.tiles, { source: s.soundSource, soundId: t.soundId, clockId: t.clockId });
     }
     /** @param {any} s */
     function audioView(s) {

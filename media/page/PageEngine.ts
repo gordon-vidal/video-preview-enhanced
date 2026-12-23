@@ -235,6 +235,7 @@ class DecoderPageEngine implements PageEngine {
     if (!spec) return false;
     bestEffort(() => this.playerOf(clipId)?.setVolume?.(this.volume, true));
     this.byId.delete(clipId);
+    this.statsMarks.delete(clipId);
     this.clips.splice(this.clips.indexOf(spec), 1);
     if (this.soundSource === clipId) this.soundSource = null;
     const wasHeard = this.soundTile === clipId;
@@ -545,7 +546,7 @@ class DecoderPageEngine implements PageEngine {
   readonly chapters = (id: string) => this.o.tools().chaptersOf(id);
 
   readonly statsText = (id: string): string => {
-    const p = this.o.players.get(id);
+    const p = this.playerOf(id);
     const now = p && this.o.stats(p, this.statsMarks.get(id) ?? null);
     if (!now) return '';
     this.statsMarks.set(id, now.mark);

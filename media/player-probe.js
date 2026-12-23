@@ -8,7 +8,7 @@
     const {
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, fallbackFps, playerSession,
       clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, sharedContexts, prefsNow, abTimes, loopPref,
-      log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
+      log, scheduleTick, loopStats, tickPending, debugRestored, getUi, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
     } = env;
 
@@ -54,7 +54,6 @@
     };
     const clockPlayer = () => (getUi() ? players.get(clockIdOf(tabNow())) || null : null);
     const compareActive = () => !!getUi() && tabNow().tiles.length >= 2;
-    const ax = () => /** @type {any} */ (getAdapter());
     /** @param {string} name @param {any[]} a */
     const act = (name, ...a) => {
       try { getUi().dispatch(name, ...a); return true; } catch (err) {
@@ -94,9 +93,8 @@
       seekFrame: (/** @type {number} */ f) => act('seek', Math.round(Number(f) || 0)),
       seekClock: (/** @type {number} */ s) => act('seek', clockTimeFrame(s)),
       setRate: setRateTo,
-      pictureInfo: (/** @type {string} */ id) => (typeof ax().pictureInfo === 'function'
-        ? ax().pictureInfo(id || clockIdOf(tabNow())) : null),
-      transcodeInfo: (/** @type {string} */ id) => (typeof ax().transcodeInfo === 'function' ? ax().transcodeInfo(id) : null),
+      pictureInfo: (/** @type {string} */ id) => engine.pictureInfo(id || clockIdOf(tabNow())),
+      transcodeInfo: (/** @type {string} */ id) => engine.transcodeInfo(id),
     };
     const compareApi = {
       get tiles() { return debugApi.tiles; }, get clock() { return clockPlayer(); },
@@ -273,7 +271,7 @@
               picturePct: (() => {
                 const cellCv = visibleCellCanvas();
                 const base = cellCv && typeof cellCv.getBoundingClientRect === 'function' ? cellCv.getBoundingClientRect() : null;
-                if (!getUi() || !base || !(base.width > 0 && base.height > 0) || typeof engine.pictureRect !== 'function') return null;
+                if (!getUi() || !base || !(base.width > 0 && base.height > 0)) return null;
                 const t = tabNow();
                 const cid = clockIdOf(t);
                 const c = cid ? engine.getClip(cid) : null;
@@ -361,7 +359,7 @@
       };
       const cellsEl = elOf('cells');
       const picRectFor = (/** @type {string | undefined} */ cid, /** @type {{ x: number, y: number, w: number, h: number }} */ box) => {
-        if (!cid || typeof engine.pictureRect !== 'function') return { ...box };
+        if (!cid) return { ...box };
         const tab = t();
         const r = engine.pictureRect(cid, box.w, box.h, tab.picMode, tab.zoom, tab.panX, tab.panY);
         return r && r.w > 0 ? { x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h } : { ...box };
@@ -440,7 +438,7 @@
           frameFactor: () => {
             const tab = t();
             const c = cells().find((x) => !x.add);
-            if (!c || !tab.tiles[0] || typeof engine.pictureRect !== 'function') return 1;
+            if (!c || !tab.tiles[0]) return 1;
             const fit = engine.pictureRect(tab.tiles[0], c.w, c.h, 'fit', 1, 0, 0);
             if (!fit || !(fit.w > 0 && fit.h > 0)) return 1;
             return Math.max(1, c.full.w / fit.w, c.full.h / fit.h);
