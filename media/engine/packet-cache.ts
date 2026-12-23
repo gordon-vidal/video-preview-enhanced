@@ -154,7 +154,7 @@ export class PacketCache {
   readonly cap: number;
   private order: PacketOrder;
   private gops: Gop[] = [];
-  /** Reads interleave (read-ahead and fillBehind), so each run keeps its own GOP. */
+  /** Reads interleave (read-ahead and a paused fill), so each run keeps its own GOP. */
   private readonly runs = new Map<RunKey, Gop | null>();
   /** In time order. */
   private sound: SoundChunk[] = [];

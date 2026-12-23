@@ -12,7 +12,20 @@ function setup() {
     player.disposed = true;
     waits.dispose();
   };
-  return { waits, dispose };
+  /** Runs an operation that asks for a sound track; `asked` settles once its request waits for the answer. */
+  const select = () => {
+    let begin = () => {};
+    const asked = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const done = waits.run(() => {
+      const reply = waits.wait('audioSelected', 'selectAudio');
+      begin();
+      return reply;
+    });
+    return { asked, done };
+  };
+  return { waits, dispose, select };
 }
 
 describe('WorkerWaits', () => {
@@ -37,34 +50,29 @@ describe('WorkerWaits', () => {
   });
 
   it('runs operations one after another, also after one failed', async () => {
-    const { waits } = setup();
+    const { waits, select } = setup();
     const order: string[] = [];
-    const first = waits.run(async () => {
-      order.push('first');
-      await waits.wait('audioSelected', 'selectAudio');
-      order.push('first done');
-      throw new Error('no');
-    });
+    const first = select();
     const second = waits.run(async () => order.push('second'));
-    await Promise.resolve();
-    await expect.poll(() => waits.pending).toBe(1);
-    expect(order).toEqual(['first']);
-    waits.settle(audio(1));
-    await expect(first).rejects.toThrow('no');
+    await first.asked;
+    expect([waits.pending, order]).toEqual([1, []]);
+    waits.settle(failed('selectAudio'));
+    await expect(first.done).rejects.toThrow('selectAudio failed');
     await second;
-    expect(order).toEqual(['first', 'first done', 'second']);
+    expect(order).toEqual(['second']);
   });
 
   it('dispose rejects the operation waiting for its answer and never starts the queued one', async () => {
-    const { waits, dispose } = setup();
+    const { waits, dispose, select } = setup();
     let started = false;
-    const first = waits.run(() => waits.wait('audioSelected', 'selectAudio'));
+    const first = select();
     const queued = waits.run(async () => {
       started = true;
     });
-    await expect.poll(() => waits.pending).toBe(1);
+    await first.asked;
+    expect(waits.pending).toBe(1);
     dispose();
-    await expect(first).rejects.toMatchObject({ message: 'player disposed', disposed: true });
+    await expect(first.done).rejects.toMatchObject({ message: 'player disposed', disposed: true });
     await expect(queued).rejects.toMatchObject({ disposed: true });
     expect([started, waits.pending]).toEqual([false, 0]);
   });
