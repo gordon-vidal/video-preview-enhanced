@@ -260,7 +260,7 @@
         onNeighbour={goNeighbour} {canNeighbour}
         {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} {overlays} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined}
+        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} {overlays} transcodeHeights={transcode?.tileHeights} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined}
           onTileInfo={mediaInfo ? showTileInfo : undefined} />
         <PlaybackOsd {session} />
         {#if inspection}

@@ -3,6 +3,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import { flip } from 'svelte/animate';
   import type { Attachment } from 'svelte/attachments';
+  import type { ReadonlySignal } from '@preact/signals-core';
   import type { ClipSurfacePort } from '../lib/clock';
   import { DropHint } from '../lib/dropHint.svelte';
   import type { HostActions, StepSizeControls } from '../lib/host';
@@ -45,13 +46,17 @@
     onTileInfo?: (index: number) => void;
     /** Shapes drawn over each clip's picture, locked to the picture shown. */
     overlays?: OverlaySource;
+    /** The encoded height of each tile playing a Live transcode. */
+    transcodeHeights?: ReadonlySignal<ReadonlyMap<ClipId, number>>;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo, overlays }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo, overlays, transcodeHeights }: Props = $props();
   const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
   const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
   const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
   const lentOverlays = $derived(overlays ? fromSignal(overlays) : null);
+
+  const lentHeights = $derived(transcodeHeights ? fromSignal(transcodeHeights) : null);
 
   const layout = $derived(fromSignal(session.layout));
   const transport = $derived(fromSignal(session.transport));
@@ -294,6 +299,7 @@
         {/if}
         {#if comparing}
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
+            transcodeHeight={lentHeights?.current.get(id) ?? null}
             index={view.tiles.indexOf(tile)} {idle} onInfo={onTileInfo}
             side={kind === 'split' ? (i === 0 ? 'L' : 'R') : null} />
         {/if}

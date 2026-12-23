@@ -19,6 +19,8 @@ export interface TranscodeStatus {
 
 export interface TranscodeControls {
   readonly state: ReadonlySignal<TranscodeStatus>;
+  /** The encoded height of each tile playing a Live transcode; a tile with its own pixels is absent. */
+  readonly tileHeights?: ReadonlySignal<ReadonlyMap<string, number>>;
   setResolution(height: number): void;
   saveDefaultResolution(height: number): void;
   setMaxBitrate(mbps: number): void;
@@ -107,6 +109,9 @@ const sameRecord = <T extends object>(a: T, b: T): boolean => {
   return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]));
 };
 
+const sameMap = <K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean =>
+  a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+
 const sameList = <T extends object>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) => boolean): boolean =>
   a.length === b.length &&
   a.every((x, i) => {
@@ -117,6 +122,7 @@ const sameList = <T extends object>(a: readonly T[], b: readonly T[], eq: (x: T,
 /** The page view's Live transcode prefs and its host messages (PlayerViewPorts LiveTranscode). */
 export interface TranscodeSource {
   status(): TranscodeStatus;
+  tileHeights?(): ReadonlyMap<string, number>;
   setResolution(height: number): void;
   saveDefaultResolution(height: number): void;
   setMaxBitrate(mbps: number): void;
@@ -125,16 +131,22 @@ export interface TranscodeSource {
 
 export class TranscodePort implements TranscodeControls {
   private readonly polled: PolledValue<TranscodeStatus>;
+  private readonly heights: PolledValue<ReadonlyMap<string, number>>;
 
   constructor(private readonly source: TranscodeSource) {
     this.polled = new PolledValue(() => source.status(), sameRecord);
+    this.heights = new PolledValue(() => source.tileHeights?.() ?? new Map(), sameMap);
   }
 
   get state(): ReadonlySignal<TranscodeStatus> {
     return this.polled.state;
   }
+  get tileHeights(): ReadonlySignal<ReadonlyMap<string, number>> {
+    return this.heights.state;
+  }
   refresh(): void {
     this.polled.refresh();
+    this.heights.refresh();
   }
   setResolution(height: number): void {
     this.source.setResolution(height);

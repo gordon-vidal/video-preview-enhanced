@@ -33,7 +33,12 @@ export interface LiveTranscodePrefs {
 /** media/engine.js transcodeInfo(): a tile's Live transcode stream. */
 export interface LiveTranscodeInfo {
   readonly clipId?: string;
-  readonly transcode?: { readonly locked?: unknown; readonly h?: unknown; readonly label?: unknown } | null;
+  readonly transcode?: {
+    readonly mode?: unknown;
+    readonly locked?: unknown;
+    readonly h?: unknown;
+    readonly label?: unknown;
+  } | null;
   readonly stream?: { readonly sourceHeight?: unknown } | null;
 }
 
@@ -89,6 +94,19 @@ export class LiveTranscode {
       defaultResolution: prefs.transcodeRes || 0,
       sourceHeight: Number(tc?.stream?.sourceHeight) || (first ? this.d.clipHeight(first) : 0) || 2160,
     };
+  }
+
+  /** Direct stream sends the file's own pictures, so it names no height. */
+  tileHeights(): ReadonlyMap<string, number> {
+    const heights = new Map<string, number>();
+    for (const id of this.d.tiles()) {
+      const info = this.d.transcodeInfo(id);
+      // The engine answers an id it has not opened yet with another clip's stream.
+      if (!info || (info.clipId ?? id) !== id || info.transcode?.mode === 'direct-stream') continue;
+      const height = Number(info.transcode?.h) || 0;
+      if (height > 0) heights.set(id, height);
+    }
+    return heights;
   }
 
   status(): TranscodeStatus {
@@ -264,6 +282,7 @@ export class PlayerViewPorts {
     const tc = v.transcode;
     this.transcode = new TranscodePort({
       status: () => tc.status(),
+      tileHeights: () => tc.tileHeights(),
       setResolution: (h) => tc.setResolution(h),
       saveDefaultResolution: (h) => tc.saveResolution(h),
       setMaxBitrate: (r) => tc.setMaxBitrate(r),

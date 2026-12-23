@@ -4,6 +4,7 @@
   import type { HostActions, StepSizeControls } from '../../src/lib/host';
   import type { IPagePlatform, ISessionController } from '../../src/lib/session';
   import type { OverlaySource } from '../../src/lib/overlayTrack';
+  import type { ReadonlySignal } from '@preact/signals-core';
   import type { ShortcutJumps } from '../../src/lib/shortcuts';
 
   interface Props {
@@ -16,13 +17,14 @@
     stepSize?: StepSizeControls;
     onTileInfo?: (index: number) => void;
     overlays?: OverlaySource;
+    transcodeHeights?: ReadonlySignal<ReadonlyMap<string, number>>;
     width?: number;
     height?: number;
   }
 
-  let { session, surfaces, platform, actions, onAddVideo, jump, stepSize, onTileInfo, overlays, width = 480, height = 270 }: Props = $props();
+  let { session, surfaces, platform, actions, onAddVideo, jump, stepSize, onTileInfo, overlays, transcodeHeights, width = 480, height = 270 }: Props = $props();
 </script>
 
 <div data-testid="stage-box" class="vpe-theme-vscode-dark box-border" style:width="{width}px" style:height="{height}px">
-  <Stage {session} {surfaces} {platform} {actions} {onAddVideo} {jump} {stepSize} {onTileInfo} {overlays} />
+  <Stage {session} {surfaces} {platform} {actions} {onAddVideo} {jump} {stepSize} {onTileInfo} {overlays} {transcodeHeights} />
 </div>
