@@ -408,9 +408,11 @@ export class UnifiedPage implements UnifiedApp {
       !!cfg.fromAutoNext,
       !!cfg.prefs?.autoplay,
     );
-    this.probes = !cfg.debug
+    // An installed VSIX has no probe scripts: cfg.debug boots without them.
+    const probeApi = cfg.debug ? widgets.get('VpePlayerProbe') : undefined;
+    this.probes = !probeApi
       ? INERT_PROBES
-      : widgets.require('VpePlayerProbe').create({
+      : probeApi.create({
           S,
           W,
           win,

@@ -342,6 +342,40 @@ function probeActionContract() {
   for (const n of knownOrphans) assert.ok(used.has(n) && !defined.has(n), `${n} is no longer an orphan: drop it from knownOrphans`);
 }
 
+// Debug on, probe files absent (an installed VSIX with VPE_LOG): no probe tag, inlined (remote) or linked, unless all
+// three are there; the page stays debug (its CSP and cfg.debug).
+async function probeFilesAbsent(htmlOf) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const PROBES = Object.values(require('../../media/page-manifest.json').debugScripts);
+  const env = { VPE_LOG: path.join(require('node:os').tmpdir(), 'vpe-debug-probe-test.log') };
+  const tagged = (html, f) => html.includes(`/${f}"`) || html.includes(`data-src="${f}"`);
+  const real = fs.existsSync;
+  for (const absent of [PROBES, ...PROBES.map((f) => [f])]) {
+    const gone = new Set(absent.map((f) => path.join(__dirname, '..', '..', 'media', f).toLowerCase()));
+    fs.existsSync = (p) => !gone.has(String(p).toLowerCase()) && real(p);
+    try {
+      for (const remote of [undefined, 'ssh-remote']) {
+        const html = await htmlOf(env, (v) => { v.env.remoteName = remote; });
+        for (const f of PROBES) assert.ok(!tagged(html, f), `${f} not in the page (absent: ${absent}, remote: ${remote})`);
+        assert.ok(html.includes('"debug":true'), 'cfg.debug stays on');
+      }
+    } finally { fs.existsSync = real; }
+  }
+}
+
+// The page boots with cfg.debug and no VpePlayerProbe, on the inert probes.
+function bootWithoutProbes() {
+  const { withPage } = require('./unified-page-fixture');
+  let booted = false;
+  withPage(({ send, win }) => {
+    send({ type: 'open' });
+    assert.equal(win.vpe, undefined, 'no probe installed');
+    booted = true;
+  }, { cfg: { debug: true }, extraWidgets: { VpePlayerProbe: undefined }, raf: true });
+  assert.ok(booted);
+}
+
 // 1. HTML script wiring in src/extension.js: the probes load (with the CSP nonce) only when VPE_LOG makes the page debug.
 (async () => {
   probeActionContract();
@@ -350,8 +384,8 @@ function probeActionContract() {
   await resetProbe(true);
   const path = require('node:path');
   const clip = path.join(__dirname, '..', '..', 'media', 'probe', 'hevc_10_2160.mkv');
-  const htmlOf = async (env) => {
-    const h = load({ env });
+  const htmlOf = async (env, setup) => {
+    const h = load({ env, setup });
     const s = h.open(clip);
     await s.shown;
     const html = s.panel.webview.html;
@@ -365,6 +399,9 @@ function probeActionContract() {
   assert.ok(html.includes('player-probe.js"') && html.includes('compare-debug.js"'));
   const plain = await htmlOf({ VPE_LOG: undefined });
   for (const f of ['debug-probe.js', 'player-probe.js', 'compare-debug.js']) assert.ok(!plain.includes(f), `${f} is not in a normal user's page`);
+
+  await probeFilesAbsent(htmlOf);
+  bootWithoutProbes();
 
   // The Svelte stage's cells come back in layout order, from the stage's own children only.
   const { stageCells } = require('../../media/compare-debug');

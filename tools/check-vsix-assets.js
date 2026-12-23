@@ -53,6 +53,10 @@ function neverShipProblems(ships, root = ROOT) {
 function checkVsixAssets(root = ROOT) {
   const ships = vscodeIgnoreFilter(fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8'));
   const problems = neverShipProblems(ships, root);
+  const { debugScripts } = JSON.parse(fs.readFileSync(path.join(root, 'media', 'page-manifest.json'), 'utf8'));
+  for (const f of Object.values(debugScripts)) {
+    if (ships(`media/${f}`)) problems.push(`media/${f}: ships in the VSIX, add it to .vscodeignore (test probe)`);
+  }
   for (const f of requireHostModule(root, 'package-inventory').packageInventory(root).files) {
     // media/dist/ is build output: the build-* --check tasks own its presence.
     if (!f.startsWith('media/dist/') && !fs.existsSync(path.join(root, f))) problems.push(`${f}: missing`);
