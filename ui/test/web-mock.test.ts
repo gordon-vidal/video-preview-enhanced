@@ -14,6 +14,15 @@ const settle = async (): Promise<void> => {
   }
 };
 
+/** Lets the picture play on, a painted frame for every 100 ms of timers. */
+async function playFor(ms: number): Promise<void> {
+  for (let passed = 0; passed < ms; passed += 100) {
+    await new Promise((done) => requestAnimationFrame(done));
+    vi.advanceTimersByTime(100);
+    await tick();
+  }
+}
+
 async function mounted(at: WebPage, width: number, height: number, touch = true) {
   const lines: string[] = [];
   const screen = await render(WebMockHarness, { page: at, width, height, touch, log: (line) => lines.push(line) });
@@ -197,11 +206,12 @@ describe('web mobile mock-up', () => {
 
   it('hides the controls over a playing picture, and the tap that brings them back does not pause', async () => {
     const mock = await mounted('player', 812, 375);
+    const seek = mock.$('[aria-label="Seek"]');
+    const start = Number(seek.getAttribute('aria-valuenow'));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     mock.$<HTMLButtonElement>('[data-testid="play"]').click();
-    await tick();
-    vi.advanceTimersByTime(3000);
-    await tick();
+    await playFor(3000);
+    expect(Number(seek.getAttribute('aria-valuenow'))).toBeGreaterThan(start);
     expect(mock.$('[data-web-controls]').dataset['hidden']).toBe('');
     mock.$('[data-stage]').click();
     await tick();
@@ -242,6 +252,17 @@ describe('web compare mock-up', () => {
     await mock.press(/^Match frames/);
     await mock.press('Reset offset of B');
     expect(offset()).toBe('0f');
+    mock.screen.unmount();
+  });
+
+  it('hides the controls again after a match was left for one clip', async () => {
+    const mock = await mounted('compare', 812, 375);
+    await mock.press(/^Match frames/);
+    await mock.press('Back to one clip');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    mock.$<HTMLButtonElement>('[data-testid="play"]').click();
+    await playFor(3000);
+    expect(mock.$('[data-web-controls]').dataset['hidden']).toBe('');
     mock.screen.unmount();
   });
 

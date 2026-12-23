@@ -60,6 +60,8 @@
   let align = $state.raw<{ readonly clipId: ClipId; readonly from: TileOffset } | null>(null);
 
   const tiles = $derived(layout.current.tiles);
+  /** On its own: the transport is a new object every frame, which would restart the hide timer. */
+  const playing = $derived(transport.current.playing);
   const comparing = $derived(layout.current.mode === 'compare');
   const fullscreen = $derived(chrome.current.fullscreen);
   const panel = $derived(chrome.current.panel);
@@ -89,8 +91,12 @@
   });
 
   $effect(() => {
+    if (align && !aligned) align = null;
+  });
+
+  $effect(() => {
     void [wakes, awake];
-    if (!immersive || !transport.current.playing || panel || align) {
+    if (!immersive || !playing || panel || align) {
       awake = true;
       return;
     }
