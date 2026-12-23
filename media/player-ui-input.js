@@ -9,17 +9,15 @@
   /**
    * Background tabs keep their webview alive: they must not play unseen. Visible again resumes only what this paused.
    * @param {{ doc: any, win?: any, playback: ReturnType<typeof import('./playback/transport').createVisibilityPlayback>,
-   *   isPlaying: () => boolean, onAutoPause: () => void, onAutoResume: () => void,
-   *   onHideCleanup?: () => void }} o
+   *   isPlaying: () => boolean, onAutoPause: () => void, onAutoResume: () => void }} o
    */
-  function createVisibilityController({ doc, playback, isPlaying, onAutoPause, onAutoResume, onHideCleanup }) {
+  function createVisibilityController({ doc, playback, isPlaying, onAutoPause, onAutoResume }) {
     let docVisible = !doc.hidden;
     let hostVisible = true;
     let hostActive = true;
     function apply() {
       const next = docVisible && hostVisible;
       if (next === playback.visible()) return;
-      if (!next) onHideCleanup?.();
       const action = playback.update(next, isPlaying());
       if (action === 'pause') onAutoPause();
       else if (action === 'resume') onAutoResume();
@@ -30,29 +28,8 @@
       setVisible(/** @type {boolean} */ v, /** @type {boolean} */ active = true) { hostVisible = !!v; hostActive = !!active; apply(); },
       isVisible: playback.visible,
       isActive: () => hostActive,
-      willResume: playback.willResume,
       forgetResume: playback.forgetResume,
       dispose() { doc.removeEventListener('visibilitychange', onVis); },
-    };
-  }
-
-  /**
-   * Emptying the region first and writing a moment later makes a screen reader read the same text again.
-   * @param {{ liveEl: any, win: any, delayMs?: number }} o
-   */
-  function createLiveAnnouncer({ liveEl, win, delayMs = 50 }) {
-    let timer = 0;
-    const clear = () => { if (timer) win.clearTimeout(timer); timer = 0; };
-    return {
-      /** Cancels this announcement only, while it still waits. @param {string} text @returns {() => void} */
-      announce(text) {
-        if (!liveEl || !text) return () => {};
-        liveEl.textContent = '';
-        clear();
-        const mine = timer = win.setTimeout(() => { timer = 0; liveEl.textContent = text; }, delayMs);
-        return () => { if (timer === mine) clear(); };
-      },
-      dispose: clear,
     };
   }
 
@@ -135,7 +112,7 @@
     };
   }
 
-  const api = { createVisibilityController, createLiveAnnouncer, parseGoto, createGotoBox };
+  const api = { createVisibilityController, parseGoto, createGotoBox };
   // checkJs: end
 
   if (typeof window !== 'undefined') /** @type {any} */ (window).VpePlayerUiInput = api;

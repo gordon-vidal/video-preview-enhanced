@@ -4,16 +4,13 @@ const { finish } = require('../lib/finish');
 const { transport } = require('../../media/dist/playback-core');
 const Session = require('../../media/dist/session-core');
 // Millisecond tests for media/player-ui-input.js on the strict fake DOM (test/host/fake-dom.js): auto-pause of hidden
-// tabs, the live region and the go-to box (the gestures are media/ui/DesktopInputAdapter.ts: desktop_input_test.js).
+// tabs and the go-to box (the gestures are media/ui/DesktopInputAdapter.ts: desktop_input_test.js).
 // Timers are the fake window's list (`timers[id - 1].fn()` runs one). Nothing decodes video.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const I = require('../../media/player-ui-input');
 const { createDom } = require('./fake-dom');
-
-const fireTimer = (win, id) => { const t = win.timers[id - 1]; assert.ok(t, `timer ${id} is pending`); win.timers[id - 1] = null; t.fn(); };
-const pending = (win) => win.timers.filter(Boolean).length;
 
 // ---- boundary -------------------------------------------------------------------------------------------
 {
@@ -28,69 +25,38 @@ const pending = (win) => win.timers.filter(Boolean).length;
   let playing = true;
   const log = [];
   const v = I.createVisibilityController({ doc, win, playback: transport.createVisibilityPlayback(!doc.hidden), isPlaying: () => playing,
-    onAutoPause: () => { log.push('pause'); playing = false; }, onAutoResume: () => { log.push('resume'); playing = true; },
-    onHideCleanup: () => log.push('cleanup') });
+    onAutoPause: () => { log.push('pause'); playing = false; }, onAutoResume: () => { log.push('resume'); playing = true; } });
   doc.hidden = true; doc.fire('visibilitychange');
-  assert.deepStrictEqual(log, ['cleanup', 'pause']);
-  assert.ok(v.willResume());
+  assert.deepStrictEqual(log, ['pause']);
   doc.hidden = false; doc.fire('visibilitychange');
-  assert.deepStrictEqual(log, ['cleanup', 'pause', 'resume']);
+  assert.deepStrictEqual(log, ['pause', 'resume']);
   // Paused by the user: hidden and back does not start it.
   log.length = 0; playing = false;
   v.setVisible(false, false);
   v.setVisible(true, true);
-  assert.deepStrictEqual(log, ['cleanup']);
+  assert.deepStrictEqual(log, []);
   assert.ok(v.isActive());
   // Host hidden and page hidden together: visible only when both are.
   log.length = 0; playing = true;
   v.setVisible(false);
   doc.hidden = true; doc.fire('visibilitychange');
   v.setVisible(true);
-  assert.deepStrictEqual(log, ['cleanup', 'pause'], 'still hidden by the page');
+  assert.deepStrictEqual(log, ['pause'], 'still hidden by the page');
   assert.ok(!v.isVisible());
   doc.hidden = false; doc.fire('visibilitychange');
-  assert.deepStrictEqual(log, ['cleanup', 'pause', 'resume']);
+  assert.deepStrictEqual(log, ['pause', 'resume']);
   // Repeated hidden calls do not pause twice; forgetResume drops the auto-resume.
   log.length = 0;
   v.setVisible(false); v.setVisible(false);
-  assert.deepStrictEqual(log, ['cleanup', 'pause']);
+  assert.deepStrictEqual(log, ['pause']);
   v.forgetResume();
   v.setVisible(true);
-  assert.deepStrictEqual(log, ['cleanup', 'pause']);
+  assert.deepStrictEqual(log, ['pause']);
   v.dispose();
   assert.strictEqual(doc.listenerCount('visibilitychange'), 0);
 }
 
-// ---- 2. live announcer -------------------------------------------------------------------------------------
-{
-  const { win, $ } = createDom('<div id="live" aria-live="polite">old</div>');
-  const live = $('live');
-  const a = I.createLiveAnnouncer({ liveEl: live, win });
-  a.announce('Frame 12');
-  assert.strictEqual(live.textContent, '', 'emptied first');
-  assert.strictEqual(win.timers.at(-1).ms, 50);
-  fireTimer(win, win.timers.length);
-  assert.strictEqual(live.textContent, 'Frame 12');
-  a.announce('Frame 12'); // the same text again is re-read: emptied, then written
-  assert.strictEqual(live.textContent, '');
-  const first = win.timers.length;
-  a.announce('Frame 13'); // a newer announcement cancels the pending one
-  assert.strictEqual(win.timers[first - 1], null);
-  assert.strictEqual(pending(win), 1);
-  fireTimer(win, win.timers.length);
-  assert.strictEqual(live.textContent, 'Frame 13');
-  a.announce('');
-  assert.strictEqual(live.textContent, 'Frame 13', 'empty text is ignored');
-  a.announce('Gone');
-  a.dispose();
-  assert.strictEqual(pending(win), 0, 'dispose cancels');
-  I.createLiveAnnouncer({ liveEl: null, win }).announce('x'); // no live region: no-op
-  const b = I.createLiveAnnouncer({ liveEl: live, win, delayMs: 5 });
-  b.announce('x');
-  assert.strictEqual(win.timers.at(-1).ms, 5);
-}
-
-// ---- 3. go to ----------------------------------------------------------------------------------------------
+// ---- 2. go to ----------------------------------------------------------------------------------------------
 {
   const clip = { fps: 25, duration: 100, frames: 2500, current: 9 };
   const P = (s, c = clip) => I.parseGoto(s, c);

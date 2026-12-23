@@ -441,7 +441,6 @@ export class UnifiedPage implements UnifiedApp {
           tickPending: () => this.tickPending,
           debugRestored: this.debugRestored,
           getUi,
-          getAdapter,
           isDisposed,
           ...this.tools,
         });
