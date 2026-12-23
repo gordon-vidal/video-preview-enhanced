@@ -52,6 +52,7 @@ describe('parseStride / strideProblem', () => {
   it.each<unknown>([
     0,
     -1,
+    -10,
     1.5,
     NaN,
     Infinity,
@@ -85,6 +86,11 @@ describe('rangeFrameCount / rangeFrames', () => {
     expect(rangeFrameCount({ fa: 2, fb: 6 }, 10)).toBe(1);
     expect(rangeFrameCount({ fa: 0, fb: 4999 }, 1)).toBe(5000);
     expect(rangeFrameCount({ fa: 3, fb: 3 })).toBe(1);
+  });
+
+  it('brings a long range under the limits with a stride', () => {
+    expect(rangeFrameCount({ fa: 0, fb: 4999 }, 5)).toBe(1000);
+    expect(rangeFrameCount({ fa: 0, fb: 499 }, 2)).toBe(250);
   });
 
   it('takes the stride from the range unless one is passed', () => {
@@ -268,6 +274,7 @@ describe('rangeProblem', () => {
     ['NaN fps', { fa: 3, fb: 9, fps: NaN }, /frame rate/],
     ['reversed', { fa: 9, fb: 3, fps: 25 }, /empty/],
     ['zero stride', { fa: 0, fb: 10, fps: 25, stride: 0 }, /whole number/],
+    ['negative stride', { fa: 0, fb: 10, fps: 25, stride: -2 }, /whole number/],
     ['fractional stride', { fa: 0, fb: 10, fps: 25, stride: 1.5 }, /whole number/],
     ['text stride', { fa: 0, fb: 10, fps: 25, stride: 'abc' }, /whole number/],
   ])('reports %s', (_name, range, problem) => {

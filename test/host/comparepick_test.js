@@ -1,139 +1,15 @@
 'use strict';
-// The "Add video" quick pick rows and dropped videos: row order, recent list, drop parsing, and the commands
-// that put videos side by side in a viewer (src/extension.js).
+// The commands that put videos side by side in a viewer (src/extension.js): "Add video" quick pick, Compare
+// folder, Add to Compare and dropped videos. The pure rules are in test/vitest/comparepick.test.ts.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const path = require('path');
-const { pickRows, pushRecent, droppedVideos, folderVideos, collectFolderVideos, planAddToCompare, compareTargets, RECENT_MAX } = require('../../src/comparepick');
 const { load } = require('./mock_vscode');
 const { setPickHook } = require('../../src/comparepick');
 const { make } = require('../media/make_cases_media');
 
-// ---- order: same folder first, recent first, natural names, no duplicates, the Explorer row, Browse… last ----
-const d = 'file:///v/';
-const rows = pickRows({
-  current: `${d}a.mp4`,
-  folder: [`${d}a.mp4`, `${d}clip10.mkv`, `${d}clip2.mkv`, `${d}notes.txt`, `${d}z.webm`],
-  workspace: [`${d}clip2.mkv`, 'file:///w/b.mov', 'file:///w/a.mov', 'file:///w/readme.md'],
-  recent: ['file:///w/b.mov', `${d}z.webm`],
-});
-assert.deepStrictEqual(rows.map((r) => r.label), ['Same folder', 'z.webm', 'clip2.mkv', 'clip10.mkv', 'Workspace', 'b.mov', 'a.mov', '', 'Click videos in the Explorer…', 'Browse…']);
-assert.strictEqual(rows[rows.length - 1].kind, 'browse');
-assert.deepStrictEqual(pickRows({ current: `${d}a.mp4`, folder: [], workspace: [] }).map((r) => r.kind), ['sep', 'explorer', 'browse'], 'only the Explorer row and Browse… without candidates');
-assert.deepStrictEqual(pushRecent(['x', 'y', 'z'], 'y'), ['y', 'x', 'z']);
-assert.strictEqual(pushRecent(Array.from({ length: RECENT_MAX }, (_, i) => `u${i}`), 'new').length, RECENT_MAX);
-
-// ---- drop data ----
-assert.deepStrictEqual(droppedVideos(['file:///v/a.mp4\r\nfile:///v/readme.md\r\n# comment\r\nfile:///v/b.MKV']), ['file:///v/a.mp4', 'file:///v/b.MKV']);
-assert.deepStrictEqual(droppedVideos(['["file:///v/a.mp4","file:///v/a.mp4"]', 'not json [', 5]), ['file:///v/a.mp4']);
-assert.deepStrictEqual(droppedVideos([]), []);
-
-// ---- Add to Compare: expand folders before applying capacity to the whole selection ----
-assert.deepStrictEqual(folderVideos(['clip10.mkv', 'notes.txt', 'Clip2.MKV', 'a.mp4', 'a.mp4', 'sub']),
-  ['a.mp4', 'Clip2.MKV', 'clip10.mkv']);
-const choose = (videos, editors) => planAddToCompare({ videos, max: 3, key: String, ...editors });
-assert.deepStrictEqual(choose(['a']), { target: undefined, append: false, files: ['a'], skipped: 0 });
-const player = { uri: 'a' };
-const compare = { uris: ['a', 'b'] };
-assert.deepStrictEqual(choose(['a', 'b', 'b', 'c'], { player }), { target: player, append: false, files: ['b', 'c'], skipped: 0 });
-assert.deepStrictEqual(choose(['a', 'c', 'c', 'd', 'e'], { player, compare }),
-  { target: compare, append: true, files: ['c'], skipped: 2 });
-assert.deepStrictEqual(choose(['c'], { compare: { uris: ['a', 'a', 'b'] } }).files, [], 'duplicate tiles still take space');
-
-// ---- editor tab context menu: (uri, { groupId, editorIndex }) and selected tabs ----
-{
-  const isVideo = (u) => /\.(mp4|mkv|webm)$/i.test(u);
-  const tab = (uri, isSelected) => ({ isSelected, input: { uri } });
-  const info = { groupId: 0, editorIndex: 1 };
-  assert.deepStrictEqual(compareTargets('a.mp4', info, [{ tabs: [tab('a.mp4', false)] }], isVideo), ['a.mp4'], 'single tab');
-  assert.deepStrictEqual(compareTargets('a.mp4', info, undefined, isVideo), ['a.mp4'], 'no tab groups API');
-  const group = { tabs: [tab('a.mp4', true), tab('n.txt', true), tab('b.mkv', true), tab('x.mp4', false), tab('c.webm', true)] };
-  assert.deepStrictEqual(compareTargets('b.mkv', info, [{ tabs: [tab('z.mp4', true)] }, group], isVideo),
-    ['a.mp4', 'b.mkv', 'c.webm'], 'selected video tabs in tab order, non-video skipped');
-  assert.deepStrictEqual(compareTargets('x.mp4', info, [group], isVideo), ['x.mp4'], 'clicked tab outside the selection');
-  assert.deepStrictEqual(compareTargets('a.mp4', ['p.mp4', 'q.mp4'], [group], isVideo), ['p.mp4', 'q.mp4'], 'Explorer array wins');
-}
-
-// ---- the folder walk of Compare folder / Add to Compare (src/comparepick.js collectFolderVideos) ----
-const walks = (async () => {
-  // Recursive subfolder walk: recording/cam1/video.mp4, recording/cam2/video.mp4, recording/cam10/video.mp4.
-  {
-    const tree = {
-      '/rec': [['intro.mp4', 1], ['cam10', 2], ['cam2', 2], ['cam1', 2], ['link-loop', 2 | 64], ['unreadable', 2]],
-      '/rec/cam1': [['video.mp4', 1], ['sub', 2]],
-      '/rec/cam1/sub': [['deep.mkv', 1]],
-      '/rec/cam2': [['video.mp4', 1 | 64], ['notes.txt', 1]],
-      '/rec/cam10': [['video.mp4', 1]],
-      '/rec/link-loop': [['bad.mp4', 1]],
-    };
-    const readDir = async (p) => {
-      if (p === '/rec/unreadable') throw new Error('EACCES');
-      return tree[p] || [];
-    };
-    const join = (p, name) => `${p}/${name}`;
-    assert.deepStrictEqual(
-      await collectFolderVideos('/rec', readDir, join),
-      ['/rec/intro.mp4', '/rec/cam1/video.mp4', '/rec/cam2/video.mp4', '/rec/cam10/video.mp4',
-        '/rec/link-loop/bad.mp4', '/rec/cam1/sub/deep.mkv'],
-      'collectFolderVideos walks level by level in natural order, follows symlinked dirs, skips unreadable ones',
-    );
-    assert.deepStrictEqual(
-      await collectFolderVideos('/rec', readDir, join, { maxDepth: 1 }),
-      ['/rec/intro.mp4', '/rec/cam1/video.mp4', '/rec/cam2/video.mp4', '/rec/cam10/video.mp4', '/rec/link-loop/bad.mp4'],
-      'maxDepth stops deeper recursion',
-    );
-    assert.deepStrictEqual(
-      await collectFolderVideos('/rec', readDir, join, { maxDirs: 2 }),
-      ['/rec/intro.mp4', '/rec/cam1/video.mp4'],
-      'maxDirs bounds total directories visited',
-    );
-    // Symlinked subfolder with videos; bare symlink / unknown entries resolved by stat (Docker, FUSE, remote).
-    {
-      const t = {
-        '/r': [['lnk', 2 | 64], ['mnt', 64], ['unk', 0], ['f', 0], ['a.mp4', 1]],
-        '/r/lnk': [['x.mp4', 1]], '/r/mnt': [['y.mkv', 1]], '/r/unk': [['z.mov', 1]],
-      };
-      const rd = async (p) => t[p] || [];
-      const st = async (p) => ({ type: p === '/r/f' ? 1 : 2 });
-      assert.deepStrictEqual(await collectFolderVideos('/r', rd, join, { stat: st }),
-        ['/r/a.mp4', '/r/lnk/x.mp4', '/r/mnt/y.mkv', '/r/unk/z.mov'], 'symlink and unknown dirs are followed');
-      assert.deepStrictEqual(await collectFolderVideos('/r', rd, join), ['/r/a.mp4', '/r/lnk/x.mp4'],
-        'without stat only flagged directories are followed');
-      const logs = [];
-      await collectFolderVideos('/r', rd, join, { stat: async () => { throw new Error('boom'); }, log: (m) => logs.push(m) });
-      assert.ok(logs.some((m) => /boom/.test(m)), 'stat errors are logged');
-    }
-    // Cycles: root/loop -> root, a/b -> a, via a realPath that resolves links.
-    {
-      const real = { '/c/loop': '/c', '/c/a/b': '/c/a', '/c/a/b/b': '/c/a' };
-      const t = {
-        '/c': [['loop', 2 | 64], ['a', 2], ['top.mp4', 1]],
-        '/c/a': [['b', 2 | 64], ['in.mp4', 1]],
-      };
-      const rd = async (p) => t[real[p] || p] || [];
-      const rp = async (p) => real[p] || p;
-      assert.deepStrictEqual(await collectFolderVideos('/c', rd, join, { realPath: rp }),
-        ['/c/top.mp4', '/c/a/in.mp4'], 'circular symlinks end, no duplicates');
-      // No realPath: maxDepth still ends the loop, and no URI is listed twice.
-      const seen = await collectFolderVideos('/c', rd, join, { maxDepth: 3 });
-      assert.strictEqual(new Set(seen).size, seen.length, 'no duplicate URIs');
-    }
-    // A deep empty subtree must not starve siblings.
-    {
-      const rd = async (p) => {
-        if (p === '/d') return [['aaa', 2], ['zzz', 2]];
-        if (p === '/d/zzz') return [['v.mp4', 1]];
-        return p.split('/').length < 14 ? [['n', 2], ['m', 2]] : [];
-      };
-      assert.deepStrictEqual(await collectFolderVideos('/d', rd, join, { maxDirs: 50 }), ['/d/zzz/v.mp4'],
-        'breadth-first: sibling video found before the budget runs out');
-    }
-  }
-})();
-
 // ---- the commands (src/extension.js over the viewer) ----
 (async () => {
-  await walks;
   const a = make('s_h264.mp4');
   const b = make('rotated.mp4');
   assert.ok(a && b, 'ffmpeg test clips');

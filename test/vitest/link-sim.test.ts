@@ -86,6 +86,13 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
       blackoutEveryMs: 8000,
       blackoutDurationMs: 1500,
     });
+    expect(LINK_PRESETS['fast-ssh']).toEqual({
+      label: 'Fast SSH',
+      downMbps: 25,
+      upMbps: 25,
+      rttMs: 15,
+      jitterMs: 3,
+    });
     expect(Object.isFrozen(LINK_PRESETS)).toBe(true);
     expect(Object.isFrozen(LINK_PRESETS['fast-ssh'])).toBe(true);
   });
@@ -126,6 +133,12 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
       rttMs: 0,
       jitterMs: 0,
     });
+    expect(parseLinkSpec(' Down=20 , up=1.5 , rtt=30 ')).toMatchObject({
+      downMbps: 20,
+      upMbps: 1.5,
+      rttMs: 30,
+      jitterMs: 0,
+    });
     expect(parseLinkSpec('down=3')).toMatchObject({ downMbps: 3, upMbps: 3 });
     expect(parseLinkSpec('up=3')).toMatchObject({ downMbps: 3, upMbps: 3 });
     expect(parseLinkSpec('MBPS=1,seed=2.9')).toMatchObject({ downMbps: 1, seed: 2 });
@@ -159,6 +172,10 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
     ['mbps=1,rtt', /expected key=val, got "rtt"/],
     ['=5', /expected key=val, got "=5"/],
     ['preset=lan', /unknown preset "lan"/],
+    ['mbps=1,,x', /expected key=val, got "x"/],
+    ['mbps=1,blackout=9000/8000', /needs a period longer/],
+    ['mbps=1,blackout=0.5/1', /whole milliseconds/],
+    ['mbps=1,blackout=1/2.5', /whole milliseconds/],
     ['mbps=1,loss=5', /unknown key "loss" in "mbps=1,loss=5"/],
     ['rtt=10', /"rtt=10" has no bandwidth/],
     ['mbps=0', /mbps must be a positive number, got "0"/],
@@ -175,6 +192,20 @@ describe('LINK_PRESETS and parseLinkSpec', () => {
 });
 
 describe('estimateMessageBytes', () => {
+  it('counts nested and repeated binary data, and structure close to its JSON length', () => {
+    const frame = { type: 'nd', m: { type: 'frame', index: 7, data: bytes(5000), parts: [new ArrayBuffer(100)] } };
+    expect(estimateMessageBytes(frame)).toBeGreaterThanOrEqual(5100);
+    expect(estimateMessageBytes(frame)).toBeLessThan(5300);
+    const plain = { type: 'toast', text: 'hello', ms: 2500, on: true, none: null, skip: undefined, f() {} };
+    expect(Math.abs(estimateMessageBytes(plain) - JSON.stringify(plain).length)).toBeLessThanOrEqual(12);
+    const shared = bytes(100);
+    expect(estimateMessageBytes({ a: shared, b: shared })).toBeGreaterThanOrEqual(200);
+    expect(estimateMessageBytes(new Map([['k', bytes(50)]]))).toBeGreaterThanOrEqual(50);
+    let deep: object = {};
+    for (let i = 0; i < 5000; i++) deep = { deep };
+    expect(() => estimateMessageBytes(deep)).not.toThrow();
+  });
+
   it('counts JSON-like sizes for plain values', () => {
     expect(estimateMessageBytes('abc')).toBe(JSON.stringify('abc').length);
     expect(estimateMessageBytes({ a: 1 })).toBe(JSON.stringify({ a: 1 }).length);
@@ -260,6 +291,54 @@ describe('createLinkSimulator timing', () => {
     expect(log).toEqual([]);
     clock.advance(1);
     expect(log).toEqual([['a', 21]]);
+  });
+
+  it('pays the full round trip for a request and its reply, and leaves no timer behind', () => {
+    const { clock, sim, log, down, up } = rig('mbps=8,rtt=40');
+    up('request', bytes(0));
+    clock.advance(19);
+    expect(log).toEqual([]);
+    clock.advance(1);
+    down('reply', bytes(0));
+    clock.advance(20);
+    down('block', bytes(250_000));
+    clock.advance(1000);
+    expect(log).toEqual([
+      ['request', 20],
+      ['reply', 40],
+      ['block', 310],
+    ]);
+    expect(sim.stats()).toMatchObject({ downBytes: 250_000, upBytes: 0, downMsgs: 2, upMsgs: 1 });
+    expect(clock.timers.size).toBe(0);
+  });
+
+  it('serializes each direction at its own rate', () => {
+    const { clock, log, down, up } = rig('down=8,up=1,rtt=0');
+    down('d', bytes(8000));
+    up('u', bytes(8000));
+    clock.advance(100);
+    expect(log).toEqual([
+      ['d', 8],
+      ['u', 64],
+    ]);
+  });
+
+  it('jitters each flight around half the round trip, and not at all without jitter', () => {
+    const jittered = rig('mbps=100,rtt=100,jitter=40', { seed: 7 });
+    for (let i = 0; i < 40; i++) {
+      jittered.down(`m${i}`, bytes(0));
+      jittered.clock.advance(1);
+    }
+    jittered.clock.advance(1000);
+    const flights = jittered.log.map(([, t], i) => t - i);
+    expect(flights).toHaveLength(40);
+    expect(Math.min(...flights)).toBeGreaterThanOrEqual(29);
+    expect(Math.max(...flights)).toBeLessThanOrEqual(110);
+    expect(new Set(flights).size).toBeGreaterThan(5);
+    const steady = rig('mbps=100,rtt=100');
+    for (let i = 0; i < 5; i++) steady.down(`m${i}`, bytes(0));
+    steady.clock.advance(1000);
+    expect(steady.log.map(([, t]) => t)).toEqual([50, 50, 50, 50, 50]);
   });
 
   it('queues messages behind each other on one direction, not across directions', () => {
@@ -370,6 +449,99 @@ describe('createLinkSimulator blackouts', () => {
     expect(log).toEqual([['a', 1100]]);
   });
 
+  it('drains a backlog in the order sent once the link is back, each with its flight', () => {
+    const { clock, sim, log, down } = rig('mbps=8,rtt=40,blackout=1500/8000');
+    clock.advance(7990);
+    down('spans', bytes(20000));
+    down('during', bytes(1000));
+    clock.advance(510);
+    expect(sim.stats().inBlackout).toBe(true);
+    down('late', bytes(1000));
+    clock.advance(1000);
+    expect(sim.stats().inBlackout).toBe(false);
+    expect(log).toEqual([]);
+    clock.advance(1000);
+    expect(log).toEqual([
+      ['spans', 9530],
+      ['during', 9531],
+      ['late', 9532],
+    ]);
+    expect(sim.stats().downMsgs).toBe(3);
+  });
+
+  it('does not let rounding up to a whole millisecond deliver as a blackout opens', () => {
+    const { clock, log, down } = rig('mbps=8,rtt=0,blackout=1500/8000');
+    clock.advance(7992);
+    down('edge', bytes(7500));
+    clock.advance(8);
+    expect(log).toEqual([]);
+    clock.advance(2000);
+    expect(log).toEqual([['edge', 9500]]);
+  });
+
+  it('holds everything behind a late timer until the blackout is over, in order', () => {
+    const { clock, log, down } = rig('mbps=8,rtt=0,blackout=1500/8000');
+    clock.advance(7990);
+    clock.lateMs = 5;
+    down('first', bytes(7000));
+    down('second', bytes(1000));
+    clock.advance(1400);
+    expect(log).toEqual([]);
+    clock.advance(1000);
+    expect(log.map(([name]) => name)).toEqual(['first', 'second']);
+    expect(Math.min(...log.map(([, t]) => t))).toBeGreaterThanOrEqual(9500);
+  });
+
+  it('counts every blackout of a transfer spanning hundreds of thousands of them', () => {
+    const { clock, log, down } = rig('mbps=0.001,rtt=0,blackout=1/2');
+    down('long', bytes(100_000));
+    clock.advance(2_000_000);
+    expect(log).toEqual([['long', 3 + 799_997 * 2 + 1 + 1]]);
+  });
+
+  it.each([
+    [3, 10],
+    [1, 2],
+    [5, 6],
+  ])('matches stepping a millisecond at a time with a %i/%i ms blackout', (dark, every) => {
+    const inDark = (t: number): boolean => t >= every && t % every < dark;
+    for (let start = 0; start < 25; start++) {
+      for (let need = 1; need <= 40; need++) {
+        let t = start;
+        for (let left = need; left > 0; t++) if (!inDark(t)) left--;
+        while (inDark(t)) t++;
+        const { clock, log, down } = rig(`mbps=8,rtt=0,blackout=${dark}/${every}`);
+        clock.advance(start);
+        down('m', bytes(need * 1000));
+        clock.advance(1000);
+        expect([start, need, log[0]?.[1]]).toEqual([start, need, t]);
+      }
+    }
+  });
+
+  it('delivers every message outside a blackout with the tightest one allowed', () => {
+    expect(parseLinkSpec('mbps=1,blackout=1/2')).toMatchObject({ blackoutDurationMs: 1, blackoutEveryMs: 2 });
+    const { clock, log, down } = rig('mbps=8,rtt=0,jitter=0,blackout=1/2');
+    for (let i = 0; i < 30; i++) {
+      down(`m${i}`, bytes((i % 3) * 400));
+      clock.advance(1);
+    }
+    clock.advance(1000);
+    expect(log.map(([name]) => name)).toEqual(Array.from({ length: 30 }, (_, i) => `m${i}`));
+    expect(log.filter(([, t]) => t >= 2 && t % 2 === 0)).toEqual([]);
+  });
+
+  it('refuses blackouts in a config that are fractional or leave no open time', () => {
+    const clock = new FakeClock();
+    expect(() => createLinkSimulator({ downMbps: 0, upMbps: 1 }, { clock })).toThrow(/downMbps/);
+    expect(() => createLinkSimulator({ downMbps: 1, blackoutDurationMs: 0.5, blackoutEveryMs: 1 }, { clock })).toThrow(
+      /whole milliseconds/,
+    );
+    expect(() => createLinkSimulator({ downMbps: 1, blackoutDurationMs: 1, blackoutEveryMs: 1 }, { clock })).toThrow(
+      /needs a period longer/,
+    );
+  });
+
   it('counts blackouts from when the simulator was made', () => {
     const { clock, sim } = rig('mbps=1,blackout=50/500', {}, 10_000);
     clock.advance(499);
@@ -391,6 +563,12 @@ describe('createLinkSimulator cancel, errors and dispose', () => {
     expect(clock.timers.size).toBe(1);
     clock.advance(100);
     expect(log).toEqual([['b', 22]]);
+  });
+
+  it('clears the timer when the only message is cancelled', () => {
+    const { clock, sim } = rig('mbps=8,rtt=40');
+    sim.sendDown(bytes(0), () => {})?.cancel();
+    expect(clock.timers.size).toBe(0);
   });
 
   it('cancels a message behind the head without touching the timer', () => {
@@ -430,6 +608,8 @@ describe('createLinkSimulator cancel, errors and dispose', () => {
     expect(clock.timers.size).toBe(0);
     expect(sim.stats()).toMatchObject({ downPending: 0, upPending: 0 });
     expect(down('c', 'x')).toBeNull();
+    expect(up('d', 'x')).toBeNull();
+    sim.dispose();
     clock.advance(1000);
     expect(log).toEqual([]);
   });
@@ -464,6 +644,48 @@ describe('createLinkSimulator channels', () => {
     expect(b.pending()).toBe(0);
   });
 
+  it('shares the byte budget between channels, interleaving in send order', () => {
+    const alone = rig('mbps=8,rtt=0');
+    const only = alone.sim.wrapChannel('A');
+    for (let i = 0; i < 10; i++) alone.down(`A${i}`, bytes(100_000), only);
+    alone.clock.advance(5000);
+    expect(alone.log.at(-1)).toEqual(['A9', 1000]);
+    const { clock, sim, log, down } = rig('mbps=8,rtt=0');
+    const a = sim.wrapChannel('A');
+    const b = sim.wrapChannel('B');
+    for (let i = 0; i < 10; i++) {
+      down(`A${i}`, bytes(100_000), a);
+      down(`B${i}`, bytes(100_000), b);
+    }
+    clock.advance(5000);
+    expect(log.slice(0, 4).map(([name]) => name)).toEqual(['A0', 'B0', 'A1', 'B1']);
+    expect(log.slice(-2)).toEqual([
+      ['A9', 1900],
+      ['B9', 2000],
+    ]);
+    expect(sim.stats().downBytes).toBe(2_000_000);
+    const third = rig('mbps=8,rtt=40');
+    third.down('A', bytes(500_000));
+    third.down('B', bytes(500_000));
+    third.down('probe', bytes(1000));
+    third.clock.advance(5000);
+    expect(third.log.at(-1)).toEqual(['probe', 1021]);
+  });
+
+  it("releases a disposed channel's timers at once, not at their deadlines", () => {
+    const { clock, sim, log, down } = rig('mbps=8,rtt=40');
+    const a = sim.wrapChannel('A');
+    const b = sim.wrapChannel('B');
+    for (let i = 0; i < 3; i++) down(`A${i}`, bytes(500_000), a);
+    down('B0', bytes(1000), b);
+    a.dispose();
+    expect([a.pending(), sim.stats().downPending, clock.timers.size]).toEqual([0, 1, 1]);
+    b.dispose();
+    expect(clock.timers.size).toBe(0);
+    clock.advance(10_000);
+    expect(log).toEqual([]);
+  });
+
   it('forgets a cancelled channel send at once', () => {
     const { sim } = rig('mbps=8,rtt=40');
     const ch = sim.wrapChannel('x');
@@ -484,6 +706,7 @@ describe('createLinkSimulator channels', () => {
     const late = sim.wrapChannel('late');
     expect(late.sendUp('z', () => {})).toBeNull();
     expect(late.pending()).toBe(0);
+    expect(() => ch.dispose()).not.toThrow();
   });
 });
 
@@ -494,6 +717,7 @@ describe('linkSimulatorFromEnv', () => {
     const log = vi.fn();
     expect(linkSimulatorFromEnv({}, log, { clock })).toBeNull();
     expect(linkSimulatorFromEnv({ VPE_SIMULATE_LINK: 'off' }, log, { clock })).toBeNull();
+    expect(linkSimulatorFromEnv({ VPE_SIMULATE_LINK: 'None' }, log, { clock })).toBeNull();
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -538,6 +762,10 @@ describe('effectiveRemoteName', () => {
     expect(effectiveRemoteName(local, { VPE_SIMULATE_REMOTE: ' dev-container ' })).toBe('dev-container');
     expect(effectiveRemoteName(ssh, { VPE_SIMULATE_REMOTE: 'OFF', VPE_SIMULATE_LINK: 'slow-ssh' })).toBe('ssh-remote');
     expect(effectiveRemoteName(local, { VPE_SIMULATE_REMOTE: 'off', VPE_SIMULATE_LINK: 'slow-ssh' })).toBeUndefined();
+  });
+
+  it('prefers a forced remote name over a simulated link', () => {
+    expect(effectiveRemoteName(local, { VPE_SIMULATE_LINK: 'slow-ssh', VPE_SIMULATE_REMOTE: 'wsl' })).toBe('wsl');
   });
 
   it('acts as Remote-SSH while a valid link is simulated', () => {

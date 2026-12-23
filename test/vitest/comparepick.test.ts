@@ -96,6 +96,28 @@ describe('pickRows', () => {
     ]);
   });
 
+  it('ranks recent files first within the folder and within the workspace', () => {
+    const d = 'file:///v/';
+    const rows = pickRows({
+      current: `${d}a.mp4`,
+      folder: [`${d}a.mp4`, `${d}clip10.mkv`, `${d}clip2.mkv`, `${d}notes.txt`, `${d}z.webm`],
+      workspace: [`${d}clip2.mkv`, 'file:///w/b.mov', 'file:///w/a.mov', 'file:///w/readme.md'],
+      recent: ['file:///w/b.mov', `${d}z.webm`],
+    });
+    expect(rows.map((r) => r.label)).toEqual([
+      'Same folder',
+      'z.webm',
+      'clip2.mkv',
+      'clip10.mkv',
+      'Workspace',
+      'b.mov',
+      'a.mov',
+      '',
+      'Click videos in the Explorer…',
+      'Browse…',
+    ]);
+  });
+
   it('ranks recent files first, then orders numerically', () => {
     const rows = pickRows({
       current: '',
@@ -138,6 +160,13 @@ describe('droppedVideos', () => {
     ]);
   });
 
+  it('matches the extension in any case', () => {
+    expect(droppedVideos(['file:///v/a.mp4\r\nfile:///v/readme.md\r\n# comment\r\nfile:///v/b.MKV'])).toEqual([
+      'file:///v/a.mp4',
+      'file:///v/b.MKV',
+    ]);
+  });
+
   it('reads a JSON array of uris and survives bad JSON and other JSON shapes', () => {
     expect(droppedVideos(['["file:///a.mp4", 3, null, "file:///b.txt", " file:///c.webm"]'])).toEqual([
       'file:///a.mp4',
@@ -165,6 +194,11 @@ describe('folderVideos', () => {
       'b9.mp4',
       'b10.mp4',
       'c.MKV',
+    ]);
+    expect(folderVideos(['clip10.mkv', 'notes.txt', 'Clip2.MKV', 'a.mp4', 'a.mp4', 'sub'])).toEqual([
+      'a.mp4',
+      'Clip2.MKV',
+      'clip10.mkv',
     ]);
     expect(folderVideos([])).toEqual([]);
   });
@@ -267,6 +301,109 @@ describe('collectFolderVideos', () => {
     expect(await harness(tree).collect({ maxDepth: 1 })).toEqual(['/r/a.mp4', '/r/l1/b.mp4']);
     expect(await harness(tree).collect({ maxDepth: 0 })).toEqual(['/r/a.mp4']);
     expect(await harness(tree).collect({ maxDirs: 2 })).toEqual(['/r/a.mp4', '/r/l1/b.mp4']);
+  });
+
+  const join = (p: string, name: string): string => `${p}/${name}`;
+  const reader =
+    (dirs: Record<string, [string, number][]>) =>
+    async (p: string): Promise<[string, number][]> =>
+      dirs[p] ?? [];
+
+  it('walks sibling folders in natural order, lists a symlinked video and follows a symlinked folder', async () => {
+    const tree = reader({
+      '/rec': [
+        ['intro.mp4', 1],
+        ['cam10', 2],
+        ['cam2', 2],
+        ['cam1', 2],
+        ['link-loop', 2 | 64],
+        ['unreadable', 2],
+      ],
+      '/rec/cam1': [
+        ['video.mp4', 1],
+        ['sub', 2],
+      ],
+      '/rec/cam1/sub': [['deep.mkv', 1]],
+      '/rec/cam2': [
+        ['video.mp4', 1 | 64],
+        ['notes.txt', 1],
+      ],
+      '/rec/cam10': [['video.mp4', 1]],
+      '/rec/link-loop': [['bad.mp4', 1]],
+    });
+    const readDir = async (p: string): Promise<[string, number][]> => {
+      if (p === '/rec/unreadable') throw new Error('EACCES');
+      return tree(p);
+    };
+    const top = ['/rec/intro.mp4', '/rec/cam1/video.mp4', '/rec/cam2/video.mp4', '/rec/cam10/video.mp4'];
+    expect(await collectFolderVideos('/rec', readDir, join)).toEqual([
+      ...top,
+      '/rec/link-loop/bad.mp4',
+      '/rec/cam1/sub/deep.mkv',
+    ]);
+    expect(await collectFolderVideos('/rec', readDir, join, { maxDepth: 1 })).toEqual([
+      ...top,
+      '/rec/link-loop/bad.mp4',
+    ]);
+    expect(await collectFolderVideos('/rec', readDir, join, { maxDirs: 2 })).toEqual(top.slice(0, 2));
+  });
+
+  it('follows bare symlink and unknown entries only when stat says folder', async () => {
+    const readDir = reader({
+      '/r': [
+        ['lnk', 2 | 64],
+        ['mnt', 64],
+        ['unk', 0],
+        ['f', 0],
+        ['a.mp4', 1],
+      ],
+      '/r/lnk': [['x.mp4', 1]],
+      '/r/mnt': [['y.mkv', 1]],
+      '/r/unk': [['z.mov', 1]],
+    });
+    const stat = async (p: string): Promise<{ type: number }> => ({ type: p === '/r/f' ? 1 : 2 });
+    expect(await collectFolderVideos('/r', readDir, join, { stat })).toEqual([
+      '/r/a.mp4',
+      '/r/lnk/x.mp4',
+      '/r/mnt/y.mkv',
+      '/r/unk/z.mov',
+    ]);
+    expect(await collectFolderVideos('/r', readDir, join)).toEqual(['/r/a.mp4', '/r/lnk/x.mp4']);
+  });
+
+  it('ends a symlink loop by maxDepth without a real path, listing no uri twice', async () => {
+    const readDir = reader({
+      '/c': [
+        ['loop', 2 | 64],
+        ['a', 2],
+        ['top.mp4', 1],
+      ],
+      '/c/a': [
+        ['b', 2 | 64],
+        ['in.mp4', 1],
+      ],
+    });
+    const seen = await collectFolderVideos('/c', readDir, join, { maxDepth: 3 });
+    expect(seen).toContain('/c/a/in.mp4');
+    expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it('reaches a sibling video before a deep empty subtree uses up maxDirs', async () => {
+    const readDir = async (p: string): Promise<[string, number][]> => {
+      if (p === '/d')
+        return [
+          ['aaa', 2],
+          ['zzz', 2],
+        ];
+      if (p === '/d/zzz') return [['v.mp4', 1]];
+      return p.split('/').length < 14
+        ? [
+            ['n', 2],
+            ['m', 2],
+          ]
+        : [];
+    };
+    expect(await collectFolderVideos('/d', readDir, join, { maxDirs: 50 })).toEqual(['/d/zzz/v.mp4']);
   });
 
   it('logs and skips a folder it cannot read', async () => {
@@ -380,6 +517,11 @@ describe('compareTargets', () => {
     ).toEqual(['a.mp4', 'b.mp4']);
   });
 
+  it('falls back to a clicked tab that is in the group but outside the selection', () => {
+    const groups = [{ tabs: [tab('a.mp4'), tab('b.mp4'), tab('x.mp4', false)] }];
+    expect(compareTargets('x.mp4', undefined, groups, isVideo)).toEqual(['x.mp4']);
+  });
+
   it('compares through the key function', () => {
     const groups = [{ tabs: [tab('A.MP4'), tab('b.mp4')] }];
     expect(compareTargets('a.mp4', undefined, groups, isVideo, (u) => u.toLowerCase())).toEqual(['A.MP4', 'b.mp4']);
@@ -421,6 +563,10 @@ describe('planAddToCompare', () => {
       files: ['a', 'b'],
       skipped: 0,
     });
+  });
+
+  it('counts a video held by two tiles twice against the space', () => {
+    expect(planAddToCompare({ videos: ['c'], compare: { uris: ['a', 'a', 'b'] }, max: 3, key }).files).toEqual([]);
   });
 
   it('counts what does not fit as skipped, never below zero', () => {

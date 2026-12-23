@@ -61,6 +61,24 @@ describe('createBurst', () => {
     expect(onBurst).toHaveBeenCalledTimes(1);
   });
 
+  it('arms and clears the timer it is given', () => {
+    const armed: Array<[number, () => void]> = [];
+    const cleared: unknown[] = [];
+    const onBurst = vi.fn();
+    const b = createBurst({
+      max: () => 4,
+      onBurst,
+      setTimer: (fn, ms) => armed.push([ms, fn]) as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: (handle) => cleared.push(handle),
+    });
+    b.add('a', 'a');
+    b.add('b', 'b');
+    expect(armed.map(([ms]) => ms)).toEqual([BURST_WINDOW_MS, BURST_WINDOW_MS]);
+    expect(cleared).toEqual([1]);
+    armed[1]?.[1]();
+    expect(onBurst).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores one video alone and videos further apart than the window', async () => {
     const { add, bursts } = setup();
     add('a');
@@ -199,6 +217,54 @@ describe('createBurst', () => {
     await vi.advanceTimersByTimeAsync(WINDOW);
     await expect(c).resolves.toBe(false);
     await expect(a).resolves.toBe(true);
+  });
+
+  it('releases a video past the maximum while the burst is still opening', async () => {
+    const { add, burst, setMax } = setup(() => new Promise<boolean>(() => {}));
+    setMax(2);
+    for (const n of ['a', 'b', 'c']) add(n);
+    const c = burst.wait('file:///v/c.mp4');
+    await vi.advanceTimersByTimeAsync(WINDOW);
+    await expect(c).resolves.toBe(false);
+    expect(burst.wait('file:///v/a.mp4')).toBeInstanceOf(Promise);
+    burst.cancel();
+  });
+
+  it.each([
+    [1, true],
+    [1, false],
+    [5, true],
+    [5, false],
+  ])('keeps report order: %i opened, preview change first %s', async (count, changedFirst) => {
+    const { add, bursts, names } = setup(undefined, 6);
+    const opened = Array.from({ length: count }, (_, i) => `new-${i}`);
+    if (changedFirst) {
+      add('preview', { changed: true, tab: col(1) });
+      await vi.advanceTimersByTimeAsync(WINDOW - 1);
+    }
+    for (const n of opened) add(n, { tab: col(1) });
+    if (!changedFirst) {
+      await vi.advanceTimersByTimeAsync(WINDOW - 1);
+      add('preview', { changed: true, tab: col(1) });
+    }
+    await vi.advanceTimersByTimeAsync(WINDOW);
+    expect(names(bursts[0])).toEqual(changedFirst ? ['preview', ...opened] : [...opened, 'preview']);
+  });
+
+  it('counts a preview change of the same group toward max, and none of another group', async () => {
+    const { add, bursts, names } = setup(undefined, 2);
+    add('preview', { changed: true, tab: col(1) });
+    add('a', { tab: col(1) });
+    add('b', { tab: col(1) });
+    await vi.advanceTimersByTimeAsync(WINDOW);
+    expect(names(bursts[0])).toEqual(['preview', 'a']);
+    expect(bursts[0]?.extra.map((i) => i.uri.n)).toEqual(['b']);
+    add('elsewhere', { changed: true, tab: col(2) });
+    add('a', { tab: col(1) });
+    add('b', { tab: col(1) });
+    await vi.advanceTimersByTimeAsync(WINDOW);
+    expect(names(bursts[1])).toEqual(['a', 'b']);
+    expect(bursts[1]?.extra).toEqual([]);
   });
 
   it('never opens Compare from preview changes alone', async () => {
