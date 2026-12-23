@@ -1,6 +1,5 @@
 import type { Player } from '../playback/index';
 import type { IPagePlatform } from '../session/contracts';
-import type { StreamQualityView } from '../session/HostPorts';
 import type { PageSession } from '../session/PageSession';
 import type { StartTarget } from '../session/StartTarget';
 import type { PageRootMessage, WireClip } from '../session/VsCodePageWire';
@@ -102,11 +101,7 @@ export class HostRouter {
         this.routeDecoder({ ...r.reply, type: 'exactFrame' });
         return;
       case 'stream':
-        this.routeDecoder({
-          type: 'stream',
-          ...(r.key !== null ? { clipId: r.key } : {}),
-          ...(r.quality ? { quality: r.quality } : {}),
-        });
+        this.onStream(r);
         return;
       default: {
         const never: never = r;
@@ -128,16 +123,6 @@ export class HostRouter {
     else if (m.type === 'exactFrame' && deps.exact.only() !== null) ids = [deps.exact.only()];
     for (const id of ids) {
       const p = typeof id === 'string' ? players.get(id) : undefined;
-      if (m.type === 'stream' && typeof id === 'string' && deps.catalog.specs.has(id)) {
-        const quality = m['quality'];
-        if (isRec(quality) && Array.isArray(quality['variants']))
-          deps.catalog.streams.set(id, quality as unknown as StreamQualityView);
-        else deps.catalog.streams.delete(id);
-        if (scope.view) {
-          scope.view.render();
-          deps.audioTracks.refreshPanels();
-        }
-      }
       if (m.type === 'exactFrame' && !(p && typeof p.onExactFrame === 'function')) {
         const ex = typeof id === 'string' ? deps.exact.requester(id) : undefined;
         if (ex)
@@ -155,6 +140,26 @@ export class HostRouter {
         scope.log(`${m.type}: ${messageOf(err)}`);
       }
     }
+  }
+
+  private onStream(r: Extract<PageRootMessage, { type: 'stream' }>): void {
+    const { scope, deps } = this;
+    const { streams, specs } = deps.catalog;
+    const { quality } = r;
+    const id = r.key ?? (scope.players.size === 1 ? [...scope.players.keys()][0] : undefined);
+    if (id !== undefined && specs.has(id)) {
+      if (quality) streams.set(id, { ...quality, pick: quality.pick ?? 'auto' });
+      else streams.delete(id);
+      if (scope.view) {
+        scope.view.render();
+        deps.audioTracks.refreshPanels();
+      }
+    }
+    this.routeDecoder({
+      type: 'stream',
+      ...(id !== undefined ? { clipId: id } : {}),
+      ...(quality ? { quality } : {}),
+    });
   }
 
   private lifecycleClip(key: string | null, index: number | null): string | null {
