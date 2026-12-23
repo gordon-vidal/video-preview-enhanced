@@ -30,6 +30,7 @@
 /back-lead.js
 /best-effort.js
 /burst.js
+/clip-roster.js
 /clipexport-pipeline.js
 /clipexport.js
 /clipmovie.js
@@ -137,6 +138,7 @@
 /strict-vbv.js
 /thumb-decode.js
 /thumbhost.js
+/tile-sizes.js
 /tool-stamp.js
 /transcode_args.js
 /transcode_policy.js

@@ -18,6 +18,8 @@
     "../src/ts/page-assets.ts",
     "../src/ts/unified-html.ts",
     "../src/ts/unified-session.ts",
+    "../src/ts/clip-roster.ts",
+    "../src/ts/tile-sizes.ts",
     "../src/ts/unified-sources.ts",
     "../src/ts/folder-rail.ts",
     "../media/autoplay.js",
