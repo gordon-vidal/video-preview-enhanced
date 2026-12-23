@@ -99,6 +99,7 @@ class FakeDecoder {
   readonly resolutions: number[] = [];
   readonly outputs: Array<{ height: number; kbps: unknown }> = [];
   readonly groups: unknown[] = [];
+  readonly bitrates: number[] = [];
   disposed = 0;
   constructor(
     readonly kind: 'native' | 'stream' | 'source',
@@ -120,6 +121,9 @@ class FakeDecoder {
   }
   joinGroup(group: unknown): void {
     this.groups.push(group);
+  }
+  setMaxBitrateMbps(mbps: number): void {
+    this.bitrates.push(mbps);
   }
   leaveGroup(own: unknown): void {
     this.groups.push(own);
@@ -924,13 +928,23 @@ describe('a measured remote link', () => {
     h.page.close();
   });
 
-  async function compare(pipe: FakePipe, prefs: { transcodeMaxBitrate: number; transcodeSplitBitrate: boolean }) {
+  async function compare(
+    pipe: FakePipe,
+    prefs: { transcodeMaxBitrate: number; transcodeSplitBitrate: boolean },
+    joins: ClipDecision | null = remoteDecision,
+  ) {
     const file = path.join(dir, 'second.mp4');
     fs.writeFileSync(file, Buffer.from([1]));
     pipe.rate = 5000;
     const h = await open(
       remoteDecision,
-      over(pipe, { nativeFor: async () => remoteDecision, transcodePrefs: () => prefs }),
+      over(pipe, {
+        nativeFor: async () => joins,
+        transcodePrefs: () => prefs,
+        setTranscodePref: (m) => {
+          prefs.transcodeMaxBitrate = Number((m as { maxBitrateMbps?: number }).maxBitrateMbps);
+        },
+      }),
     );
     await ask(h);
     const alone = (h.made[0]?.opts as StreamStartOptions).group;
@@ -951,6 +965,20 @@ describe('a measured remote link', () => {
     expect(first?.groups).toEqual([joined]);
     h.viewer.session.removeClip(String(second));
     expect(first?.groups).toEqual([joined, { height: 1080, kbps: 8000, fitView: true }]);
+    h.page.close();
+  });
+
+  it('keeps the only transcoded tile of a Compare within the budget when the user picks a bitrate', async () => {
+    const pipe = new FakePipe();
+    const { h } = await compare(pipe, { transcodeMaxBitrate: 0, transcodeSplitBitrate: true }, null);
+    await h.page.send({ type: 'tileSize', page: 1, tile: { w: 960, h: 540 } });
+    const share = Number(h.made[0]?.outputs.at(-1)?.kbps);
+    expect(share).toBeLessThan(2500);
+    await h.page.send({ type: 'transcodePref', page: 1, maxBitrateMbps: 20 });
+    expect(h.made[0]?.outputs.at(-1)?.kbps).toBe(share);
+    await h.page.send({ type: 'transcodePref', page: 1, maxBitrateMbps: 1 });
+    expect(h.made[0]?.outputs.at(-1)?.kbps).toBeLessThanOrEqual(1000);
+    expect(h.made[0]?.bitrates).toEqual([]);
     h.page.close();
   });
 

@@ -22,6 +22,12 @@ const MAX_AGE_MS = 20000;
 /** Small enough that its trip is the round trip: it says nothing about how much the link carries. */
 const PING_BYTES = 2048;
 const FASTEST_KBPS = 1_000_000;
+/** A lone message this long on its way was held by the link, not by a busy host that heard of it late. */
+const LONE_SLOW_MS = 150;
+/** Shorter trips are mostly rounding. */
+const LONE_MIN_MS = 10;
+/** With no two messages behind each other for this long, lone ones are the only news of the link. */
+const QUEUED_FRESH_MS = 3000;
 
 /**
  * What the link carries, from when each message left and when its delivery was confirmed. Only time with something on
@@ -31,6 +37,7 @@ export class PipeMeter {
   private readonly flying = new Set<InFlight>();
   private bytesFlying = 0;
   private lastArrival = Number.NEGATIVE_INFINITY;
+  private lastQueued = Number.NEGATIVE_INFINITY;
   private roundTrip = Number.POSITIVE_INFINITY;
   private spans: Span[] = [];
   private bytes = 0;
@@ -73,11 +80,14 @@ export class PipeMeter {
       this.roundTrip = Math.min(this.roundTrip, now - at);
       return;
     }
-    // Only a message that waited behind another tells the rate: into an idle line, how late a busy host hears of the
+    // A message that waited behind another tells the rate. Into an idle line, how late a busy host hears of the
     // delivery counts as if the link were slow (BBR leaves such application-limited samples out too).
-    if (alone || at + this.rttMs > before) return;
+    const queued = !alone && at + this.rttMs <= before;
+    const ms = queued ? now - before : now - at - this.rttMs;
+    if (queued) this.lastQueued = now;
+    else if (!this.loneTells(bytes, ms, now)) return;
     this.bytes += bytes;
-    this.ms += now - before;
+    this.ms += ms;
     if (this.ms >= LONG_SPAN_MS || (this.ms >= SPAN_MS && this.bytes >= SPAN_BYTES)) this.close(now);
   }
 
@@ -91,6 +101,14 @@ export class PipeMeter {
   /** Messages sent before `before` with no confirmation yet. */
   overdue(before: number): InFlight[] {
     return [...this.flying].filter((m) => m.at < before);
+  }
+
+  /** The link carries at least what a lone message shows; less than known only if nothing better tells. */
+  private loneTells(bytes: number, ms: number, now: number): boolean {
+    const known = this.kbps(now);
+    if (known === null || ms < LONE_MIN_MS) return false;
+    if ((bytes * 8) / ms >= known) return true;
+    return ms >= LONE_SLOW_MS && now - this.lastQueued >= QUEUED_FRESH_MS;
   }
 
   private close(now: number): void {

@@ -105,6 +105,71 @@ describe('what the pipe measures', () => {
     pipe.dispose();
   });
 
+  /** One reply at a time, as a stream that has the link to itself sends them: never one behind another. */
+  async function lone(rig: Rig, seconds: number, each: () => void = () => {}): Promise<void> {
+    const until = Date.now() + seconds * 1000;
+    let on = true;
+    const next = (): void => {
+      if (!on || Date.now() >= until) return;
+      const crossed = new Promise((delivered) => {
+        rig.sim.sendDown(new Uint8Array(128 * KB), () => rig.sim.sendUp('', () => delivered(true)));
+      });
+      rig.pipe.posted(128 * KB, crossed);
+      void crossed.then(() => {
+        each();
+        next();
+      });
+    };
+    next();
+    await vi.advanceTimersByTimeAsync(seconds * 1000);
+    on = false;
+  }
+
+  it('sees the link slow down, and recover, with one stream alone on it', async () => {
+    const rig = new Rig('mbps=8,rtt=40,dip=1/10000/40000');
+    rig.post(200);
+    await lone(rig, 9);
+    expect(rig.pipe.kbps()).toBeGreaterThan(6500);
+    await lone(rig, 20);
+    expect(rig.pipe.kbps()).toBeLessThan(1300);
+    await lone(rig, 40);
+    expect(rig.pipe.kbps()).toBeGreaterThan(5000);
+    rig.dispose();
+  });
+
+  it('does not take a busy host that hears late of a lone delivery for a slow link', async () => {
+    const pipe = new RemotePipe(systemClock);
+    const send = async (bytes: number, ms: number): Promise<void> => {
+      pipe.posted(bytes, new Promise((r) => systemClock.set(() => r(true), ms)));
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    await send(200, 15);
+    pipe.posted(200, new Promise((r) => systemClock.set(() => r(true), 15)));
+    await send(64 * KB, 36);
+    const known = pipe.kbps() ?? 0;
+    for (let i = 0; i < 20; i++) await send(16 * KB, 100);
+    expect(known).toBeGreaterThan(20000);
+    expect(pipe.kbps()).toBeGreaterThan(0.9 * known);
+    pipe.dispose();
+  });
+
+  it('gets the budget down when the only tile that still sends runs dry', async () => {
+    const rig = new Rig('mbps=8,rtt=40,dip=1/10000/60000');
+    const changes: number[] = [];
+    const budget = new LinkBudget(rig.pipe, systemClock, (n) => changes.push(n));
+    rig.post(200);
+    rig.post(64 * KB);
+    await vi.advanceTimersByTimeAsync(500);
+    const planned = budget.kbps();
+    const dry = (): void =>
+      budget.report({ starved: Date.now() - from > 12000, behind: false, readMs: 900, hostWaitMs: 0 });
+    const from = Date.now();
+    await lone(rig, 30, dry);
+    expect(planned).toBeGreaterThan(5500);
+    expect(changes.at(-1)).toBeLessThan(1100);
+    rig.dispose();
+  });
+
   it('gives each visible panel an equal part', async () => {
     const rig = new Rig('mbps=8,rtt=0');
     rig.post(200);

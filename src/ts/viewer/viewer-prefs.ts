@@ -84,12 +84,10 @@ export class ViewerPrefs {
     }
     if (m.maxBitrateMbps !== undefined) {
       const mbps = Math.max(0, Number(m.maxBitrateMbps) || 0);
-      const streams = core.session.clips.filter((c) => decoders.kindOf(c.id) === 'stream');
-      const first = streams[0];
-      if (streams.length === 1 && first) {
-        const s = decoders.decoderOf(first.id);
-        if (s && s.setMaxBitrateMbps) s.setMaxBitrateMbps(mbps);
-      } else if (streams.length > 1) decoders.resize();
+      const { clips } = core.session;
+      if (clips.length > 1) decoders.resize();
+      else if (clips[0] && decoders.kindOf(clips[0].id) === 'stream')
+        decoders.decoderOf(clips[0].id)?.setMaxBitrateMbps?.(mbps);
     }
   }
 
