@@ -149,8 +149,17 @@ export type {
   WebCodecsInfo,
   WebCodecsStageOptions,
 } from './webcodecs-stage';
-export { PageRoute } from './decode-route';
-export type { DecodeRoute, RouteEvent, RouteMessage, RouteSeek, RouteTraits } from './decode-route';
+export { PageRoute, PLAY_AHEAD_S } from './decode-route';
+export type {
+  DecodeRoute,
+  RouteCost,
+  RouteEvent,
+  RouteMessage,
+  RouteSeek,
+  RouteTraits,
+  SeekReply,
+  TranscodeInfo,
+} from './decode-route';
 export { NativeRoute } from './route-host-native';
 export type {
   HostReply,
@@ -163,3 +172,17 @@ export type {
   NativeStreams,
   NativeVideo,
 } from './route-host-native';
+export { RemoteRoute } from './route-host-remote';
+export type {
+  RemoteBatch,
+  RemoteCommand,
+  RemoteDelivery,
+  RemoteHooks,
+  RemotePacket,
+  RemotePlayer,
+  RemoteRouteOptions,
+  RemoteStream,
+  RemoteStreams,
+  StillGlobals,
+} from './route-host-remote';
+export type { LinkPace, LinkRead, LinkReport } from './remote-link';

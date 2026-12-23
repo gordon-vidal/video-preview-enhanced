@@ -73,8 +73,8 @@ async function engineContract() {
     assert.equal(drawn.length, 1, 'the current quick picture can draw');
 
     Object.assign(player, { shownT: 4, seekTarget: null, shownStale: false, packetCache: new env.VpeEngine.PacketCache({ order: 'monotonic' }) });
-    player.pausedFill().schedule();
-    player.scheduleSharp();
+    player.remoteRoute().fill.schedule();
+    player.route.notify('shown');
     clock.advance(250);
     ask('fill', { type: 'fill', id: 1, from: 2, to: 4 });
     ask('sharp', { type: 'sharp', id: 1, t: 4 });
@@ -83,7 +83,7 @@ async function engineContract() {
     reply({ type: 'fillBatch', id: 1, video: [], done: false });
     ask('fillMore', { type: 'fillMore', id: 1 });
 
-    player.scheduleSharp();
+    player.route.notify('shown');
     clock.advance(150);
     ask('sharp', { type: 'sharp', id: 2, t: 4 });
     reply({ type: 'sharpFrame', id: 1, t: 4, data: bytes, done: true });
@@ -92,7 +92,7 @@ async function engineContract() {
     ask('sharpMore', { type: 'sharpMore', id: 2 });
     reply({ type: 'sharpFrame', id: 2, t: 4, data: bytes, done: true });
     assert.equal(chunks.length, 1);
-    player.scheduleSharp();
+    player.route.notify('shown');
     clock.advance(150);
     ask('sharp', { type: 'sharp', id: 3, t: 4 });
     complete();
@@ -126,13 +126,11 @@ async function engineContract() {
     assert.deepEqual(structuredClone(asks('seek').at(-1).m.have), { keyT: at(0), lastT: at(9), enc: 2 }, 'a play seek offers the held GOP');
     reply({ type: 'seeked', gen: player.gen, t: at(2), have: true });
     assert.deepEqual(decoded(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'accepted: the page decodes what it holds');
-    assert.equal(player.pendingHave, null);
 
     player.seekAbs(at(2), true);
     assert.ok(asks('seek').at(-1).m.have);
     reply({ type: 'seeked', gen: player.gen, t: at(2) });
     assert.deepEqual(decoded(), [], 'refused (another encode at the host): the host sends it all');
-    assert.equal(player.pendingHave, null);
     player.playing = false;
   }, {
     cfg: { clips: [{ ...CLIPS[0], size: 6, native: true }] },

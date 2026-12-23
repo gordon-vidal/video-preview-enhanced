@@ -12,15 +12,13 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeRoute, PageRoute, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
-    StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, decodedTime, frameBytes } = VpeEngine;
+  const { DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeRoute, PageRoute, PLAY_AHEAD_S, RemoteRoute, RendererVideoSink, SoundIntake,
+    StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, frameBytes } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
   const clock = env.clock || clockApi.createSystemClock();
   const { bootDecoder, preload, takePreload, dropPreload } = VpeDecoderBoot.create(env);
-  // The transcode is encoded with -bf 0; Direct Stream (lossy false) copies the source's B-frames.
-  const packetOrder = (transcode) => (transcode && transcode.lossy === true ? 'monotonic' : 'unknown');
   // Test hook: must match ffmpeg's gray output (BT.709 limited range) that test/vscode compares with.
   const sharpThumb = (vf, t) => {
     try {
@@ -55,7 +53,6 @@ function createEngine(env) {
   // Hardware decoders stall when all their output surfaces are held.
   const GPU_FRAMES = 6;
   const PAUSED_AHEAD_S = 1.0;
-  const REMOTE_AHEAD_S = 3.25;
   const wcFailed = new Set();
   // A Blob URL module and an AudioWorkletNode: the worklet sink; without them the buffer-source sink stays.
   const workletGlobals = () => (typeof AudioWorkletNode === 'function' && typeof Blob === 'function' && typeof URL === 'function'
@@ -172,7 +169,6 @@ function createEngine(env) {
         case 'read': this.onWorkerRead(m.pos, m.len, m.rid); break;
         case 'readers': for (const rid of m.drop) this.dropBlockReader(rid); break;
         case 'streams': mark('streams'); await this.onStreams(m.info); break;
-        case 'link': this.route.receive(m); break;
         case 'transport':
           this.route.receive(m);
           this.onNativeSize(m);
@@ -184,30 +180,19 @@ function createEngine(env) {
           if (this.info && m.transcode) {
             this.info.transcode = m.transcode;
             if (m.transcode.lossy !== undefined) this.nativeLossy = !!m.transcode.lossy;
-            if (this.packetCache && m.transcode.lossy !== undefined) this.packetCache.setOrder(packetOrder(m.transcode));
+            this.route.receive(m);
             this.noteRendition();
             env.onMeta(this);
           }
           break;
         case 'configured': mark('configured'); this.onConfigured(m); break;
-        case 'fillBatch': this.ownPausedFill?.onBatch(m); break;
-        case 'sharpFrame': this.ownPausedStills?.onSharpFrame(m); break;
-        case 'quickFrame': if (this.remoteStream) this.pausedStills().onQuickFrame(m); break;
-        case 'batch':
-          if (this.remoteStream) this.receiveRemoteBatch(m);
-          else this.route.receive(m);
-          break;
+        case 'batch': case 'fillBatch': case 'sharpFrame': case 'quickFrame': case 'link': this.route.receive(m); break;
         case 'seeked':
           if (m.gen === this.gen) {
-            // Remote CFR seeks resolve to a frame timestamp shared by picture and PCM.
-            if (this.remoteStream && this.seekTarget !== null && Number.isFinite(m.t)) {
-              this.seekTarget = this.pauseT = m.t;
-              this.anchor(m.t);
-            }
-            // Order matters: takeHeld feeds held packets in unasked, then pump sends the one next request.
+            // Order matters: the route feeds held packets in unasked, then pump sends the one next request.
             this.pipeline().answered();
             this.skipping = false;
-            if (this.pendingHave) this.takeHeld(m);
+            this.route.seeked(m);
             this.pump();
           }
           break;
@@ -285,14 +270,10 @@ function createEngine(env) {
       }
       this.meta.label = `${v ? v.codec : 'no video'}${a ? ` + ${a.codec}` : ''}${hdrLabel(v, this.hdrOutput)} · decoded: video ${video === 'webcodecs' ? 'by the GPU (WebCodecs)' : video === 'soft' ? 'by the built-in decoder' : '–'}, audio ${audio === 'webcodecs' ? 'WebCodecs' : audio === 'soft' ? 'built-in decoder' : '–'}`;
       if (info.remoteStream) {
-        const s = info.remoteStream;
-        this.meta.label = `${s.sourceCodec} ${s.sourcePixFmt} ${s.sourceWidth}×${s.sourceHeight} · streamed from the remote host as H.264, decoded by WebCodecs`;
-        this.nativeLossy = !(info.transcode && info.transcode.lossy === false);
         this.remoteStream = true;
-        if (typeof VpeEngine !== 'undefined' && !(this.cfg.packetCacheMB === 0)) {
-          this.packetCache = new VpeEngine.PacketCache({ cap: (this.cfg.packetCacheMB || 64) * 1e6, order: packetOrder(info.transcode) });
-        }
-        if (this.playing) this.worker.postMessage({ type: 'playback', playing: true });
+        const { label, lossy } = this.remoteRoute().adopt(info, this.cfg.packetCacheMB);
+        this.meta.label = label;
+        this.nativeLossy = lossy;
       }
       log(`streams: ${JSON.stringify({ v: v && { c: v.codec, w: v.width, h: v.height, fmt: v.format }, a: a && { c: a.codec, sr: a.sampleRate, ch: a.channels }, dur: info.duration })} -> video ${video}, audio ${audio}`);
       if (!this.disposed) this.worker.postMessage({ type: 'config', video, audio, deep: !!this.gl.norm16 });
@@ -508,7 +489,7 @@ function createEngine(env) {
       // The page shares one AudioContext between its tiles (DecoderFactory); alone, the player owns one.
       if (env.audio) this.attachLease(env.audio());
       else this.attachAudio(new AudioContext({ latencyHint: 'playback' }));
-      if (this.route.traits.resamples && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
+      if (this.route.traits.resamples) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
     }
 
     /** @param {any} ac a context this player owns: closed with it */
@@ -528,63 +509,14 @@ function createEngine(env) {
     audioBlocked() { return this.audioOutput.audioBlocked(); }
     unlockAudio() { this.audioOutput.unlock(); }
 
-    async receiveRemoteBatch(m) {
-      const videoBytes = m.video.reduce((n, it) => n + it.data.byteLength, 0);
-      const bytes = videoBytes + m.audio.reduce((n, it) => {
-        if (it.kind === 'opus') return n + it.packets.reduce((sum, p) => sum + p.byteLength, 0) + it.head.byteLength;
-        return n + (it.data ? it.data.byteLength : it.planes.reduce((sum, p) => sum + p.byteLength, 0));
-      }, 0);
-      const receive = async () => {
-        if (this.disposed || m.gen !== this.gen) return;
-        const w = this.remoteWindow;
-        if (w && this.remoteReadAt >= w.eligibleSince) {
-          w.videoBytes += videoBytes;
-          w.frames += m.fragment && m.fragment.offset + videoBytes < m.fragment.total ? 0 : m.video.length;
-          w.bytes += bytes;
-          w.readMs += performance.now() - this.remoteReadAt;
-          w.hostWaitMs += m.hostWaitMs || 0;
-        }
-        if (m.fragment) {
-          const { offset, total } = m.fragment;
-          const packet = m.video[0];
-          if (offset === 0) this.remoteFragment = new Uint8Array(total);
-          this.remoteFragment.set(packet.data, offset);
-          if (offset + videoBytes === total) {
-            m.video = [{ ...packet, data: this.remoteFragment }];
-            this.remoteFragment = null;
-          } else {
-            this.pipeline().answered();
-            this.pump();
-            return;
-          }
-        } else this.remoteFragment = null;
-        if (this.packetCache) for (const it of m.audio) this.packetCache.addSound(it);
-        try {
-          // Order: sound held by the page (takeHeld) plays before what the host sends.
-          if (this.soundGate) { await this.soundGate; if (this.disposed || m.gen !== this.gen) return; }
-          if (m.audio.some((it) => it.kind === 'opus')) m.audio = await this.remoteOpus().decode(m.audio);
-          if (this.disposed || m.gen !== this.gen) return;
-          this.remoteVideoEnd = m.eof || m.videoEnd;
-          this.onBatch(m);
-        } catch (e) {
-          if (this.disposed || m.gen !== this.gen) return;
-          log(`remote sound decode failed: ${e.message}`);
-          this.worker.postMessage({ type: 'remoteAudioFailed', message: e.message });
-        }
-      };
-      if (this.debugRemoteRate > 0) this.epochs().timeout(receive, bytes * 1000 / this.debugRemoteRate);
-      else receive();
-    }
-
-    remoteOpus() {
-      return (this.ownRemoteOpus ??= new RemoteOpusDecoder({ boot: () => bootDecoder({ ...this.cfg, singleWorker: true }, this.mem), log }));
-    }
-
     onBatch(m) {
       wake();
       if (m.gen !== this.gen) return;
       // Only the producer's batch answers the request in flight; the page's own packets (m.local) answer none.
-      if (!m.local) this.pipeline().answered();
+      if (!m.local) {
+        this.pipeline().answered();
+        this.videoEnd = !!(m.eof || m.videoEnd);
+      }
       if (this.catchUp) {
         const items = this.amode !== 'none' ? m.audio.filter((it) => it.aid === undefined || it.aid === this.audioId) : m.video;
         const hi = items.reduce((x, it) => (it.t !== null && it.t > x ? it.t : x), -Infinity);
@@ -632,7 +564,7 @@ function createEngine(env) {
     }
 
     /** Where the pictures and the sound come from: the one place that tells the producers apart. */
-    get route() { return this.cfg?.native ? this.nativeRoute() : this.pageRoute(); }
+    get route() { return this.remoteStream ? this.remoteRoute() : this.cfg?.native ? this.nativeRoute() : this.pageRoute(); }
 
     pageRoute() { return (this.ownPageRoute ??= new PageRoute({ deliver: (m) => this.onBatch(m) })); }
 
@@ -660,14 +592,71 @@ function createEngine(env) {
         },
         steps: () => ({
           shown: this.shownT, fps: this.fps || FALLBACK_FPS, budgetBytes: this.stepHistory().budgetBytes, frameBytes: frameBytes(this.shownFrame ?? this.lastShown),
-          eligible: !this.remoteStream && !this.hidden && this.scrubHeldT === undefined && this.vmode !== 'none',
+          eligible: !this.hidden && this.scrubHeldT === undefined && this.vmode !== 'none',
         }),
         wake,
         log,
       }));
     }
 
-    // Read by the debug probes.
+    remoteRoute() {
+      return (this.ownRemoteRoute ??= new RemoteRoute({
+        epochs: this.epochs(),
+        player: () => ({
+          gen: this.gen, playing: !!this.playing, hidden: !!this.hidden || this.disposed, rate: this.rate, fps: this.fps || FALLBACK_FPS,
+          startT: this.startT || 0, shownT: this.shownT, shownCount: this.shownCount || 0, seekTarget: this.seekTarget,
+          settled: this.seekTarget === null && !this.shownStale && !this.pendingStep(),
+          sinceSeekMs: this.seekStartMs !== undefined ? Math.round(performance.now() - this.seekStartMs) : null,
+          queuedTo: this.queue.length ? this.queue[this.queue.length - 1].t : null, videoEnd: !!this.videoEnd, hasSound: this.amode !== 'none',
+          takesPackets: this.vmode === 'webcodecs', videoConfig: this.vconf, lossy: !!this.nativeLossy,
+        }),
+        stream: () => this.info?.remoteStream,
+        stage: () => this.ownWebCodecs,
+        codecs: globalThis,
+        bootOpus: () => bootDecoder({ ...this.cfg, singleWorker: true }, this.mem),
+        hooks: () => ({ bytesPerSecond: this.debugRemoteRate, soundCacheOff: this.soundCacheOff, warm: this.warmHook, fastFirst: this.fastFirstHook, quick: this.quickHook }),
+        tile: () => ({ clock: !!isClock(), priority: !!isPriority() }),
+        pace: (nowMs) => ({ fps: this.info.remoteStream.fps, decodeFps: this.decodeRate, late: this.behindUntil > nowMs }),
+        post: (m) => this.worker.postMessage(m),
+        deliver: (m) => this.onBatch(m),
+        onAnswered: () => this.pipeline().answered(),
+        pump: () => this.pump(),
+        landOn: (t) => {
+          this.seekTarget = this.pauseT = t;
+          this.anchor(t);
+        },
+        keepSoundUntil: (t) => { this.audioKeepUntil = t; },
+        frameAt: (t) => this.frameAt(t),
+        present: (vf, picture) => this.present(vf, null, picture),
+        onSharpShown: (t) => this.thumbFeed().capture(t),
+        onPicture: (picture) => this.ports().emit('picture', picture),
+        thumbnail: (vf, t) => (this.cfg.debug || env.debug ? sharpThumb(vf, t) : null),
+        wake,
+        now: () => performance.now(),
+        rel: (t) => this.rel(t),
+        log,
+      }));
+    }
+
+    // Read and set by the debug probes; quickStats also by timeline.previewReady.
+    get packetCache() { return this.ownRemoteRoute?.cache ?? null; }
+
+    set packetCache(cache) { this.remoteRoute().cache = cache; }
+
+    get sharp() { return this.ownRemoteRoute?.stills.pending ?? null; }
+
+    get sharpStats() { return this.ownRemoteRoute?.stills.sharpStats; }
+
+    get sharpThumb() { return this.ownRemoteRoute?.stills.sharpThumb ?? null; }
+
+    get quickStats() { return this.ownRemoteRoute?.stills.quickStats; }
+
+    get sharpOff() { return !!this.ownRemoteRoute?.stills.sharpOff; }
+
+    set sharpOff(off) { this.remoteRoute().stills.sharpOff = off; }
+
+    cancelSharp() { this.ownRemoteRoute?.stills.cancel(); }
+
     get nativeColour() { return this.ownNativeRoute?.colour; }
 
     get frameStream() { return this.ownNativeRoute?.link.current ?? null; }
@@ -678,7 +667,7 @@ function createEngine(env) {
 
     postView(view) {
       this.nextView = null;
-      this.worker.postMessage({ type: 'view', ...view, ...(this.remoteStream && this.playing ? { playing: true } : {}) });
+      this.worker.postMessage({ type: 'view', ...view, ...(this.route.traits.viewTellsPlaying && this.playing ? { playing: true } : {}) });
     }
 
     onNativeSize({ width, height }) {
@@ -696,7 +685,7 @@ function createEngine(env) {
     }
 
     refreshNativeFrame(recoverTransport = false, rel) {
-      if (this.packetCache) this.packetCache.clear();
+      this.packetCache?.clear();
       this.ownStepHistory?.invalidate('params');
       this.noteRendition();
       const start = this.startT || 0;
@@ -775,7 +764,7 @@ function createEngine(env) {
         this.seekTarget = null;
         // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
         if (this.seekStartMs !== undefined) this.epochs().mark('landing');
-        if (!this.playing) this.pausedFill().schedule();
+        if (!this.playing) this.route.notify('landed');
         if (this.playing) this.reanchor(this.pauseT);
       }
       this.insert(fr);
@@ -785,7 +774,7 @@ function createEngine(env) {
         // Held VideoFrames can use up the decoder's surfaces before it reaches EOF.
         else this.frameCopier().toMemory(fr);
       }
-      if (!this.playing || this.remoteReadAhead()) this.frameCopier().spill(this.queue);
+      if (!this.playing || this.readAheadS() > PLAY_AHEAD_S) this.frameCopier().spill(this.queue);
     }
 
     // A VideoFrame clone holds the decoder's surface too.
@@ -861,15 +850,14 @@ function createEngine(env) {
       if (this.epochs().marked('local')) return;
       if (this.transportErrors?.stopped(this.gen)) return;
       const now = this.now();
-      // A paused remote stream must leave room in the host's 20 s seek-history window for steps back.
-      const videoUntil = this.remoteStream && !this.playing ? now + 10 : undefined;
+      const { pausedAheadS } = this.route.traits;
+      const videoUntil = pausedAheadS !== undefined && !this.playing ? now + pausedAheadS : undefined;
       if (videoUntil !== undefined && this.readVT >= videoUntil) return;
       const vAhead = this.queue.length ? this.queue[this.queue.length - 1].t - now : 0;
       const pending = this.ownWebCodecs?.videoQueue ?? 0;
       const bytes = Math.max(this.queuedBytes(), this.loopCache ? this.loopCache.bytes : 0) + this.keptBytes();
       const aEnd = this.pcm.end() ?? 0;
-      const playingAhead = this.remoteReadAhead() ? REMOTE_AHEAD_S : 1;
-      const ahead = this.playing ? playingAhead : this.fastDecoder() ? PAUSED_AHEAD_S : 3600;
+      const ahead = this.playing ? this.readAheadS() : this.fastDecoder() ? PAUSED_AHEAD_S : 3600;
       const gpuFull = this.vmode === 'webcodecs' && !this.playing && this.noSpill && this.gpuFrames() + pending >= GPU_FRAMES;
       // Only decoded frames count: a hardware decoder can hold its packets until it gets more.
       const needV = this.vmode !== 'none' && (this.queue.length + pending < 8 || vAhead < ahead) && bytes < this.budget() && pending < 30 && !gpuFull;
@@ -884,14 +872,15 @@ function createEngine(env) {
         // Measured: one packet per batch until the first picture cut 1080p HEVC's first frame from ~220 to ~135 ms.
         const limit = demand.read && !(bytes < this.budget()) ? demand.limit
           : this.vmode === 'soft' ? (this.firstShown && !this.cfg.largeGrid ? 96 * 1024 : 1) : !this.playing && this.firstShown ? 64 * 1024 : 384 * 1024;
-        if (this.remoteStream) this.remoteReadAt = performance.now();
+        this.route.notify('read');
         this.worker.postMessage({ type: 'more', gen: this.gen, limit, ...(videoUntil !== undefined ? { videoUntil } : {}) });
       }
     }
 
     fastDecoder() { return this.route.traits.hosted || this.vmode === 'webcodecs'; }
 
-    remoteReadAhead() { return this.remoteStream && this.info?.remoteStream?.linkAdaptive && !this.noSpill; }
+    /** Pictures that must stay on the GPU cannot wait there in numbers. */
+    readAheadS() { return this.noSpill ? PLAY_AHEAD_S : this.route.traits.playAheadS; }
 
     // checkJs: start
     /** @param {number} budget */
@@ -913,7 +902,7 @@ function createEngine(env) {
       const dur = this.meta.duration;
       // Picture subtitles have their own bounded history and can need the worker to read them again.
       const bitmap = this.info?.tracks?.sub?.some((s) => s.id === this.subId && s.kind === 'bitmap');
-      if (this.loop && !this.hidden && !this.route.traits.hosted && !this.remoteStream && this.vmode !== 'none'
+      if (this.loop && !this.hidden && !this.route.traits.hosted && this.vmode !== 'none'
         && !bitmap && !this.fastUsed && !this.nonRef && !this.noSpill && !this.loopOverBudget && dur > 0 && dur <= 5) {
         this.loopCache = { video: [], audio: [], buffers: new Set(), bytes: 0 };
       }
@@ -959,7 +948,7 @@ function createEngine(env) {
       wake();
       if (h === !!this.hidden || this.vmode === undefined) return;
       this.hidden = h;
-      if (h) { this.ownPausedFill?.cancel(); this.cancelSharp(); }
+      if (h) this.route.notify('hide');
       if (h) this.thumbnailLeave(true);
       if (h && this.ac && !this.playing) this.audioOutput.restLater(0);
       // A live stream (Open Video URL…) can't seek back to where it was: its ffmpeg keeps running.
@@ -1073,7 +1062,7 @@ function createEngine(env) {
       this.pipeline().setRendition({ width: v.width || this.meta?.width || 0, height: v.height || this.meta?.height || 0, lossy: !!this.nativeLossy, route: this.renditionRoute() });
     }
 
-    renditionRoute() { return this.remoteStream ? 'remote' : this.route.traits.rendition ?? (this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm'); }
+    renditionRoute() { return this.route.traits.rendition ?? (this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm'); }
 
     ports() {
       return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
@@ -1088,8 +1077,7 @@ function createEngine(env) {
       const mid = (this.startT || 0) + this.frameSeekTime(frame);
       const kept = this.shownT !== null && at(this.ownStepHistory?.reachBack(this.shownT, mid));
       if (at(this.shownT) || this.queue.some((f) => at(f.t)) || kept) return { cost: 'cached', ms: 0 };
-      if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
-      return { cost: this.remoteStream ? 'decode' : this.route.traits.seekCost };
+      return { cost: this.route.cost(mid) };
     }
 
     setOutputSize(width, height, o) {
@@ -1137,37 +1125,6 @@ function createEngine(env) {
     }
     resetRate() { this.rateWin = []; this.rateFrom = performance.now(); }
 
-    sampleRemoteLink(nowMs, now) {
-      if (!this.playing || this.rate !== 1 || this.hidden || this.seekTarget !== null || this.remoteVideoEnd) {
-        this.remoteWindow = null;
-        return;
-      }
-      const w = this.remoteWindow || (this.remoteWindow = {
-        eligibleSince: nowMs, start: nowMs, last: nowMs, readMs: 0, hostWaitMs: 0, frames: 0, bytes: 0, videoBytes: 0, lowMs: 0, bufferMs: 0,
-      });
-      const ahead = this.queue.length ? Math.max(0, this.queue[this.queue.length - 1].t - now) : 0;
-      const dt = nowMs - w.last;
-      if (ahead < 0.2) w.lowMs += dt;
-      w.bufferMs += ahead * dt;
-      w.last = nowMs;
-      const span = nowMs - w.start;
-      if (span < 2000) return;
-      const fps = this.info.remoteStream.fps;
-      const mediaMs = w.frames * 1000 / fps;
-      const decodeFps = this.decodeRate;
-      this.worker.postMessage({
-        type: 'remoteLink', gen: this.gen,
-        debugRate: this.debugRemoteRate !== undefined,
-        kbps: w.readMs - w.hostWaitMs > 0 ? w.bytes * 8 / (w.readMs - w.hostWaitMs) : 0,
-        readMs: w.readMs, hostWaitMs: w.hostWaitMs,
-        videoKbps: mediaMs ? w.videoBytes * 8 / mediaMs : 0,
-        mediaRate: mediaMs / span, buffer: w.bufferMs / span, starved: w.lowMs > span * 0.6,
-        behind: this.behindUntil > nowMs && decodeFps !== null && decodeFps < 0.9 * fps,
-      });
-      // A read spanning two windows is charged once, when it arrives.
-      Object.assign(w, { start: nowMs, readMs: 0, hostWaitMs: 0, frames: 0, bytes: 0, videoBytes: 0, lowMs: 0, bufferMs: 0 });
-    }
-
     status() {
       const now = performance.now();
       if (this.vmode === undefined) return null;
@@ -1178,8 +1135,7 @@ function createEngine(env) {
       if (this.eof && !this.ownWebCodecs?.videoQueue && this.seekTarget === null) {
         return { text: 'Fully decoded', level: 'ok', title: 'The rest of the video is decoded and in memory: playback and stepping are instant.' };
       }
-      // Live transcode adapts through ABR and never frame-skips: local slow-playback notices don't apply.
-      if (behind && !this.remoteStream) {
+      if (behind && !this.route.traits.rebuffers) {
         const r = ratio !== null ? speedText(ratio) : 'slow';
         const mediaRatio = this.nonRef ? this.mediaRate : ratio;
         const offerSetup = !this.route.traits.hosted && this.ffmpeg?.offer;
@@ -1223,7 +1179,7 @@ function createEngine(env) {
       const sample = {
         type: 'decodeSpeed', codec: v.codec, depth: v.depth || 8, width: v.width, height: v.height, fps: this.fps, vmode: this.vmode,
         playing: !!this.playing, rate: this.rate, hidden: !!this.hidden, sinceEventMs: Math.round(nowMs - this.spSince),
-        ...this.route.traits.report, ...(this.remoteStream ? { remoteStream: true } : {}), ...s,
+        ...this.route.traits.report, ...s,
       };
       host.report(sample);
       return sample;
@@ -1317,16 +1273,17 @@ function createEngine(env) {
       mc.follow(this.followerClock || null);
       const time = mc.mediaNow();
       if (phase !== 'playing' || this.followerClock) return time;
-      return this.remoteStream && !this.hidden && !this.eof && !this.queue.length && this.shownT !== null
-        ? Math.min(time, this.remotePictureLimit()) : time;
+      return this.route.traits.rebuffers && !this.hidden && !this.eof && !this.queue.length && this.shownT !== null
+        ? Math.min(time, this.pictureLimit()) : time;
     }
 
-    remotePictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || FALLBACK_FPS)); }
+    /** How far a clock that waits for its pictures runs on past the last one. */
+    pictureLimit() { return this.shownT + Math.max(0.15, 1 / (this.fps || FALLBACK_FPS)); }
 
     rebuffering() {
       const q = this.queue;
       return this.pipeline().rebuffering({
-        nowMs: performance.now(), videoEnd: !!this.remoteVideoEnd,
+        nowMs: performance.now(), videoEnd: !!this.videoEnd,
         queuedS: q.length ? q[q.length - 1].t + 1 / (this.fps || FALLBACK_FPS) - q[0].t : null,
         room: this.queuedBytes() + this.keptBytes() < this.budget(),
       });
@@ -1393,20 +1350,21 @@ function createEngine(env) {
         }
       }
       // Hold the clock at the next frame instead of running past a frozen picture and snapping back; once dry, a
-      // remote stream holds until REBUFFER_S is queued (resuming on the first frame back bounced and crackled).
-      const remoteDry = this.remoteStream && !this.queue.length && !this.eof && now >= this.remotePictureLimit();
+      // rebuffering route holds until REBUFFER_S is queued (resuming on the first frame back bounced and crackled).
+      const { rebuffers, sizeVaries } = this.route.traits;
+      const dry = rebuffers && !this.queue.length && !this.eof && now >= this.pictureLimit();
       const pipe = this.pipeline();
-      const remoteStarved = remoteDry || (this.remoteStream && pipe.waitingForPicture && this.rebuffering());
-      const localStarved = !this.remoteStream && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
+      const linkStarved = dry || (rebuffers && pipe.waitingForPicture && this.rebuffering());
+      const localStarved = !rebuffers && !this.audioMaster() && (this.whenSlow === 'every' || this.autoEvery)
         && !this.queue.length && !this.eof && now > this.shownT + (pipe.waitingForPicture ? 1 / (this.fps || FALLBACK_FPS) : 0.25);
       if (!this.followerClock && this.playing && this.vmode !== 'none'
-        && this.seekTarget === null && this.shownT !== null && !this.hidden && (remoteStarved || localStarved)) {
-        if (pipe.holdForPicture(performance.now(), remoteDry ? now : undefined) && !this.slowWarned) {
-          log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${remoteStarved ? `remote stream buffering to ${pipe.rebufferTarget} s` : 'no sound drives the clock'})`);
+        && this.seekTarget === null && this.shownT !== null && !this.hidden && (linkStarved || localStarved)) {
+        if (pipe.holdForPicture(performance.now(), dry ? now : undefined) && !this.slowWarned) {
+          log(`waiting for the picture at ${this.rel(this.shownT).toFixed(2)} s (${linkStarved ? `remote stream buffering to ${pipe.rebufferTarget} s` : 'no sound drives the clock'})`);
         }
-        if (!remoteStarved) this.catchUpPolicy.markBehind(performance.now());
+        if (!linkStarved) this.catchUpPolicy.markBehind(performance.now());
         this.reanchorCount = (this.reanchorCount || 0) + 1;
-        if (remoteStarved) this.reanchor(remoteDry ? now : pipe.heldAt ?? now);
+        if (linkStarved) this.reanchor(dry ? now : pipe.heldAt ?? now);
         else this.anchor(this.shownT + 1 / (this.fps || FALLBACK_FPS));
         now = this.now();
       } else if (this.queue.length) pipe.releasePicture();
@@ -1417,7 +1375,7 @@ function createEngine(env) {
         now = this.pauseT;
       }
       const leaderHeld = this.followerClock && this.amode !== 'none' ? this.followLeader(now) : false;
-      if (this.audioMayRun() && !(this.remoteStream && pipe.waitingForPicture) && !leaderHeld) this.scheduleAudio(now);
+      if (this.audioMayRun() && !(rebuffers && pipe.waitingForPicture) && !leaderHeld) this.scheduleAudio(now);
       this.pcm.trimBefore(now - 0.5);
       let show = null;
       const everyFrame = this.catchUpPolicy.everyFrame(performance.now(), !!this.playing, this.whenSlow);
@@ -1438,7 +1396,7 @@ function createEngine(env) {
         if (!this.followerClock && this.playing && transport.pictureLate({ clock: now, picture: show.t, eof: this.pipeline().drained, queued: this.queue.length, after: 0.25 }) && this.vmode !== 'none') {
           const decision = this.catchUpPolicy.late({
             now: performance.now(), whenSlow: this.whenSlow, lateBy: now - show.t, soft: this.vmode === 'soft',
-            remote: !!this.remoteStream, skipping: !!this.skipping,
+            remote: rebuffers, skipping: !!this.skipping,
             // With non-reference frames dropped, fewer frames cover the same media time.
             speed: this.nonRef ? this.mediaRate : this.decodeRate && this.fps ? this.decodeRate / this.fps : undefined,
             fastAllowed: !!this.cfg.fastWhenBehind
@@ -1463,7 +1421,7 @@ function createEngine(env) {
         }
         this.noteShown(show);
         if (!this.firstShown && this.route.traits.hosted) mark('nativeDraw');
-        if (this.remoteStream) {
+        if (sizeVaries) {
           const width = show.vf ? show.vf.displayWidth : show.yuv.width;
           const height = show.vf ? show.vf.displayHeight : show.yuv.height;
           if (this.meta.width !== width || this.meta.height !== height) {
@@ -1494,7 +1452,7 @@ function createEngine(env) {
           ps.pictureMs = Math.round(performance.now() - ps.t0);
           this.notePlayStart();
         }
-        if (this.remoteStream) { if (this.playing) this.cancelSharp(); else this.scheduleSharp(); }
+        this.route.notify('shown');
         // The clock held for this first picture (now()): it runs from here, not from when play was asked for.
         if (firstPending) this.reanchor(now);
         if (!this.firstShown) {
@@ -1516,7 +1474,7 @@ function createEngine(env) {
       if (settled.nonRef) this.setNonRef(false);
       if (settled.fast) this.setFast(false);
       this.sampleSpeed(performance.now());
-      if (this.remoteStream) this.sampleRemoteLink(performance.now(), now);
+      this.route.tick(performance.now(), now);
       this.pump();
     }
 
@@ -1612,19 +1570,16 @@ function createEngine(env) {
     play() {
       wake();
       if (this.playing) return;
-      this.ownPausedFill?.cancel();
-      this.cancelSharp();
       this.audioOutput.play();
       this.playing = true;
       this.route.notify('play');
-      if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
       this.playStart = { t0: performance.now(), from: this.shownT ?? this.pauseT, sound: this.amode !== 'none' && !!this.ac };
       this.clearStepGoal();
       this.ownStepHistory?.sync();
       // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
       if (this.epochs().marked('local')) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
       const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && !this.meta.live, heard: this.wantsAudio !== false,
-        heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.route.traits.sound });
+        heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.route.traits.sound });
       if (refill === 'restart') { this.seekAbs(this.pauseT, true); return; }
       if (refill === 'reread') this.worker.postMessage({ type: 'rereadAudio', gen: this.gen, t: this.pauseT });
       this.runFromT = this.pauseT;
@@ -1638,7 +1593,7 @@ function createEngine(env) {
       this.playing = false;
       this.pipeline().releasePicture();
       this.catchUpPolicy.reset();
-      if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: false });
+      this.route.notify('pause');
       this.transport({ type: 'pause' });
       this.audioOutput.restLater();
       this.ownStepHistory?.pause();
@@ -1650,7 +1605,7 @@ function createEngine(env) {
       }
       this.frameCopier().spill(this.queue);
       // No new picture comes after a plain pause: the frame on screen is the lossy playing one until a sharp still.
-      if (this.remoteStream) this.scheduleSharp();
+      this.route.notify('shown');
     }
 
     beginScrub() {
@@ -1685,9 +1640,7 @@ function createEngine(env) {
       this.epochs().beginRequest();
       this.followerHold?.reset();
       this.loopCache = null;
-      this.remoteWindow = null;
-      this.remoteFragment = null;
-      this.remoteVideoEnd = false;
+      this.videoEnd = false;
       this.pipeline().releasePicture();
       if (t === (this.startT || 0)) this.beginLoopCache();
       this.resetRate();
@@ -1709,136 +1662,11 @@ function createEngine(env) {
       this.jumpTo(t);
       this.cancelSharp();
       log(`seek to ${this.rel(t).toFixed(3)} s (gen ${this.gen})`);
-      if (this.remoteStream && !wasPlaying && !recoverTransport && this.seekFromPackets(t, goal)) return;
-      const have = this.remoteStream && wasPlaying && !recoverTransport ? this.packetsHeld(t) : null;
-      const sound = have && !this.soundCacheOff && this.amode !== 'none' ? this.packetCache.soundFrom(t, have.lastT + 1) : null;
-      if (have && sound) have.audioUntil = sound.end;
-      this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
-      this.ownPausedFill?.reset();
-      if (this.nextView) this.postView(this.nextView);
-      const seek = this.route.seek({ t, playing: wasPlaying, recover: recoverTransport });
-      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...seek,
-        ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
-        ...(this.remoteStream ? { playing: this.playing, clock: !!isClock(), priority: !!isPriority(), warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
-        ...(this.remoteStream && this.fastFirstHook !== undefined ? { fastFirst: this.fastFirstHook } : {}),
-        ...(this.remoteStream && this.quickHook !== undefined ? { quick: this.quickHook } : {}),
-        ...(recoverTransport ? { recoverTransport: true } : {}) });
-    }
-
-    // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
-    // With a step's `goal`, only packets that decide its landing will do: no producer sends more after them.
-    seekFromPackets(t, goal = null) {
-      const cache = this.packetCache;
-      if (!cache || this.vmode !== 'webcodecs' || !this.ownWebCodecs?.videoReady) return false;
       const decided = goal?.rehearsal();
-      const plan = cache.find(t, undefined, decided && ((at) => decided(decodedTime(at))));
-      if (!plan) return false;
-      const epoch = this.epochs().request;
-      this.epochs().mark('local');
-      this.pipeline().answered();
-      this.seekTarget = this.pauseT = plan.frameT;
-      this.anchor(plan.frameT);
-      const packets = plan.prefix.concat(plan.continuation).map((p) => ({ kind: 'packet', ...p }));
-      const bytes = packets.reduce((n, p) => n + p.data.byteLength, 0);
-      log(`seek to ${this.rel(plan.frameT).toFixed(3)} s from the page's packets: ${plan.prefix.length} to the target + ${plan.continuation.length} after, `
-        + `${(bytes / 1024).toFixed(0)} KiB, keyframe ${this.rel(plan.keyT).toFixed(3)} s, nothing sent over the link`);
-      queueMicrotask(() => {
-        if (!epoch.current) return;
-        this.onBatch({ gen: epoch.gen, video: packets, audio: [], local: true });
-        this.ownWebCodecs?.flushVideo();
-      });
-      return true;
-    }
-
-    pausedFill() {
-      return (this.ownPausedFill ??= new PausedFill({
-        epochs: this.epochs(),
-        cache: () => this.packetCache, // the debug probe replaces it
-        remote: () => !!this.remoteStream,
-        playing: () => !!this.playing,
-        paused: () => (this.disposed || !this.remoteStream || this.playing || this.hidden || this.vmode !== 'webcodecs' || this.seekTarget !== null
-          || this.shownT === null ? null : { shownT: this.shownT, startT: this.startT || 0 }),
-        fps: () => this.fps || FALLBACK_FPS,
-        post: (m) => this.worker.postMessage(m),
-        now: () => performance.now(),
-        rel: (t) => this.rel(t),
-        log,
-      }));
-    }
-
-    pausedStills() {
-      return (this.ownPausedStills ??= new PausedStills({
-        epochs: this.epochs(),
-        stream: () => (this.remoteStream && !this.playing && !this.hidden && !this.disposed && this.vmode === 'webcodecs' && this.vconf
-          && typeof VideoDecoder !== 'undefined' ? { config: this.vconf, lossy: !!this.nativeLossy } : null),
-        shown: () => (this.shownT === null ? null : { t: this.shownT, gen: this.gen, count: this.shownCount || 0 }),
-        settled: () => this.seekTarget === null && !this.shownStale && !this.pendingStep(),
-        gen: () => this.gen,
-        seekTarget: () => this.seekTarget,
-        sinceSeekMs: () => (this.seekStartMs !== undefined ? Math.round(performance.now() - this.seekStartMs) : null),
-        fps: () => this.fps || FALLBACK_FPS,
-        frameAt: (t) => this.frameAt(t),
-        createDecoder: (callbacks) => new VideoDecoder(callbacks),
-        createChunk: (init) => new EncodedVideoChunk(init),
-        resized: (vf, displayWidth, displayHeight) => new VideoFrame(vf, { displayWidth, displayHeight }),
-        present: (vf, picture) => this.present(vf, null, picture),
-        onSharpShown: (t) => this.thumbFeed().capture(t),
-        onPicture: (picture) => this.ports().emit('picture', picture),
-        thumbnail: (vf, t) => (this.cfg.debug || env.debug ? sharpThumb(vf, t) : null),
-        post: (m) => this.worker.postMessage(m),
-        linkRate: () => this.debugRemoteRate || 0,
-        wake,
-        now: () => performance.now(),
-        rel: (t) => this.rel(t),
-        log,
-      }));
-    }
-
-    scheduleSharp() { this.pausedStills().schedule(); }
-
-    cancelSharp() { this.ownPausedStills?.cancel(); }
-
-    // Read by the debug probe; quickStats also by timeline.previewReady.
-    get sharp() { return this.ownPausedStills?.pending ?? null; }
-
-    get sharpStats() { return this.ownPausedStills?.sharpStats; }
-
-    get sharpThumb() { return this.ownPausedStills?.sharpThumb ?? null; }
-
-    get quickStats() { return this.ownPausedStills?.quickStats; }
-
-    get sharpOff() { return !!this.ownPausedStills?.sharpOff; }
-
-    set sharpOff(off) { this.pausedStills().sharpOff = off; }
-
-    packetsHeld(t) {
-      const cache = this.packetCache;
-      if (!cache || this.vmode !== 'webcodecs') return null;
-      const plan = cache.find(t);
-      if (!plan) return null;
-      const packets = plan.prefix.concat(plan.continuation);
-      return { keyT: plan.keyT, lastT: packets[packets.length - 1].t, enc: plan.enc, packets: packets.map((p) => ({ kind: 'packet', ...p })) };
-    }
-
-    takeHeld(m) {
-      const held = this.pendingHave;
-      this.pendingHave = null;
-      if (!held || held.gen !== m.gen || !m.have) return;
-      const bytes = held.packets.reduce((n, p) => n + p.data.byteLength, 0);
-      log(`seek to ${this.rel(m.t).toFixed(3)} s: ${held.packets.length} packets (${(bytes / 1024).toFixed(0)} KiB) from the page`
-        + `${held.sound.length ? ` and sound to ${this.rel(held.audioUntil).toFixed(3)} s` : ''}, the host sends what follows`);
-      // Opus decodes first and the host's next batches wait for it (soundGate); re-sent sound is cut at audioKeepUntil.
-      const opus = held.sound.filter((it) => it.kind === 'opus');
-      const epoch = this.epochs().request;
-      const keep = () => { if (held.sound.length && epoch.current) this.audioKeepUntil = held.audioUntil; };
-      this.onBatch({ gen: m.gen, video: held.packets, audio: held.sound.filter((it) => it.kind !== 'opus'), local: true });
-      if (!opus.length) { keep(); return; }
-      const gate = this.remoteOpus().decode(opus).then((audio) => {
-        if (!epoch.current) return;
-        this.onBatch({ gen: m.gen, video: [], audio, local: true });
-        keep();
-      }, (e) => log(`held sound decode failed: ${e && e.message || e}`)).finally(() => { if (this.soundGate === gate) this.soundGate = null; });
-      this.soundGate = gate;
+      const seek = this.route.seek({ t, playing: wasPlaying, recover: recoverTransport, ...(decided ? { decided } : {}) });
+      if (!seek) return;
+      if (this.nextView) this.postView(this.nextView);
+      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...seek, ...(recoverTransport ? { recoverTransport: true } : {}) });
     }
 
     skipTo(t) {
@@ -1876,7 +1704,7 @@ function createEngine(env) {
       force ||= this.transportErrors?.stopped(this.gen) === true;
       const dur = this.meta.duration || 0;
       let t = (this.startT || 0) + Math.max(0, dur ? Math.min(rel, dur) : rel);
-      const cover = land === 0 && !this.playing && !this.remoteStream;
+      const cover = land === 0 && !this.playing && this.route.traits.coversTime;
       if (land > 0 && !force && !this.playing && this.shownT !== null && this.shownT < t && this.queue.length
         && this.queue[0].t > this.shownT) {
         const want = this.frameAt(t);
@@ -1977,7 +1805,7 @@ function createEngine(env) {
         clock,
         copy: (vf) => this.frameCopier().copy(vf),
         onFree: (yuv) => this.freeKept(yuv),
-        memory: () => ({ frames: this.budget(), hidden: !!this.hidden, remote: !!this.remoteStream, paused: !this.playing, overrideMB: this.cfg.backHistoryMB }),
+        memory: () => ({ frames: this.budget(), hidden: !!this.hidden, remote: this.route.traits.pausedAheadS !== undefined, paused: !this.playing, overrideMB: this.cfg.backHistoryMB }),
         queue: () => this.queue,
         requeue: (fr) => this.insert(fr),
         shown: () => ({ t: this.shownT, planes: this.shownFrame, held: this.lastShown }),
@@ -2077,7 +1905,7 @@ function createEngine(env) {
       const t = this.ownStepHistory?.stepBack(want, base) ?? null;
       if (t === null) return null;
       log(`step back from memory to ${this.rel(t).toFixed(3)} s (${this.frames.stats().frames} kept)`);
-      this.pausedFill().schedule();
+      this.route.notify('landed');
       this.cancelSharp();
       this.shownStale = true;
       this.pauseT = t;
@@ -2315,12 +2143,10 @@ function createEngine(env) {
       this.pipeline().dispose();
       this.wantPort?.dispose();
       this.ports().clear();
-      this.ownPausedStills?.dispose();
-      this.remoteFragment = null;
+      this.ownRemoteRoute?.dispose();
       this.loopCache = null;
       if (this.hdrOutput && this.hdrOutput.out) { this.hdrOutput.out.dispose(); this.gl.twin = null; }
       if (this.boot) this.boot.drop();
-      this.ownRemoteOpus?.dispose();
       this.blockCache?.dispose();
       this.clearStepGoal();
       this.ownStepHistory?.dispose();

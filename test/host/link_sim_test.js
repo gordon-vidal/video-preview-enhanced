@@ -13,7 +13,7 @@ const bytes = (n) => new Uint8Array(n);
 
 // ---- Live transcode ladder over the simulated link --------------------------------------------------------------------
 // A host sending the stream at the current tier's rate in 100 ms slices, a "webview" counting what arrives, and the
-// ladder (src/stream-adapt.js) judging each 2 s window as media/engine.js sampleRemoteLink would.
+// ladder (src/stream-adapt.js) judging each 2 s window as media/engine/remote-link.ts would.
 const TIER_KBPS = [8000, ...LINK_TIERS.slice(1).map((t) => t.kbps)];
 
 function playThrough(spec, seconds) {

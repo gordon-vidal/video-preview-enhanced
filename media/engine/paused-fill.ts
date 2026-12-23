@@ -34,7 +34,6 @@ export interface PausedFillOptions {
   };
   /** Asked on every use: the page can replace or drop its packet cache at any time. */
   readonly cache: () => Pick<PacketCache, 'add' | 'close' | 'find'> | null | undefined;
-  readonly remote: () => boolean;
   readonly playing: () => boolean;
   /** null while there is nothing to fill behind: playing, hidden, seeking, or not decoded from packets. */
   readonly paused: () => PausedPicture | null;
@@ -66,7 +65,7 @@ export class PausedFill {
   /** A check already due is not pushed back: a run of steps keeps the fill ahead of it. */
   schedule(): void {
     const check = this.options.epochs.timer('fill');
-    if (!this.options.remote() || !this.options.cache() || check.pending) return;
+    if (!this.options.cache() || check.pending) return;
     check.start(() => this.ask(), CHECK_MS);
   }
 

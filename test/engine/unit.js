@@ -75,7 +75,7 @@ const test = (name, fn) => tests.push([name, fn]);
 
 test('remote playback holds through loading and seeking and never rewinds during a blackout', () => {
   ctx.perfNow = 0;
-  const p = player({ remoteStream: true, amode: 'none', pump: noop, sampleRemoteLink: noop });
+  const p = player({ remoteStream: true, amode: 'none', pump: noop });
   p.play();
   for (; ctx.perfNow < 3000; ctx.perfNow += 10) {
     p.tick();
@@ -2216,18 +2216,18 @@ test('decoder burst, seek, hide and dispose close every created VideoFrame', asy
 test('remote batch reassembles one large access unit across reads and drops stale fragments', async () => {
   let pulls = 0;
   const batches = [];
-  const p = player({ pump() { pulls++; }, onBatch(batch) { batches.push(batch); } });
+  const p = player({ remoteStream: true, pump() { pulls++; }, onBatch(batch) { batches.push(batch); } });
   const part = (gen, offset, data) => ({
-    gen, video: [{ t: 4, data: Uint8Array.from(data) }], audio: [], fragment: { offset, total: 4 },
+    type: 'batch', gen, video: [{ t: 4, data: Uint8Array.from(data) }], audio: [], fragment: { offset, total: 4 },
   });
-  await p.receiveRemoteBatch(part(0, 0, [1, 2]));
+  await p.onWorker(part(0, 0, [1, 2]));
   assert.strictEqual(pulls, 1);
   assert.strictEqual(batches.length, 0, 'partial access units never reach the decoder');
   p.seekAbs(4);
-  await p.receiveRemoteBatch(part(0, 2, [3, 4]));
+  await p.onWorker(part(0, 2, [3, 4]));
   assert.strictEqual(batches.length, 0);
-  await p.receiveRemoteBatch(part(1, 0, [5, 6]));
-  await p.receiveRemoteBatch(part(1, 2, [7, 8]));
+  await p.onWorker(part(1, 0, [5, 6]));
+  await p.onWorker(part(1, 2, [7, 8]));
   assert.deepStrictEqual(Array.from(batches[0].video[0].data), [5, 6, 7, 8]);
 });
 
@@ -2376,14 +2376,18 @@ test('playbackPhase(): one source of truth for a held or running clock', () => {
 test('remote Live transcode: play from the page\'s packets asks the host once for what follows', async () => {
   // The host's reply to a seek that offered the held GOP (seeked.have): the held packets and sound feed in, and one
   // request goes out for what follows. Two in flight could arrive out of order.
-  for (const sound of [[], [{ kind: 'opus', t: 2, sampleRate: 48000, head: new Uint8Array(1), packets: [], skip: 0, samples: 960 }]]) {
+  const { PacketCache } = require('../../media/dist/engine-core');
+  for (const sound of [[], [{ kind: 'opus', t: 2, sampleRate: 48000, head: new Uint8Array(1), packets: [new Uint8Array(1)], skip: 0, samples: 960 }]]) {
+    const cache = new PacketCache({ order: 'monotonic' });
+    cache.add(1, { t: 2, key: true, idr: true, data: new Uint8Array(4) });
+    for (const it of sound) cache.addSound(it);
     const p = player({
-      remoteStream: true, vmode: 'webcodecs', amode: sound.length ? 'soft' : 'none', playing: true, gen: 3, seekTarget: 2,
-      pauseT: 2, firstShown: true, requesting: true,
-      pendingHave: { gen: 3, packets: [{ kind: 'packet', t: 2, key: true, data: new Uint8Array(4) }], sound, audioUntil: 2.02 },
-      remoteOpus: () => ({ decode: async () => [] }),
+      remoteStream: true, vmode: 'webcodecs', amode: sound.length ? 'soft' : 'none', playing: true, pauseT: 2, firstShown: true, packetCache: cache,
     });
-    P.onWorker.call(p, { type: 'seeked', gen: 3, t: 2, have: true });
+    p.remoteRoute().opus.decode = async () => [];
+    p.seekAbs(2, true);
+    assert.strictEqual(seeksOf(p)[0].have.audioUntil, sound.length ? 2.02 : undefined, 'the sound held is offered too');
+    P.onWorker.call(p, { type: 'seeked', gen: p.gen, t: 2, have: true });
     await settle();
     await settle();
     const mores = p.worker.msgs.filter((m) => m.type === 'more');
@@ -2478,7 +2482,7 @@ test('remote Live transcode: a fill that stops short is held only as far as its 
     for (const done of [{ error: 'ffmpeg exit 1' }, {}]) {
       cache.clear();
       const p = player({ remoteStream: true, vmode: 'webcodecs', packetCache: cache, shownT: 3 });
-      p.pausedFill().schedule();
+      p.remoteRoute().fill.schedule();
       timers.run();
       assert.deepStrictEqual({ ...p.worker.msgs.at(-1) }, { type: 'fill', id: 1, from: 1, to: 3 });
       p.onWorker({ type: 'fillBatch', id: 1, video: Array.from({ length: 20 }, (_, i) => pk(30 + i)), done: false }); // 1.000-1.633 s
@@ -2552,7 +2556,7 @@ function withStubDecoder(fn) {
 function askSharp(p) {
   const timers = fakeTimers();
   try {
-    p.scheduleSharp();
+    p.route.notify('shown');
     timers.run();
   } finally { timers.restore(); }
 }
@@ -2823,7 +2827,7 @@ test('Compare: a follower sound tile stops its sound while the clock tile holds,
 test('remote rebuffer: the hold lasts until a watermark of picture is queued; the end, a full queue or a time limit end it', () => {
   const starved = (extra = {}) => {
     ctx.perfNow = 0;
-    const p = player({ remoteStream: true, amode: 'none', pump: noop, sampleRemoteLink: noop, ...extra });
+    const p = player({ remoteStream: true, amode: 'none', pump: noop, ...extra });
     p.play();
     for (let i = 0; i <= 30; i++) { p.addFrame(frame(i / 30)); ctx.perfNow = i * 1000 / 30; p.tick(); }
     for (ctx.perfNow = 1100; ctx.perfNow <= 1600; ctx.perfNow += 10) p.tick();
@@ -2850,7 +2854,7 @@ test('remote rebuffer: the hold lasts until a watermark of picture is queued; th
   assert.ok(!e.waitPic, 'the end of the file: plays what there is');
   const v = starved();
   v.addFrame(frame(1 + 5 / 30));
-  v.remoteVideoEnd = true;
+  v.videoEnd = true;
   step(v);
   assert.ok(!v.waitPic, 'the end of the picture: plays what there is');
 
@@ -2868,7 +2872,7 @@ test('remote rebuffer: the hold lasts until a watermark of picture is queued; th
 test('remote rebuffer: a stream that keeps running dry waits longer each time, at most 8 s; a local clip without sound does not', () => {
   const holds = (extra) => {
     ctx.perfNow = 0;
-    const p = player({ amode: 'none', pump: noop, sampleRemoteLink: noop, ...extra });
+    const p = player({ amode: 'none', pump: noop, ...extra });
     p.play();
     for (let i = 0; i <= 30; i++) { p.addFrame(frame(i / 30)); ctx.perfNow = i * 1000 / 30; p.tick(); }
     const waits = [];
@@ -3025,8 +3029,8 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     assert.strictEqual(p.vReread, gen + 1, 'a late videoReread leaves the current re-read waiting');
     Object.assign(p, { remoteStream: true, seekTarget: null, shownT: 3 });
     for (let asked = 0; asked < 2; asked++) {
-      p.pausedFill().reset();
-      p.pausedFill().schedule();
+      p.remoteRoute().fill.reset();
+      p.remoteRoute().fill.schedule();
       timers.run();
     }
     assert.deepStrictEqual(p.worker.msgs.filter((m) => m.type === 'fill').map((m) => m.id), [1, 2]);
@@ -3037,7 +3041,7 @@ test('epoch: late replies to a superseded seek are dropped and their VideoFrames
     assert.deepStrictEqual([fills.length, p.worker.msgs.map((m) => m.type)], [1, ['fillMore']], 'the current fill still runs');
     p.worker.msgs.length = 0;
     Object.assign(p, { nativeLossy: true, shownStale: false });
-    for (let asked = 0; asked < 2; asked++) { p.scheduleSharp(); timers.run(); }
+    for (let asked = 0; asked < 2; asked++) { p.route.notify('shown'); timers.run(); }
     assert.deepStrictEqual(p.worker.msgs.map((m) => [m.type, m.id]), [['sharp', 1], ['sharpStop', undefined], ['sharp', 2]]);
     p.worker.msgs.length = 0;
     await p.onWorker({ type: 'sharpFrame', id: 1, t: 3, data: new Uint8Array(4), done: false });
@@ -3066,15 +3070,16 @@ test('epoch: dispose mid-flight cancels pending fill and sharp timers, local see
       onBatch: (m) => batches.push(m),
       packetCache: { add: noop, close: noop, find: () => ({ frameT: 1, keyT: 1, prefix: [{ t: 1, key: true, data: new Uint8Array(2) }], continuation: [] }) },
     });
-    p.pausedFill().schedule();
-    p.pausedFill().schedule();
+    p.remoteRoute().fill.schedule();
+    p.remoteRoute().fill.schedule();
     assert.strictEqual(timers.pending.size, 1, 'a fill check already due is not pushed back');
-    p.scheduleSharp();
+    p.route.notify('shown');
     assert.strictEqual(timers.pending.size, 2, 'the sharp-frame wait');
-    p.scheduleSharp();
+    p.route.notify('shown');
     assert.strictEqual(timers.pending.size, 2, 'a new sharp wait replaces the old one');
     p.webCodecs().openVideo();
-    assert.ok(P.seekFromPackets.call(p, 1), 'a paused seek served from the page\'s packets');
+    p.seekAbs(1);
+    assert.ok(p.epochs().marked('local'), 'a paused seek served from the page\'s packets');
     const wait = p.workerWaits().wait('audioSelected', 'selectAudio');
     P.dispose.call(p);
     assert.strictEqual(timers.pending.size, 0, 'no timer outlives dispose');
@@ -3091,7 +3096,7 @@ test('a seek drops the fill in flight without telling the host; Play and hiding 
     const stops = (end) => {
       const p = player({ remoteStream: true, vmode: 'webcodecs', shownT: 3, hidden: false,
         packetCache: { add: noop, close: noop, find: () => null } });
-      p.pausedFill().schedule();
+      p.remoteRoute().fill.schedule();
       timers.run();
       assert.strictEqual(p.worker.msgs.at(-1).type, 'fill');
       end(p);
@@ -3110,7 +3115,7 @@ test('the paused fill uses the packet cache the player has now, not the one it b
     const first = [];
     const second = [];
     const p = player({ remoteStream: true, vmode: 'webcodecs', shownT: 3, packetCache: cache(first) });
-    p.pausedFill().schedule();
+    p.remoteRoute().fill.schedule();
     timers.run();
     p.packetCache = cache(second);
     p.onWorker({ type: 'fillBatch', id: 1, video: [{ t: 1 }], done: false });
@@ -3121,7 +3126,7 @@ test('the paused fill uses the packet cache the player has now, not the one it b
 test('dispose makes no collaborator that was never used', () => {
   const p = player();
   const made = [];
-  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed', 'pageRoute', 'nativeRoute', 'pausedStills', 'frameCopier']) p[name] = () => { made.push(name); return {}; };
+  for (const name of ['workerWaits', 'subtitleCues', 'thumbFeed', 'pageRoute', 'nativeRoute', 'remoteRoute', 'webCodecs', 'stepHistory', 'frameCopier']) p[name] = () => { made.push(name); return {}; };
   p.dispose();
   assert.deepStrictEqual(made, []);
 });

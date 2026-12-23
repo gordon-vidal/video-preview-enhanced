@@ -1,5 +1,13 @@
 import { BackLeadPlanner, type BackLeadRequest } from './back-lead';
-import type { DecodeRoute, RouteEvent, RouteMessage, RouteSeek, RouteTraits } from './decode-route';
+import {
+  type DecodeRoute,
+  PLAY_AHEAD_S,
+  type RouteCost,
+  type RouteEvent,
+  type RouteMessage,
+  type RouteSeek,
+  type RouteTraits,
+} from './decode-route';
 import {
   type LinkFrame,
   type LinkWorker,
@@ -109,7 +117,12 @@ const NATIVE: RouteTraits = Object.freeze({
   sound: 'native',
   hosted: true,
   resamples: true,
-  seekCost: 'restart',
+  rebuffers: false,
+  playAheadS: PLAY_AHEAD_S,
+  pausedAheadS: undefined,
+  coversTime: true,
+  sizeVaries: false,
+  viewTellsPlaying: false,
   report: Object.freeze({ native: true }),
 });
 
@@ -168,7 +181,7 @@ export class NativeRoute<Batch, Message, Video extends NativeVideo> implements D
   receive(message: RouteMessage<Batch>): void {
     if (message.type === 'batch') this.options.deliver(message);
     else if (message.type === 'link') this.link.open(message);
-    else this.link.close();
+    else if (message.type === 'transport') this.link.close();
   }
 
   seek({ t, playing, recover }: RouteSeek): object {
@@ -180,10 +193,18 @@ export class NativeRoute<Batch, Message, Video extends NativeVideo> implements D
     return back ? { back } : {};
   }
 
+  seeked(): void {}
+
+  cost(): RouteCost {
+    return 'restart';
+  }
+
   /** Steps back count as a run only while nothing else moved the picture. */
   notify(event: RouteEvent): void {
     if (event === 'play' || event === 'scrub') this.backLeads.reset();
   }
+
+  tick(): void {}
 
   dispose(): void {
     this.link.dispose();
