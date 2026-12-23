@@ -154,7 +154,13 @@ export interface EngineHostLink {
 
 export interface DecoderInfoShape extends DecoderStreamInfo {
   readonly transcode?:
-    | (NonNullable<DecoderStreamInfo['transcode']> & { readonly hdrTonemap?: unknown; readonly lossy?: unknown })
+    | (NonNullable<DecoderStreamInfo['transcode']> & {
+        readonly hdrTonemap?: unknown;
+        readonly lossy?: unknown;
+        /** The size being sent. */
+        readonly w?: number;
+        readonly h?: number;
+      })
     | null;
   readonly remoteStream?: unknown;
   readonly chapters?: readonly { readonly start?: unknown; readonly title?: string }[] | null;

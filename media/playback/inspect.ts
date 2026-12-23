@@ -47,7 +47,10 @@ export interface StatsPlayer {
   readonly info?: {
     readonly video?: { readonly codec: string; readonly profile: number; readonly colorTrc?: number } | null;
     readonly audio?: { readonly codec: string; readonly sampleRate: number; readonly channels: number } | null;
+    /** The host's latest word on the stream it sends (Live transcode, Direct stream). */
+    readonly transcode?: { readonly mode?: string; readonly w?: number; readonly h?: number } | null;
   } | null;
+  readonly remoteStream?: boolean;
   readonly wcInfo?: { readonly codec?: string; readonly failed?: unknown; readonly skipped?: unknown } | null;
   readonly cfg?: { readonly native?: unknown; readonly remote?: unknown } | null;
   readonly vmode?: string;
@@ -196,6 +199,8 @@ function softPath(wi: StatsPlayer['wcInfo']): string {
 }
 
 function decoderPath(p: StatsPlayer): string {
+  // A stream from the host also runs on the native route, so this comes first.
+  if (p.remoteStream) return p.info?.transcode?.mode === 'direct-stream' ? 'Direct stream' : 'Live transcode';
   if (p.cfg && p.cfg.native) return 'native ffmpeg';
   if (p.vmode === 'webcodecs') return `WebCodecs ${p.wcInfo ? `${p.wcInfo.codec} ` : ''}(GPU)`;
   return p.vmode === 'soft' ? softPath(p.wcInfo) : p.vmode || '-';
@@ -214,7 +219,9 @@ function videoText(p: StatsPlayer): string {
   if (!v) return 'none';
   const profile = v.profile > 0 ? ` p${v.profile}` : '';
   const turned = p.gl && p.gl.rot ? ` turned ${p.gl.rot}°` : '';
-  return `${v.codec}${profile} ${p.meta?.width}×${p.meta?.height}${turned}`;
+  // A stream's size changes on a resize or a slow link, ahead of the first picture of that size.
+  const sent = p.remoteStream ? p.info?.transcode : null;
+  return `${v.codec}${profile} ${sent?.w || p.meta?.width}×${sent?.h || p.meta?.height}${turned}`;
 }
 
 function pixelsText(p: FrameStats): string {
