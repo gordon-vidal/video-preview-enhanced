@@ -227,6 +227,11 @@ A hang must show within seconds to a minute, not after minutes. Timeouts and sta
 failures (`TIMEOUT` / `STALLED` in the lines and the summary), and every message names the elapsed time and what
 was waited for.
 
+- **Mutation testing** (`npm run test:mutate`, [config/stryker.config.mjs](../config/stryker.config.mjs)): Stryker
+  changes the code and reports each change the Vitest tests (`test/vitest/`) miss. Run it on demand on the modules
+  you are working on (`-- --mutate <file>`, or `<file>:<from>-<to>` for a line range); it is not a gate, and neither
+  `verify:fast` nor CI runs it. Node tests under `test/host/`, `test/unit/` and `test/engine/` do not count, so a
+  survivor may already be caught there. Reports are written to `out/stryker/`.
 - **Layers 1-2** (`test/layers.js`): each file has an explicit `timeout`: max(20 s, 3 x its median time, 1.5 x
   its slowest passed run), from the history in `test/out/*.json`. A file that prints nothing for its `stall`
   limit (default 30 s) is killed and reported `STALLED: no output for N s after: <last line>`; past the timeout,
@@ -260,6 +265,7 @@ node test/run.js vscode --smoke      # fast-merge layer-4 preset (~3-4 min, ever
 node test/run.js perf                # layer 5 (npm run test:perf)
 node test/run.js unit engine vscode --changed     # only what covers the files changed against main
 node test/run.js engine --grep frames_            # only matching files / scenarios
+npm run test:mutate -- --mutate media/session/AbRangeManager.ts  # on-demand mutation testing
 ```
 
 `verify:fast` runs the Biome format check, typecheck, dependency rules (including the webview boundary), Knip, source syntax checks, and the personal-data

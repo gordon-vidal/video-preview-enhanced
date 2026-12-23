@@ -882,6 +882,7 @@
     "test:twin": "node test/twin/run.js",
     "test:web": "node test/web/run.js",
     "test:vitest": "vitest run --config config/vitest.config.mts",
+    "test:mutate": "stryker run config/stryker.config.mjs",
     "package": "npx --yes --prefer-offline @vscode/vsce@4.1.1 package --no-dependencies",
     "vscode:prepublish": "npm run build",
     "build": "node tools/build-all.js",
@@ -907,6 +908,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@preact/signals-core": "^1.14.5",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^18.19.130",
     "@types/vscode": "1.82.0",
     "@typescript/native": "npm:typescript@7.0.2",
