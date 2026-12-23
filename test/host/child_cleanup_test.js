@@ -111,6 +111,20 @@ async function verify() {
   assert.deepEqual(batches.slice(0, 3).map((m) => m.fragment.offset), [0, cap, 2 * cap]);
   assert.deepEqual(Buffer.concat(batches.slice(0, 3).map((m) => m.video[0].data)), data);
   oversized.dispose();
+
+  // Windows refuses to end a process that is just ending by itself (kill EINVAL).
+  const ending = stream();
+  ending.fps = 25;
+  ending.startAt(0);
+  ending.prepareLoop();
+  const own = [...live];
+  const refused = [ending.proc, ending.standby];
+  assert.equal(own.length, 3);
+  for (const p of refused) p.kill = () => { throw Object.assign(new Error('kill EINVAL'), { code: 'EINVAL' }); };
+  assert.doesNotThrow(() => ending.dispose(), 'a refused kill does not stop the clean-up');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([...live].sort(), refused.sort(), 'the others are still ended');
+  for (const p of refused) p.close(0, null);
 }
 
 verify().then(() => finish('child cleanup and wire budgets: ok')).catch((error) => {

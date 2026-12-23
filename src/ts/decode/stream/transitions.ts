@@ -1,4 +1,5 @@
 // Video process transitions: restart, an overlapping replacement spliced in at a keyframe, the loop's standby, stop.
+import { bestEffort } from '../../best-effort';
 import { stillRunning } from '../../platform/process/media-process-host';
 import { SeekHistoryBuffer } from '../../stream-buffer';
 import type { FfmpegProc, StreamProc, StreamView } from './stream-view';
@@ -143,7 +144,7 @@ export function prepareLoop(s: StreamView): void {
   sb.timer = s.hostClock.set(() => {
     if (s.standby === sb) {
       s.standby = null;
-      sb.kill('SIGKILL');
+      bestEffort(() => sb.kill('SIGKILL'));
     }
   }, STANDBY_MS);
 }
@@ -158,7 +159,7 @@ export function takeStandby(s: StreamView, t: number): StreamProc | null {
     sb.adopted = true;
     return sb;
   }
-  sb.kill('SIGKILL');
+  bestEffort(() => sb.kill('SIGKILL'));
   return null;
 }
 
@@ -177,5 +178,6 @@ export function kill(s: StreamView): void {
 export function stopProcess(proc: FfmpegProc | null | undefined): void {
   if (!proc) return;
   proc.stdout.destroy();
-  if (stillRunning(proc)) proc.kill('SIGKILL');
+  // Windows refuses to end a process that is just ending by itself (kill EINVAL).
+  if (stillRunning(proc)) bestEffort(() => proc.kill('SIGKILL'));
 }

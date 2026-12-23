@@ -1,4 +1,5 @@
 // Speaks media/decoder-worker.js's messages (open, config, more, seek): the webview engine treats both alike.
+import { bestEffort } from '../../best-effort';
 import * as ffmpeg from '../../ffmpeg';
 import * as backLead from '../../back-lead';
 import type * as frameserver from '../../frameserver';
@@ -456,7 +457,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
       sb.adopted = true;
       return sb;
     }
-    sb.kill('SIGKILL');
+    bestEffort(() => sb.kill('SIGKILL'));
     return null;
   }
 
@@ -583,7 +584,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     if (proc.stampQ) proc.stampQ.length = 0;
     // A paused stdout can otherwise keep unread pictures after the process exits.
     proc.stdout?.destroy?.();
-    if (stillRunning(proc)) proc.kill('SIGKILL');
+    if (stillRunning(proc)) bestEffort(() => proc.kill('SIGKILL'));
   }
 
   dispose(): void {

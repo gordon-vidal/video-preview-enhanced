@@ -1,5 +1,6 @@
 // One native ffmpeg run: started through the streaming-process port, its pipes read into pictures, stamps and sound.
 import type { Readable } from 'node:stream';
+import { bestEffort } from '../../best-effort';
 import * as stamps from '../../nativepts';
 import type { HostClock, TimerHandle } from '../../platform/clock';
 import type { MediaProcess, MediaProcessHost } from '../../platform/process/media-process-host';
@@ -48,7 +49,7 @@ export function armStandby(view: { standby: DecodeRun | null; readonly clock: Ho
   sb.on('close', discard);
   sb.timer = view.clock.set(() => {
     discard();
-    sb.kill('SIGKILL');
+    bestEffort(() => sb.kill('SIGKILL'));
   }, STANDBY_MS);
 }
 

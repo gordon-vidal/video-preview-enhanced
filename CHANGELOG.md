@@ -24,6 +24,7 @@ Remote-SSH and Compare: videos open and seek faster over a slow connection, a Co
 - **Fast frame steps land together:** several quick wheel notches or presses of **Previous frame** / **Next frame** used to load the first step's picture before starting on the rest. They now join the step already loading and go straight to the last picture you asked for. In Live transcode, stepping back several frames right after a seek also asks the remote once or twice instead of once per frame.
 - **The seek bar shows when a seek is still loading:** the handle pulses softly until the picture lands, also while a quick preview is already on screen and the loading ring is hidden. Dragging the seek bar is lighter too: the handle follows the pointer at once, and the player seeks to the latest place once per screen refresh and always to where you let go.
 - **Pending messages stay clear while work is in progress:** switching audio tracks and adding files to Compare now say when the change is still running instead of claiming it is already done, and copying a frame the Pixel inspector is already fetching shows the slow-fetch message.
+- **Closing a Compare on Windows always ends its ffmpeg processes:** when one of them was just ending by itself, Windows could refuse to stop it, and the others were left running.
 
 ## 0.16.0 (2026-12-22)
 
