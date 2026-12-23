@@ -47,7 +47,9 @@ export class FrameRequests {
     const job = { id: m.id, clipId: c.id, controller: new AbortController() };
     this.thumbJob = job;
     const kind = this.decoders.kindOf(c.id);
-    const decoder = isFileClip(c) && (kind === 'native' || kind === 'stream') ? this.decoders.decoderOf(c.id) : null;
+    const own = isFileClip(c) && (kind === 'native' || kind === 'stream') ? this.decoders.decoderOf(c.id) : null;
+    const decoder =
+      own ?? (isFileClip(c) && c.previews ? { tools: c.previews.tools, file: c.fsPath, pr: c.previews.probed } : null);
     let result: object | null = null;
     try {
       if (decoder && core.panel.visible !== false) {
