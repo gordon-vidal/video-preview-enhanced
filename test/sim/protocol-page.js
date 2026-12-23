@@ -53,8 +53,8 @@ async function engineContract() {
     send({ type: 'block', clipId: 'A', pos: 0, data: Uint8Array.of(0, 0, 0, 0, 1, 2) });
 
     // A paused remote decoder with a configured video path, before its next picture is drawn.
-    Object.assign(player, { remoteStream: true, nativeLossy: true, vmode: 'webcodecs', amode: 'none',
-      vconf: { codec: 'avc1.64001f' }, fps: 25, quickHook: true });
+    Object.assign(player, { remoteStream: true, nativeLossy: true, vmode: 'webcodecs', amode: 'none', fps: 25, quickHook: true });
+    player.webCodecs().useVideo({ codec: 'avc1.64001f' });
     player.seekAbs(2);
     ask('seek', { type: 'seek', gen: 1, t: 2, playing: false, clock: true, priority: true, warm: true, quick: true });
     player.seekAbs(4);
@@ -106,7 +106,7 @@ async function engineContract() {
     const at = (i) => 4 + i / 25;
     for (let i = 0; i < 10; i++) cache.add('read', { t: at(i), key: i === 0, idr: i === 0, data: Uint8Array.of(i), enc: 2 });
     Object.assign(player, { packetCache: cache, playing: false });
-    player.makeVideoDecoder();
+    player.webCodecs().openVideo();
     const decoded = () => chunks.splice(0).map(({ chunk }) => Math.round(chunk.timestamp / 2e6 * 25) - 100);
     const seeks = asks('seek').length;
     player.seekAbs(at(3) + 0.01);

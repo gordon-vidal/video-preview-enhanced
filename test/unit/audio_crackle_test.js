@@ -388,7 +388,7 @@ for (const sink of ['worklet', 'buffer-source']) {
       Object.assign(p, {
         meta: { duration: 30, size: 1e6 }, cfg: {}, mem: budgets(), fps: 30, n: 900, gen: 0, startT: 0, queue: [],
         requesting: false, eof: false, playing: false, pauseT: 0, shownT: null, seekTarget: null, hold: null, tsSeen: [],
-        vdec: null, adec: null, outCount: 0, ac: null, rate: 1, loop: false, loopEnabled: false, whenSlow: 'every',
+        ac: null, rate: 1, loop: false, loopEnabled: false, whenSlow: 'every',
         gl: { drawFrame() {}, drawYuv() {} }, vmode: 'none', amode: 'soft', pump() {},
         worker: { msgs: [], postMessage(m) { this.msgs.push(m); }, terminate() {} },
         info: { audio: { codec: 'aac', sampleRate: SR, channels: 2 }, video: null },

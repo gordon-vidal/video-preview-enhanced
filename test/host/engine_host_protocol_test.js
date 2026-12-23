@@ -98,7 +98,7 @@ function thumbRequest({ ctx, player }) {
 
   { // Decoder fallback: WebCodecs sound lagged, the built-in decoder takes over.
     const { player, posted } = setup({ info: { audio: { codec: 'aac' } }, workerWaits: () => ({ run: () => Promise.resolve() }) });
-    await player.audioToSoft('AudioDecoder fell behind');
+    await player.webCodecs().audioToSoft('AudioDecoder fell behind');
     assert.deepStrictEqual(posted, [{ type: 'wcFailed', codec: 'audio-aac', reason: 'AudioDecoder fell behind' }]);
   }
 
@@ -285,7 +285,7 @@ function thumbRequest({ ctx, player }) {
     assert.deepStrictEqual(toWorker, [{ type: 'block', pos: 60, data: [60, 61, 62, 63], rid: 0 }]);
     player.info = { audio: { codec: 'opus' } };
     player.workerWaits = () => ({ run: () => Promise.resolve() });
-    await player.audioToSoft('slow');
+    await player.webCodecs().audioToSoft('slow');
     assert.deepStrictEqual(json(reports), [{ type: 'wcFailed', codec: 'audio-opus', reason: 'slow' }]);
     assert.strictEqual(await thumbRequest({ ctx, player })(11, 80, 45, new AbortController().signal, 'key'), null, 'no host thumbnails');
     const native = Object.assign(Object.create(engine.LibavPlayer.prototype), { meta: { native: true }, cfg: {}, disposed: false });
