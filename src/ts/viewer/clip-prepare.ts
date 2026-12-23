@@ -68,6 +68,7 @@ export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<Fi
     native: native || transcode,
     transcode,
     decision: (native || transcode) && decision ? decision : null,
+    ...(decision?.previews ? { previews: decision.previews, hostPreviews: true } : {}),
     width: positive(video?.width),
     height: positive(video?.height),
     fps: positive(video?.fps),

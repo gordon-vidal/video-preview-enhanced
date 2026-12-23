@@ -71,6 +71,7 @@ function setup(clip: Partial<ThumbClip> = {}, overrides: Partial<ThumbFeedOption
     behind: false,
     decoding: true,
     ahead: 1,
+    readAhead: 0,
     isClock: true,
     gen: 0,
   };
@@ -87,6 +88,7 @@ function setup(clip: Partial<ThumbClip> = {}, overrides: Partial<ThumbFeedOption
     behind: () => player.behind,
     decoding: () => player.decoding,
     ahead: () => player.ahead,
+    readAhead: () => player.readAhead,
     isClock: () => player.isClock,
     gen: () => player.gen,
     surface: () => ({ width: 1280, height: 720 }),
@@ -159,6 +161,18 @@ describe('ThumbFeed service', () => {
     expect(busy({ playing: false })).toBe(false);
     expect(busy({ decoding: false })).toBe(false);
     expect(busy({ playing: false, behind: true })).toBe(true);
+  });
+
+  it('has the host make the previews of a clip the page decodes, while enough video is read ahead', () => {
+    const native = vi.fn(async (): Promise<NativeThumb | null> => null);
+    const { player, options } = opened({ cfg: { hostPreviews: true, remote: true } }, { native: () => native });
+    expect(options).toMatchObject({ remote: true, hw: null });
+    void options.request?.(12, 32, 18, { aborted: false }, 'key');
+    expect(native).toHaveBeenCalledOnce();
+    Object.assign(player, { playing: true, ahead: 0.2, readAhead: 2 });
+    expect(options.busy()).toBe(false);
+    player.readAhead = 0.4;
+    expect(options.busy()).toBe(true);
   });
 
   it('reads the debug switches live', () => {
