@@ -303,6 +303,7 @@ class DecoderPageEngine implements PageEngine {
     const p = this.playerOf(c.id);
     const quality = this.quality(c.id);
     const remote = !!p?.remoteStream;
+    const sent = remote ? p?.info?.transcode : null;
     return {
       clipId: c.id,
       nativeLossy: !!p?.nativeLossy,
@@ -310,7 +311,7 @@ class DecoderPageEngine implements PageEngine {
       streaming: !!quality || remote,
       video: p?.info?.video || null,
       stream: p?.info?.remoteStream || null,
-      display: null,
+      display: sent?.w && sent.h ? { width: sent.w, height: sent.h } : null,
       ...(quality ? { quality } : {}),
     };
   };

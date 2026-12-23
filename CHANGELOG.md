@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Live transcode shows the size it is playing at:** the stats panel (**S**) named a Live transcode "native ffmpeg" and could keep showing the size from before a resize or a slow-link drop. It now says **Live transcode** (or **Direct stream**) with the current size, and the reduced-picture notice states that size too.
 - **4K videos with ffmpeg open at the size of the picture:** a video larger than its panel used to open at up to full resolution and stay there until the first seek, which cost extra CPU and memory. It now starts at the size you see. Zooming in on a single video also sharpens the picture right away.
 - **Export A–B Clips… in Compare keeps its range when you switch the clock video:** after switching to a clock video with another frame rate, the exported clip could shrink to a single frame (for example from 1 s to 2 s down to just the frame at 1 s, switching from 50 to 25 fps). It now covers the marked range.
 - **A–B clips are the same whichever way you set the marks:** marks set from the right-click menus or the Tools sidebar now export a variable-frame-rate clip at the exact times of the pictures you saw, as the **A** and **B** keys already did. In Live transcode they also show the same message instead of exporting a clip cut at the wrong times.
