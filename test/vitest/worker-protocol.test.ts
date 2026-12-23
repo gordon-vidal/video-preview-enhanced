@@ -21,6 +21,7 @@ const SAMPLES: { readonly [K in WorkerCommandType]: Extract<WorkerCommand, { typ
   video: { type: 'video', on: true },
   selectAudio: { type: 'selectAudio', id: 1, mode: 'soft' },
   selectSub: { type: 'selectSub', id: null },
+  subLead: { type: 'subLead', gen: 1, t: 0 },
   skipNonRef: { type: 'skipNonRef', on: true },
   fastDecode: { type: 'fastDecode', on: false },
   videoMode: { type: 'videoMode' },
