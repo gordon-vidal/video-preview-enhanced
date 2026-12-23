@@ -2267,6 +2267,42 @@ async function finishCopies(copies) {
   }
 }
 
+/** Decodes frames `from`..`to` on a decoder that stops while `surfaces` of its pictures are held, as hardware ones do. */
+async function decodesOnSurfaces(p, from, to, { surfaces, copyable = true }) {
+  const copies = [];
+  const closed = [];
+  for (let k = from; k <= to; k++) {
+    for (let i = 0; i < 20 && k - from - closed.length >= surfaces; i++) await finishCopies(copies);
+    if (k - from - closed.length >= surfaces) return k;
+    const fr = gpuFrame(k / 30, copies, closed);
+    if (!copyable) fr.vf.format = 'RGBA';
+    P.addFrame.call(p, fr);
+  }
+  await finishCopies(copies);
+  return null;
+}
+
+test('a long step back lands on a decoder with few output surfaces', async () => {
+  const p = pausedAt60({ vmode: 'webcodecs' });
+  notches(p, 25);
+  const stuck = await decodesOnSurfaces(p, 1, 60, { surfaces: 12 });
+  assert.strictEqual(stuck, null, `the decoder stopped at frame ${stuck}: the step holds its surfaces`);
+  assert.deepStrictEqual([p.seekTarget, nextFrame(p), seeksOf(p).length], [null, 35, 1]);
+});
+
+test('a long step back lands when its pictures cannot leave the GPU', async () => {
+  const p = pausedAt60({ vmode: 'webcodecs' });
+  notches(p, 25);
+  let stuck = await decodesOnSurfaces(p, 1, 60, { surfaces: 12, copyable: false });
+  assert.strictEqual(stuck, null, `the decoder stopped at frame ${stuck}`);
+  await settle();
+  assert.strictEqual(seeksOf(p).length, 2, 'its picture is known now: decoded again, alone');
+  stuck = await decodesOnSurfaces(p, 1, 40, { surfaces: 12, copyable: false });
+  assert.deepStrictEqual([stuck, p.seekTarget, nextFrame(p)], [null, null, 35]);
+  shown(p);
+  assert.strictEqual(p.pendingStep(), null);
+});
+
 test('decoder burst, seek, hide and dispose close every created VideoFrame', async () => {
   const copies = [];
   const closed = [];

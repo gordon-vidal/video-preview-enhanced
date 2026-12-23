@@ -53,6 +53,7 @@ function createEngine(env) {
   const RATE_WINDOW = 4000;
   // Hardware decoders stall when all their output surfaces are held.
   const GPU_FRAMES = 6;
+  const RUN_GPU_FRAMES = 4;
   const PAUSED_AHEAD_S = 1.0;
   const wcFailed = new Set();
   // A Blob URL module and an AudioWorkletNode: the worklet sink; without them the buffer-source sink stays.
@@ -80,6 +81,8 @@ function createEngine(env) {
       this.shownStale = false;
       this.seekTarget = null;
       this.seekGoal = null;
+      /** The step back whose pictures are not held, only timed. */
+      this.timedOnly = null;
       /** Rises with every seek or step asked of the decoder; the decodes it makes for a step keep it. */
       this.portOp = 0;
       this.hold = null;
@@ -556,6 +559,7 @@ function createEngine(env) {
         if (outcome !== 'eof') return;
         if (!this.fps && this.tsSeen.length >= 3 && this.tsSeen.length < 24) this.measureRate();
         if (this.seekTarget !== null) {
+          if (!this.playing && this.landTimed(this.timedOnly)) return;
           if (this.seekGoal && this.hold && !this.playing) this.landGoal(this.hold.t);
           this.insertHold();
           this.seekTarget = null;
@@ -741,12 +745,15 @@ function createEngine(env) {
         // After this batch: its later pictures would otherwise land on the new seek.
         if (d.kind === 'extend') { this.release(fr); queueMicrotask(() => this.extendStep(goal, d.to)); return; }
         if (d.kind === 'wait' && d.back) {
+          if (this.timedOnly === goal) { this.release(fr); return; }
           const run = this.holdRun || (this.holdRun = []);
           run.push(fr);
           if (run.length > goal.keep) this.stepHistory().keep(run.shift());
           this.hold = run[0];
+          this.freeSurfaces();
           return;
         }
+        if (d.picture === 'back' && this.timedOnly === goal) { this.release(fr); queueMicrotask(() => this.landTimed(goal)); return; }
         if (d.kind === 'wait') {
           if (this.hold) this.stepHistory().keep(this.hold);
           this.hold = fr;
@@ -814,9 +821,30 @@ function createEngine(env) {
         matrix: (vf) => this.frameMatrix(vf),
         toI420: nv12ToI420,
         onResize: (fr, delta) => { if (this.loopCache?.video.includes(fr)) this.keepLoopBytes(delta); },
-        onSettled: () => { wake(); this.pump(); },
+        onSettled: () => { this.freeSurfaces(); wake(); this.pump(); },
         log,
       }));
+    }
+
+    /**
+     * The run of a step back can be longer than a hardware decoder has output surfaces: held on the GPU it stopped the
+     * decoder for good. Its pictures move to memory; where they cannot, only their times are kept (landTimed).
+     */
+    freeSurfaces() {
+      const run = this.holdRun;
+      if (!run) return;
+      this.frameCopier().spill(run, RUN_GPU_FRAMES);
+      if (!this.noSpill || run.filter((f) => f.vf).length <= RUN_GPU_FRAMES) return;
+      this.timedOnly = this.seekGoal;
+      this.releaseHold();
+    }
+
+    /** Lands a step whose pictures could not be held: its picture's time is known now, so it alone is decoded again. */
+    landTimed(goal) {
+      const t = goal && goal === this.timedOnly && goal === this.seekGoal ? goal.backTo : null;
+      if (t === null) return false;
+      this.extendStep(goal, t, PtsLanding.cover(t, this.startT || 0));
+      return true;
     }
 
     /** This clip's frames cannot be copied to memory: they stay on the GPU. */
@@ -1774,7 +1802,7 @@ function createEngine(env) {
     /** Lands the step on its way `count` pictures from its origin by the decode under way; false: that takes another. */
     growStep(st, count) {
       const goal = this.seekGoal;
-      if (!goal || !this.readsOn(count)) return false;
+      if (!goal || goal === this.timedOnly || !this.readsOn(count)) return false;
       const n = goal.lacking(count);
       const earlier = n ? this.stepHistory().before(this.holdRun[0], n) ?? [] : [];
       const grown = goal.grown(count, earlier.map((f) => f.t));
@@ -1800,7 +1828,7 @@ function createEngine(env) {
       if (!st) return false;
       if (this.seekTarget === null) return st.origin === undefined;
       const goal = this.seekGoal;
-      if (st.origin === undefined || !goal?.open || !this.readsOn(st.count)) return false;
+      if (st.origin === undefined || !goal?.open || goal === this.timedOnly || !this.readsOn(st.count)) return false;
       return !goal.lacking(st.count + Math.sign(st.count)) || !!this.frames?.has(this.holdRun[0].prevT);
     }
 
@@ -1814,12 +1842,11 @@ function createEngine(env) {
       return true;
     }
 
-    extendStep(goal, to) {
+    extendStep(goal, to, next = goal.extended(to)) {
       if (this.disposed || this.seekGoal !== goal || this.seekTarget === null || this.playing) return;
       const st = this.stepTo?.gen === this.gen ? this.stepTo : null;
-      const earlier = goal.extended(to);
-      this.seekTime(this.rel(to), true, true, 0, earlier);
-      this.seekGoal = earlier;
+      this.seekTime(this.rel(to), true, true, 0, next);
+      this.seekGoal = next;
       if (st) st.gen = this.gen;
     }
 
