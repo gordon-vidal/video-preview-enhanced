@@ -210,7 +210,7 @@ export interface FactsInput {
   readonly stream?: {
     readonly host: string;
     readonly live?: boolean;
-    readonly variant?: { readonly width: number; readonly height: number; readonly bandwidth: number } | null;
+    readonly variant?: { readonly width?: number; readonly height?: number; readonly bandwidth: number } | null;
   } | null;
 }
 

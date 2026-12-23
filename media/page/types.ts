@@ -5,10 +5,13 @@ import type * as SessionModule from '../session/index';
 import type { VsCodeApi } from '../session/VsCodeWebviewPort';
 import type { IPagePlatform } from '../session/contracts';
 import type { TimerPort } from '../session/PageStateStore';
-import type { ClipSpec, EngineAdapter } from '../unified-contracts';
+import type { ClipSpec, DrawOptions, EngineAdapter } from '../unified-contracts';
 import type { EngineReport } from '../platform/engine-host';
 import type { CommittedPicture, PictureProvenance } from '../ui/PictureProvenance';
+import type { Picture } from '../ui/FrameCapture';
+import type { ChapterEntry, PacketEntry } from '../ui/InspectionTools';
 import type { InspectMath } from '../ui/PixelProbe';
+import type { DecoderStreamInfo, Facts, FactsInput } from '../ui/playerText';
 import type { InspectionToolHosts } from './InspectionSurface';
 import type { PageViewHandle } from '../ui/view-mount';
 import type { FolderRailConfig } from '../session/FolderRail';
@@ -16,7 +19,7 @@ import type { AudioTrackSource, StreamQualityView } from '../session/HostPorts';
 import type { SvelteUiApi } from './SvelteShell';
 import type { WorkTab, Workspace } from './WorkspaceModel';
 
-export type { ClipSpec, EngineAdapter };
+export type { ClipSpec };
 export type Playback = typeof PlaybackModule;
 export type Session = typeof SessionModule;
 
@@ -123,37 +126,25 @@ export interface PageViewApiHandle extends PageViewHandle {
   readonly api: PageViewApi;
 }
 
-/** media/player-engine-adapter.js, as the root uses it. */
-export interface EngineAdapterApi {
-  create(o: {
-    clips: ClipSpec[];
-    getPlayer(id: string): PageDecoder | null;
-    compositor: unknown;
-    pictureApi: unknown;
-    factsApi: unknown;
-    doc: Document;
-    streamInfo(id: string): unknown;
-    grabExact(id: string, p: PageDecoder): unknown;
-    hostCommands?: boolean;
-  }): PageAdapter;
-  sharedFrameAt?(frame: number, fps: number, clockFps: number, offset: TileOffset): number;
+/** Draws the tiles' pictures in place of the engine's own 2D draw. */
+export interface PictureCompositor {
+  present?(canvas: HTMLCanvasElement, clipId: string, frame: number, o: DrawOptions): void;
+  dispose?(): void;
 }
 
-export type PageAdapter = Partial<EngineAdapter> &
-  Pick<EngineAdapter, 'getClip' | 'shownFrame' | 'snapshot'> & {
-    sound?(): { soundSource: string | null; volume: unknown; muted: unknown } | null;
-    readonly [member: string]: unknown;
-  };
-
-/** What the view and the session read through `engine`: the adapter plus the page's own members. */
-export interface PageEngine extends PageAdapter {
+/** The page's engine (PageEngine.ts): the UI's whole EngineAdapter contract, plus the page's own members. */
+export interface PageEngine extends Required<EngineAdapter> {
   quality(id: string): StreamQualityView | null;
-  statsText(id: string): string;
+  sound(): { readonly soundSource: string | null; readonly volume: number; readonly muted: boolean };
+  /** Whether `tool` reads the host's exact pictures of the clip, not the shown pixels. */
+  exactFrames(id: string, tool: string): boolean;
+  /** Indexes the keyframe before (-1) or after (1) the shown picture, X-ray on or off. */
+  indexKeys(id: string, dir: number): Promise<boolean>;
   /**
    * The still of one stamped picture for Save, Copy and export: the host's exact picture where the shown pixels are
    * not the file's, else the display pixels while they are still that picture's own; null when neither can be had.
    */
-  still(picture: PictureProvenance): unknown;
+  still(picture: PictureProvenance): Promise<Picture | null>;
 }
 
 export interface EngineHostLink {
@@ -162,20 +153,30 @@ export interface EngineHostLink {
   dispose(): void;
 }
 
-export interface DecoderInfoShape {
-  readonly transcode?: { readonly hdrTonemap?: unknown } | null;
-  readonly video?: {
-    readonly colorTrc?: unknown;
-    readonly sourceWidth?: number;
-    readonly width?: number;
-    readonly sourceHeight?: number;
-    readonly height?: number;
-  } | null;
+export interface DecoderInfoShape extends DecoderStreamInfo {
+  readonly transcode?:
+    | (NonNullable<DecoderStreamInfo['transcode']> & { readonly hdrTonemap?: unknown; readonly lossy?: unknown })
+    | null;
+  readonly remoteStream?: unknown;
 }
 
 export interface DecoderTracks {
-  readonly sub?: unknown;
+  readonly audio?: readonly unknown[];
+  readonly sub?: readonly unknown[];
   readonly subId?: number | string | null;
+}
+
+/** A seek thumbnail: media/thumbs.js `{ bmp, w, h, rot }` at time `t`, or a drawable with its own size. */
+export interface DecoderThumb {
+  readonly bmp?: ImageBitmap;
+  readonly w?: number;
+  readonly h?: number;
+  readonly rot?: number;
+  readonly t?: number;
+  /** false: a stand-in from elsewhere in the cache. */
+  readonly exact?: boolean;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 /** A decoder the page made: media/engine.js LibavPlayer, the playback core's frame player, or a test's stub. */
@@ -189,12 +190,31 @@ export interface PageDecoder extends Decoder {
   info?: DecoderInfoShape | null;
   /** A lossy Live transcode or native-ffmpeg picture (media/engine.js). */
   nativeLossy?: boolean;
+  /** Live transcode plays over a remote stream. */
+  remoteStream?: boolean;
   fps?: number;
+  n?: number;
+  audio?: unknown;
+  vmode?: string;
+  amode?: string;
+  rotation?: number;
+  shownT?: number | null;
+  shownFrame?: { readonly nativeTimestamp?: boolean } | null;
+  gl?: { readonly gl?: WebGL2RenderingContext | null } | null;
+  ctx?: CanvasRenderingContext2D | null;
   onSubCue?: (cue: unknown) => void;
   currentTime?(): number;
+  currentFrame?(): number;
+  shownMarkTime?(): number | null;
   dispose?(): void;
   unlockAudio?(): void;
-  statsText?(): string;
+  setVolume?(volume: number, muted: boolean): void;
+  setWantsAudio?(on: boolean): void;
+  snapshotSource?(): HTMLCanvasElement | null;
+  bufferedRanges?(): readonly (readonly number[])[];
+  /** False when it has none now; `give` hears a better picture later too. */
+  thumbnail?(seconds: number, give: (picture: DecoderThumb | null) => void, scrub: boolean): boolean;
+  thumbnailLeave?(immediate?: boolean): void;
   tracks?(): DecoderTracks | null;
   selectSub?(id: number | string | null): unknown;
   onExactFrame?(message: unknown): void;
@@ -274,7 +294,7 @@ export interface ToolHosts extends InspectionToolHosts {
       show(): void;
       hide(): void;
       tick(): void;
-      packetIndex(id: string): unknown;
+      packetIndex(id: string): readonly PacketEntry[] | null;
       indexKeys(id: string, dir: number): Promise<boolean>;
     };
   readonly scopesHost: ToolHost &
@@ -283,8 +303,8 @@ export interface ToolHosts extends InspectionToolHosts {
       tick(now: number): void;
       active(): boolean;
     };
-  chaptersOf(id: string): unknown;
-  pictureClientRect(): unknown;
+  chaptersOf(id: string): readonly ChapterEntry[];
+  pictureClientRect(): { left: number; top: number; width: number; height: number } | null;
   readonly [member: string]: unknown;
 }
 
@@ -415,7 +435,7 @@ export interface KnownWidgets {
   VpeExact: ExactModule;
   VpeInspect: InspectModule;
   VpePicture: unknown;
-  VpeWebviewUi: { readonly PlayerPanels?: unknown };
+  VpeWebviewUi: { readonly PlayerPanels?: unknown; facts?(o: FactsInput): Facts };
   VpeAbLoop: { create(): AbLoop };
   VpePlayerUiInput: VisibilityApi;
   VpeSvelteUi: SvelteUiApi;
@@ -460,10 +480,9 @@ export interface BootEnv {
   readonly engineHostFactory?: EngineHostFactory;
   readonly cfg?: PageConfig;
   readonly createPlayer?: CreatePlayer | null;
-  readonly compositor?: { dispose?(): void } | null;
+  readonly compositor?: PictureCompositor | null;
   readonly sync?: { dispose?(): void } | null;
   readonly widgets?: PageWidgets;
-  readonly engineApi?: EngineAdapterApi;
   readonly log?: (...a: unknown[]) => void;
   readonly clock?: Clock;
 }

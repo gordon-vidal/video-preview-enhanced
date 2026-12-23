@@ -365,7 +365,7 @@ if (require.main === module) {
     assert.strictEqual(slow.fake.held('clip-0'), 48, 'FakeEngine: a second seek while held keeps the same old frame');
     slow.fake.release();
     assert.strictEqual(slow.fake.held('clip-0'), null, 'FakeEngine: release ends the hold');
-    // The seek-bar preview canvas keeps its own backing size, like media/player-engine-adapter.js, never one from its
+    // The seek-bar preview canvas keeps its own backing size, like media/page/PageEngine.ts, never one from its
     // clientWidth (which grew it on every hover on HiDPI).
     const tc = { width: 300, height: 150, clientWidth: 900, clientHeight: 450, getContext: () => null };
     slow.thumbnail('clip-0', 1, tc);

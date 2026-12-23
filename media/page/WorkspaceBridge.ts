@@ -291,7 +291,7 @@ export class WorkspaceBridge {
       synthetic: !!span.native,
       clockId: this.clockOf(t),
       tiles: t.tiles.map((id) => {
-        const m = this.markOf(id);
+        const m = this.d.engine.markOf(id);
         return {
           clipId: id,
           offset: this.offsetSecOf(t, id),
@@ -305,16 +305,10 @@ export class WorkspaceBridge {
   }
 
   private clip(id: string): ClipFacts {
-    return (this.d.engine.getClip(id) || {}) as ClipFacts;
-  }
-
-  private markOf(id: string): { shownRel: number; markRel: number; synthetic: boolean; fps: number } | null {
-    const read = this.d.engine['markOf'];
-    return typeof read === 'function' ? (read(id) as ReturnType<WorkspaceBridge['markOf']>) : null;
+    return this.d.engine.getClip(id) ?? {};
   }
 
   private captureMark(t: WorkTab) {
-    if (typeof this.d.engine['markOf'] !== 'function') return null;
     const clockId = this.clockOf(t);
     if (!clockId) return null;
     return this.d.sessionApi.captureAbMark({
@@ -323,7 +317,7 @@ export class WorkspaceBridge {
         clipId: id,
         offset: this.offsetSecOf(t, id),
         fps: this.clipFps(id),
-        mark: this.markOf(id),
+        mark: this.d.engine.markOf(id),
       })),
     });
   }
@@ -331,15 +325,15 @@ export class WorkspaceBridge {
   /** 0 = not known yet. */
   clipInput(id: string): ClipInput {
     const c = this.clip(id);
-    const nat = typeof this.d.engine.naturalSize === 'function' ? this.d.engine.naturalSize(id) : null;
+    const nat = this.d.engine.naturalSize(id);
     return {
       id,
       name: String(c.name || id),
       fps: pos(c.fps),
       frames: pos(c.frames),
       duration: pos(c.duration),
-      width: pos(nat && nat.width) || pos(c.width),
-      height: pos(nat && nat.height) || pos(c.height),
+      width: pos(nat.width) || pos(c.width),
+      height: pos(nat.height) || pos(c.height),
       hasAudio: c.hasAudio !== false,
       codec: typeof c.codec === 'string' ? c.codec : '',
     };
@@ -476,10 +470,9 @@ export class WorkspaceBridge {
     vp: { w: number; h: number } | null,
   ): { x: number; y: number } {
     const id = this.clockOf();
-    const rectOf = this.d.engine['pictureRect'];
-    if (!id || !vp || !(vp.w > 0 && vp.h > 0) || typeof rectOf !== 'function') return { x: 0, y: 0 };
-    const r = rectOf(id, vp.w, vp.h, P.mode, P.zoom, 0, 0) as { w: number; h: number } | null;
-    if (!r || !(r.w > 0 && r.h > 0)) return { x: 0, y: 0 };
+    if (!id || !vp || !(vp.w > 0 && vp.h > 0)) return { x: 0, y: 0 };
+    const r = this.d.engine.pictureRect(id, vp.w, vp.h, P.mode, P.zoom);
+    if (!(r.w > 0 && r.h > 0)) return { x: 0, y: 0 };
     return { x: (0.5 - P.cx) * r.w, y: (0.5 - P.cy) * r.h };
   }
 

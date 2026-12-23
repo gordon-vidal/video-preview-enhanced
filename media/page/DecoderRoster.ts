@@ -11,6 +11,7 @@ import type {
   ClipSpec,
   CreatePlayer,
   PageDecoder,
+  PageEngine,
   PagePort,
   PageProbes,
   Playback,
@@ -27,6 +28,7 @@ export interface DecoderRosterDeps {
   readonly host: PagePort;
   readonly api: Playback;
   readonly catalog: ClipCatalog;
+  readonly engine: PageEngine;
   readonly read: TabReadings;
   readonly overlay: OpeningOverlay;
   readonly startup: StartupLog;
@@ -152,10 +154,6 @@ export class DecoderRoster {
   private hooksOf(id: string, current: () => boolean): PlayerHooks {
     const { scope, deps } = this;
     const { read } = deps;
-    const sound = () => {
-      const adapter = deps.catalog.adapter;
-      return typeof adapter.sound === 'function' ? adapter.sound() : null;
-    };
     return {
       clock: scope.clock,
       onAudioBlocked: (blocked) => {
@@ -186,14 +184,10 @@ export class DecoderRoster {
       getRate: () => read.rateNow(),
       getLoop: () => read.effectiveLoop(scope.tabNow()),
       getMuted: () => {
-        const s = sound();
-        return s ? s.soundSource !== id || !!s.muted : !!(read.prefsNow() || {}).muted;
+        const { soundSource, muted } = deps.engine.sound();
+        return soundSource !== id || muted;
       },
-      getVolume: () => {
-        const s = sound();
-        const v = s ? Number(s.volume) : Number((read.prefsNow() || {}).volume);
-        return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
-      },
+      getVolume: () => deps.engine.sound().volume,
       onTracks: (pl) => deps.onTracks(id, pl),
       isClock: () => {
         const t = scope.tabNow();
@@ -216,8 +210,7 @@ export class DecoderRoster {
     if (scope.disposed) return;
     const p = scope.players.get(id);
     const spec = catalog.specs.get(id);
-    if (!catalog.live()) catalog.rebuild();
-    else if (p && spec) {
+    if (p && spec) {
       const meta = p.meta || {};
       const frames = factsOf(p).frames;
       const video = (p.info && p.info.video) || {};

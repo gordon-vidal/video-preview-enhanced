@@ -54,7 +54,6 @@
     };
     const clockPlayer = () => (getUi() ? players.get(clockIdOf(tabNow())) || null : null);
     const compareActive = () => !!getUi() && tabNow().tiles.length >= 2;
-    // Read late: the adapter may be rebuilt.
     const ax = () => /** @type {any} */ (getAdapter());
     /** @param {string} name @param {any[]} a */
     const act = (name, ...a) => {

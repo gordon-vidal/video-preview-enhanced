@@ -19,10 +19,10 @@ import type { SubtitleSession } from '../session/subtitles/SubtitleSession';
 import type { SubtitleSettings } from '../session/subtitles/SubtitleSettings';
 import { formatClock, formatTimecode } from '../session/timeText';
 import type { DesktopInputAdapter, DesktopShortcut } from '../ui/DesktopInputAdapter';
-import type { CaptureEngine, FrameCapture, Picture } from '../ui/FrameCapture';
+import type { CaptureEngine, FrameCapture } from '../ui/FrameCapture';
 import type { PictureBoundary } from '../ui/PictureProvenance';
-import type { InspectionEngine, InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
-import type { basicFacts, clampRate, muteFeedback, NavSize, speedText, zoomFeedback } from '../ui/playerText';
+import type { InspectionTools, InspectionWidgets } from '../ui/InspectionTools';
+import type { clampRate, muteFeedback, NavSize, speedText, zoomFeedback } from '../ui/playerText';
 import type { createSubtitleOverlay } from '../ui/SubtitleOverlay';
 import type { SubtitleView } from '../ui/SubtitleView';
 import type {
@@ -54,7 +54,6 @@ export interface WebviewUiApi {
   readonly SubtitleView: typeof SubtitleView;
   readonly DesktopInputAdapter: typeof DesktopInputAdapter;
   readonly createSubtitleOverlay: typeof createSubtitleOverlay;
-  readonly basicFacts: typeof basicFacts;
   readonly clampRate: typeof clampRate;
   readonly speedText: typeof speedText;
   readonly muteFeedback: typeof muteFeedback;
@@ -107,10 +106,6 @@ const storedScalar = (v: unknown): StoredValue =>
 const DEFAULT_JUMPS: Jumps = { arrow: 5, shift: 1, ctrl: 'frame', wheel: 'frame', wheelShift: 1 };
 const INSPECT_KEYS = new Set(['w', 'W', 'x', 'X', 'I', '{', '}', 'PageUp', 'PageDown']);
 const ZOOM_STEP = 1.25;
-/** media/player-engine-adapter.js snapshot(): PNG bytes in `{ data }`, the bytes themselves, or a promise of either. */
-type Still = Picture | { readonly data: Picture } | null;
-const pictureOf = (s: Still): Picture | null => (s && 'data' in s ? s.data : s);
-
 const copyInfoText = (d: MediaFacts): string => [d.title, d.sub, ...d.rows.map(([k, v]) => `${k}: ${v}`)].join('\n');
 
 /** The host's own error actions, which it sends as a bare id (src/unified-sources.js). */
@@ -218,8 +213,8 @@ export class SveltePageView implements PageViewApi {
       post: (m) => this.post(m),
       changed: () => this.refreshPorts(),
       toast: (t) => this.toast(t),
-      transcodeInfo: (id) => d.engine.transcodeInfo?.(id) ?? null,
-      clipHeight: (id) => Number((d.engine.getClip(id) || {}).height) || 0,
+      transcodeInfo: (id) => d.engine.transcodeInfo(id),
+      clipHeight: (id) => d.engine.getClip(id)?.height ?? 0,
     });
 
     this.bridge = new WorkspaceBridge({
@@ -241,10 +236,9 @@ export class SveltePageView implements PageViewApi {
       viewport: () => this.tileSize(),
       toast: (t) => this.toast(t),
       endFacts: (clipId) => {
-        const c = (d.engine.getClip(clipId) || {}) as { sourceKind?: string; kind?: string };
         return {
           hidden: !(this.vis ? this.vis.isVisible() : !doc.hidden),
-          inFolder: !!this.rail && c.sourceKind !== 'url' && c.kind !== 'url',
+          inFolder: !!this.rail && d.engine.getClip(clipId)?.sourceKind !== 'url',
         };
       },
     });
@@ -284,7 +278,7 @@ export class SveltePageView implements PageViewApi {
         savedSubs && savedSubs.clip === undefined ? { clip: saved['clipId'], delayMs: savedSubs.delayMs } : savedSubs,
       decoders: {
         selectEmbedded: (clipId, id) => {
-          d.engine.selectSubtitleStream?.(clipId, id);
+          d.engine.selectSubtitleStream(clipId, id);
         },
       },
       feedback: { toast: (t) => this.toast(t), log: () => {} },
@@ -297,7 +291,7 @@ export class SveltePageView implements PageViewApi {
       subs: this.subs,
       layer,
       signal: d.signal,
-      engine: { subtitleFrame: d.engine.subtitleFrame ?? null, subtitlePicture: d.engine.subtitlePicture ?? null },
+      engine: d.engine,
       shot: () => {
         const t = this.tab();
         return t.tiles.length === 1 && t.tiles[0] ? { clipId: t.tiles[0], seconds: t.frame / this.bridge.fps() } : null;
@@ -329,16 +323,8 @@ export class SveltePageView implements PageViewApi {
       subsView: { render: () => this.renderSubs() },
     };
 
-    const e = d.engine;
-    const toolEngine: InspectionEngine = {
-      statsText: e.statsText,
-      packetIndex: e.packetIndex ?? null,
-      indexKeys: this.engineMember('indexKeys'),
-      chapters: e.chapters ?? null,
-      pixelAt: e.pixelAt ?? null,
-    };
     this.insp = new UI.InspectionTools({
-      engine: toolEngine,
+      engine: d.engine,
       widgets: d.inspectWidgets,
       statsEl: doc.createElement('pre'),
       statsSink: { set: (text) => this.ports?.inspection.set(text), hide: () => this.ports?.inspection.hide() },
@@ -361,10 +347,7 @@ export class SveltePageView implements PageViewApi {
 
     const captureEngine: CaptureEngine = {
       landFrame: (id, k, opts) => this.landFrame(id, k, opts.signal),
-      still:
-        typeof d.engine.snapshot === 'function'
-          ? (picture) => Promise.resolve(d.engine.still(picture) as Still | Promise<Still>).then(pictureOf)
-          : null,
+      still: d.engine.still,
     };
     this.frames = new UI.FrameCapture({
       engine: captureEngine,
@@ -513,7 +496,7 @@ export class SveltePageView implements PageViewApi {
           tileKeys: TILE_KEYS.split(''),
           act: this.actions,
           toast: (t) => this.toast(t),
-          facts: (id) => this.facts(id),
+          facts: (id) => d.engine.facts(id),
           copyInfoText,
           post: (m) => this.post(m),
           tiles: () => this.tab().tiles,
@@ -523,17 +506,12 @@ export class SveltePageView implements PageViewApi {
           selectInfo: (i) => {
             this.infoSel = i;
           },
-          clipKind: (id) => (d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string },
-          transcoded: (id) =>
-            !!(
-              typeof d.engine.pictureInfo === 'function' &&
-              (d.engine.pictureInfo(id) || { transcoded: false }).transcoded
-            ),
+          clipKind: (id) => d.engine.getClip(id) ?? {},
+          transcoded: (id) => !!d.engine.pictureInfo(id)?.transcoded,
           quality: (id) => d.engine.quality(id),
           subtitles: () => this.subs,
           inspection: () => this.insp,
           frameExport: () => this.frames,
-          canSnapshot: () => typeof d.engine.snapshot === 'function',
           saveShownFrame: (id) => files.saveShownFrame(id),
           hostCommands: d.platform.capabilities.hostCommands,
         },
@@ -729,21 +707,6 @@ export class SveltePageView implements PageViewApi {
       this.d.session.execute({ type: 'showToast', text: String(text), ...(ms ? { ms } : {}) });
   }
 
-  /** A page engine member EngineAdapter does not declare (the page's own additions), called unbound. */
-  private engineMember(name: string): ((...a: unknown[]) => unknown) | null {
-    const fn: unknown = this.d.engine[name];
-    return typeof fn === 'function' ? (...a: unknown[]) => (fn as (...x: unknown[]) => unknown)(...a) : null;
-  }
-
-  private facts(id: string): MediaFacts {
-    const { engine } = this.d;
-    const read = engine['facts'];
-    if (typeof read === 'function') return read(id) as unknown as MediaFacts;
-    const c = (engine.getClip(id) || { id, name: id }) as { name: string };
-    const t = this.tab();
-    return this.d.ui.basicFacts(c, t.maxFrame, t.tiles.length, (f) => String(f)) as unknown as MediaFacts;
-  }
-
   private refreshPorts(): void {
     if (!this.disposed) this.ports?.refresh();
   }
@@ -800,11 +763,10 @@ export class SveltePageView implements PageViewApi {
 
   private syncNoticeContext(): void {
     const { engine } = this.d;
-    if (typeof engine.pictureInfo !== 'function') return;
     const t = this.tab();
     const notices = this.notices;
     if (notices.kind() === 'reducedRes' || notices.pendingKinds().includes('reducedRes')) {
-      const infos = t.tiles.map((id) => engine.pictureInfo?.(id) ?? null);
+      const infos = t.tiles.map((id) => engine.pictureInfo(id));
       if (infos.length && infos.every((i) => i && !i.nativeLossy && !i.transcoded)) notices.hide('reducedRes');
     }
     const id = t.clockId || t.tiles[0];
@@ -818,11 +780,9 @@ export class SveltePageView implements PageViewApi {
 
   private exactTool(tool?: string): void {
     const { engine } = this.d;
-    if (typeof engine.pictureInfo !== 'function') return;
     const id = this.tab().tiles[0];
     if (!id) return;
-    const own = engine['exactFrames'];
-    if (tool && typeof own === 'function' && own(id, tool)) return;
+    if (tool && engine.exactFrames(id, tool)) return;
     const info = engine.pictureInfo(id);
     if (info) this.notices.maybeShowReducedRes(info);
   }
@@ -837,21 +797,15 @@ export class SveltePageView implements PageViewApi {
     this.insp.refresh({ clipChanged: true });
     const folder = this.d.platform.folder;
     if (!folder) return;
-    const c = (this.d.engine.getClip(id) || {}) as {
-      fps?: number;
-      frames?: number;
-      width?: number;
-      height?: number;
-      codec?: string;
-    };
-    const r = Number(c.fps) || this.bridge.fps();
+    const c = this.d.engine.getClip(id);
+    const r = c?.fps || this.bridge.fps();
     folder.clipReady(
       this.rail
         ? {
-            duration: (Number(c.frames) || t.maxFrame + 1) / r,
-            width: Number(c.width) || 0,
-            height: Number(c.height) || 0,
-            codec: c.codec || '',
+            duration: (c?.frames ?? t.maxFrame + 1) / r,
+            width: c?.width ?? 0,
+            height: c?.height ?? 0,
+            codec: c?.codec ?? '',
           }
         : undefined,
     );
@@ -1060,7 +1014,7 @@ export class SveltePageView implements PageViewApi {
       this.frames.copyLink();
     },
     copyFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1) {
+      if (this.tab().tiles.length === 1) {
         this.frames.copyFrame().catch((e: unknown) => this.post({ type: 'log', msg: `copy frame: ${String(e)}` }));
         return;
       }
@@ -1068,7 +1022,7 @@ export class SveltePageView implements PageViewApi {
       this.toast(this.tab().tiles.length > 1 ? 'View copied' : 'Frame copied');
     },
     saveFrame: (): void => {
-      if (typeof this.d.engine.snapshot === 'function' && this.tab().tiles.length === 1)
+      if (this.tab().tiles.length === 1)
         this.frames.saveFrame().catch((e: unknown) => this.post({ type: 'log', msg: `save frame: ${String(e)}` }));
       else this.d.platform.files.saveShownFrame();
     },
@@ -1242,11 +1196,7 @@ export class SveltePageView implements PageViewApi {
       },
       { signal },
     );
-    const fileOnly = (): boolean =>
-      this.tab().tiles.every((id) => {
-        const c = (this.d.engine.getClip(id) || {}) as { sourceKind?: string; kind?: string };
-        return (c.sourceKind || c.kind || 'file') === 'file';
-      });
+    const fileOnly = (): boolean => this.tab().tiles.every((id) => !this.d.engine.getClip(id)?.sourceKind);
     const hasUris = (dt: DataTransfer | null): boolean => {
       if (!fileOnly() || !dt || !dt.types) return false;
       const types = Array.from(dt.types);

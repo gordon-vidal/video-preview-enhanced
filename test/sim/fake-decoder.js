@@ -322,7 +322,7 @@ function createFakeDecoder(model, rng, clock, hooks, onEvent) {
     /** Test knob: the paused decoder moves on by itself to picture k (a picture due after a pause), and wakes. */
     driftTo(k) { run.hi = Math.max(run.hi, k); p.pauseT = pics[k].t; p.shownStale = true; hooks.wake(); },
     setVolume() {}, onStream() {}, thumbnail() { return false; }, thumbnailLeave() {},
-    draw() {}, bufferedRanges: () => [], statsText: () => `fake ${clip.id}`,
+    bufferedRanges: () => [],
     dispose() {
       if (p.disposed) return;
       wantPort.dispose();

@@ -1,27 +1,16 @@
 import type { Player, TabIntent } from '../playback/index';
 import { factsOf } from '../playback/decoder-port';
-import { offsetFrames } from '../playback/timeline';
 import type { PageSession } from '../session/PageSession';
 import { fpsOr } from '../playback/frameRate';
 import type { ClipCatalog } from './ClipCatalog';
 import type { PageScope } from './PageScope';
-import type {
-  ClipSpec,
-  EngineAdapterApi,
-  PageAdapter,
-  PageEngine,
-  Playback,
-  TabState,
-  TileOffset,
-  ViewPrefs,
-} from './types';
+import type { ClipSpec, PageEngine, Playback, TabState, TileOffset, ViewPrefs } from './types';
 import { WorkspaceModel as S } from './WorkspaceModel';
 
 export interface TabReadingsDeps {
   readonly api: Playback;
   readonly catalog: ClipCatalog;
   readonly engine: PageEngine;
-  readonly engineApi: EngineAdapterApi;
   /** Undefined while the page is still being made. */
   session(): PageSession | undefined;
   playback(): Player;
@@ -34,17 +23,13 @@ export class TabReadings {
     private readonly deps: TabReadingsDeps,
   ) {}
 
-  private get adapter(): PageAdapter {
-    return this.deps.catalog.adapter;
-  }
-
   /** The frame a tile shows now: the realised playback's, else the engine's mapping of the clock frame. */
   shownFrame(id: string): number {
     const st = this.deps.playback().state();
     if (id in st.outOfRange) return st.shown[id] ?? st.target[id] ?? 0;
     const t = this.scope.tab();
-    const s = this.adapter.shownFrame(id, t.frame, this.offsetOf(t, id), t.fps);
-    return s && s.frame !== null && s.frame !== undefined ? s.frame : t.frame;
+    const s = this.deps.engine.shownFrame(id, t.frame, this.offsetOf(t, id), t.fps);
+    return s.frame ?? t.frame;
   }
 
   shownSeconds(id: string, frame: number | undefined): number {
@@ -126,21 +111,11 @@ export class TabReadings {
   }
 
   sharedFrameOf(t: TabIntent, id: string, frame: number): number {
-    const off = this.offsetOf(t, id);
-    const adapter = this.adapter;
-    if (typeof adapter.clockFrameFromDecoder === 'function')
-      return adapter.clockFrameFromDecoder(id, frame, off, t.fps);
-    const c = this.deps.engine.getClip(id);
-    const fps = (c && c.fps) || fpsOr(t.fps);
-    const { engineApi } = this.deps;
-    if (engineApi && typeof engineApi.sharedFrameAt === 'function')
-      return engineApi.sharedFrameAt(frame, fps, t.fps, off);
-    return Math.round(frame) - Math.round(offsetFrames(off, fps));
+    return this.deps.engine.clockFrameFromDecoder(id, frame, this.offsetOf(t, id), t.fps);
   }
 
   targetOf(t: TabIntent, id: string, frame = t.frame): number | null {
-    const s = this.adapter.shownFrame(id, frame, this.offsetOf(t, id), t.fps);
-    return s && s.frame !== null && s.frame !== undefined ? s.frame : null;
+    return this.deps.engine.shownFrame(id, frame, this.offsetOf(t, id), t.fps).frame;
   }
 
   /** A clip's length as far as it is known (0 when not): its spec, else its decoder. */

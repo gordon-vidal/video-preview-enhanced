@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const { finish } = require('../lib/finish');
 const { createPage } = require('./page');
+const { pngCanvas } = require('../lib/stub-port');
 
 after(() => finish('tools async sim: all tests ran'));
 
@@ -20,7 +21,7 @@ const tools = (env) => ({
   createPlayer: (spec, host, hooks) => {
     const p = env.createPlayer(spec, host, hooks);
     p.onWorkerRead = () => {};
-    p.snapshot = () => Uint8Array.from([...PNG, spec.id.charCodeAt(0)]);
+    p.snapshotSource = () => pngCanvas(spec, [...PNG, spec.id.charCodeAt(0)]);
     return p;
   },
   widgets: {

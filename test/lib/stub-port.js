@@ -135,4 +135,9 @@ function asPort(stub) {
   return p;
 }
 
-module.exports = { asPort, stubFacts, fieldFacts };
+/** A stub decoder's canvas at its clip's own size, whose PNG is `bytes`. */
+function pngCanvas({ width = 1920, height = 1080 }, bytes) {
+  return { width, height, toDataURL: () => `data:image/png;base64,${Buffer.from(bytes).toString('base64')}` };
+}
+
+module.exports = { asPort, stubFacts, fieldFacts, pngCanvas };

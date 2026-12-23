@@ -2,7 +2,7 @@ import type { PageTag, VsCodeApi } from '../session/VsCodeWebviewPort';
 import { bestEffort } from '../playback/best-effort';
 import { readCfg } from './clipSpecs';
 import { releaseUnclaimedEarlyFetch } from './EarlyFetch';
-import type { BootEnv, EngineAdapterApi, Playback } from './types';
+import type { BootEnv, Playback } from './types';
 import { ReleaseStack } from './ReleaseStack';
 import { UnifiedPage, type PageParts, type UnifiedApp } from './UnifiedPage';
 import { WidgetLookup } from './WidgetLookup';
@@ -12,7 +12,6 @@ type ClockHost = Parameters<Playback['clock']['createSystemClock']>[0];
 interface BrowserGlobals {
   readonly window?: Window;
   readonly acquireVsCodeApi?: () => VsCodeApi;
-  readonly VpeEngineAdapter?: EngineAdapterApi;
 }
 
 /** Boots the page: everything it makes is released, newest first, by its dispose or by a boot that throws. */
@@ -54,7 +53,6 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
   if (!vscode) throw new Error('VpeUnified.boot: the webview API (vscode) is required');
   const cfg = env.cfg || readCfg(doc);
   const widgets = new WidgetLookup(env.widgets || {}, win);
-  const EngineApi = need('VpeEngineAdapter', env.engineApi || G.VpeEngineAdapter);
   const Session = need('VpeSession', widgets.get('VpeSession'));
   const playbackApi = widgets.require('VpePlayback');
   // The clock reads the window's timers on every call: the simulator swaps them after the page loads.
@@ -90,7 +88,6 @@ function openPage(env: BootEnv, undo: ReleaseStack): PageParts {
     doc,
     vscode,
     cfg,
-    EngineApi,
     widgets,
     Session,
     playbackApi,

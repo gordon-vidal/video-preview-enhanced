@@ -37,7 +37,7 @@ function helpers(vs, h, t) {
   };
   /**
    * The frame (1-based) tile i must show for the clock's shown frame, nearest frame, on Compare's timeline of whole
-   * clock frames (tileFrameAt in media/player-engine-adapter.js). The clock tile shows round(g + its offset) at shared frame g; tile i shows
+   * clock frames (shownFrame in media/page/PageEngine.ts). The clock tile shows round(g + its offset) at shared frame g; tile i shows
    * round(g mapped to its rate + its offset in its frames). Returns [frame, alt] (alt: the other neighbour when the
    * moment falls on a half frame).
    */
