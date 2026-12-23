@@ -12,7 +12,8 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PlayingTail, RendererVideoSink, SoundIntake, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
+  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameStore, FrameStream, PausedFill, PlayingTail, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
+    SubtitleCues, ThumbFeed, WorkerWaits, contiguousAudioEnd, frameBytes, resolveFrameBudget } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -34,11 +35,7 @@ function createEngine(env) {
   const { bootDecoder, preload, takePreload, dropPreload } = VpeDecoderBoot.create(env);
   // The transcode is encoded with -bf 0; Direct Stream (lossy false) copies the source's B-frames.
   const packetOrder = (transcode) => (transcode && transcode.lossy === true ? 'monotonic' : 'unknown');
-  const FILL_SPAN_S = 2;
-  const FILL_AHEAD_S = 1.5;
-  const FILL_CHECK_MS = 250;
   const SHARP_WAIT_MS = 150;
-  const PER_PX_WASM = 3.5e-6; // measured 1.6e-6 (1080p H.264) to 3.3e-6 (4K HEVC) ms/px
   // Test hook: must match ffmpeg's gray output (BT.709 limited range) that test/vscode compares with.
   const sharpThumb = (vf, t) => {
     try {
@@ -197,7 +194,7 @@ function createEngine(env) {
     async onWorker(m) {
       if (this.disposed) return;
       wake();
-      if (this.waits && this.waits.length) this.settleWait(m);
+      this.ownWorkerWaits?.settle(m);
       switch (m.type) {
         case 'ready': mark('libavReady'); this.worker.postMessage({ type: 'open', size: this.meta.size }); break;
         case 'read': this.onWorkerRead(m.pos, m.len, m.rid); break;
@@ -224,7 +221,7 @@ function createEngine(env) {
           }
           break;
         case 'configured': mark('configured'); this.onConfigured(m); break;
-        case 'fillBatch': this.onFillBatch(m); break;
+        case 'fillBatch': this.ownPausedFill?.onBatch(m); break;
         case 'sharpFrame': this.onSharpFrame(m); break;
         case 'quickFrame': if (this.remoteStream) this.onQuickFrame(m); break;
         case 'batch':
@@ -245,7 +242,7 @@ function createEngine(env) {
             this.pump();
           }
           break;
-        case 'subs': this.onSubs(m); break;
+        case 'subs': this.subtitleCues().receive(m); break;
         case 'videoMode': this.onVideoMode(m); break;
         case 'videoReread': this.onVideoReread(m); break;
         case 'audioReread': this.onAudioReread(m); break;
@@ -530,7 +527,7 @@ function createEngine(env) {
         host.report({ type: 'wcFailed', codec: `audio-${codec}`, reason: why });
       }
       log(`${why}; the built-in decoder takes over the sound`);
-      return this.trackOp(async () => {
+      return this.workerWaits().run(async () => {
         if (this.disposed) return;
         this.loopCache = null;
         const now = this.now();
@@ -538,7 +535,7 @@ function createEngine(env) {
         const end = this.pcm.end();
         const from = end !== undefined ? Math.max(now, end) : now;
         this.audioKeepUntil = from;
-        const reply = this.waitWorker('audioSelected', 'selectAudio');
+        const reply = this.workerWaits().wait('audioSelected', 'selectAudio');
         this.worker.postMessage({ type: 'selectAudio', id: this.audioId, mode: 'soft', t: from });
         let r;
         try { r = await reply; } catch (e) { if (e && e.disposed) return; log(`sound to the built-in decoder failed: ${e && e.message || e}`); return; }
@@ -668,7 +665,7 @@ function createEngine(env) {
         try {
           // Order: sound held by the page (takeHeld) plays before what the host sends.
           if (this.soundGate) { await this.soundGate; if (this.disposed || m.gen !== this.gen) return; }
-          if (m.audio.some((it) => it.kind === 'opus')) m.audio = await this.decodeRemoteAudio(m.audio);
+          if (m.audio.some((it) => it.kind === 'opus')) m.audio = await this.remoteOpus().decode(m.audio);
           if (this.disposed || m.gen !== this.gen) return;
           this.remoteVideoEnd = m.eof || m.videoEnd;
           this.onBatch(m);
@@ -682,39 +679,8 @@ function createEngine(env) {
       else receive();
     }
 
-    async decodeRemoteAudio(audio) {
-      if (!this.remoteAudioBoot) {
-        const boot = bootDecoder({ ...this.cfg, singleWorker: true }, this.mem);
-        this.remoteAudioBoot = boot;
-        this.remoteAudioPending = new Map();
-        this.remoteAudioId = 0;
-        this.remoteAudioReady = boot.promise.then((d) => {
-          this.remoteAudioWorker = d.worker;
-          d.worker.onmessage = (e) => {
-            const m = e.data;
-            const pending = this.remoteAudioPending && this.remoteAudioPending.get(m.id);
-            if (pending && (m.type === 'remoteAudio' || m.type === 'error')) {
-              this.remoteAudioPending.delete(m.id);
-              if (m.type === 'error') pending.reject(new Error(m.message));
-              else {
-                if (!this.remoteAudioLogged) { log('remote sound: Opus decoded by the built-in decoder'); this.remoteAudioLogged = true; }
-                pending.resolve(m.audio);
-              }
-            }
-          };
-          d.worker.onerror = (e) => {
-            for (const pending of this.remoteAudioPending.values()) pending.reject(new Error(e.message));
-            this.remoteAudioPending.clear();
-          };
-        });
-      }
-      await this.remoteAudioReady;
-      if (this.disposed) return [];
-      return new Promise((resolve, reject) => {
-        const id = ++this.remoteAudioId;
-        this.remoteAudioPending.set(id, { resolve, reject });
-        this.remoteAudioWorker.postMessage({ type: 'remoteAudio', id, audio });
-      });
+    remoteOpus() {
+      return (this.ownRemoteOpus ??= new RemoteOpusDecoder({ boot: () => bootDecoder({ ...this.cfg, singleWorker: true }, this.mem), log }));
     }
 
     onBatch(m) {
@@ -936,7 +902,7 @@ function createEngine(env) {
         this.startT = fr.t;
         if (!this.playing) this.pauseT = fr.t;
         else if (this.seekTarget === null) { this.pauseT = fr.t; this.reanchor(fr.t); }
-        if (this.pendingCues) { const p = this.pendingCues; this.pendingCues = null; for (const c of p) if (c.track === this.subId) this.emitCue(c); }
+        this.ownSubtitleCues?.release();
       }
       this.lastT = fr.t;
       if (this.seekTarget !== null) {
@@ -973,7 +939,7 @@ function createEngine(env) {
         this.seekTarget = null;
         // Landed when its picture is drawn (tick), not when decoded: a frame never shown is no landing.
         if (this.seekStartMs !== undefined) this.epochs().mark('landing');
-        if (!this.playing) this.scheduleFill();
+        if (!this.playing) this.pausedFill().schedule();
         if (this.playing) this.reanchor(this.pauseT);
       }
       this.insert(fr);
@@ -1203,7 +1169,7 @@ function createEngine(env) {
       wake();
       if (h === !!this.hidden || this.vmode === undefined) return;
       this.hidden = h;
-      if (h) { this.cancelFill(); this.cancelSharp(); this.tail?.clear(); }
+      if (h) { this.ownPausedFill?.cancel(); this.cancelSharp(); this.tail?.clear(); }
       if (h) this.thumbnailLeave(true);
       if (h && this.ac && !this.playing) this.audioOutput.restLater(0);
       // A live stream (Open Video URL…) can't seek back to where it was: its ffmpeg keeps running.
@@ -1731,7 +1697,7 @@ function createEngine(env) {
         if (show.vf) {
           try { this.present(show.vf, null, picture); } finally { show.vf.close(); }
         } else this.present(null, show.yuv, picture);
-        this.captureThumb(show.t);
+        this.thumbFeed().capture(show.t);
         this.shownT = show.t;
         this.shownStale = false;
         this.shownCount = (this.shownCount || 0) + 1;
@@ -1865,7 +1831,7 @@ function createEngine(env) {
     play() {
       wake();
       if (this.playing) return;
-      this.cancelFill();
+      this.ownPausedFill?.cancel();
       this.cancelSharp();
       this.audioOutput.play();
       this.playing = true;
@@ -1971,7 +1937,7 @@ function createEngine(env) {
       const sound = have && !this.soundCacheOff && this.amode !== 'none' ? this.packetCache.soundFrom(t, have.lastT + 1) : null;
       if (have && sound) have.audioUntil = sound.end;
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
-      if (this.fill) this.fill = null;
+      this.ownPausedFill?.reset();
       if (this.nextView) this.postView(this.nextView);
       const back = this.backLead(t, wasPlaying, recoverTransport);
       this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...(back ? { back } : {}),
@@ -2016,68 +1982,20 @@ function createEngine(env) {
       return true;
     }
 
-    // A check already due is not pushed back: a run of steps keeps the fill ahead of it.
-    scheduleFill() {
-      const check = this.epochs().timer('fill');
-      if (!this.remoteStream || !this.packetCache || check.pending) return;
-      check.start(() => this.fillBehind(), FILL_CHECK_MS);
-    }
-
-    fillBehind() {
-      const cache = this.packetCache;
-      if (this.disposed || !cache || !this.remoteStream || this.playing || this.hidden || this.fill) return;
-      if (this.vmode !== 'webcodecs' || this.seekTarget !== null || this.shownT === null) return;
-      if (this.fillRetryAt && performance.now() < this.fillRetryAt) return;
-      const f = 1 / (this.fps || FALLBACK_FPS);
-      const start = this.startT || 0;
-      const need = this.shownT - FILL_AHEAD_S;
-      if (need <= start + f / 2 || cache.find(need)) return;
-      let to = this.shownT;
-      for (let i = 0; i < 64; i++) {
-        const h = cache.find(to - 0.5 * f);
-        if (!h || !(h.keyT < to - f / 4)) break;
-        to = h.keyT;
-      }
-      const from = Math.max(start, to - FILL_SPAN_S);
-      if (to - from < f / 2) return;
-      const id = this.epochs().sequence('fill');
-      this.fill = { id, gen: `fill:${id}`, from, to, t0: performance.now(), n: 0, lastT: -Infinity };
-      log(`fill behind the paused frame: ${this.rel(from).toFixed(3)}-${this.rel(to).toFixed(3)} s asked from the host`);
-      this.worker.postMessage({ type: 'fill', id, from, to });
-    }
-
-    onFillBatch(m) {
-      const fl = this.fill;
-      if (!fl || m.id !== fl.id || !this.packetCache) return;
-      for (const p of m.video) {
-        this.packetCache.add(fl.gen, p);
-        if (Number.isFinite(p.t) && !(p.t <= fl.lastT)) fl.lastT = p.t;
-      }
-      fl.n += m.video.length;
-      if (!m.done) {
-        if (!this.playing) this.worker.postMessage({ type: 'fillMore', id: fl.id });
-        return;
-      }
-      this.fill = null;
-      // A fill that stopped short must not claim frames it never sent, or a step back into them shows another frame.
-      const short = !!m.error || !(fl.lastT >= fl.to - 1.5 / (this.fps || FALLBACK_FPS));
-      if (short) {
-        this.packetCache.close(fl.gen, -Infinity);
-        log(fl.n ? `fill behind the paused frame: ${fl.n} frames to ${this.rel(fl.lastT).toFixed(3)} s only (${m.error || 'ended early'})`
-          : `fill behind the paused frame: none (${m.error || 'no frames'})`);
-        this.fillRetryAt = performance.now() + (m.error === 'busy' ? 2000 : 30000);
-        return;
-      }
-      this.packetCache.close(fl.gen, fl.to);
-      log(`fill behind the paused frame: ${fl.n} frames from ${this.rel(fl.from).toFixed(3)} s held in ${Math.round(performance.now() - fl.t0)} ms`);
-      this.scheduleFill();
-    }
-
-    cancelFill() {
-      this.epochs().timer('fill').stop();
-      if (!this.fill) return;
-      this.fill = null;
-      this.worker.postMessage({ type: 'fillStop' });
+    pausedFill() {
+      return (this.ownPausedFill ??= new PausedFill({
+        epochs: this.epochs(),
+        cache: () => this.packetCache, // the debug probe replaces it
+        remote: () => !!this.remoteStream,
+        playing: () => !!this.playing,
+        paused: () => (this.disposed || !this.remoteStream || this.playing || this.hidden || this.vmode !== 'webcodecs' || this.seekTarget !== null
+          || this.shownT === null ? null : { shownT: this.shownT, startT: this.startT || 0 }),
+        fps: () => this.fps || FALLBACK_FPS,
+        post: (m) => this.worker.postMessage(m),
+        now: () => performance.now(),
+        rel: (t) => this.rel(t),
+        log,
+      }));
     }
 
     scheduleSharp() {
@@ -2261,7 +2179,7 @@ function createEngine(env) {
         const picture = { pts: r.t, frame: this.frameAt(r.t), gen: this.gen, quality: 'sharp', replaces: r.t,
           width: vf.displayWidth, height: vf.displayHeight };
         this.present(vf, null, picture);
-        this.captureThumb(r.t);
+        this.thumbFeed().capture(r.t);
         this.ports().emit('picture', picture);
       } finally { vf.close(); }
       const now = performance.now();
@@ -2306,7 +2224,7 @@ function createEngine(env) {
       const keep = () => { if (held.sound.length && epoch.current) this.audioKeepUntil = held.audioUntil; };
       this.onBatch({ gen: m.gen, video: held.packets, audio: held.sound.filter((it) => it.kind !== 'opus'), local: true });
       if (!opus.length) { keep(); return; }
-      const gate = this.decodeRemoteAudio(opus).then((audio) => {
+      const gate = this.remoteOpus().decode(opus).then((audio) => {
         if (!epoch.current) return;
         this.onBatch({ gen: m.gen, video: [], audio, local: true });
         keep();
@@ -2644,7 +2562,7 @@ function createEngine(env) {
       for (const x of moved) this.insert(x);
       this.lookAt(moved[0].t, -1);
       log(`step back from memory to ${this.rel(moved[0].t).toFixed(3)} s (${store.stats().frames} kept)`);
-      this.scheduleFill();
+      this.pausedFill().schedule();
       this.cancelSharp();
       this.shownStale = true;
       this.pauseT = moved[0].t;
@@ -2704,38 +2622,16 @@ function createEngine(env) {
       };
     }
 
-    disposedError() {
-      return Object.assign(new Error('player disposed'), { disposed: true });
-    }
-
-    waitWorker(type, where) {
-      if (this.disposed) return Promise.reject(this.disposedError());
-      return new Promise((res, rej) => (this.waits = this.waits || []).push({ type, where, res, rej }));
-    }
-
-    settleWait(m) {
-      const i = this.waits.findIndex((w) => w.type === m.type || (m.type === 'error' && m.where === w.where));
-      if (i < 0) return;
-      const [w] = this.waits.splice(i, 1);
-      if (m.type === 'error') w.rej(new Error(m.message)); else w.res(m);
-    }
-
-    trackOp(fn) {
-      this.trackChain = (this.trackChain || Promise.resolve()).catch(() => {}).then(() => {
-        if (this.disposed) throw this.disposedError();
-        return fn();
-      });
-      return this.trackChain;
-    }
+    workerWaits() { return (this.ownWorkerWaits ??= new WorkerWaits(() => !!this.disposed)); }
 
     selectAudio(id) {
-      return this.trackOp(async () => {
+      return this.workerWaits().run(async () => {
         const tr = this.info && this.info.tracks && this.info.tracks.audio.find((a) => a.id === id);
         if (!tr) throw new Error(`no audio track ${id}`);
         if (this.cfg.native) throw new Error('switching the sound needs the built-in decoder');
         if (id === this.audioId) return this.tracks();
         const { mode, conf } = await this.audioConfig(tr);
-        if (this.disposed) throw this.disposedError();
+        this.workerWaits().assertLive();
         const now = this.now();
         const prev = this.audioId;
         this.loopCache = null;
@@ -2745,11 +2641,11 @@ function createEngine(env) {
         this.pcm.clear();
         this.audioKeepUntil = undefined;
         if (this.playing) this.reanchor(now, 'source');
-        const reply = this.waitWorker('audioSelected', 'selectAudio');
+        const reply = this.workerWaits().wait('audioSelected', 'selectAudio');
         this.worker.postMessage({ type: 'selectAudio', id, mode, t: now });
         let r;
         try { r = await reply; } catch (e) { this.audioId = prev; throw e; }
-        if (this.disposed) throw this.disposedError();
+        this.workerWaits().assertLive();
         this.amode = r.audio;
         this.aconf = conf;
         this.info.audio = tr;
@@ -2765,7 +2661,7 @@ function createEngine(env) {
     }
 
     selectSub(id) {
-      return this.trackOp(async () => {
+      return this.workerWaits().run(async () => {
         const want = id === null || id === undefined ? null : id;
         const tr = want === null ? null : this.info && this.info.tracks && this.info.tracks.sub.find((x) => x.id === want);
         if (want !== null && !tr) throw new Error(`no subtitle track ${id}`);
@@ -2774,13 +2670,12 @@ function createEngine(env) {
         const prev = this.subId;
         this.loopCache = null;
         this.subId = want;
-        this.pendingCues = null;
-        for (const c of this.cueList(want)) this.emitCue(c);
-        const reply = this.waitWorker('subSelected', 'selectSub');
+        this.subtitleCues().replay(want);
+        const reply = this.workerWaits().wait('subSelected', 'selectSub');
         this.worker.postMessage({ type: 'selectSub', id: want, t: this.now() });
         let r;
         try { r = await reply; } catch (e) { this.subId = prev; throw e; }
-        if (this.disposed) throw this.disposedError();
+        this.workerWaits().assertLive();
         if (r.rewound) { this.pipeline().rewound(); this.catchUp = true; this.readVT = undefined; }
         if (r.error) { log(r.error); toast(`Subtitles: ${tr ? tr.codec : ''} is not in the built-in decoder`); }
         if (tr) log(`subtitle track ${want} (${tr.codec}, ${tr.kind})${r.rewound ? '' : ', not rewound'}`);
@@ -2790,142 +2685,61 @@ function createEngine(env) {
       });
     }
 
-    onSubs(m) {
-      if (m.bitmap) {
-        if (m.id !== this.subId) return;
-        this.emitCue({ track: m.id, span: m.span, gen: m.gen, rects: null });
-        for (const c of m.cues) this.emitCue({ ...c, track: m.id, span: m.span, gen: m.gen });
-        return;
-      }
-      let cache = this.cueCache && this.cueCache.get(m.id);
-      if (!cache) (this.cueCache = this.cueCache || new Map()).set(m.id, (cache = new Map()));
-      for (const c of m.cues) {
-        const key = `${c.start.toFixed(3)}|${c.ass || c.text}`;
-        if (cache.has(key)) continue;
-        const cue = { ...c, track: m.id };
-        cache.set(key, cue);
-        if (m.id === this.subId) this.emitCue(cue);
-      }
+    subtitleCues() {
+      return (this.ownSubtitleCues ??= new SubtitleCues({
+        selected: () => this.subId,
+        holding: () => this.startT === null && !!this.info?.video && this.vmode !== 'none',
+        rel: (t) => this.rel(t),
+        deliver: (cue) => this.onSubCue?.(cue),
+        log,
+      }));
     }
 
-    cueList(id) {
-      const cache = id !== null && id !== undefined && this.cueCache && this.cueCache.get(id);
-      return cache ? [...cache.values()].sort((a, b) => a.start - b.start) : [];
-    }
+    subCues() { return this.subtitleCues().list(); }
 
-    playerCue(c) {
-      if (c.span !== undefined) {
-        const pic = { track: c.track, span: c.span, gen: c.gen, rects: c.rects };
-        if (c.rects) Object.assign(pic, { start: this.rel(c.start), end: c.end === null ? null : this.rel(c.end), frame: c.frame });
-        return pic;
-      }
-      const cue ={ start: this.rel(c.start), end: this.rel(c.end), text: c.text, track: c.track };
-      if (c.ass !== undefined) cue.ass = c.ass;
-      return cue;
-    }
-
-    emitCue(c) {
-      if (this.startT === null && this.info && this.info.video && this.vmode !== 'none') { (this.pendingCues = this.pendingCues || []).push(c); return; }
-      if (typeof this.onSubCue !== 'function') return;
-      try { this.onSubCue(this.playerCue(c)); } catch (e) { log(`onSubCue: ${e && e.message || e}`); }
-    }
-
-    subCues() { return this.startT === null && this.info && this.info.video && this.vmode !== 'none' ? [] : this.cueList(this.subId).map((c) => this.playerCue(c)); }
-
-    thumbService() {
-      if (this.thumbs) return this.thumbs;
-      const v = this.info && this.info.video;
-      if (typeof ThumbService !== 'function' || !v || this.vmode === undefined || this.vmode === 'none' || this.startT === null || !(this.meta.duration > 0)) return null;
-      if (!this.cfg.native && !this.libavBlobs) return null;
-      if (this.cfg.net) return null;
-      const startT = this.startT;
-      this.thumbs = new ThumbService({
-        workerSrcUrl: String(this.cfg.workerUrl || '').replace(/decoder-worker\.js(\?.*)?$/, 'thumbs-worker.js$1'),
-        libav: this.libavBlobs, size: this.meta.size, duration: this.meta.duration, startT,
-        fps: this.fps, rotation: this.cfg.rotation || 0, remote: !!this.cfg.remote, log, cap: this.mem.thumbs,
-        onRead: (pos, len) => this.thumbRead(pos, len),
+    thumbFeed() {
+      return (this.ownThumbFeed ??= new ThumbFeed({
+        Service: typeof ThumbService === 'function' ? ThumbService : null,
+        clip: () => ({ video: this.info?.video, vmode: this.vmode, startT: this.startT, duration: this.meta.duration, size: this.meta.size, fps: this.fps,
+          libav: this.libavBlobs, vconf: this.vconf, cap: this.mem.thumbs, cfg: this.cfg }),
+        native: () => (host.native ? (ask, signal) => host.native.thumbnail(ask, signal) : null),
+        onRead: (pos, len) => this.onWorkerRead(pos, len, 'thumbs'),
         onIdle: () => this.dropBlockReader('thumbs'),
-        busy: () => this.thumbsBusy(),
-        hidden: () => !!this.hidden || this.disposed,
-        passOn: () => !this.thumbPassOff && isClock(),
-        pass: this.cfg.thumbPass === false ? undefined : {},
+        active: () => !this.hidden && !this.disposed,
         playing: () => !!this.playing,
-        hw: !this.cfg.native && this.vmode === 'webcodecs' && this.vconf ? this.vconf : null,
-        hwOn: () => !this.previewDecoderOff,
-        // Measured: ~1 ns/source pixel for native ffmpeg (cheap flags); it decodes the source, not the sent size.
-        frameMs: ((v.sourceWidth || v.width) * (v.sourceHeight || v.height) || 2e6)
-          * (this.cfg.native ? 1e-6 : PER_PX_WASM),
-        request: this.cfg.native ? async (t, w, h, signal, mode, opts) => {
-          const o = opts || {};
-          const r = await this.hostThumb(t - startT, w, h, signal, mode, { pass: !!o.pass, ...(mode === 'sweep' ? { to: o.to - startT, step: o.step, gpu: !!o.gpu } : {}) });
-          if (!r) return null;
-          const abs = (rel) => (Number.isFinite(rel) ? startT + rel : undefined);
-          const kt = abs(r.rel);
-          const next = r.next && abs(r.next.rel) !== undefined ? { kt: abs(r.next.rel), data: r.next.data } : undefined;
-          const more = r.more && r.more.map((x) => ({ kt: abs(x.rel), data: x.data }));
-          return { ...r, kt, next, more, covered: kt !== undefined && (mode === 'key' || mode === 'near') };
-        } : undefined,
-      });
-      return this.thumbs;
+        behind: () => this.playbackBehind(),
+        decoding: () => this.vmode !== 'none' && !this.eof,
+        ahead: () => (this.queue.length ? this.queue[this.queue.length - 1].t - this.now() : 0),
+        isClock,
+        gen: () => this.gen,
+        surface: () => this.gl?.cv,
+        // A wrapper: createImageBitmap called as a method of another object is an illegal invocation.
+        snapshot: typeof createImageBitmap === 'function' ? (cv, to) => createImageBitmap(cv, to) : null,
+        now: () => performance.now(),
+        log,
+      }));
     }
 
-    thumbnail(rel, cb, scrub = false) {
-      if (this.hidden || this.disposed) return false;
-      const s = this.thumbService();
-      if (!s) { if (this.startT === null) this.thumbAsk = { rel, cb, scrub }; return this.startT === null; }
-      const gen = this.gen;
-      s.hover(rel, (picture) => {
-        if (!this.hidden && !this.disposed && this.gen === gen) cb(picture);
-      }, scrub);
-      return true;
-    }
+    get thumbs() { return this.ownThumbFeed?.current ?? null; }
 
-    /**
-     * @param {'key' | 'near' | 'exact' | 'run' | 'sweep'} [mode]
-     * @param {{pass?: boolean, to?: number, step?: number, gpu?: boolean}} [opts]
-     */
-    hostThumb(rel, w, h, signal, mode = 'key', opts = {}) {
-      return !host.native ? Promise.resolve(null) : host.native.thumbnail({ t: rel, w, h, mode, pass: !!opts.pass,
-        ...(mode === 'sweep' ? { to: opts.to, step: opts.step, gpu: !!opts.gpu } : {}) }, signal);
-    }
+    thumbnail(rel, cb, scrub = false) { return this.thumbFeed().hover(rel, cb, scrub); }
 
-    captureThumb(t) {
-      if (this.thumbAsk) { const a = this.thumbAsk; this.thumbAsk = null; this.thumbnail(a.rel, a.cb, a.scrub); }
-      if (!this.thumbPassArmed) this.armThumbPass();
-      if (this.capturing || this.captureOff || this.hidden || this.disposed || typeof createImageBitmap !== 'function') return;
-      const cv = this.gl && this.gl.cv;
-      if (!cv || !(cv.width > 0 && cv.height > 0) || !isClock()) return;
-      const s = this.thumbService();
-      if (!s || !s.wants(t) || this.playbackBehind()) return;
-      const k = Math.min(ThumbService.BOX.w / cv.width, ThumbService.BOX.h / cv.height);
-      const resizeWidth = Math.max(1, Math.round(cv.width * k));
-      const resizeHeight = Math.max(1, Math.round(cv.height * k));
-      const t0 = performance.now();
-      this.capturing = true;
-      let pending;
-      try {
-        pending = createImageBitmap(cv, { resizeWidth, resizeHeight, resizeQuality: 'low' });
-      } catch { this.capturing = false; return; }
-      const syncMs = performance.now() - t0;
-      pending.then((b) => {
-        if (this.thumbs === s && !this.disposed) s.offer(t, b, 0, Math.round(syncMs * 100) / 100); else b.close();
-      }, () => {}).finally(() => { this.capturing = false; });
-    }
+    thumbStrip() { return this.thumbs?.stats0() ?? null; }
 
-    armThumbPass() {
-      if (this.hidden || this.disposed || !isClock()) return;
-      this.thumbPassArmed = true;
-      const s = this.thumbService();
-      if (s) s.passArm();
-    }
+    thumbnailLeave(immediate = false) { this.ownThumbFeed?.leave(immediate); }
 
-    thumbStrip() { return this.thumbs ? this.thumbs.stats0() : null; }
+    // The debug probe's switches.
+    get captureOff() { return !!this.ownThumbFeed?.captureOff; }
 
-    thumbnailLeave(immediate = false) { this.thumbAsk = null; if (this.thumbs) this.thumbs.leave(immediate); }
+    set captureOff(off) { this.thumbFeed().captureOff = off; }
 
-    thumbRead(pos, len) {
-      this.onWorkerRead(pos, len, 'thumbs');
-    }
+    get thumbPassOff() { return !!this.ownThumbFeed?.passOff; }
+
+    set thumbPassOff(off) { this.thumbFeed().passOff = off; }
+
+    get previewDecoderOff() { return !!this.ownThumbFeed?.previewDecoderOff; }
+
+    set previewDecoderOff(off) { this.thumbFeed().previewDecoderOff = off; }
 
     playbackBehind() {
       const st = this.status();
@@ -2933,15 +2747,8 @@ function createEngine(env) {
       return !!(this.behindUntil && performance.now() < this.behindUntil);
     }
 
-    thumbsBusy() {
-      if (this.playbackBehind()) return true;
-      if (!this.playing || this.vmode === 'none' || this.eof) return false;
-      const ahead = this.queue.length ? this.queue[this.queue.length - 1].t - this.now() : 0;
-      return ahead < 0.5;
-    }
-
     sendBlock(rid, msg, transfer) {
-      if (rid === 'thumbs') { if (this.thumbs) this.thumbs.post(msg, transfer); return; }
+      if (rid === 'thumbs') { this.thumbs?.post(msg, transfer); return; }
       // X-ray index worker and other side readers register in sideReaders (rid -> worker).
       const side = this.sideReaders && this.sideReaders.get(rid);
       (side || this.worker).postMessage(msg, transfer);
@@ -3010,20 +2817,13 @@ function createEngine(env) {
       this.loopCache = null;
       if (this.hdrOutput && this.hdrOutput.out) { this.hdrOutput.out.dispose(); this.gl.twin = null; }
       if (this.boot) this.boot.drop();
-      if (this.remoteAudioBoot) this.remoteAudioBoot.drop();
-      if (this.remoteAudioPending) {
-        for (const pending of this.remoteAudioPending.values()) pending.resolve([]);
-        this.remoteAudioPending.clear();
-      }
+      this.ownRemoteOpus?.dispose();
       this.blockCache?.dispose();
       this.clearStepGoal();
       this.tail?.dispose();
       this.frames?.dispose();
-      if (this.waits && this.waits.length) {
-        const err = this.disposedError();
-        for (const w of this.waits.splice(0)) w.rej(err);
-      }
-      if (this.thumbs) this.thumbs.dispose();
+      this.ownWorkerWaits?.dispose();
+      this.ownThumbFeed?.dispose();
       if (this.worker) this.worker.terminate();
       this.nativeOff?.();
       this.audioOutput.dispose();
