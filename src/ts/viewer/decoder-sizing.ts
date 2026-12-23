@@ -16,13 +16,18 @@ export function pictureView(size: TileSize): ViewSize {
 }
 
 /** A Compare tile's Live transcode height and bitrate cap, shared fairly with the other transcoded tiles. */
-export function streamOutput(core: ViewerCore, c: ViewerClip): { height: number; kbps: number | undefined } | null {
+export function streamOutput(
+  core: ViewerCore,
+  c: ViewerClip,
+  opening: ViewSize | null = null,
+): { height: number; kbps: number | undefined } | null {
   const { session, deps } = core;
   const shown = core.clips().filter((x) => x.transcode && x.decision?.probed?.video);
   if (!shown.some((x) => x.id === c.id)) return null;
   const outputs = shown.map((x) => {
     const own = session.tileSize(x.id);
-    const size = own ? { ...own, cols: 1, rows: 1 } : session.lastTileSize || {};
+    // Before the first tile report, the page's picture at its 'open' is the same box: a later report restarts nothing.
+    const size = own ? { ...own, cols: 1, rows: 1 } : session.lastTileSize || opening || {};
     const d = x.decision;
     const video = d?.probed?.video;
     if (!d || !video) throw new Error('a transcoded tile without a probed video');
