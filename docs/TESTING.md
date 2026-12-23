@@ -298,7 +298,7 @@ exports against namespace and lazy consumers before removing them.
 - CI (`.github/workflows/ci.yml`) runs `node test/run.js unit engine`, the twin, the `ui/` tests and `npm run test:web` (in the Twin & UI job); its job names
   are the required checks of [config/github-main-ruleset.json](../config/github-main-ruleset.json). The Publish
   workflow runs `node test/run.js unit engine`.
-- Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/ts/link-sim.ts` with `test/lib/virtual-clock.js`.
+- Slow or flaky SSH link in a local window: `VPE_SIMULATE_LINK=slow-ssh` (and `VPE_SIMULATE_REMOTE`). Layers 1-2 use `src/ts/link-sim.ts` with `test/lib/virtual-clock.js`. `node test/perf/remote_link.js --link <spec> --clips <a,b,…>` measures opening, seeking, scrubbing, stepping and resuming in the headless twin over such a link; run it alone. `dip=<mbps>/<from ms>/<to ms>` in a spec slows the link down for a while.
 - Change base for `--changed`: `VPE_BASE` (default `main`). VS Code: `VPE_CODE` or the portable build of
   `node test/vscode/get_code.js`.
 
