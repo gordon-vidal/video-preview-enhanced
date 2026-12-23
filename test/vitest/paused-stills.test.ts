@@ -82,6 +82,7 @@ function setup() {
     streaming: true,
     lossy: true,
     settled: true,
+    aboutToPlay: false,
     shown: { t: 2, gen: 1, count: 5 },
     gen: 1,
     target: null as number | null,
@@ -105,6 +106,7 @@ function setup() {
     stream: () => (player.streaming ? { config, lossy: player.lossy } : null),
     shown: () => player.shown,
     settled: () => player.settled,
+    aboutToPlay: () => player.aboutToPlay,
     gen: () => player.gen,
     seekTarget: () => player.target,
     sinceSeekMs: () => 40,
@@ -175,6 +177,18 @@ describe('PausedStills: the sharp still', () => {
     Object.assign(player, state);
     stills.schedule();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is not asked for while the Compare is about to start by itself; staying paused, it is', () => {
+    const { player, stills, post } = setup();
+    player.aboutToPlay = true;
+    stills.schedule();
+    vi.advanceTimersByTime(4 * WAIT_MS);
+    expect(post).not.toHaveBeenCalled();
+    player.aboutToPlay = false;
+    vi.advanceTimersByTime(WAIT_MS);
+    expect(post).toHaveBeenCalledTimes(1);
+    stills.dispose();
   });
 
   it('is not asked for when a seek began during the wait', () => {

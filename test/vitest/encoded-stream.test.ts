@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DecoderReply } from '../../src/ts/decode/contracts';
 import { opusArgs } from '../../src/ts/decode/stream/audio-track';
 import { limitFrames, spliceKeyframe } from '../../src/ts/decode/stream/encode-args';
@@ -19,6 +19,9 @@ import { TranscodeHostState, transcodeHostState } from '../../src/ts/decode/stre
 import { createGpuSessions } from '../../src/ts/gpu-session-arbiter';
 import type { GpuSessionArbiter } from '../../src/ts/gpu-session-arbiter';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
+import { GroupPlayhead } from '../../src/ts/remote-pipe/group-playhead';
+import type { CompareGroup } from '../../src/ts/remote-pipe/link-budget';
+import type { PipePort } from '../../src/ts/remote-pipe/remote-pipe';
 import type { MediaProcess, MediaProcessHost, MediaSpawnSpec } from '../../src/ts/platform/process/media-process-host';
 
 const SEED = 0x5eed;
@@ -569,7 +572,7 @@ describe('EncodedStream GPU admission', () => {
 });
 
 describe('TranscodeHostState budgets', () => {
-  it('runs at most maxFills fills across streams; a closed fill frees its slot', async () => {
+  it('runs at most maxFills fills across streams; the next one starts when a slot is free', async () => {
     const hostState = new TranscodeHostState(1);
     const host = new FakeHost();
     const clock = new FakeClock();
@@ -577,19 +580,37 @@ describe('TranscodeHostState budgets', () => {
     const b = rig({ hostState }, { host, clock });
     await a.s.handle({ type: 'open' });
     await b.s.handle({ type: 'open' });
+    for (const proc of [...host.procs]) proc.stdout.emit('data', units(keyUnit()));
     await a.s.handle({ type: 'fill', id: 'a1', from: 1, to: 2 });
     const fill = host.last();
     expect(fill.spec.args).toEqual(expect.arrayContaining(['-frames:v', '30']));
-    expect(hostState.fillsRunning).toBe(1);
-    await b.s.handle({ type: 'fill', id: 'b1', from: 1, to: 2 });
-    expect(b.posted.at(-1)).toEqual({ type: 'fillBatch', id: 'b1', video: [], done: true, error: 'busy' });
-    expect(transcodeHostState.fillsRunning).toBe(0);
-    fill.exit(0);
-    expect(hostState.fillsRunning).toBe(0);
     const before = host.procs.length;
-    await b.s.handle({ type: 'fill', id: 'b2', from: 1, to: 2 });
+    await b.s.handle({ type: 'fill', id: 'b1', from: 1, to: 2 });
+    expect(host.procs).toHaveLength(before);
+    expect(b.posted.at(-1)?.type).not.toBe('fillBatch');
+    expect(transcodeHostState.fills.active).toBe(0);
+    fill.exit(0);
     expect(host.procs).toHaveLength(before + 1);
-    expect(hostState.fillsRunning).toBe(1);
+    expect(hostState.fills.active).toBe(1);
+  });
+
+  it('a fill given up while it waits for a slot never starts', async () => {
+    const hostState = new TranscodeHostState(1);
+    const host = new FakeHost();
+    const clock = new FakeClock();
+    const a = rig({ hostState }, { host, clock });
+    const b = rig({ hostState }, { host, clock });
+    await a.s.handle({ type: 'open' });
+    await b.s.handle({ type: 'open' });
+    for (const proc of [...host.procs]) proc.stdout.emit('data', units(keyUnit()));
+    await a.s.handle({ type: 'fill', id: 'a1', from: 1, to: 2 });
+    const fill = host.last();
+    await b.s.handle({ type: 'fill', id: 'b1', from: 1, to: 2 });
+    await b.s.handle({ type: 'fillStop' });
+    const before = host.procs.length;
+    fill.exit(0);
+    expect(host.procs).toHaveLength(before);
+    expect(hostState.fills.active).toBe(0);
   });
 
   it('numbers every encode host-wide, so two encodes of the same frames never pass as one', async () => {
@@ -645,20 +666,20 @@ describe('TranscodeHostState budgets', () => {
       cancelled: false,
       run: () => ran.push(name),
     });
-    state.queueCpuSharp(job('a'));
+    state.sharps.add(job('a'));
     const b = job('b');
-    state.queueCpuSharp(b);
-    state.queueCpuSharp(job('c', true));
-    state.queueCpuSharp(job('d'));
+    state.sharps.add(b);
+    state.sharps.add(job('c', true));
+    state.sharps.add(job('d'));
     expect(ran).toEqual(['a']);
     b.cancelled = true;
-    state.releaseCpuSharp();
+    state.sharps.release();
     expect(ran).toEqual(['a', 'c']);
-    state.releaseCpuSharp();
+    state.sharps.release();
     expect(ran).toEqual(['a', 'c', 'd']);
-    state.releaseCpuSharp();
-    state.releaseCpuSharp();
-    expect(state.cpuSharpActive).toBe(0);
+    state.sharps.release();
+    state.sharps.release();
+    expect(state.sharps.active).toBe(0);
   });
 
   it('shares one tone-mapper memory per tools object, a fresh one for anything else', () => {
@@ -696,5 +717,136 @@ describe('TranscodeHostState budgets', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fails).toHaveLength(1);
     expect(fails[0]).toContain('output pipes');
+  });
+});
+
+describe('a Compare tile over a remote link', () => {
+  const group = () => ({ playhead: new GroupPlayhead(), report: vi.fn<CompareGroup['report']>() });
+  const picture = (r: Rig): void => void r.host.last().stdout.emit('data', units(keyUnit(), deltaUnit()));
+  async function tile(o: Partial<EncodedStreamOptions> = {}): Promise<Rig> {
+    const r = rig({ remote: true, group: group(), maxHeight: 540, maxBitrateMbps: 1, linkHeight: 540, ...o });
+    await r.s.handle({ type: 'open' });
+    return r;
+  }
+
+  it('keeps its encoder while paused when its share is cut, and changes it at play', async () => {
+    const r = await tile();
+    picture(r);
+    r.s.setCompareOutput(540, 400, { linkHeight: 360, onlyPlaying: true });
+    expect(r.host.procs).toHaveLength(1);
+    expect(r.s.h).toBe(540);
+    await r.s.handle({ type: 'playback', playing: true });
+    expect(r.host.procs).toHaveLength(2);
+    expect(r.s.h).toBe(360);
+    r.s.dispose();
+  });
+
+  it('goes on with what it has at play when its share only grew', async () => {
+    const r = await tile();
+    picture(r);
+    r.s.setCompareOutput(1080, 4000, { linkHeight: 1080, onlyPlaying: true });
+    await r.s.handle({ type: 'playback', playing: true });
+    expect(r.host.procs).toHaveLength(1);
+    r.s.dispose();
+  });
+
+  it('does not restart for about the same bitrate at the same size', async () => {
+    const r = await tile();
+    picture(r);
+    await r.s.handle({ type: 'playback', playing: true });
+    r.s.setCompareOutput(540, 1100, { linkHeight: 540 });
+    expect(r.host.procs).toHaveLength(1);
+    r.s.setCompareOutput(540, 2000, { linkHeight: 540 });
+    expect(r.host.procs).toHaveLength(2);
+    r.s.dispose();
+  });
+
+  it('reports the link to its group only while it plays, and never moves its own tier', async () => {
+    const g = group();
+    const r = await tile({ group: g });
+    picture(r);
+    const sample = {
+      type: 'remoteLink',
+      gen: r.s.gen,
+      kbps: 200,
+      videoKbps: 1000,
+      mediaRate: 0.4,
+      buffer: 0,
+      starved: true,
+      behind: false,
+      readMs: 900,
+    } as const;
+    r.clock.advance(20000);
+    r.s.adapt(sample);
+    expect(g.report).not.toHaveBeenCalled();
+    await r.s.handle({ type: 'playback', playing: true });
+    r.s.adapt(sample);
+    r.s.adapt(sample);
+    expect(g.report).toHaveBeenCalledTimes(2);
+    expect(r.s.tier).toBe(0);
+    r.s.dispose();
+  });
+
+  it("holds a paused tile's still back until every tile has a picture", async () => {
+    const hostState = new TranscodeHostState();
+    const a = await tile({ hostState });
+    const b = await tile({ hostState });
+    picture(a);
+    await a.s.handle({ type: 'sharp', id: 1, t: 0 });
+    expect(a.host.procs).toHaveLength(1);
+    picture(b);
+    expect(a.host.procs).toHaveLength(2);
+    a.s.dispose();
+    b.s.dispose();
+  });
+
+  it('a tile closed before its first picture lets the others have their stills', async () => {
+    const hostState = new TranscodeHostState();
+    const a = await tile({ hostState });
+    const b = await tile({ hostState });
+    picture(a);
+    await a.s.handle({ type: 'sharp', id: 1, t: 0 });
+    b.s.dispose();
+    expect(a.host.procs).toHaveLength(2);
+    a.s.dispose();
+  });
+
+  it('encodes a still on the CPU when every session is taken, and still decodes it on the GPU', async () => {
+    const clock = new FakeClock();
+    const tools: StreamTools = { ...TOOLS, gpuFilters: new Set(['scale_cuda', 'hwdownload']) };
+    const r = rig(
+      { tools, encoder: 'h264_nvenc', cpuEncoder: 'libx264', decodeMethod: 'cuda', gpuSessions: arbiter(clock, 1) },
+      { clock },
+    );
+    await r.s.handle({ type: 'open' });
+    r.host.last().stdout.emit('data', units(keyUnit(), deltaUnit()));
+    await r.s.handle({ type: 'sharp', id: 1, t: 0 });
+    const args = r.host.last().spec.args.join(' ');
+    expect(args).toContain('-hwaccel cuda');
+    expect(args).toContain('libx264');
+    r.s.dispose();
+  });
+
+  it('posts no picture before its turn on the shared pipe, and leaves the pipe on dispose', async () => {
+    const turns: (() => void)[] = [];
+    let free = false;
+    const pipe: PipePort = {
+      admit: (_sender, _need, turn) => {
+        if (!free) turns.push(turn);
+        return free;
+      },
+      leave: vi.fn(),
+      batchBytes: () => 16384,
+      kbps: () => 2500,
+    };
+    const r = await tile({ pipe });
+    picture(r);
+    await r.s.handle({ type: 'more', gen: r.s.gen, limit: 65536, aheadS: 0, at: 0 });
+    expect(batches(r)).toHaveLength(0);
+    free = true;
+    turns.at(-1)?.();
+    expect(batches(r)).toHaveLength(1);
+    r.s.dispose();
+    expect(pipe.leave).toHaveBeenCalled();
   });
 });

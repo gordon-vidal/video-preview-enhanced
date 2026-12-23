@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_SETTLE_MS, LINK_TIERS, LinkAdaptController, LinkSessionMemory } from '../../src/ts/stream-adapt';
+import {
+  LINK_SETTLE_MS,
+  LINK_TIERS,
+  LinkAdaptController,
+  LinkSessionMemory,
+  snapshotFor,
+} from '../../src/ts/stream-adapt';
 import type { LinkDecision, LinkSample } from '../../src/ts/stream-adapt';
 
 const last = LINK_TIERS.length - 1;
@@ -462,5 +468,27 @@ describe('LINK_TIERS', () => {
       expect(feed(bad(kbps)).change).toBe('tier');
       expect(LINK_TIERS[c.tier]?.height).toBe(height);
     }
+  });
+});
+
+describe('snapshotFor', () => {
+  it('starts on the top tier without a measurement and on a link that carries it', () => {
+    expect(snapshotFor(null, 0, 5)).toBeUndefined();
+    expect(snapshotFor(50000, 96, 5)).toBeUndefined();
+  });
+
+  it.each([
+    [8000, 1080],
+    [2500, 480],
+    [1000, 360],
+    [50, 180],
+  ])('starts a %i kb/s link at %ip', (kbps, height) => {
+    const from = snapshotFor(kbps, 96, 5);
+    expect(LINK_TIERS[from?.tier ?? 0]?.height).toBe(height);
+    expect(from?.timestamp).toBe(5);
+  });
+
+  it('leaves room for uncompressed sound', () => {
+    expect(snapshotFor(8000, 1536, 0)?.tier).toBeGreaterThan(snapshotFor(8000, 0, 0)?.tier ?? 0);
   });
 });

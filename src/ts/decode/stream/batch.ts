@@ -1,5 +1,6 @@
 // The page's `more` and the batch that answers it: packets and sound up to the link's budget, then the pipes resume.
 import { AUDIO_RATE, MAX_QUEUED_AUDIO } from '../../stream-buffer';
+import type { PipeNeed } from '../../remote-pipe/remote-pipe';
 import type { VideoPacket } from '../../stream-buffer';
 import { MAX_QUEUED_SECONDS } from './transitions';
 import type { MoreRequest, StreamView } from './stream-view';
@@ -7,12 +8,42 @@ import type { MoreRequest, StreamView } from './stream-view';
 const AUDIO_LEAD_S = 2;
 const MAX_AUDIO_BATCH = 256 * 1024;
 const REMOTE_BATCH_BYTES = 128 * 1024;
+/** The first batch after a seek is little more than its picture: the other tiles' first pictures wait behind it. */
+const FIRST_BATCH_BYTES = 16 * 1024;
+/** Paused with this much queued, a tile starts and steps at once: its sharp still goes first from here on. */
+const PAUSED_NEAR_S = 1.5;
 
 export function more(s: StreamView, m: MoreRequest): void {
   if (s.disposed || m.gen !== s.gen) return;
   s.waiting = m;
   s.waitingSince = s.hostClock.now();
+  s.turnSince = null;
+  s.playhead.report(s, m.gen, m.at ?? 0);
+  s.playedAtAsk = s.playhead.seconds;
   s.answer();
+}
+
+/** Media is ready: true when the shared pipe takes it now, else `answer` runs again at this stream's turn. */
+function hasTurn(s: StreamView, m: MoreRequest): boolean {
+  const need = (): PipeNeed => {
+    const aheadS = (m.aheadS ?? 0) - (s.playhead.seconds - s.playedAtAsk);
+    if (s.sentGen !== s.gen) return { rank: 'first', aheadS };
+    return { rank: s.playing || aheadS < PAUSED_NEAR_S ? 'play' : 'later', aheadS };
+  };
+  if (!s.pipe || s.pipe.admit(s, need, () => s.answer())) return true;
+  s.turnSince ??= s.hostClock.now();
+  return false;
+}
+
+/** How long this reply waited for the encoder; waiting for the pipe is the link's doing. */
+const hostWaitMs = (s: StreamView): number => (s.turnSince ?? s.hostClock.now()) - s.waitingSince;
+
+function batchLimit(s: StreamView, asked: number): number {
+  if (s.pipe) {
+    const batch = s.pipe.batchBytes();
+    return Math.min(asked, s.sentGen === s.gen ? batch : Math.max(FIRST_BATCH_BYTES, batch / 2));
+  }
+  return Math.min(asked, s.tier || s.remote ? REMOTE_BATCH_BYTES : Infinity);
 }
 
 /** A quick picture of this seek is due: the batch waits for it (or gives up on it after its hold). */
@@ -46,7 +77,7 @@ export function answer(s: StreamView): void {
   if (s.failed) return;
   const gen = s.gen;
   // The pipe is a FIFO: a seek's reply waits behind every queued byte (4 Mb/s SSH: 384 KB x a few batches = seconds).
-  const limit = Math.min(m.limit || 384 * 1024, s.tier || s.remote ? REMOTE_BATCH_BYTES : Infinity);
+  const limit = batchLimit(s, m.limit || 384 * 1024);
   const first = s.vAll[s.vNext];
   const fragment = s.videoFragment;
   // Leave the boundary frame unsent until the replacement can supply it.
@@ -57,6 +88,7 @@ export function answer(s: StreamView): void {
   }
   let lastPiece: Piece | undefined;
   if (s.remote && first && first.data.byteLength > REMOTE_BATCH_BYTES) {
+    if (!hasTurn(s, m)) return;
     // Pull one piece at a time so a seek only waits for the piece already on the FIFO.
     const offset = fragment?.packet === first ? fragment.offset : 0;
     const data = first.data.slice(offset, offset + REMOTE_BATCH_BYTES);
@@ -66,8 +98,9 @@ export function answer(s: StreamView): void {
     if (!done) {
       s.videoFragment = { packet: first, offset: next };
       s.waiting = null;
+      s.sentGen = gen;
       s.account(0, data.byteLength, []);
-      s.post({ type: 'batch', gen, ...piece, audio: [], hostWaitMs: s.hostClock.now() - s.waitingSince });
+      s.post({ type: 'batch', gen, ...piece, audio: [], hostWaitMs: hostWaitMs(s) });
       return;
     }
     lastPiece = piece;
@@ -111,11 +144,13 @@ export function answer(s: StreamView): void {
   if (end === s.vNext && !s.buf.audioDue(aHi, canSendAudioTail)) {
     if (tail && s.audioEnded) {
       s.waiting = null;
-      s.post({ type: 'batch', gen, eof: true, video: [], audio: [], hostWaitMs: s.hostClock.now() - s.waitingSince });
+      s.post({ type: 'batch', gen, eof: true, video: [], audio: [], hostWaitMs: hostWaitMs(s) });
     }
     return;
   }
+  if (!lastPiece && !hasTurn(s, m)) return;
   s.waiting = null;
+  s.sentGen = gen;
   const video = lastPiece ? lastPiece.video : s.vAll.slice(s.vNext, end);
   s.vNext = end;
   const audio = s.buf.takeAudio(aHi, canSendAudioTail);
@@ -129,7 +164,7 @@ export function answer(s: StreamView): void {
     ...(lastPiece ? { fragment: lastPiece.fragment } : {}),
     audio,
     videoEnd: s.videoEnded && s.vNext === s.vAll.length,
-    hostWaitMs: s.hostClock.now() - s.waitingSince,
+    hostWaitMs: hostWaitMs(s),
   });
 }
 

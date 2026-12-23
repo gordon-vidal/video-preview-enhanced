@@ -91,6 +91,8 @@ export interface PausedStillsOptions {
   readonly shown: () => ShownPicture | null;
   /** The picture on screen is the one the player rests on: no seek or step is on its way. */
   readonly settled: () => boolean;
+  /** A Compare is about to start by itself: a still now would only hold back what the start waits for. */
+  readonly aboutToPlay: () => boolean;
   readonly gen: () => number;
   /** The target of the seek on its way (absolute seconds); null without one. */
   readonly seekTarget: () => number | null;
@@ -230,7 +232,8 @@ export class PausedStills {
     this.cancel();
     const picture = this.options.shown();
     if (!picture || !this.sharpConfig()) return;
-    this.options.epochs.timer('sharp').start(() => this.ask(picture), SHARP_WAIT_MS);
+    const { aboutToPlay, epochs } = this.options;
+    epochs.timer('sharp').start(() => (aboutToPlay() ? this.schedule() : this.ask(picture)), SHARP_WAIT_MS);
   }
 
   cancel(): void {

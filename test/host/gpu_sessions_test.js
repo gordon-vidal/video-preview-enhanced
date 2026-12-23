@@ -294,7 +294,7 @@ const stateOf = (ticket) => (ticket.result ? (ticket.result.state === 'granted' 
 }
 { // A stream waiting only for a start slot (not a session) does not keep the free sessions from a kept-running decoder.
   const clock = fakeClock();
-  const g = new GpuSessionArbiter({ limit: 8, clock });
+  const g = new GpuSessionArbiter({ limit: 8, maxSpawns: 3, clock });
   const book = ledger(g);
   const asks = [1, 2, 3, 4].map(() => g.request('stream'));
   assert.deepStrictEqual(asks.map(stateOf), ['granted', 'granted', 'granted', 'waiting'], '3 starts at once, the 4th waits for a slot');
@@ -345,7 +345,7 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
     assert.strictEqual(gpu.used, 2);
     assert.strictEqual(a.s.encoder, 'h264_nvenc');
     assert.strictEqual(c.s.encoder, 'libx264', 'over the budget: the CPU encoder');
-    assert.strictEqual(c.s.decodeMethod, 'none');
+    assert.strictEqual(c.s.decodeMethod, 'cuda', 'decoding takes no encoder session: it stays on the GPU');
     assert.ok(c.s.args(0, false).includes('libx264'), 'its ffmpeg encodes with x264');
     const notes = [...c.posted, ...d.posted].filter((m) => m.type === 'remoteNotice');
     assert.strictEqual(notes.length, 1, 'one notice per session');
@@ -369,7 +369,7 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
     assert.strictEqual(gpu.used, 0);
   }
   { // Fills and sharp frames take a session of their own while they run; over the budget (less one kept free for a
-    // stream) a fill is skipped and a sharp frame is encoded on the CPU, its session-free decode included.
+    // stream) both are encoded on the CPU.
     const gpu = createGpuSessions(3);
     const a = stream(gpu);
     a.s.holdGpu();
@@ -379,7 +379,7 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
     a.s.sharp({ id: 7, t: 10 });
     assert.strictEqual(a.jobs.length, 2, 'no session left: the sharp frame on the CPU');
     const cpuArgv = a.jobs[1].argv.join(' ');
-    assert.ok(cpuArgv.includes('libx264') && !cpuArgv.includes('nvenc') && !cpuArgv.includes('cuda'), cpuArgv);
+    assert.ok(cpuArgv.includes('libx264') && !cpuArgv.includes('nvenc'), cpuArgv);
     assert.deepStrictEqual(gpu.counts(), { stream: 1, fill: 1 }, 'and no session taken');
     assert.deepStrictEqual([a.s.encoder, a.s.decodeMethod], ['h264_nvenc', 'cuda'], 'the live stream keeps its encoder');
     a.s.stopSharp();
@@ -395,7 +395,8 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
     a.s.sharp({ id: 8, t: 10 });
     assert.deepStrictEqual(gpu.counts(), { stream: 1, sharp: 1 });
     a.s.fill({ id: 2, from: 8, to: 10 });
-    assert.strictEqual(a.posted.pop().error, 'busy', 'a fill over the budget');
+    assert.ok(a.jobs.at(-1).argv.includes('libx264'), 'a fill over the budget: on the CPU');
+    assert.deepStrictEqual(gpu.counts(), { stream: 1, sharp: 1 }, 'and no session taken');
     a.s.seek({ gen: 1, t: 20 }); // a seek stops the sharp encode
     await tick();
     assert.deepStrictEqual(gpu.counts(), { stream: 1 });
@@ -544,10 +545,14 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
   { // Compare, 8 tiles over 8 sessions, paused: a fill and a sharp frame of other tiles hold the last sessions when the
     // last tile and the clock tile open. Both preempt them, the clock tile's start first, and no tile is on the CPU.
     // Then all 8 seek at once: 3 starts at a time, the clock tile's among the first to go after the cap.
-    const gpu = createGpuSessions(8);
+    const gpu = createGpuSessions(8, { maxSpawns: 3 });
     const book = ledger(gpu);
     const tiles = [1, 2, 3, 4, 5, 6].map((i) => live(gpu, { file: `/v/tile${i}.mkv`, clock: false }));
-    const open = (t) => { t.s.handle({ type: 'open', view: { w: 960, h: 540 } }); t.s.proc.gpuToken.spawned(); };
+    const open = (t) => {
+      t.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+      t.s.proc.gpuToken.spawned();
+      t.s.host.started(t.s); // its first picture: until then paused extras wait
+    };
     tiles.slice(0, 5).forEach(open);
     tiles[0].s.fill({ id: 1, from: 8, to: 10 });
     assert.strictEqual(tiles[0].jobs.length, 1, 'a fill on tile 1');
@@ -597,6 +602,7 @@ function stream(gpu, { encoder = 'h264_nvenc', file = '/v/clip.mkv', allowSoftwa
     const b = live(gpu, { clock: true });
     a.s.handle({ type: 'open', view: { w: 960, h: 540 } });
     a.s.proc.gpuToken.spawned();
+    a.s.host.started(a.s);
     a.s.sharp({ id: 1, t: 3 }); // over the headroom of a budget of 1: on the CPU, no session
     assert.ok(a.jobs.at(-1).argv.includes('libx264'));
     assert.strictEqual(gpu.used, 1);

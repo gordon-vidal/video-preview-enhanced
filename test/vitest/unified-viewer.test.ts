@@ -6,6 +6,7 @@ import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NativeDecoderOptions } from '../../src/ts/decode/contracts';
 import { createMetaCache } from '../../src/ts/folder-rail';
+import type { RemotePipe } from '../../src/ts/remote-pipe/remote-pipe';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
 import { settleBounded } from '../../src/ts/viewer/clip-loader';
 import { clipIdOf, prepareClip, sourceClip } from '../../src/ts/viewer/clip-prepare';
@@ -819,6 +820,115 @@ describe('remote Compare Auto bitrate', () => {
   it('keeps the cap for each tile size in a local Compare', async () => {
     const h = await compare([streamDecision, streamDecision]);
     expect(started(h)).toEqual([8000, 8000]);
+    h.page.close();
+  });
+});
+
+describe('a measured remote link', () => {
+  const remoteStream = { encoder: 'libx264', remote: true };
+  const remoteDecision: ClipDecision = { ...nativeDecision, stream: remoteStream };
+
+  /** The shared pipe, measured when the test says so. */
+  class FakePipe {
+    rate: number | null = null;
+    readonly watchers = new Set<() => void>();
+    readonly shown = new Set<object>();
+    kbps(): number | null {
+      return this.rate;
+    }
+    panelKbps(): number | null {
+      return this.rate;
+    }
+    posted(): void {}
+    show(panel: object, visible: boolean): void {
+      if (visible) this.shown.add(panel);
+      else this.shown.delete(panel);
+    }
+    watch(fn: () => void): () => void {
+      this.watchers.add(fn);
+      return () => this.watchers.delete(fn);
+    }
+    measured(kbps: number): void {
+      this.rate = kbps;
+      for (const fn of [...this.watchers]) fn();
+    }
+  }
+  const over = (pipe: FakePipe, more: Partial<ViewerDeps> = {}): Partial<ViewerDeps> => ({
+    pipe: pipe as unknown as RemotePipe,
+    remote: true,
+    ...more,
+  });
+  const ask = (h: Harness, type = 'open'): Promise<unknown> =>
+    h.page.send({ type: 'nd', page: 1, clipId: h.viewer.session.clips[0]?.id, m: { type, t: 0 } });
+
+  it('probes a new page, and starts no encoder before the link is measured', async () => {
+    const pipe = new FakePipe();
+    const h = await open(remoteDecision, over(pipe));
+    expect(h.page.posts.filter((m) => m['type'] === 'linkProbe')).toHaveLength(3);
+    await ask(h);
+    await ask(h, 'seek');
+    expect(h.made).toHaveLength(0);
+    pipe.measured(2500);
+    expect(h.made).toHaveLength(1);
+    expect(h.made[0]?.handled.map((m) => m['type'])).toEqual(['open', 'seek']);
+    h.page.close();
+    expect([h.clock.pending, pipe.watchers.size, pipe.shown.size]).toEqual([0, 0, 0]);
+  });
+
+  it('starts at a guess when the measurement takes too long, and waits no more after that', async () => {
+    const pipe = new FakePipe();
+    const h = await open(remoteDecision, over(pipe));
+    await ask(h);
+    h.clock.advance(600);
+    expect(h.made).toHaveLength(1);
+    await h.page.send({ type: 'ready', page: 1 });
+    await ask(h);
+    expect(h.made).toHaveLength(2);
+    h.page.close();
+  });
+
+  it('closed while it waits for the measurement, it starts nothing and leaves no timer', async () => {
+    const pipe = new FakePipe();
+    const h = await open(remoteDecision, over(pipe));
+    await ask(h);
+    h.page.close();
+    pipe.measured(2500);
+    h.clock.advance(1000);
+    expect(h.made).toHaveLength(0);
+    expect([h.clock.pending, pipe.watchers.size]).toEqual([0, 0]);
+  });
+
+  it('moves a file the link cannot carry over to Live transcode, one way', async () => {
+    const pipe = new FakePipe();
+    const links: (number | undefined)[] = [];
+    const h = await open(
+      null,
+      over(pipe, {
+        nativeFor: async (_file, _transport, _tile, o) => {
+          links.push(o?.linkKbps);
+          return (o?.linkKbps ?? Infinity) < 3000 ? remoteDecision : null;
+        },
+      }),
+    );
+    expect(h.viewer.session.clips[0]?.transcode).toBeFalsy();
+    pipe.measured(2500);
+    await vi.waitFor(() => expect(h.viewer.session.clips[0]?.transcode).toBe(true));
+    expect(links).toEqual([2000]);
+    h.page.close();
+  });
+
+  it('leaves a file alone that fits, and does not ask again for the same link', async () => {
+    const pipe = new FakePipe();
+    const nativeFor = vi.fn(async () => null);
+    const h = await open(null, over(pipe, { nativeFor }));
+    const id = h.viewer.session.clips[0]?.id;
+    pipe.measured(20000);
+    await vi.waitFor(() => expect(nativeFor).toHaveBeenCalledTimes(1));
+    await settle();
+    await h.page.send({ type: 'ready', page: 1 });
+    await settle();
+    expect(nativeFor).toHaveBeenCalledTimes(1);
+    expect(h.viewer.session.clips[0]?.id).toBe(id);
     h.page.close();
   });
 });

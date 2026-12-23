@@ -1,29 +1,86 @@
-// Budgets every encoded stream on this Extension Host shares: fills, encode numbers, failed tone-mappers, CPU sharp frames.
+// Budgets every encoded stream on this Extension Host shares: paused one-shot encodes, encode numbers, failed tone-mappers.
 
-// Each encode holds a GPU encoder session; consumer NVIDIA cards allow a handful.
-export const MAX_FILLS = 2;
-export const MAX_CPU_SHARP = 2;
+export const MAX_FILLS = 4;
+export const MAX_SHARPS = 3;
 
-/** A sharp frame waiting for one of the host's CPU slots; the priority tile's goes first. */
-export interface CpuSharpJob {
+/** A paused tile's one-shot encode waiting for a slot; the priority tile's goes first. */
+export interface SlotJob {
   readonly priority: boolean;
   readonly run: () => void;
   cancelled: boolean;
 }
 
+/** At most `limit` one-shot encodes of one kind at once; the others wait their turn instead of being refused. */
+export class JobSlots {
+  private running = 0;
+  private readonly queue: SlotJob[] = [];
+
+  constructor(
+    readonly limit: number,
+    private readonly held: () => boolean = () => false,
+  ) {}
+
+  get active(): number {
+    return this.running;
+  }
+  get waiting(): number {
+    return this.queue.length;
+  }
+
+  add(job: SlotJob): void {
+    this.queue.push(job);
+    this.drain();
+  }
+
+  /** Drops a job that has not started. */
+  drop(job: SlotJob): void {
+    const i = this.queue.indexOf(job);
+    if (i >= 0) this.queue.splice(i, 1);
+  }
+
+  /** A job that ran has ended. */
+  release(): void {
+    this.running = Math.max(0, this.running - 1);
+    this.drain();
+  }
+
+  drain(): void {
+    while (!this.held() && this.running < this.limit && this.queue.length) {
+      const idx = this.queue.findIndex((q) => q.priority);
+      const job = this.queue.splice(idx >= 0 ? idx : 0, 1)[0];
+      if (!job || job.cancelled) continue;
+      this.running++;
+      job.run();
+    }
+  }
+}
+
 export class TranscodeHostState {
-  fillsRunning = 0;
   // Same frame times from two encodes have different reference pictures (skipHeld, media/engine/packet-cache.ts).
   encodeSeq = 0;
   // libplacebo without a Vulkan device fails after ~1 s: later streams on this ffmpeg skip what failed.
   readonly badTonemaps = new WeakMap<object, Set<string>>();
-  cpuSharpActive = 0;
-  readonly cpuSharpQueue: CpuSharpJob[] = [];
+  readonly fills: JobSlots;
+  readonly sharps: JobSlots;
+  /** Streams with no picture yet: paused one-shot encodes leave them the machine. */
+  private readonly starting = new Set<object>();
 
-  constructor(
-    readonly maxFills: number = MAX_FILLS,
-    readonly maxCpuSharp: number = MAX_CPU_SHARP,
-  ) {}
+  constructor(maxFills: number = MAX_FILLS, maxSharps: number = MAX_SHARPS) {
+    const held = (): boolean => this.starting.size > 0;
+    this.fills = new JobSlots(maxFills, held);
+    this.sharps = new JobSlots(maxSharps, held);
+  }
+
+  starts(stream: object): void {
+    this.starting.add(stream);
+  }
+
+  /** It has a picture, or will not get one. */
+  started(stream: object): void {
+    if (!this.starting.delete(stream) || this.starting.size) return;
+    this.sharps.drain();
+    this.fills.drain();
+  }
 
   nextEncode(): number {
     return ++this.encodeSeq;
@@ -38,44 +95,6 @@ export class TranscodeHostState {
       this.badTonemaps.set(tools, bad);
     }
     return bad;
-  }
-
-  /** A fill slot, or false when MAX_FILLS run already. */
-  startFill(): boolean {
-    if (this.fillsRunning >= this.maxFills) return false;
-    this.fillsRunning++;
-    return true;
-  }
-
-  endFill(): void {
-    this.fillsRunning = Math.max(0, this.fillsRunning - 1);
-  }
-
-  queueCpuSharp(job: CpuSharpJob): void {
-    this.cpuSharpQueue.push(job);
-    this.drainCpuSharp();
-  }
-
-  /** Drops a job that has not started. */
-  dropCpuSharp(job: CpuSharpJob): void {
-    const i = this.cpuSharpQueue.indexOf(job);
-    if (i >= 0) this.cpuSharpQueue.splice(i, 1);
-  }
-
-  releaseCpuSharp(): void {
-    this.cpuSharpActive = Math.max(0, this.cpuSharpActive - 1);
-    this.drainCpuSharp();
-  }
-
-  /** Starts queued sharp frames up to the slot limit, the priority tile's first. */
-  drainCpuSharp(): void {
-    while (this.cpuSharpActive < this.maxCpuSharp && this.cpuSharpQueue.length) {
-      const idx = this.cpuSharpQueue.findIndex((q) => q.priority);
-      const job = this.cpuSharpQueue.splice(idx >= 0 ? idx : 0, 1)[0];
-      if (!job || job.cancelled) continue;
-      this.cpuSharpActive++;
-      job.run();
-    }
   }
 }
 

@@ -30,6 +30,11 @@ interface PageRequest {
 
 const forPage = (msg: DecoderReply): NativeReply => msg as NativeReply;
 
+interface HeldRequest {
+  readonly c: ViewerClip;
+  readonly envelope: { readonly m?: unknown };
+}
+
 export class ClipDecoders implements SizingState {
   private readonly running = new Map<string, DecoderEntry>();
   /** Files the user (or a failure) sent back to the built-in decoder. */
@@ -38,6 +43,8 @@ export class ClipDecoders implements SizingState {
   readonly resolutions = new Map<string, number>();
   readonly lazyShrink = new Set<string>();
   private reloads = 0;
+  /** Requests of Live transcode clips that came before the link was measured, in order. */
+  private held: HeldRequest[] | null = null;
 
   constructor(
     private readonly core: ViewerCore,
@@ -75,6 +82,7 @@ export class ClipDecoders implements SizingState {
   }
 
   closeAll(): void {
+    this.held = null;
     for (const id of this.ids()) this.close(id);
   }
 
@@ -82,6 +90,7 @@ export class ClipDecoders implements SizingState {
   route(c: ViewerClip, envelope: { readonly m?: unknown }): unknown {
     const m = envelope.m as PageRequest | null | undefined;
     if (!m || (m.type === 'seek' && !(typeof m.t === 'number' && Number.isFinite(m.t) && m.t >= 0))) return undefined;
+    if (this.holdBack(c, envelope)) return undefined;
     const e = this.running.get(c.id) || this.start(c, m.type === 'open' ? viewOf(m.view) : null);
     if (!e) return undefined;
     switch (e.kind) {
@@ -93,6 +102,32 @@ export class ClipDecoders implements SizingState {
         return e.decoder.handle(m as StreamRequest);
       case 'source':
         return e.decoder.handle(m);
+    }
+  }
+
+  private holdBack(c: ViewerClip, envelope: { readonly m?: unknown }): boolean {
+    if (!c.transcode || this.running.has(c.id)) return false;
+    if (!this.held) {
+      const held: HeldRequest[] = [];
+      if (!this.core.whenLinkMeasured(() => this.release(held))) return false;
+      this.held = held;
+    }
+    this.held.push({ c, envelope });
+    return true;
+  }
+
+  private release(held: readonly HeldRequest[]): void {
+    if (this.held !== held) return;
+    this.held = null;
+    const { core } = this;
+    for (const { c, envelope } of held) {
+      if (core.disposed || !core.clipOf(c.id)) continue;
+      const failed = (e: unknown): void => core.clipLog(c, `request failed: ${messageOf(e)}`);
+      try {
+        Promise.resolve(this.route(c, envelope)).catch(failed);
+      } catch (e) {
+        failed(e);
+      }
     }
   }
 
@@ -190,6 +225,8 @@ export class ClipDecoders implements SizingState {
       rotation: c.rotation || 0,
       hidden: core.panel.visible === false,
       warm: !multi,
+      linkHeight: out?.linkHeight,
+      group: multi ? core.budget : null,
       post: (msg) => {
         if (!current()) return;
         if (msg.type === 'remoteNotice') core.toast(String(msg['text'] || ''), 6000);
@@ -257,6 +294,18 @@ export class ClipDecoders implements SizingState {
     if (this.core.disposed) return;
     for (const id of resizeDecoders(this.core, this))
       this.core.postAny({ type: 'resize', clipId: id, key: id, tiles: [id] });
+  }
+
+  /** The link's budget changed: every playing tile goes on at its new share, the others start with it next time. */
+  applyBudget(): void {
+    const { core } = this;
+    if (core.disposed || core.session.clips.length < 2) return;
+    for (const c of core.clips()) {
+      const e = this.running.get(c.id);
+      if (e?.kind !== 'stream' || !e.decoder.setCompareOutput) continue;
+      const out = streamOutput(core, c);
+      if (out) e.decoder.setCompareOutput(out.height, out.kbps, { linkHeight: out.linkHeight, onlyPlaying: true });
+    }
   }
 
   /** A hidden panel stops its file decoders until the page seeks again. */

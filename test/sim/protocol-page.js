@@ -60,7 +60,7 @@ async function engineContract() {
     player.seekAbs(4);
     ask('seek', { type: 'seek', gen: 2, t: 4, playing: false, clock: true, priority: true, warm: true, quick: true });
     reply({ type: 'seeked', gen: 2, t: 4 });
-    ask('more', { type: 'more', gen: 2, limit: 384 * 1024, videoUntil: 14 });
+    ask('more', { type: 'more', gen: 2, limit: 384 * 1024, aheadS: 0, at: 0, videoUntil: 14 });
     reply({ type: 'quickFrame', gen: 1, t: 4, w: 640, h: 360, data: bytes });
     assert.equal(chunks.length, 0, 'old generation never reaches the side decoder, even at the current target');
     reply({ type: 'quickFrame', gen: 2, t: 4, w: 640, h: 360, data: bytes });

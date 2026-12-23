@@ -135,6 +135,8 @@ export interface PictureCompositor {
 export interface PageEngine extends Required<EngineAdapter> {
   quality(id: string): StreamQualityView | null;
   sound(): { readonly soundSource: string | null; readonly volume: number; readonly muted: boolean };
+  /** Whether this tile is the one heard: the others' hosts send no sound. */
+  carriesSound(id: string): boolean;
   /** Whether `tool` reads the host's exact pictures of the clip, not the shown pixels. */
   exactFrames(id: string, tool: string): boolean;
   /** Indexes the keyframe before (-1) or after (1) the shown picture, X-ray on or off. */
@@ -263,6 +265,8 @@ export interface PlayerHooks {
   isPriority(): boolean;
   /** Tiles in this tab (1 outside Compare): they share one remote link. */
   tileCount(): number;
+  /** This tab's tiles wait to start together by themselves. */
+  aboutToPlay(): boolean;
 }
 
 export type CreatePlayer = (clip: ClipSpec, host: PagePort, hooks: PlayerHooks) => PageDecoder | null;

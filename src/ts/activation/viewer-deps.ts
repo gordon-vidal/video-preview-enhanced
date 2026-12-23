@@ -3,6 +3,7 @@ import { watchFile } from '../file-watch';
 import * as folderRail from '../folder-rail';
 import type { FullscreenController } from '../fullscreen-controller';
 import type { LinkSimulator } from '../link-sim';
+import type { RemotePipe } from '../remote-pipe/remote-pipe';
 import { rotationOf } from '../rotation';
 import { findSidecars } from '../sidecars';
 import { createSequenceDecoder, createUrlDecoder } from '../unified-sources';
@@ -41,6 +42,7 @@ export interface ViewerFeatures {
   readonly open: OpenFlow;
   readonly fullscreen: FullscreenController;
   readonly linkSim: () => LinkSimulator | null;
+  readonly pipe: RemotePipe;
 }
 
 function railDeps(core: Core, tools: ToolsLookup): RailDeps {
@@ -146,6 +148,7 @@ export function createViewerDeps(core: Core, f: ViewerFeatures): ViewerDeps {
       const sim = f.linkSim();
       return sim ? sim.wrapChannel(name) : null;
     },
+    pipe: core.remoteName() && core.remoteName() !== 'wsl' ? f.pipe : null,
     debug: switches.debug,
     remote: !!core.host().remoteName,
   };

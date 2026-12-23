@@ -1,6 +1,6 @@
 // Quick picture: a quarter-size frame of a paused seek's target, sent first when the full keyframe is slow on the link.
 import { isGpuEncoder } from '../../transcode_args';
-import { limitFrames } from './encode-args';
+import { limitFrames, sideArgs } from './encode-args';
 import { quickSize } from './output-size';
 import type { FfmpegProc, QuickJob, StreamView } from './stream-view';
 
@@ -19,18 +19,12 @@ export function startQuick(s: StreamView, t: number): void {
     s.log('remote stream: no quick picture: every GPU encoder session is in use');
     return;
   }
-  // args() records the pipeline on this stream: the quick picture must not change what the live stream reports.
-  const keep = { mode: s.pipelineMode, tonemap: s.tonemapKind, gpuDecode: s.gpuDecode };
   let argv: string[];
   try {
-    argv = s.args(t, false, { quick: true });
+    argv = sideArgs(s, t, { quick: true });
   } catch {
     s.gpu.release(token);
     return;
-  } finally {
-    s.pipelineMode = keep.mode;
-    s.tonemapKind = keep.tonemap;
-    s.gpuDecode = keep.gpuDecode;
   }
   limitFrames(argv, 1);
   let child: FfmpegProc;

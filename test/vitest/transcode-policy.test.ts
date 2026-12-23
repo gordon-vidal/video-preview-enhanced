@@ -150,6 +150,12 @@ describe('remoteQualifies', () => {
     expect(remoteQualifies({ codec: 'vp8', width: 1920, height: 1080, bitRate: 50e6 })).toBe(false);
   });
 
+  it('transcodes an H.264 file the measured link cannot carry, and only then', () => {
+    expect(remoteQualifies(h264({ bitRate: 5e6 }), { linkKbps: 4000 })).toBe(true);
+    expect(remoteQualifies(h264({ bitRate: 5e6 }), { linkKbps: 6000 })).toBe(false);
+    expect(remoteQualifies(h264({ bitRate: 5e6 }), { linkKbps: 0 })).toBe(false);
+  });
+
   it('rates an H.264 file by everything its direct reads carry: 11.5 Mb/s of video with 1.5 Mb/s of PCM is 13', () => {
     expect(remoteQualifies(h264({ bitRate: 11.5e6 }))).toBe(false);
     expect(remoteQualifies(h264({ bitRate: 11.5e6 }), { sourceKbps: 13036 })).toBe(true);

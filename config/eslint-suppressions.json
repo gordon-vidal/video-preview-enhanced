@@ -370,11 +370,6 @@
       "count": 1
     }
   },
-  "src/ts/decode/stream/fill.ts": {
-    "max-statements": {
-      "count": 1
-    }
-  },
   "src/ts/decode/stream/history.ts": {
     "complexity": {
       "count": 1
@@ -385,14 +380,6 @@
   },
   "src/ts/decode/stream/output-size.ts": {
     "complexity": {
-      "count": 1
-    }
-  },
-  "src/ts/decode/stream/sharp.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-statements": {
       "count": 1
     }
   },

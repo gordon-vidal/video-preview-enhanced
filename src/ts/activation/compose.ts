@@ -7,6 +7,8 @@ import * as frameserver from '../frameserver';
 import { FullscreenController } from '../fullscreen-controller';
 import { linkSimulatorFromEnv, type LinkSimulator } from '../link-sim';
 import { onGuessFailed } from '../native';
+import { systemClock } from '../platform/clock';
+import { RemotePipe } from '../remote-pipe/remote-pipe';
 import { rotationOf } from '../rotation';
 import * as unifiedViewer from '../unified-viewer';
 import type { UnifiedViewer } from '../unified-viewer';
@@ -96,6 +98,8 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
   const fullscreen = new FullscreenController(workbench, (error) => log(`fullscreen: ${String(error)}`));
   const linkSim = new LinkSimSlot(log);
   subs.push(linkSim);
+  const pipe = new RemotePipe(systemClock);
+  subs.push(pipe);
   const runner = ff.activateRunner();
   const tools = new ToolsLookup(core, runner, () => viewers.reloadAll('ffmpeg found'));
   subs.push(runner, tools);
@@ -133,6 +137,7 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
     nativeQueue: () => engine.nativeQueue(),
     firstBytes: (plan, o) => open.firstBytes(plan, o),
     netOpts: () => open.netOpts(),
+    pipe,
   });
   const prepare = (uri: ViewerUri, compare: boolean): ReturnType<typeof unifiedViewer.prepareClip> =>
     unifiedViewer.prepareClip(uri, {
@@ -210,6 +215,7 @@ export function activateExtension({ vscode, context, modules, env }: ActivationI
     open,
     fullscreen,
     linkSim: () => linkSim.sim,
+    pipe,
   });
 
   // DebugViewer is the loose shape the debug commands script against; the registry holds real viewers.

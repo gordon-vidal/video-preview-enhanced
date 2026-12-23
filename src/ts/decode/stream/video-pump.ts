@@ -96,6 +96,7 @@ export function spawnVideo(s: StreamView): boolean {
     return false;
   }
   s.proc = proc;
+  if (!s.gotOutput) s.host.starts(s);
   s.spawns++;
   s.lastSpawnAt = s.hostClock.now();
   s.watchVideo(proc);
@@ -111,7 +112,8 @@ export function spawnVideo(s: StreamView): boolean {
 
 /** A smaller first keyframe when paused on a slow link: its share of a full one, in bits (0: a normal start). */
 export function fastFirstBits(s: StreamView): number {
-  if (s.playing || !s.remote || s.fastFirstHook === false || !s.w || !s.h) return 0;
+  // A Compare tile's keyframe is small already, and N more encodes would hold back the ones the group waits for.
+  if (s.playing || !s.remote || s.group || s.fastFirstHook === false || !s.w || !s.h) return 0;
   const { key, ms } = s.fullKeyOnLink();
   if (ms <= FAST_FIRST_SKIP_MS && s.fastFirstHook !== true) return 0;
   return Math.round(key * 8 * FAST_FIRST_SHARE);
@@ -120,7 +122,7 @@ export function fastFirstBits(s: StreamView): number {
 export function fullKeyOnLink(s: StreamView): { key: number; ms: number } {
   const key =
     s.keyBytes > 0 && s.keyBytesFor === `${s.w}x${s.h}` ? s.keyBytes : Math.round(s.w * s.h * KEY_BYTES_PER_PIXEL);
-  const kbps = Math.min(s.link.fastKbps || 0, s.link.slowKbps || s.link.fastKbps || 0);
+  const kbps = s.pipe?.kbps() ?? Math.min(s.link.fastKbps || 0, s.link.slowKbps || s.link.fastKbps || 0);
   return { key, ms: kbps > 0 ? (key * 8) / kbps : Infinity }; // bits / (kb/s) = ms
 }
 
@@ -198,6 +200,7 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
     }
     if (proc !== s.proc) return;
     s.proc = null;
+    s.host.started(s);
     if (code !== 0 || signal) {
       videoFailed(s, proc, s.exitReason(proc, code, signal), !!signal);
       return;
@@ -222,6 +225,7 @@ export function watchVideo(s: StreamView, proc: StreamProc, overlap: Overlap | n
 
 function firstOutput(s: StreamView, proc: StreamProc, t0: number): void {
   const now = s.hostClock.now();
+  s.host.started(s);
   s.log(
     `live transcode: first bytes ${now - t0} ms after start${proc.adopted ? ' (prepared at the end)' : ''}${proc.warm ? ' (kept-running decoder)' : ''}`,
   );

@@ -105,6 +105,9 @@ export type StreamRequest =
       readonly gen: number;
       readonly limit?: number | undefined;
       readonly videoUntil?: number | undefined;
+      readonly aheadS?: number | undefined;
+      /** Where it plays, in seconds into the video. */
+      readonly at?: number | undefined;
     }
   | StreamSeek
   | StreamLinkReport

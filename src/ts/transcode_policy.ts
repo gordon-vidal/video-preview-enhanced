@@ -40,6 +40,7 @@ export interface RemoteBudget {
   readonly maxBitrateMbps?: number;
   readonly viewHeight?: number;
   readonly sourceKbps?: number;
+  readonly linkKbps?: number;
 }
 
 export interface TileSpec {
@@ -82,6 +83,8 @@ export interface OpenPolicyInput {
   readonly maxBitrateMbps?: number;
   readonly viewHeight?: number;
   readonly sourceKbps?: number;
+  /** What the measured link has for this video; 0 or absent: not known. */
+  readonly linkKbps?: number;
   readonly forced?: boolean;
   readonly compare?: boolean;
   readonly toneMap?: ToneMapSupport | null;
@@ -195,7 +198,7 @@ export function fileKbpsOf(
 
 export function remoteQualifies(
   v: TranscodeVideo | null | undefined,
-  { maxBitrateMbps = 0, viewHeight = 0, sourceKbps = 0 }: RemoteBudget = {},
+  { maxBitrateMbps = 0, viewHeight = 0, sourceKbps = 0, linkKbps = 0 }: RemoteBudget = {},
 ): boolean {
   if (!v) return false;
   if (!webcodecsPlays(v)) return true;
@@ -203,6 +206,7 @@ export function remoteQualifies(
     const bps = sourceKbps > 0 ? sourceKbps * 1000 : Number(v.bitRate) || 0;
     if (maxBitrateMbps > 0 && bps > maxBitrateMbps * 1e6 * 1.1) return true;
     if (bps > REMOTE_H264_AUTO_BPS) return true;
+    if (linkKbps > 0 && bps > linkKbps * 1000) return true;
     if (viewHeight > 0 && v.height > viewHeight * 1.3 && bps > REMOTE_H264_DOWNSCALE_BPS) return true;
   }
   return false;
@@ -297,7 +301,9 @@ export function shouldTranscodeOnOpen(o: OpenPolicyInput): OpenDecision {
   }
 
   if (isRemoteLink) {
-    if (!remoteQualifies(video, { maxBitrateMbps, viewHeight, sourceKbps: o.sourceKbps ?? 0 })) {
+    if (
+      !remoteQualifies(video, { maxBitrateMbps, viewHeight, sourceKbps: o.sourceKbps ?? 0, linkKbps: o.linkKbps ?? 0 })
+    ) {
       return { action: 'skip', reason: '8-bit H.264/VP8 within link budget plays directly on WebCodecs' };
     }
     return { action: 'stream', reason: `remote window (${remote}), transcode ${mode}` };

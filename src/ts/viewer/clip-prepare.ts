@@ -34,6 +34,8 @@ export interface PrepareDeps {
   readonly streams?: boolean;
   readonly skipNative?: boolean;
   readonly compare?: boolean;
+  /** What the measured link has for this video. */
+  readonly linkKbps?: number | undefined;
 }
 
 export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<FileClip> {
@@ -44,7 +46,10 @@ export async function prepareClip(uri: ViewerUri, deps: PrepareDeps): Promise<Fi
   if (deps.nativeFor && !deps.skipNative) {
     try {
       const transport = deps.transport ? deps.transport() : 'message';
-      decision = await deps.nativeFor(file, transport, null, { compare: !!deps.compare });
+      decision = await deps.nativeFor(file, transport, null, {
+        compare: !!deps.compare,
+        ...(deps.linkKbps === undefined ? {} : { linkKbps: deps.linkKbps }),
+      });
     } catch (e) {
       if (deps.log) deps.log(`native check failed for ${path.basename(file)}: ${messageOf(e)}`);
     }

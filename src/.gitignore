@@ -115,6 +115,11 @@
 /proxy.js
 /rangecmd.js
 /read-block.js
+/remote-pipe/compare-budget.js
+/remote-pipe/group-playhead.js
+/remote-pipe/link-budget.js
+/remote-pipe/pipe-meter.js
+/remote-pipe/remote-pipe.js
 /remoteff.js
 /remoteopus.js
 /remotestream.js
@@ -156,9 +161,11 @@
 /viewer/clip-watch.js
 /viewer/decoder-factory.js
 /viewer/decoder-sizing.js
+/viewer/direct-play.js
 /viewer/frame-requests.js
 /viewer/native-budget.js
 /viewer/page-html.js
+/viewer/panel-link.js
 /viewer/ports.js
 /viewer/rail-host.js
 /viewer/unified-viewer.js

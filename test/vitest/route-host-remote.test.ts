@@ -30,6 +30,7 @@ const PAUSED: RemotePlayer = {
   shownCount: 1,
   seekTarget: null,
   settled: true,
+  aboutToPlay: false,
   sinceSeekMs: null,
   queuedTo: null,
   videoEnd: false,

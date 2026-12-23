@@ -22,7 +22,7 @@ const INFO_TYPES = {
 const SYNC_TYPES = {
   startT: 'number|null', shownT: 'number|null', pauseT: 'number', seekTarget: 'number|null',
   nextQueuedT: 'number|null', eof: 'boolean', gen: 'number', fps: 'number', shownCount: 'number',
-  current: 'boolean',
+  current: 'boolean', filling: 'boolean',
 };
 const COSTS = ['cached', 'packets', 'decode', 'restart'];
 /** media/playback/decoder-port.ts Decoder: what the playback core and the page may ask of a decoder. */

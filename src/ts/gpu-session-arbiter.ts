@@ -15,7 +15,7 @@ const RANK: Readonly<Record<GpuPriority, number>> = {
 export const DEFAULT_GPU_SESSIONS = 8;
 export const DEFAULT_ADMISSION_WAIT_MS = 300;
 export const DEFAULT_SPAWN_WAIT_MS = 500;
-export const DEFAULT_MAX_SPAWNS = 3;
+export const DEFAULT_MAX_SPAWNS = 8;
 
 export const isForeground = (kind: GpuPriority): boolean => RANK[kind] <= RANK.stream;
 
@@ -295,6 +295,17 @@ export class GpuSessionArbiter {
   /** As acquire(), leaving the last free session to a live stream. */
   acquireShort(kind: GpuPriority, hold: HoldOptions = {}): GpuToken | null {
     return this.held.size + 1 >= this.max ? null : this.acquire(kind, hold);
+  }
+
+  /** The same session under another kind: the old token is done with, whatever still runs on it is on its way out. */
+  handOver(from: GpuToken, kind: GpuPriority, hold: HoldOptions): GpuToken | null {
+    if (!(from instanceof Token) || from.released) return this.acquire(kind, hold);
+    from.released = true;
+    from.spawning = false;
+    this.held.delete(from);
+    const to = this.take(kind, hold);
+    this.pump();
+    return to;
   }
 
   /**

@@ -2796,7 +2796,7 @@ test('DecoderPort: a throwing listener neither stops the others nor the end of p
 
 test('Compare: a tile that is not the sound tile pulls no sound and tells its Live transcode host; the sound tile does', () => {
   const p = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'opus', playing: true, startT: 0,
-    queue: Array.from({ length: 60 }, (_, i) => frame(i / 30)), now: () => 0.5, budget: () => 1e9 });
+    openSent: true, queue: Array.from({ length: 60 }, (_, i) => frame(i / 30)), now: () => 0.5, budget: () => 1e9 });
   const mores = () => p.worker.msgs.filter((m) => m.type === 'more').length;
   p.pump();
   assert.strictEqual(mores(), 1, 'the sound tile asks for more: its sound runs out');
@@ -2813,11 +2813,15 @@ test('Compare: a tile that is not the sound tile pulls no sound and tells its Li
 
   // Quick A/B toggle while contiguous audio is already queued asks the host from the end of that queue (no overlap).
   const q = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'soft', playing: true, startT: 0,
-    now: () => 1.3, pump: noop });
+    openSent: true, now: () => 1.3, pump: noop });
   q.audio.push({ t: 1, dur: 1 }, { t: 2, dur: 1 });
   q.setWantsAudio(false);
   q.setWantsAudio(true);
   assert.strictEqual(JSON.stringify(q.worker.msgs.filter((m) => m.type === 'wantsAudio').pop()), '{"type":"wantsAudio","on":true,"t":3}');
+
+  const early = player({ remoteStream: true, cfg: { native: true }, vmode: 'webcodecs', amode: 'opus', pump: noop });
+  early.setWantsAudio(false);
+  assert.strictEqual(early.worker.msgs.length, 0, 'before the host opened the file: its open message tells it');
 });
 
 test('Compare: a follower behind its clock never fast-forwards: a gap is never shown, within LATE_S it catches up at a bounded rate', () => {
