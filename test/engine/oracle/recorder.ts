@@ -320,8 +320,11 @@ function samplesOf({ buffer }: SoundSource): string | null {
   return hash.digest('hex').slice(0, 12);
 }
 
-const memoryBudgets = (): object =>
-  (Reflect.get(globalThis, 'MemBudget') as { budgets(gigabytes: number): object }).budgets(32);
+const memoryBudgets = (): object => {
+  const vpe = Reflect.get(globalThis, 'VpeEngine') as { memBudget?: { budgets(gigabytes: number): object } } | undefined;
+  const mb = vpe?.memBudget ?? (Reflect.get(globalThis, 'MemBudget') as { budgets(gigabytes: number): object });
+  return mb.budgets(32);
+};
 
 function failOnce(at: number | undefined): (chunk: { timestamp: number }) => boolean {
   let failed = at === undefined;
