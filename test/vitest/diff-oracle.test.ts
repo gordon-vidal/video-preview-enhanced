@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProcessRunner, type TreeKiller } from '../../src/ts/process-runner';
 import {
   describeDivergence,
   firstDivergence,
@@ -6,6 +10,7 @@ import {
   recordProblems,
   type TraceRecord,
 } from '../engine/oracle/compare';
+import { OracleProcesses } from '../engine/oracle/processes';
 
 const picture = (at: number, frame: number): OracleEvent => ({ at, kind: 'picture', what: 'full', fields: { frame } });
 const op = (at: number, what: string): OracleEvent => ({ at, kind: 'op', what });
@@ -73,5 +78,67 @@ describe('differential replay oracle: a record that proves nothing', () => {
       '0.009 s  failed never reached rest',
       'never recorded "ask seek"',
     ]);
+  });
+});
+
+describe('differential replay oracle: its subprocesses', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Children that only end when their tree is killed. */
+  const hanging = () => {
+    const children: ChildProcess[] = [];
+    const killed: ChildProcess[] = [];
+    const killer: TreeKiller = {
+      ownProcessGroup: false,
+      terminate: () => {},
+      kill: (child) => {
+        killed.push(child);
+        queueMicrotask(() => {
+          child.emit('exit', null, 'SIGKILL');
+          child.emit('close', null, 'SIGKILL');
+        });
+      },
+    };
+    const spawn = () => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: children.length + 1,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        unref: () => {},
+      }) as unknown as ChildProcess;
+      children.push(child);
+      return child;
+    };
+    return { processes: new OracleProcesses(new ProcessRunner(spawn, killer)), children, killed };
+  };
+  const step = (label: string, timeoutMs: number) => ({ label, command: 'node', args: [], timeoutMs });
+
+  it('kills the tree of a child that overruns its bound and says so', async () => {
+    const { processes, children, killed } = hanging();
+    const outcome = expect(processes.run(step('recording', 5000))).rejects.toThrow(
+      'recording: timed out after 5000 ms',
+    );
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(killed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2000);
+    await outcome;
+    expect(killed).toEqual(children);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('kills the siblings of a failed child and reports the failure, not their abort', async () => {
+    const { processes, children, killed } = hanging();
+    const both = processes.together([processes.run(step('slow', 60_000)), processes.run(step('broken', 60_000))]);
+    const outcome = expect(both).rejects.toThrow('broken: exit 1');
+    children[1]?.emit('exit', 1, null);
+    children[1]?.emit('close', 1, null);
+    await outcome;
+    expect(killed).toEqual([children[0]]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

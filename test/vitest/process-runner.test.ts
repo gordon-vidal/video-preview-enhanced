@@ -68,6 +68,14 @@ afterEach(() => {
 });
 
 describe('ProcessRunner', () => {
+  it('starts the child in the requested directory', async () => {
+    const { runner, child, spawn } = rig();
+    const done = runner.run({ ...request, cwd: 'clips' });
+    child.end(0);
+    await done;
+    expect(spawn.mock.calls[0]?.[2]).toMatchObject({ cwd: 'clips' });
+  });
+
   it('collects output and reports the exit code', async () => {
     const { runner, child, spawn } = rig();
     const done = runner.run(request);
