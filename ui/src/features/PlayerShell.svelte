@@ -212,8 +212,8 @@
     else session.execute({ type: 'nextInFolder', direction });
   }
 
-  function feedback(label: string, shortcut?: string): void {
-    session.execute({ type: 'showToast', text: shortcut ? `${label} [${shortcut}]` : label, ms: 1200 });
+  function feedback(label: string, shortcut?: string, ms = 1200): void {
+    session.execute({ type: 'showToast', text: shortcut ? `${label} [${shortcut}]` : label, ms });
   }
 
   const quickActions = $derived.by((): readonly QuickActionItem[] => {

@@ -24,7 +24,7 @@
     /** Optional Tools section alongside Folder inside the foldable left sidebar. */
     showTools?: boolean;
     extraTools?: readonly SidebarToolAction[];
-    onFeedback?: (label: string, shortcut?: string) => void;
+    onFeedback?: (label: string, shortcut?: string, ms?: number) => void;
     /** Programmatically focuses a tab / tool section (used by Active Tool Chips on the bar, and I for Media Info). */
     openSection?: { tab: SidebarTab; tool?: SidebarTool; seq: number } | null;
     /** The native Inspect switches; without them the Tools tab lists `extraTools` as rows. */
@@ -124,14 +124,17 @@
     folder?.activate(id);
   }
 
+  // A slow disk, remote host or folder add outlasts a normal toast; the session's answer replaces it. 10 s is its cap.
+  const ADD_PENDING_MS = 10_000;
+
   function addToCompare(row: FolderRailRow): void {
     cursorId = row.id;
     if (folder?.compareRow) {
       folder.compareRow(row.id);
-      onFeedback?.(`Adding ${row.name} to Compare…`);
+      onFeedback?.(`Adding ${row.name} to Compare…`, undefined, ADD_PENDING_MS);
     } else if (folder?.compare) {
       folder.compare(row.id);
-      onFeedback?.(`Adding ${row.name} to Compare…`);
+      onFeedback?.(`Adding ${row.name} to Compare…`, undefined, ADD_PENDING_MS);
     } else {
       session.execute({ type: 'pickVideo' });
     }

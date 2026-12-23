@@ -33,6 +33,9 @@ export interface FakeSession extends ISessionController {
   setTiles(count: number): void;
   /** Runs the session's due timers (the loading delay). */
   flushTimers(): void;
+  /** Moves the session's clock, running the timers that come due. */
+  advanceTimers(ms: number): void;
+  pendingTimers(): number;
 }
 
 export interface FakeOptions {
@@ -98,6 +101,18 @@ function testScheduler() {
   };
   return {
     scheduler,
+    pending: () => timers.size,
+    advance(ms: number) {
+      const end = nowMs + ms;
+      for (;;) {
+        const [next] = [...timers].filter(([, t]) => t.at <= end).sort(([, a], [, b]) => a.at - b.at);
+        if (!next) break;
+        timers.delete(next[0]);
+        nowMs = next[1].at;
+        next[1].fn();
+      }
+      nowMs = end;
+    },
     flush() {
       const due = [...timers.entries()];
       timers.clear();
@@ -262,6 +277,10 @@ export function fakeSession({
     flushTimers() {
       timers.flush();
     },
+    advanceTimers(ms) {
+      timers.advance(ms);
+    },
+    pendingTimers: () => timers.pending(),
     setTiles(n) {
       const s = controller.layout.peek();
       const t = controller.transport.peek();
