@@ -13,7 +13,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
   const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeLink, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
-    StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, frameBytes } = VpeEngine;
+    StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, decodedTime, frameBytes } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
   /** @type {any} */
@@ -1699,7 +1699,7 @@ function createEngine(env) {
       this.seekFrame(frame, force);
     }
 
-    seekAbs(t, keepPlaying, recoverTransport = false) {
+    seekAbs(t, keepPlaying, recoverTransport = false, goal = null) {
       wake();
       const wasPlaying = keepPlaying !== undefined ? keepPlaying : this.playing;
       if (!wasPlaying && this.nonRef) this.setNonRef(false);
@@ -1733,7 +1733,7 @@ function createEngine(env) {
       this.jumpTo(t);
       this.cancelSharp();
       log(`seek to ${this.rel(t).toFixed(3)} s (gen ${this.gen})`);
-      if (this.remoteStream && !wasPlaying && !recoverTransport && this.seekFromPackets(t)) return;
+      if (this.remoteStream && !wasPlaying && !recoverTransport && this.seekFromPackets(t, goal)) return;
       const have = this.remoteStream && wasPlaying && !recoverTransport ? this.packetsHeld(t) : null;
       const sound = have && !this.soundCacheOff && this.amode !== 'none' ? this.packetCache.soundFrom(t, have.lastT + 1) : null;
       if (have && sound) have.audioUntil = sound.end;
@@ -1760,10 +1760,12 @@ function createEngine(env) {
     }
 
     // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
-    seekFromPackets(t) {
+    // With a step's `goal`, only packets that decide its landing will do: no producer sends more after them.
+    seekFromPackets(t, goal = null) {
       const cache = this.packetCache;
       if (!cache || this.vmode !== 'webcodecs' || !this.ownWebCodecs?.videoReady) return false;
-      const plan = cache.find(t);
+      const decided = goal?.rehearsal();
+      const plan = cache.find(t, undefined, decided && ((at) => decided(decodedTime(at))));
       if (!plan) return false;
       const epoch = this.epochs().request;
       this.epochs().mark('local');
@@ -1899,7 +1901,7 @@ function createEngine(env) {
     }
 
     // land +1: a target in a gap lands on the next picture, not the one before.
-    seekTime(rel, stepping = false, force = false, land = 0) {
+    seekTime(rel, stepping = false, force = false, land = 0, goal = null) {
       if (this.vmode === undefined) return;
       if (this.meta.live) return;
       if (!stepping) { this.portOp++; this.clearStepGoal(); }
@@ -1931,7 +1933,7 @@ function createEngine(env) {
       }
       if (!force && !this.playing && this.shownT !== null && this.seekTarget === null && t < this.shownT
         && this.stepBack({ to: t }, this.shownT) !== null) return;
-      this.seekAbs(t);
+      this.seekAbs(t, undefined, false, goal);
       this.seekLand = land;
       if (cover && this.seekTarget !== null) this.seekGoal = PtsLanding.cover(t, this.startT || 0);
     }
@@ -1972,7 +1974,7 @@ function createEngine(env) {
     /** Decodes from the keyframe before `origin` and lands `count` pictures from it (media/playback/pts-landing.ts). */
     seekStep(origin, count) {
       const goal = PtsLanding.step(origin, count, this.startT || 0);
-      this.seekTime(this.rel(goal.seekAt), true, true);
+      this.seekTime(this.rel(goal.seekAt), true, true, 0, goal);
       this.seekGoal = goal;
       this.stepTo = { t: origin, gen: this.gen, shown: this.shownCount || 0, origin, count };
       return true;
@@ -1981,8 +1983,9 @@ function createEngine(env) {
     extendStep(goal, to) {
       if (this.disposed || this.seekGoal !== goal || this.seekTarget === null || this.playing) return;
       const st = this.stepTo?.gen === this.gen ? this.stepTo : null;
-      this.seekTime(this.rel(to), true, true);
-      this.seekGoal = goal.extended(to);
+      const earlier = goal.extended(to);
+      this.seekTime(this.rel(to), true, true, 0, earlier);
+      this.seekGoal = earlier;
       if (st) st.gen = this.gen;
     }
 

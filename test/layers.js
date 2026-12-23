@@ -252,8 +252,8 @@ const engine = [
   // Frame-exact seeking and stepping (frames_*) and every format of the test media (formats_*) through
   // media/engine.js (the product's player), one file per clip set so they run in parallel.
   ...fs.readdirSync(path.join(__dirname, 'engine')).filter((f) => /^(frames|formats)_\w+\.js$/.test(f) && !/_lib\.js$/.test(f)).sort()
-    .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: f.startsWith('frames_webcodecs')
-      ? [...ENGINE_SRC, 'test/engine/fake-webcodecs.ts', 'test/media/make_cases_media.js'] : ENGINE_SRC })),
+    .map((f) => ({ file: rel('test/engine', f), needs: ['ffmpeg'], sources: /^frames_(webcodecs|remote)/.test(f)
+      ? [...ENGINE_SRC, 'test/engine/fake-webcodecs.ts', 'test/engine/oracle', 'test/media/make_cases_media.js'] : ENGINE_SRC })),
   { file: 'test/engine/compare_metrics.js', needs: ['ffmpeg'], sources: [...ENGINE_SRC, 'media/compare-metrics.js'] },
   { file: 'test/engine/decoder_port.js', media: ['vp8_2s.webm', 's_h264.mp4'], sources: [...ENGINE_SRC, 'test/lib/decoder_port_contract.js'] },
   { file: 'test/engine/host_seam.js', media: ['vp8_2s.webm'], sources: ENGINE_SRC },

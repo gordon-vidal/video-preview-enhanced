@@ -52,6 +52,53 @@ test("a step back from a GOP's keyframe lands on the previous GOP's last frame",
   assert.equal(d.find(at(30) - 0.5 / FPS), null);
 });
 
+test('a landing decided past its GOP takes the GOPs that follow it, up to the deciding picture', () => {
+  const c = create();
+  read(c, 1, 0, 90);
+  const until = (i) => (t) => t >= at(i) - 1e-6;
+  const back = c.find(at(30) - 0.5 / FPS, undefined, until(30));
+  assert.equal(back.frameT, at(29));
+  assert.deepEqual(frames(back.continuation), [30], 'the keyframe stepped back from proves frame 29 is the one before');
+  assert.deepEqual(frames(all(c.find(at(20), undefined, until(62)))), Array.from({ length: 63 }, (_, i) => i));
+  // Decided inside its own GOP: the plan is the one without a rule.
+  assert.deepEqual(c.find(at(20), undefined, until(25)), c.find(at(20)));
+});
+
+test('a landing the packets held cannot decide is left to the host', () => {
+  const until = (i) => (t) => t >= at(i) - 1e-6;
+  const c = create();
+  read(c, 1, 0, 60);
+  assert.ok(c.find(at(40)));
+  assert.equal(c.find(at(40), undefined, until(60)), null, 'no packets after the last GOP');
+  // A read cut off at frame 24, another from frame 30: what lies between them is unknown.
+  const d = create();
+  read(d, 1, 0, 25);
+  d.close(1, -Infinity);
+  read(d, 2, 30, 60);
+  assert.equal(d.find(at(20), undefined, until(30)), null, 'a gap is not stepped over');
+  // A fill that ends where the paused picture's GOP starts, that GOP no longer held.
+  const e = create();
+  read(e, 'fill:1', 0, 30);
+  e.close('fill:1', at(30));
+  assert.equal(e.find(at(29), undefined, until(30)), null);
+  read(e, 2, 30, 31);
+  assert.deepEqual(frames(e.find(at(29), undefined, until(30)).continuation), [30]);
+});
+
+test('of two copies of the GOP that follows, the one that reaches furthest is used', () => {
+  const c = create();
+  read(c, 1, 0, 60);
+  read(c, 2, 30, 35);
+  assert.deepEqual(frames(c.find(at(29), undefined, (t) => t >= at(50) - 1e-6).continuation), Array.from({ length: 21 }, (_, i) => 30 + i));
+});
+
+test('a landing decided by a picture never shown is not decided', () => {
+  const c = create();
+  c.add(1, { t: at(0), key: true, idr: true, data: new Uint8Array(9) });
+  c.add(1, { t: at(1), key: false, data: new Uint8Array(9), discard: true });
+  assert.equal(c.find(at(0), undefined, (t) => t > at(0)), null);
+});
+
 test('an exact frame time lands on that frame', () => {
   const c = create();
   read(c, 1, 0, 60);

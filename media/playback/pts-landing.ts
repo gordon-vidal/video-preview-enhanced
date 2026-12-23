@@ -105,6 +105,12 @@ export class PtsLanding {
     return new PtsLanding(this.goal, to, this.clipStart, this.nextStalls);
   }
 
+  /** Tries the goal on picture times before any is decoded: true at the picture that needs no later one. */
+  rehearsal(): (t: number) => boolean {
+    const dry = new PtsLanding(this.goal, this.seekAt, this.clipStart, this.stalls);
+    return (t) => dry.offer(t).kind !== 'wait';
+  }
+
   offer(t: number): PtsVerdict {
     if (this.extending) return { kind: 'drop' };
     const g = this.goal;

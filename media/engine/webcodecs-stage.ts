@@ -142,6 +142,11 @@ export interface WebCodecsStageOptions {
   readonly log: (message: string) => void;
 }
 
+const microseconds = (t: number): number => Math.round(t * 1e6);
+
+/** The time a decoded picture carries for a packet at `t`: WebCodecs timestamps are whole microseconds. */
+export const decodedTime = (t: number): number => microseconds(t) / 1e6;
+
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 function shut(decoder: { close(): void } | null): void {
@@ -336,7 +341,7 @@ export class WebCodecsStage {
     if (this.rereadTo === undefined || (t ?? 0) > this.rereadTo) this.options.onPacketTime(t ?? dts);
     try {
       // Discard rides on the timestamp's low bit: edits can give a visible and a decode-only packet one time.
-      const timestamp = Math.round((t ?? dts ?? 0) * 1e6) * 2 + (discard ? 1 : 0);
+      const timestamp = microseconds(t ?? dts ?? 0) * 2 + (discard ? 1 : 0);
       videoDecoder.decode(this.chunk('EncodedVideoChunk', key ? 'key' : 'delta', timestamp, data));
     } catch (error) {
       this.options.log(`decode: ${reasonOf(error)}`);
