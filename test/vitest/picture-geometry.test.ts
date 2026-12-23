@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 import { signal } from '@preact/signals-core';
 import { describe, expect, it } from 'vitest';
-import { objectFitRect } from '../../media/ui/PixelProbe';
 import { CompareCoordinator } from '../../media/session/CompareCoordinator';
 import { PictureTransformController } from '../../media/session/PictureTransformController';
 import { offsetFrames, offsetSeconds } from '../../media/playback/timeline';
@@ -11,7 +10,9 @@ import {
   baseSize,
   clampView,
   panBy,
+  pictureRect,
   rectOf,
+  storedToDisplay,
   zoomAt,
   zoomLimits,
   type FitMode,
@@ -103,25 +104,45 @@ describe('session picture controller on the shared geometry', () => {
   });
 });
 
-describe('objectFitRect on the shared geometry', () => {
+describe('pictureRect: the picture inside its measured canvas box', () => {
   const box = { left: 10, top: 20, width: 400, height: 200 };
+  const square = { w: 100, h: 100 };
 
   it.each([
-    ['contain', { left: 110, top: 20, width: 200, height: 200 }],
-    ['cover', { left: 10, top: -80, width: 400, height: 400 }],
-    ['none', { left: 160, top: 70, width: 100, height: 100 }],
-    ['fill', { left: 10, top: 20, width: 400, height: 200 }],
-    ['scale-down', box],
-    ['constructor', box],
-    ['toString', box],
-    ['__proto__', box],
-  ])('lands a square picture under %s', (fit, rect) => {
-    expect(objectFitRect(box, 100, 100, fit)).toEqual(rect);
+    ['fit', { left: 110, top: 20, width: 200, height: 200 }],
+    ['fill', { left: 10, top: -80, width: 400, height: 400 }],
+    ['stretch', box],
+    ['actual', box],
+  ] as const)('lands a square picture under %s', (mode, rect) => {
+    expect(pictureRect(mode, box, square)).toEqual(rect);
+  });
+
+  it.each(['fit', 'fill', 'stretch', 'actual'] as const)('follows a box zoomed and panned on screen in %s', (mode) => {
+    const at = pictureRect(mode, box, square)!;
+    const zoomed = { left: -300, top: 55, width: box.width * 8, height: box.height * 8 };
+    const rect = pictureRect(mode, zoomed, square)!;
+    expect(rect.width).toBeCloseTo(at.width * 8, 9);
+    expect(rect.height).toBeCloseTo(at.height * 8, 9);
+    expect(rect.left - zoomed.left).toBeCloseTo((at.left - box.left) * 8, 9);
+    expect(rect.top - zoomed.top).toBeCloseTo((at.top - box.top) * 8, 9);
   });
 
   it('has no rect for an empty box or picture', () => {
-    expect(objectFitRect({ ...box, width: 0 }, 100, 100, 'contain')).toBeNull();
-    expect(objectFitRect(box, 0, 100, 'contain')).toBeNull();
+    expect(pictureRect('fit', { ...box, width: 0 }, square)).toBeNull();
+    expect(pictureRect('actual', box, { w: 0, h: 100 })).toBeNull();
+  });
+});
+
+describe('storedToDisplay', () => {
+  it.each([
+    [0, [0.1, 0.3]],
+    [90, [0.7, 0.1]],
+    [180, [0.9, 0.7]],
+    [270, [0.3, 0.9]],
+  ])('moves a point near the stored top-left corner with a turn of %i degrees', (deg, [x = 0, y = 0]) => {
+    const [u, v] = storedToDisplay(0.1, 0.3, deg);
+    expect(u).toBeCloseTo(x, 9);
+    expect(v).toBeCloseTo(y, 9);
   });
 });
 

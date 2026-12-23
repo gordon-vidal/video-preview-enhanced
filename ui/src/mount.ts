@@ -12,6 +12,7 @@ import type { FolderRailSource } from './lib/folder';
 import type { InspectionPort, MediaInfoControls, SourceActions } from './lib/inspect';
 import type { QualityControls } from './lib/quality';
 import type { PageNoticeSource } from './lib/notices';
+import type { OverlaySource } from './lib/overlayTrack';
 import type { ShortcutJumps } from './lib/shortcuts';
 import type { SubtitleControls } from './lib/subtitles';
 import type { TrackControls } from './lib/tracks';
@@ -50,6 +51,8 @@ export interface SvelteMountOptions {
   readonly timeDisplay?: TimeDisplayControls;
   /** The step buttons' size, kept by the page (shared across tabs); the bar keeps its own without it. */
   readonly stepSize?: StepSizeControls;
+  /** Shapes drawn over each clip's picture (detections), looked up by the source time of the picture shown. */
+  readonly overlays?: OverlaySource;
 }
 
 /** The page's rows (media/session/HostPorts.ts) must stay assignable to the shell's: this fails the check if they drift. */

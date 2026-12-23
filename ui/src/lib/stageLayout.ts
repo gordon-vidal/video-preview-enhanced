@@ -104,21 +104,6 @@ export function offsetSeconds(tile: TileView | undefined, fps: number): number {
   return fps > 0 ? v / fps : 0;
 }
 
-export interface ScreenBox {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export function shownPicture(box: ScreenBox, mode: PictureMode, cw: number, ch: number): ScreenBox {
-  if (mode !== 'fit' || !(cw > 0) || !(ch > 0)) return box;
-  const scale = Math.min(box.width / cw, box.height / ch);
-  const width = cw * scale;
-  const height = ch * scale;
-  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
-}
-
 /** The picture inside the tile, as the decoder must draw it: a letterboxed clip without its bars. */
 export function pictureSize(
   canvas: HTMLCanvasElement | null,

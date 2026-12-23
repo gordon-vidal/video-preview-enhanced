@@ -1,3 +1,4 @@
+import { storedToDisplay } from '../playback/picture-geometry';
 import type { ClipId } from '../session/contracts';
 
 /**
@@ -22,6 +23,8 @@ export interface CommittedPicture extends PictureIdentity {
   readonly revision: number;
   /** Seconds from the clip's first picture in its source: what the host's exact frame of this picture is asked for. */
   readonly sourceTime: number;
+  /** The source's own timestamp, where the decoder has one. */
+  readonly srcPts?: number | null;
   /** A nominal label for display: never an identity. */
   readonly frame: number | null;
   readonly quality: string;
@@ -32,6 +35,17 @@ export interface CommittedPicture extends PictureIdentity {
   readonly rotation?: number;
   /** A lossy Live transcode or native picture: its planes are the decoder's, never the file's own values. */
   readonly lossy?: boolean;
+}
+
+/**
+ * source: the picture carries its source's own timestamp; resampled: its time lies on a constant-rate grid of the
+ * source (Live transcode), so what is timed by the source matches it only approximately.
+ */
+export type PictureTiming = 'source' | 'resampled';
+
+/** The committed picture of a clip, for what draws over it. */
+export interface ShownPicture extends CommittedPicture {
+  readonly timing: PictureTiming;
 }
 
 export type Rotation = 0 | 90 | 180 | 270;
@@ -143,7 +157,7 @@ export function displayToSource(
   const dx = (x + 0.5) / display.width;
   const dy = (y + 0.5) / display.height;
   const r = rotationOf(display.rot);
-  const [u, v] = r === 90 ? [dy, 1 - dx] : r === 180 ? [1 - dx, 1 - dy] : r === 270 ? [1 - dy, dx] : [dx, dy];
+  const [u, v] = storedToDisplay(dx, dy, 360 - r);
   const sw = source.width;
   const sh = source.height;
   return [Math.min(sw - 1, Math.floor(u * sw)), Math.min(sh - 1, Math.floor(v * sh))];

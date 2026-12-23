@@ -5,6 +5,7 @@
   import type { AutoplayControls, HostActions, StepSizeControls, TimeDisplayControls, UiPrefsStore, UiPrefValues } from '../lib/host';
   import type { InspectionPort, MediaInfoControls, SourceActions } from '../lib/inspect';
   import type { PageNoticeSource } from '../lib/notices';
+  import type { OverlaySource } from '../lib/overlayTrack';
   import type { IPagePlatform, ISessionController } from '../lib/session';
   import { unifyQuality, type QualityControls } from '../lib/quality';
   import type { ShortcutJumps } from '../lib/shortcuts';
@@ -56,11 +57,12 @@
     autoplay?: AutoplayControls;
     timeDisplay?: TimeDisplayControls;
     stepSize?: StepSizeControls;
+    overlays?: OverlaySource;
   }
 
   let {
     session, surfaces, platform, folder, notices, subtitles, tracks, transcode, error = null, onAction, mac, jump, actions, prefs, extraQuickActions,
-    extraTools, inspection, mediaInfo, quality, sourceActions, autoplay, timeDisplay, stepSize,
+    extraTools, inspection, mediaInfo, quality, sourceActions, autoplay, timeDisplay, stepSize, overlays,
   }: Props = $props();
 
   const chrome = $derived(fromSignal(session.chrome));
@@ -258,7 +260,7 @@
         onNeighbour={goNeighbour} {canNeighbour}
         {inspection} {mediaInfo} {sourceActions} {abActions} toolsOnly={!hasFolder} toolsOpen={toolsOpen} onToggle={toggleSidebar} bind:side={railSide} bind:dock={railDock} />
       <main aria-label="Video" class="relative min-h-0 min-w-0 flex-1">
-        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined}
+        <Stage {session} {surfaces} {platform} {actions} {jump} {stepSize} {overlays} idle={stageIdle} onAddVideo={hasFolder ? openFolder : undefined}
           onTileInfo={mediaInfo ? showTileInfo : undefined} />
         <PlaybackOsd {session} />
         {#if inspection}

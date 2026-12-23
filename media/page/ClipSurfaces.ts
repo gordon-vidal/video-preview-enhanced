@@ -1,6 +1,8 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals-core';
 import type { ClipId } from '../session/contracts';
+import type { ShownPicture } from '../ui/PictureProvenance';
 import type { ClipSurfacePort, PlaybackClockSnapshot } from '../ui/view-mount';
+import type { PresentationHub } from './PresentationHub';
 import type { PageEngine } from './types';
 
 export const STOPPED_CLOCK: PlaybackClockSnapshot = Object.freeze({
@@ -39,6 +41,7 @@ export interface ClipSurfacesDeps {
   canvasOf(clipId: ClipId): HTMLCanvasElement | null;
   tiles(): readonly ClipId[];
   readonly feed: PlaybackClockFeed;
+  readonly presentations: Pick<PresentationHub, 'picture' | 'onPicture'>;
   readonly engine: Pick<PageEngine, 'thumbnail' | 'thumbnailLeave'>;
 }
 
@@ -55,6 +58,14 @@ export class ClipSurfaces implements ClipSurfacePort {
 
   canvasOf(clipId: ClipId): HTMLCanvasElement | null {
     return this.deps.canvasOf(clipId);
+  }
+
+  picture(clipId: ClipId): ShownPicture | null {
+    return this.deps.presentations.picture(clipId);
+  }
+
+  onPicture(clipId: ClipId, poke: () => void): () => void {
+    return this.deps.presentations.onPicture(clipId, poke);
   }
 
   drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number, shown: (frame: number) => void): boolean {

@@ -1,4 +1,4 @@
-import { baseSize, type FitMode } from '../playback/picture-geometry';
+import type { ScreenBox } from '../playback/picture-geometry';
 import { displayToSource, type PictureProvenance } from './PictureProvenance';
 
 /** Odd: the centre pixel is the cursor. Same values as media/inspect.js. */
@@ -7,15 +7,8 @@ export const LOUPE_SCALE = 8;
 /** Same threshold as media/inspect.js: 8 CSS px per video pixel. */
 export const GRID_AT = 8;
 
-export interface PixelRect {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 export interface PixelTarget {
-  readonly rect: PixelRect;
+  readonly rect: ScreenBox;
   readonly width: number;
   readonly height: number;
 }
@@ -96,7 +89,7 @@ export function readout(x: number, y: number, px: PixelRead | null): PixelReadou
 }
 
 /** The pixel grid over the picture's visible part of `box`; null below GRID_AT CSS px per pixel. */
-export function gridLayout(t: PixelTarget | null, box: PixelRect, allowed = true): GridLayout | null {
+export function gridLayout(t: PixelTarget | null, box: ScreenBox, allowed = true): GridLayout | null {
   const k = t && t.width > 0 ? t.rect.width / t.width : 0;
   if (!t || !(k >= GRID_AT) || !allowed) return null;
   const r = { x: t.rect.left - box.left, y: t.rect.top - box.top, w: t.rect.width, h: t.rect.height };
@@ -120,7 +113,7 @@ export function gridLayout(t: PixelTarget | null, box: PixelRect, allowed = true
 /** Beside the pointer, flipped to the other side at the box's right and bottom edges. */
 export function besidePointer(
   mouse: { readonly x: number; readonly y: number },
-  box: PixelRect,
+  box: ScreenBox,
   width: number,
   height: number,
   gap = 18,
@@ -130,23 +123,6 @@ export function besidePointer(
   if (left + width > box.width - 4) left = mouse.x - box.left - width - gap;
   if (top + height > box.height - 4) top = mouse.y - box.top - height - gap;
   return { left: Math.max(4, left), top: Math.max(4, top) };
-}
-
-const CSS_FIT: Readonly<Record<string, FitMode>> = { fill: 'stretch', contain: 'fit', cover: 'fill', none: 'actual' };
-
-/** Where a `w`×`h` picture lands in `box` under CSS object-fit (fill, contain, cover, none: centred). */
-export function objectFitRect(box: PixelRect, w: number, h: number, fit: string): PixelRect | null {
-  if (!(box.width > 0 && box.height > 0 && w > 0 && h > 0)) return null;
-  if (!Object.hasOwn(CSS_FIT, fit)) return { ...box };
-  const mode = CSS_FIT[fit] as FitMode;
-  const size = { w, h };
-  const { w: width, h: height } = baseSize(mode, {
-    drawn: size,
-    source: size,
-    viewport: { w: box.width, h: box.height },
-    dpr: 1,
-  });
-  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
 /** Paints the block 8× into `loupe` with the centre pixel framed; false when the canvas cannot draw. */

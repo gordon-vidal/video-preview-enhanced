@@ -3,6 +3,7 @@ import type { ClipCatalog } from './ClipCatalog';
 import type { ExactFrames } from './ExactFrames';
 import type { OpeningOverlay } from './OpeningOverlay';
 import type { PageScope } from './PageScope';
+import type { PresentationHub } from './PresentationHub';
 import type { StartupLog } from './StartupLog';
 import type { SubtitleRouter } from './SubtitleRouter';
 import type { TabReadings } from './TabReadings';
@@ -35,6 +36,7 @@ export interface DecoderRosterDeps {
   readonly exact: ExactFrames;
   readonly budgets: TileBudgets;
   readonly subtitles: SubtitleRouter;
+  readonly presentations: PresentationHub;
   readonly createPlayer: CreatePlayer | null;
   playback(): Player;
   probes(): PageProbes;
@@ -78,6 +80,7 @@ export class DecoderRoster {
         players.set(id, p);
         if (replacing) deps.playback().restartTile(id, p);
         else deps.playback().addTile({ id }, p);
+        deps.presentations.attach(id, p);
         if (typeof p === 'object') p.onSubCue = (c) => deps.subtitles.onCue(id, c);
         deps.probes().syncLumaCapture();
         deps.syncBudgets();
@@ -108,6 +111,7 @@ export class DecoderRoster {
       deps.overlay.show(id, '');
     }
     deps.forget(id);
+    deps.presentations.detach(id);
     deps.budgets.forget(id);
     deps.exact.invalidate(id);
     deps.subtitles.forgetCues(id);

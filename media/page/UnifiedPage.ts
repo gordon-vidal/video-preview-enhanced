@@ -38,6 +38,7 @@ import { OpeningOverlay } from './OpeningOverlay';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
 import { EngineApi } from './PageEngine';
 import { PageScope } from './PageScope';
+import { PresentationHub } from './PresentationHub';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
 import { SubtitleRouter } from './SubtitleRouter';
@@ -134,6 +135,7 @@ export class UnifiedPage implements UnifiedApp {
   private readonly tools: ToolHosts;
   /** The one read boundary of frame capture, the pixel inspector and the scopes. */
   private readonly pictures = new PictureReads((id) => committedOf(this.players.get(id)));
+  private readonly presentations = new PresentationHub((line) => this.scope.log(line));
   private readonly audioTracks: AudioTracks;
   private readonly probes: PageProbes;
   private readonly start: StartTarget;
@@ -188,6 +190,7 @@ export class UnifiedPage implements UnifiedApp {
     undo.add(() => {
       for (const x of [sync, compositor]) if (x && typeof x.dispose === 'function') x.dispose();
     });
+    undo.add(() => this.presentations.dispose());
     undo.add(() => this.roster.disposeAll());
 
     const exact = new ExactFrames({
@@ -256,6 +259,7 @@ export class UnifiedPage implements UnifiedApp {
       exact,
       budgets: this.budgets,
       subtitles,
+      presentations: this.presentations,
       createPlayer,
       playback: () => this.playback,
       probes: () => this.probes,
@@ -530,6 +534,7 @@ export class UnifiedPage implements UnifiedApp {
         },
         tiles: () => (scope.view ? scope.tab().tiles : []),
         feed: this.feed,
+        presentations: this.presentations,
         engine: this.engine,
       },
       lifetime.signal,
@@ -576,7 +581,7 @@ export class UnifiedPage implements UnifiedApp {
           doc,
           canvasOf: (id) => surfaces.canvasOf(id),
           clockId: () => session.layout.peek().clockId,
-          win: win || globalThis,
+          mode: () => session.layout.peek().picture.mode,
         })
       : null;
     const shell = svelte.mount({ session, platform: this.platform, surfaces, scope: lifetime }, sources, inspection);

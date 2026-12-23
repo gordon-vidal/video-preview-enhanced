@@ -7,6 +7,7 @@
   import { DropHint } from '../lib/dropHint.svelte';
   import type { HostActions, StepSizeControls } from '../lib/host';
   import { resolveStepSize, stepCommand } from '../lib/transport';
+  import type { OverlaySource } from '../lib/overlayTrack';
   import type { ShortcutJumps } from '../lib/shortcuts';
   import type { ClipId, IPagePlatform, ISessionController, TileView } from '../lib/session';
   import { fromSignal } from '../lib/signal.svelte';
@@ -19,6 +20,7 @@
   import { CanvasSlots, observeTileSize } from '../lib/stageSurfaces.svelte';
   import { StageWheel } from '../lib/stageWheel';
   import LoadingRing from '../primitives/LoadingRing.svelte';
+  import OverlayLayer from './OverlayLayer.svelte';
   import TileOverlay from './TileOverlay.svelte';
   import StageContextMenu from './StageContextMenu.svelte';
   import StageDockPreview from './StageDockPreview.svelte';
@@ -41,12 +43,15 @@
     /** The bar's step size: the plain wheel seeks by it; without it the wheel falls back to `jump.wheel`. */
     stepSize?: StepSizeControls;
     onTileInfo?: (index: number) => void;
+    /** Shapes drawn over each clip's picture, locked to the picture shown. */
+    overlays?: OverlaySource;
   }
 
-  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo }: Props = $props();
+  let { session, surfaces, platform, idle = false, actions, onAddVideo, jump, stepSize, onTileInfo, overlays }: Props = $props();
   const lentStep = $derived(stepSize ? fromSignal(stepSize.state) : null);
   const lentStepMode = $derived(stepSize ? fromSignal(stepSize.mode) : null);
   const lentCtrl = $derived(stepSize ? fromSignal(stepSize.ctrlJump) : null);
+  const lentOverlays = $derived(overlays ? fromSignal(overlays) : null);
 
   const layout = $derived(fromSignal(session.layout));
   const transport = $derived(fromSignal(session.transport));
@@ -283,6 +288,10 @@
           style:transform={pictureCss.transform}
           class={['absolute inset-0 origin-center [&>canvas]:block', picture]}
         ></div>
+        {#if lentOverlays?.current.has(id)}
+          <OverlayLayer {surfaces} clipId={id} tracks={lentOverlays.current.get(id) ?? []} picture={view.picture}
+            canvasVersion={canvases.version} badge={kind === 'split' && i === 0 ? 'left' : 'right'} />
+        {/if}
         {#if comparing}
           <TileOverlay {session} {tile} count={shown.length} syncMode={view.syncMode} {muted} frame={tileFrame(tile)}
             index={view.tiles.indexOf(tile)} {idle} onInfo={onTileInfo}

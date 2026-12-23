@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { StepSizeControls, StepSizeValue } from '../src/lib/host';
 import type { IPagePlatform, SessionCommand, WheelPolicy } from '../src/lib/session';
-import { shownPicture } from '../src/lib/stageLayout';
 import { bindTransport } from '../src/lib/transport';
 import StageHarness from './fixtures/StageHarness.svelte';
 import { clockAt, fakeSession, type FakeOptions } from './fixtures/fakeSession';
@@ -64,16 +63,6 @@ function wheel(point: { clientX: number; clientY: number }, init: WheelEventInit
 }
 
 const steps = (frames: number): SessionCommand[] => [{ type: 'step', frames }];
-
-describe('shownPicture', () => {
-  const box = { left: 10, top: 20, width: 400, height: 400 };
-  it('takes the bars off a fitted picture and leaves the other modes their box', () => {
-    expect(shownPicture(box, 'fit', 64, 36)).toEqual({ left: 10, top: 107.5, width: 400, height: 225 });
-    expect(shownPicture(box, 'fit', 36, 64)).toEqual({ left: 97.5, top: 20, width: 225, height: 400 });
-    for (const mode of ['fill', 'stretch', 'actual'] as const) expect(shownPicture(box, mode, 64, 36)).toEqual(box);
-    expect(shownPicture(box, 'fit', 0, 0)).toEqual(box);
-  });
-});
 
 describe('the editor and browser wheel bindings', () => {
   it('both step through the same command the step buttons and keys send', async () => {

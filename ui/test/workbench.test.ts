@@ -69,6 +69,43 @@ describe('Workbench', () => {
     screen.unmount();
   });
 
+  it('draws the Vision QA detections in lockstep: B is offset and turned, and its log has a gap', async () => {
+    document.body.dataset['initialScenario'] = 'vision-qa';
+    const screen = await render(Workbench);
+    const layer = (id: string) => screen.container.querySelector<HTMLCanvasElement>(`[data-overlay-layer="${id}"]`)!;
+    const drawn = (id: string): boolean => {
+      const { width, height } = layer(id);
+      const px = layer(id).getContext('2d')!.getImageData(0, 0, width, height).data;
+      return px.some((v) => v !== 0);
+    };
+    const frames = () => [...screen.container.querySelectorAll('[data-tile-frame]')].map((el) => el.textContent);
+    const step = (name: string) => screen.getByRole('button', { name, exact: true }).click();
+    await expect.poll(() => [drawn('clip-0'), drawn('clip-1')]).toEqual([true, true]);
+    expect(frames()).toEqual(['144', '150']);
+    const picture = screen.container.querySelector<HTMLCanvasElement>(
+      '[data-tile="clip-1"] [data-canvas-slot] canvas',
+    )!;
+    expect([picture.width, picture.height]).toEqual([360, 640]);
+
+    for (let i = 0; i < 6; i++) await step('Next frame');
+    await expect.poll(frames).toEqual(['150', '156']);
+    await expect.poll(() => [drawn('clip-0'), drawn('clip-1')]).toEqual([true, false]);
+    await step('Previous frame');
+    await expect.poll(() => [drawn('clip-0'), drawn('clip-1')]).toEqual([true, true]);
+
+    const badges = () => screen.container.querySelectorAll('[data-overlay-approximate]').length;
+    expect(badges()).toBe(0);
+    await screen.getByRole('radio', { name: 'Live transcode timing' }).click();
+    await expect.poll(badges).toBe(2);
+    await screen
+      .getByRole('navigation', { name: 'Scenarios' })
+      .getByRole('button', { name: '2-up Split', exact: true })
+      .click();
+    await expect.poll(() => screen.container.querySelectorAll('[data-overlay-layer]').length).toBe(0);
+    expect([picture.width, picture.height]).toEqual([640, 360]);
+    screen.unmount();
+  });
+
   it('opens the scenario and theme named by the body data attributes, else the defaults', async () => {
     document.body.dataset['initialScenario'] = 'spotlight';
     document.body.dataset['initialTheme'] = 'vscode-light';
