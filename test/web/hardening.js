@@ -63,7 +63,7 @@ function audioTap() {
       let bin = 1;
       for (let i = 2; i < f.length; i++) if (f[i] > f[bin]) bin = i;
       const db = (hz) => f[Math.round((hz * a.fftSize) / ctx.sampleRate)];
-      return { rms: Math.sqrt(t.reduce((s, x) => s + x * x, 0) / t.length), hz: (bin * ctx.sampleRate) / a.fftSize, db440: db(440), db880: db(880), state: ctx.state };
+      return { windowMs: (a.fftSize / ctx.sampleRate) * 1000, rms: Math.sqrt(t.reduce((s, x) => s + x * x, 0) / t.length), hz: (bin * ctx.sampleRate) / a.fftSize, db440: db(440), db880: db(880), state: ctx.state };
     }),
   });
 }

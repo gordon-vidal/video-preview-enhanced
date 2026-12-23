@@ -291,15 +291,20 @@ function checkSync(name, video, audio, fps, from) {
   return { pairs: paired.length, worstMs: Math.round(worst * 1000) };
 }
 
+// A line before each real-ffmpeg part: silent, a busy machine runs this file into test/run.js's stall limit.
+const step = (what) => console.log(`checking ${what}`);
+
 async function withFfmpeg(tools) {
   const dir = path.join(os.tmpdir(), 'vpe-remotestream-test');
   fs.mkdirSync(dir, { recursive: true });
+  step('the clips');
   const clips = makeClips(dir);
   const out = {};
   // 1. Sync over the whole 200 s, from the start and after a seek.
   for (const [k, file] of Object.entries(clips)) {
     const pr = await ff.probe(tools, file);
     for (const from of [0, 95.5]) {
+      step(`sync ${k}@${from}`);
       const st = driver(tools, file, pr);
       await st.rs.handle({ type: 'open' });
       const done = st.ended();
@@ -321,7 +326,7 @@ async function withFfmpeg(tools) {
   if (audioEncoder) for (const [k, file] of Object.entries(clips)) {
     const pr = await ff.probe(tools, file);
     for (const from of [0, 95.5]) {
-      console.log(`checking Opus ${k}@${from}`);
+      step(`Opus ${k}@${from}`);
       const st = driver(tools, file, pr, { audioEncoder });
       await st.rs.handle({ type: 'open' });
       const done = st.ended();
@@ -336,6 +341,7 @@ async function withFfmpeg(tools) {
       out[`Opus ${k}@${from}`] = { ...sync, kbps: Math.round(kbps * 10) / 10 };
     }
   }
+  step('Opus reuse and fallback');
   if (audioEncoder) {
     const file = clips.lateAudio;
     const pr = await ff.probe(tools, file);
@@ -384,6 +390,7 @@ async function withFfmpeg(tools) {
     assert.ok(packets[0].s < 0, 'encoder delay is explicit');
     out.opusGranule = 'fragmented pages, delay and final padding';
   }
+  step('the encoder overlap');
   const file = clips.lateAudio;
   const pr = await ff.probe(tools, file);
   {
@@ -419,6 +426,7 @@ async function withFfmpeg(tools) {
       st.rs.dispose();
     }
   }
+  step('seeks from memory');
   // 2. A seek back inside the two GOPs kept is served from memory: no new ffmpeg, from the keyframe before it.
   {
     const st = driver(tools, file, pr);
@@ -427,8 +435,8 @@ async function withFfmpeg(tools) {
       st.holdAt = 3; // the webview stops asking at 3 s (its queue is full)
       await st.rs.handle({ type: 'open' });
       st.rs.handle({ type: 'more', gen: 0, limit: st.limit });
-      while (!st.hold) await sleep(20);
-      await sleep(100);
+      // The seek below comes from memory only once the sound, from its own ffmpeg, is held past it too.
+      await until(() => st.hold && st.rs.base + st.rs.aEnd / 48000 > 3, 'picture and sound held past the seek from memory');
       const spawns = st.rs.spawns;
       st.hold = false;
       st.seek(2.519); // 1 ms before the next frame: picture and PCM must use the same floor.
@@ -450,28 +458,24 @@ async function withFfmpeg(tools) {
       assert.deepStrictEqual(st.seeked.at(-1), { type: 'seeked', gen: st.gen, t: 150 });
       assert.strictEqual(st.audio[0].t, 150);
       // A step back before the stream's start: one restart REMOTE_STEP_BACK_LEAD_S (2.5 s) earlier (sound from the target), then steps back from memory.
-      await sleep(300);
       st.hold = false;
       st.holdAt = 157; // paused: the webview reads 7 s past the shown frame (small packets) before it stops asking
       st.seek(149.97);
-      for (let i = 0; !st.hold || !st.audio.length; i++) {
-        assert.ok(i < 500, 'packets and sound after the step back');
-        await sleep(20);
+      await until(() => {
         // Only ask for another batch once sound has arrived; polling `more` while audio ffmpeg is still starting
         // on a busy CI runner pumps video past 167 s and evicts the 147.46 s lead from HISTORY_MAX_S (20 s).
-        if (st.hold && !st.audio.length && st.rs.aEnd > st.rs.aNext) {
-          st.rs.handle({ type: 'more', gen: st.gen, limit: st.limit });
-        }
-      }
+        if (st.hold && !st.audio.length && st.rs.aEnd > st.rs.aNext) st.more();
+        return st.hold && st.audio.length;
+      }, 'packets and sound after the step back');
       assert.strictEqual(st.rs.spawns, spawns + 2);
       const { REMOTE_STEP_BACK_LEAD_S } = require('../../src/stream');
       const expectedStart = (Math.floor(149.97 * 25 + 1e-6) - Math.round(25 * REMOTE_STEP_BACK_LEAD_S)) / 25;
       assert.ok(Math.abs(st.video[0].t - expectedStart) < 1e-9 && st.video[0].key, `stream from ${REMOTE_STEP_BACK_LEAD_S} s before: ${st.video[0].t}`);
       assert.ok(Math.abs(st.audio[0].t - 149.96) < 1e-9, `sound from the target: ${st.audio[0].t}`);
-      await sleep(300);
+      await until(() => st.rs.base + st.rs.aEnd / 48000 >= 150, 'sound held over the steps back');
       for (const t of [149.93, 149.89, 149.5, 148.0]) {
         st.seek(t);
-        while (!st.video.length) await sleep(20);
+        await until(() => st.video.length, `${t}: a picture from memory`);
         assert.ok(st.video[0].t <= t && st.video[0].key, `${t}: from a keyframe before`);
       }
       assert.strictEqual(st.rs.spawns, spawns + 2, 'steps back from memory');
@@ -479,6 +483,7 @@ async function withFfmpeg(tools) {
       st.rs.dispose();
     }
   }
+  step('region reuse');
   // Jump between two regions, then read past the cached picture and sound into a live continuation.
   {
     const st = driver(tools, file, pr, { encoder: 'libx264' });
@@ -543,13 +548,19 @@ async function withFfmpeg(tools) {
       st.rs.dispose();
     }
   }
+  step('the scrub');
   // 3. Scrubbing: after a burst of seeks the last target's frame comes from real ffmpeg. How few starts a burst
   // makes is timing, pinned on a fake clock in test/vitest/encoded-stream.test.ts ("seek bursts").
   {
     const st = driver(tools, file, pr);
+    // Small batches and a stop after the first: the stream must hold no target of the burst, or it rightly answers
+    // that one from memory, from the keyframe before it.
+    st.limit = 8 * 1024;
+    st.holdAt = 0;
     await st.rs.handle({ type: 'open' });
     st.more();
-    await until(() => st.video.length, 'playing before the scrub');
+    await until(() => st.hold, 'playing before the scrub');
+    st.hold = false;
     const s0 = st.rs.spawns;
     for (let i = 0; i < 25; i++) st.seek(20 + i * 5.3);
     const target = Math.floor((20 + 24 * 5.3) * 25 + 1e-6) / 25;
@@ -568,24 +579,27 @@ async function withFfmpeg(tools) {
     st.seek(42);
     await st.rs.handle({ type: 'more', gen: st.gen });
     st.rs.startAt(10);
-    await sleep(500);
+    // A deferred start would be the one way to spawn later; late events on a fake clock are in encoded-stream.test.ts.
+    assert.strictEqual(st.rs.startTimer, null);
+    assert.strictEqual(st.rs.admission, null);
     assert.strictEqual(st.rs.spawns, s1, 'no ffmpeg after dispose');
     assert.strictEqual(st.rs.proc, null);
   }
+  step('the encoder fallback');
   // 5. A GPU encoder that fails (here VAAPI with no device) falls back to libx264 and the stream goes on.
   {
     let failedEnc = null;
     const st = driver(tools, file, pr, { encoder: 'h264_vaapi', device: path.join(dir, 'no-such-device'), onEncoderFail: (e) => { failedEnc = e; } });
     await st.rs.handle({ type: 'open' });
     st.rs.handle({ type: 'more', gen: 0, limit: 1 << 20 });
-    const t0 = Date.now();
-    while (st.video.length < 50 && Date.now() - t0 < 30000) await sleep(20);
+    await until(() => st.video.length >= 50 || st.fails.length, '50 packets after the fallback');
     st.rs.dispose();
     assert.strictEqual(failedEnc, 'h264_vaapi');
     assert.strictEqual(st.rs.encoder, 'libx264');
     assert.deepStrictEqual(st.fails, []);
     assert.ok(st.video.length >= 50 && st.video[0].t === 0 && st.video[0].key, `${st.video.length} packets after the fallback`);
   }
+  step('the long sound tail');
   const tail = path.join(dir, 'short_picture_long_pcm.mkv');
   // Like makeClips: another run may be reading this clip in the shared folder, so it is never rewritten in place.
   const tailPart = `${tail}.${process.pid}.part.mkv`;
@@ -622,6 +636,7 @@ async function withFfmpeg(tools) {
     st.rs.dispose();
     out.audioTail = '25 frames + 28 s PCM';
   }
+  step('the hardware retry');
   // Reproduce a hardware failure after some picture has been sent and PCM has only been read.
   // Use real libx264 output for the first child too, so the regression needs no working GPU.
   {

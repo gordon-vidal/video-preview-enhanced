@@ -3,6 +3,7 @@
 // Off / Play next in folder / Loop and an A–B range against natural playback, a seek to the end and stepping.
 // The page's part is the session's one end decision (media/session/EndPolicy.ts decideEnd), driven here on the
 // engine's report.
+const assert = require('node:assert');
 const { runJobs, J } = require('./frames_lib');
 const Autoplay = require('../../media/dist/playback-core').autoplay;
 const AbLoop = require('../../media/abloop');
@@ -58,22 +59,24 @@ async function earlyEnd(P, mode) {
 async function playsOnFromMemory(P, frame) {
   P.player.setLoop(false);
   const ends = [];
-  // Counted in the end's own tick: once P.until sees the end, a busy machine has already shown the first pictures after it.
-  let shownAtEnd = 0;
-  P.onEnded = (info) => { ends.push(info); shownAtEnd = P.player.shownCount; P.player.seekFrame(frame); P.player.play(); };
+  const shown = [];
+  let count = 0;
+  P.onTick = () => {
+    if (P.player.shownCount === count) return;
+    count = P.player.shownCount;
+    if (ends.length) shown.push({ frame: P.frame(), y: P.shown.y });
+  };
+  P.onEnded = (info) => { ends.push(info); count = P.player.shownCount; P.player.seekFrame(frame); P.player.play(); };
+  const refs = await P.refs();
   P.play();
   J.assert(await P.until(() => ends.length, 'the end', 20000), 'never reached the end');
   J.assert(P.logs.some((l) => /step back from memory/.test(l)), `not played on from memory: ${P.logs.slice(-5).join(' | ')}`);
-  const refs = await P.refs();
-  const until = P.n - 5; // short of the last picture, where a frozen replay stays
-  let seen = '';
-  const moved = await P.until(() => {
-    const m = P.shown && frames.match(P.shown.y, refs, P.frame(), P.fps);
-    seen = `frame ${P.frame()}, picture ${m ? m.slot : '-'}, ${P.player.shownCount - shownAtEnd} shown, ${ends.length} ends`;
-    return ends.length === 1 && P.playing() && P.frame() >= frame + 10 && P.frame() <= until && m && m.slot === P.frame();
-  }, 'playing on', 5000);
-  J.assert(moved, `after the end: ${seen}`);
-  J.assert(P.player.shownCount - shownAtEnd >= 10, `pictures shown since the end: ${seen}`);
+  await P.until(() => shown.length > 10, 'playing on', 5000);
+  const want = Array.from({ length: 11 }, (_, i) => frame + i);
+  const got = shown.slice(0, want.length);
+  assert.deepStrictEqual(got.map((s) => s.frame), want, 'frames shown after the end');
+  assert.deepStrictEqual(got.map((s) => frames.match(s.y, refs, s.frame, P.fps).slot), want, 'pictures shown after the end');
+  J.assert(ends.length === 1 && P.playing(), `${ends.length} ends, ${P.playing() ? 'playing' : 'paused'}`);
 }
 
 runJobs('engine frames: Autoplay at the end of the file', [
@@ -160,8 +163,8 @@ runJobs('engine frames: Autoplay at the end of the file', [
     J.assert(P.playing(), 'Loop: still playing');
   }],
   // Compare loops as one: no decoder loops on its own; at the clock's end the session seeks to 0 (SessionController onEnded).
-  ['onend/compare-loop-from-memory', CLIP, (P) => playsOnFromMemory(P, 0)],
-  ['onend/range-from-memory', CLIP, (P) => playsOnFromMemory(P, 20)],
+  ['onend/compare-loop-from-memory', CLIP, (P) => playsOnFromMemory(P, 0), { virtualClock: true }],
+  ['onend/range-from-memory', CLIP, (P) => playsOnFromMemory(P, 20), { virtualClock: true }],
   ['onend/ab-wins', CLIP, async (P) => {
     // A set (no B): the range is A..end; at the end it goes back to A, whatever Autoplay says.
     const ab = AbLoop.create();
