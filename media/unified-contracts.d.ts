@@ -30,6 +30,11 @@ export interface ClipMeta {
   codec: string;
   size: number;
   color?: string;
+  /** Absent for a local file; `kind` is the same value. */
+  sourceKind?: string;
+  kind?: string;
+  live?: boolean;
+  host?: string;
 }
 
 /** Never carries the clip's path or URI; the page reads blocks by `clipId`. */
@@ -81,7 +86,7 @@ export interface ShownFrame {
 export interface ClipFacts {
   title: string;
   sub: string;
-  rows: string[][];
+  rows: [string, string][];
 }
 
 export interface DrawOptions {
@@ -135,11 +140,10 @@ export interface EngineAdapter {
   /** False until the clip's decoder presents its first picture (a replacement's canvas is blank before it). */
   hasPicture(clipId: string): boolean;
 
-  readPixels?(clipId: string, ...args: any[]): any;
   statsText?(clipId: string): string;
   packetIndex?(clipId: string): any;
-  chapters?(clipId: string): any[];
-  bufferedRanges?(clipId: string): any[];
+  chapters?(clipId: string): readonly { readonly start: number; readonly title?: string }[];
+  bufferedRanges?(clipId: string): readonly (readonly number[])[];
   /** Demux this embedded stream for the subtitle session (null: none). */
   selectSubtitleStream?(clipId: string, trackId: number | string | null): void;
   subtitleFrame?(clipId: string): { seconds: number; gen?: number } | null;

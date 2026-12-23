@@ -8,6 +8,7 @@ import { PictureReads } from '../ui/PictureProvenance';
 import { MountLifetime } from '../ui/ViewShell';
 import { ClipCatalog } from './ClipCatalog';
 import { ClipSurfaces, PlaybackClockFeed } from './ClipSurfaces';
+import { clipsOf } from './clipSpecs';
 import { ClockReport } from './ClockReport';
 import { DecoderFactory } from './DecoderFactory';
 import { DecoderRoster } from './DecoderRoster';
@@ -19,7 +20,6 @@ import type {
   BootEnv,
   ClipSpec,
   EndInfo,
-  EngineAdapterApi,
   PageConfig,
   PageDecoder,
   PageEngine,
@@ -36,7 +36,7 @@ import type {
 } from './types';
 import { OpeningOverlay } from './OpeningOverlay';
 import { PageEngineCapabilities } from './PageEngineCapabilities';
-import { PageEngineFacade } from './PageEngineFacade';
+import { EngineApi } from './PageEngine';
 import { PageScope } from './PageScope';
 import type { ReleaseStack } from './ReleaseStack';
 import { StartupLog } from './StartupLog';
@@ -68,7 +68,6 @@ export interface PageParts {
   readonly doc: Document;
   readonly vscode: VsCodeApi;
   readonly cfg: PageConfig;
-  readonly EngineApi: EngineAdapterApi;
   readonly widgets: WidgetLookup;
   readonly Session: Session;
   readonly playbackApi: Playback;
@@ -120,7 +119,6 @@ export class UnifiedPage implements UnifiedApp {
   private readonly sessionApi: Session;
   private readonly canFrame: boolean;
   private readonly catalog: ClipCatalog;
-  private readonly facade: PageEngineFacade;
   private readonly read: TabReadings;
   private readonly report: ClockReport;
   private readonly subtitles: SubtitleRouter;
@@ -154,7 +152,7 @@ export class UnifiedPage implements UnifiedApp {
     parts: PageParts,
     private readonly undo: ReleaseStack,
   ) {
-    const { env, win, doc, vscode, cfg, EngineApi, widgets, Session, clock, host, platform } = parts;
+    const { env, win, doc, vscode, cfg, widgets, Session, clock, host, platform } = parts;
     // Layer-4 scenarios wait for host log lines such as "webview: first frame shown".
     const scope = (this.scope = new PageScope(
       clock,
@@ -201,36 +199,27 @@ export class UnifiedPage implements UnifiedApp {
       player: (id) => this.players.get(id),
       disposed: () => scope.disposed,
     });
-    this.catalog = new ClipCatalog(
-      cfg,
-      (clips) =>
-        EngineApi.create({
-          clips,
-          getPlayer: (id) => this.players.get(id) || null,
-          compositor,
-          pictureApi: widgets.get('VpePicture'),
-          factsApi: widgets.get('VpeWebviewUi'),
-          doc,
-          streamInfo: (id) => this.catalog.streams.get(id) || null,
-          grabExact: (id, p) => exact.grab(id, p),
-          hostCommands: platform.capabilities.hostCommands,
-        }),
-      (line) => scope.log(line),
-    );
     const subtitles = (this.subtitles = new SubtitleRouter(scope));
-    this.facade = new PageEngineFacade(scope, {
-      widgets,
-      catalog: this.catalog,
+    const clips = clipsOf(cfg);
+    this.engine = EngineApi.create({
+      clips,
+      players: this.players,
       exact,
+      compositor,
+      factsApi: widgets.get('VpeWebviewUi'),
+      doc,
+      hostCommands: platform.capabilities.hostCommands,
+      quality: (id) => this.catalog.streams.get(id) ?? null,
+      stats: (p, mark) => widgets.get('VpeInspect')?.formatStats?.(p, clock.now(), p.cv || p.canvas, mark) ?? null,
       tools: () => this.tools,
       selectSubtitleStream: (clipId, trackId) => subtitles.selectStream(clipId, trackId),
+      disposed: () => scope.disposed,
     });
-    this.engine = this.facade.engine;
+    this.catalog = new ClipCatalog(clips, this.engine, (line) => scope.log(line));
     const read = (this.read = new TabReadings(scope, {
       api: this.api,
       catalog: this.catalog,
       engine: this.engine,
-      engineApi: EngineApi,
       session: () => this.playerSession,
       playback: () => this.playback,
     }));
@@ -260,6 +249,7 @@ export class UnifiedPage implements UnifiedApp {
       host,
       api: this.api,
       catalog: this.catalog,
+      engine: this.engine,
       read,
       overlay: this.overlay,
       startup: this.startup,
@@ -334,11 +324,11 @@ export class UnifiedPage implements UnifiedApp {
       capture: tileIds.length >= 2,
       frame: 0,
     });
-    const meta0 = this.catalog.adapter.getClip(tileIds[0] || first.id);
+    const meta0 = this.engine.getClip(tileIds[0] || first.id);
     const initial: WorkspaceState = meta0 ? S.syncClockMeta(ws0, { fps: meta0.fps, frames: meta0.frames }) : ws0;
 
     const getUi = () => scope.view;
-    const getAdapter = () => this.catalog.adapter;
+    const getAdapter = () => this.engine;
     const isDisposed = () => scope.disposed;
     const W = widgets.byName;
     const toast = (text: unknown, ms?: unknown) => this.toast(text, ms);
@@ -538,7 +528,7 @@ export class UnifiedPage implements UnifiedApp {
         },
         tiles: () => (scope.view ? scope.tab().tiles : []),
         feed: this.feed,
-        preview: this.facade.previewPainter(),
+        engine: this.engine,
       },
       lifetime.signal,
     );
@@ -580,10 +570,7 @@ export class UnifiedPage implements UnifiedApp {
           controls: sources.inspection,
           tools: this.tools,
           pictures: this.pictures,
-          engine: {
-            hasPicture: (id) => !!this.catalog.adapter.hasPicture?.(id),
-            pixelAt: (id, x, y) => this.catalog.adapter.pixelAt?.(id, x, y) ?? null,
-          },
+          engine: this.engine,
           inspect: parts.widgets.get('VpeInspect') ?? null,
           doc,
           canvasOf: (id) => surfaces.canvasOf(id),

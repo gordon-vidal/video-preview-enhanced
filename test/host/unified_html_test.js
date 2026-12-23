@@ -81,19 +81,19 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   // The decoder and media base keeps its order, first.
   assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(0, BASE_ORDER.length), BASE_ORDER, 'the base order is kept, first');
   for (const dep of ['dist/platform-core.js', 'dist/engine-core.js', 'gl-renderer.js', 'codec-utils.js', 'decoder-boot.js']) before(dep, 'engine.js');
-  for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'player-engine-adapter.js']) {
+  for (const consumer of ['thumbs.js', 'codec-utils.js', 'engine.js', 'picture.js']) {
     before('dist/playback-core.js', consumer);
   }
   assert.ok(!UNIFIED_SCRIPTS.includes('compare-sync.js'), 'the old Compare lockstep is gone (media/page/ holdLagging)');
   // The session's signals runtime is the one the UI bundles reuse (tools/signals-shared.mjs).
   before('dist/session-core.js', 'dist/webview-ui.js');
   before('dist/session-core.js', 'dist/vpe-ui.js');
-  for (const core of ['engine.js', 'compare-compositor.js']) before(core, 'player-engine-adapter.js');
-  assert.deepStrictEqual(UNIFIED_SCRIPTS.slice(-2), ['player-engine-adapter.js', 'dist/vpe-ui.js'], 'the engine adapter, then the Svelte player');
+  for (const core of ['engine.js', 'compare-compositor.js']) before(core, 'dist/vpe-ui.js');
+  assert.strictEqual(UNIFIED_SCRIPTS.at(-1), 'dist/vpe-ui.js', 'the Svelte player comes last');
   assert.ok(!UNIFIED_SCRIPTS.includes('player-host-adapter.js'), 'the webview port is in dist/session-core.js');
 }
 
-{ // entryScript: the boot script loads last; without one the page ends with the engine adapter.
+{ // entryScript: the boot script loads last; without one the page ends with the Svelte player.
   const html = unifiedHtml(input({ entryScript: 'dist/page-entry.js' }));
   const srcs = srcsOf(html);
   assert.deepStrictEqual(srcs, [...UNIFIED_SCRIPTS, 'dist/page-entry.js']);

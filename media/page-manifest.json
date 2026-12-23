@@ -29,7 +29,6 @@
     "player-ui-input.js",
     "player-subs.js",
     "player-tool-hosts.js",
-    "player-engine-adapter.js",
     "dist/vpe-ui.js"
   ],
   "debugScripts": {

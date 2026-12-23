@@ -26,18 +26,17 @@ export class ClockReport {
   feedClock(): void {
     const { scope } = this;
     if (scope.disposed || !scope.view) return;
-    const adapter = this.deps.catalog.adapter;
+    const { engine } = this.deps;
     const t = scope.tab();
     const cid = this.deps.read.clockIdOf(t);
-    const c = cid ? adapter.getClip(cid) : null;
+    const c = cid ? engine.getClip(cid) : null;
     const fps = Number(t.fps) > 0 ? Number(t.fps) : 0;
     // The tab's maxFrame is the slider's extent, at least 1: a one-frame clip would show a frame it does not have.
     const known = cid ? this.deps.read.knownLength(cid).frames : 0;
     const frames = known || Math.max(0, Number(t.maxFrame) + 1) || 0;
     const frame = frames > 0 ? Math.min(t.frame, frames - 1) : t.frame;
-    const ranges = cid && typeof adapter.bufferedRanges === 'function' ? adapter.bufferedRanges(cid) : [];
-    const last: unknown = Array.isArray(ranges) && ranges.length ? ranges[ranges.length - 1] : null;
-    const bufferedEnd = Array.isArray(last) && Number.isFinite(Number(last[1])) ? Number(last[1]) : 0;
+    const buffered = cid ? engine.bufferedRanges(cid).at(-1)?.[1] : undefined;
+    const bufferedEnd = Number.isFinite(buffered) ? Number(buffered) : 0;
     const snapshot: PlaybackClockSnapshot = {
       time: fps > 0 ? frame / fps : 0,
       frame,

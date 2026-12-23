@@ -219,9 +219,8 @@ export interface PlayerViewAccess {
   toast(text: string): void;
   subtitles(): SubtitleTrackSource | null;
   inspection(): InspectionToolsApi | null;
+  /** The page copies the tile's PNG itself, the host having no image clipboard; without it, the host saves it. */
   frameExport(): FrameExportApi | null;
-  /** The page copies the tile's PNG itself, the host having no image clipboard; where it cannot, the host saves it. */
-  canSnapshot(): boolean;
   saveShownFrame(clipId: string): void;
   readonly act: {
     copyFrame(): void;
@@ -294,8 +293,7 @@ export class PlayerViewPorts {
       copyTimestamp: () => v.act.copyTime(),
       copyTileFrame: (id) => {
         const fx = v.frameExport();
-        if (fx && v.canSnapshot())
-          fireAndLog(fx.copyFrame(id), 'copy tile frame', (line) => v.post({ type: 'log', msg: line }));
+        if (fx) fireAndLog(fx.copyFrame(id), 'copy tile frame', (line) => v.post({ type: 'log', msg: line }));
         else v.saveShownFrame(id);
       },
       copyTileTime: (id) => v.act.copyTileTime(id),

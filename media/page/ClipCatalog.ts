@@ -1,52 +1,34 @@
 import { bestEffort } from '../playback/best-effort';
-import { clipsOf, descriptorOf } from './clipSpecs';
-import type { ClipSpec, PageAdapter, PageConfig } from './types';
+import type { StreamQualityView } from '../session/HostPorts';
+import { descriptorOf } from './clipSpecs';
+import type { ClipSpec, PageEngine } from './types';
 
 /** What the host sent to open a clip with (frames meta, sound, libav meta): kept for each restart. */
 export type OpenWith = { readonly [key: string]: unknown };
 
 type Rec = { readonly [key: string]: unknown };
 
-/** The page's clips: what each is, the order they joined in, and the engine adapter that knows them. */
+/** The page's clips: what each is, the order they joined in, told to the engine as they come and go. */
 export class ClipCatalog {
   readonly specs: Map<string, ClipSpec>;
   readonly registered: Set<string>;
   readonly openWith = new Map<string, OpenWith>();
-  readonly streams = new Map<string, unknown>();
+  readonly streams = new Map<string, StreamQualityView>();
   private order: string[];
-  private current: PageAdapter;
 
   constructor(
-    cfg: PageConfig,
-    private readonly make: (clips: ClipSpec[]) => PageAdapter,
+    clips: readonly ClipSpec[],
+    private readonly engine: Pick<PageEngine, 'registerClip' | 'unregisterClip'>,
     private readonly log: (line: string) => void,
   ) {
-    this.specs = new Map(clipsOf(cfg).map((c) => [c.id, c]));
-    this.order = clipsOf(cfg).map((c) => c.id);
-    this.current = make([...this.specs.values()]);
+    this.specs = new Map(clips.map((c) => [c.id, c]));
+    this.order = [...this.specs.keys()];
     this.registered = new Set(this.specs.keys());
   }
 
-  get adapter(): PageAdapter {
-    return this.current;
-  }
-
-  /** In place: the adapter learns and forgets clips without being made again. */
-  live(): boolean {
-    return typeof this.current.registerClip === 'function' && typeof this.current.unregisterClip === 'function';
-  }
-
-  rebuild(): void {
-    this.current = this.make([...this.specs.values()]);
-  }
-
   learn(spec: ClipSpec): void {
-    if (!this.live()) {
-      this.rebuild();
-      return;
-    }
     try {
-      this.current.registerClip?.(spec);
+      this.engine.registerClip(spec);
       this.registered.add(spec.id);
     } catch (err) {
       this.log(`registerClip ${spec.id}: ${(err as { message?: unknown } | null)?.message || err}`);
@@ -54,12 +36,12 @@ export class ClipCatalog {
   }
 
   forget(id: string): void {
-    if (!this.live() || !this.registered.has(id)) return;
+    if (!this.registered.has(id)) return;
     this.registered.delete(id);
     this.specs.delete(id);
     this.openWith.delete(id);
     this.streams.delete(id);
-    bestEffort(() => this.current.unregisterClip?.(id));
+    bestEffort(() => this.engine.unregisterClip(id));
   }
 
   update(id: string, spec: ClipSpec): void {
@@ -74,7 +56,7 @@ export class ClipCatalog {
     // Full descriptor: a decoder made from a bare { id, name } would boot at size 0.
     const next: ClipSpec = { ...(prev || {}), ...descriptorOf(m), id };
     if (typeof m['label'] === 'string' && !next.name) next.name = m['label'];
-    if (!prev || JSON.stringify(prev) !== JSON.stringify(next) || (this.live() && !this.registered.has(id))) {
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(next) || !this.registered.has(id)) {
       this.update(id, next);
     }
   }

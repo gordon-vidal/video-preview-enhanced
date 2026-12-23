@@ -10,6 +10,7 @@ export { ClipSurfaces, PlaybackClockFeed, STOPPED_CLOCK } from './ClipSurfaces';
 export type { ClipSurfacesDeps } from './ClipSurfaces';
 export type { BootEnv } from './types';
 export type { UnifiedApp } from './UnifiedPage';
+export { EngineApi } from './PageEngine';
 export { InspectionSurface } from './InspectionSurface';
 export type { InspectionToolHosts } from './InspectionSurface';
 export { TileBudgets, frameCacheSettingOf } from './TileBudgets';

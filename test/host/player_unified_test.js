@@ -7,7 +7,6 @@
 // closed) and pagehide (decoders, view and host adapter disposed). What the Svelte components draw is tested in ui/.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
-const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
 const W = U.WorkspaceModel;
 const onTab = (ws, fn) => ({ ...ws, tabs: ws.tabs.map((t) => (t.id === ws.activeTabId ? fn(t) : t)) });
@@ -19,6 +18,7 @@ const S = {
 };
 const { unifiedHtml } = require('../../src/unified-html');
 const { createDom } = require('./fake-dom');
+const { pngCanvas } = require('../lib/stub-port');
 const { withPage, withGlobals, widgets, stubPlayer, fakeSvelteUi, CLIPS } = require('./unified-page-fixture');
 
 const T0 = Date.now();
@@ -297,27 +297,13 @@ test('sessionState on ready: the session\'s clips and order, their decoders once
   });
 });
 
-/** An engine adapter module with registerClip / unregisterClip over the production one (records the calls). */
-function liveEngineApi() {
+/** Records the clips the page registers with its engine and takes off it. */
+function spyOnClips(engine) {
   const calls = [];
-  let creates = 0;
-  return {
-    calls, creates: () => creates,
-    create(opts) {
-      creates++;
-      let specs = opts.clips.slice();
-      let inner = EngineAdapter.create({ ...opts, clips: specs });
-      const rebuild = () => { inner = EngineAdapter.create({ ...opts, clips: specs }); };
-      const extra = {
-        registerClip: (spec) => { calls.push(['register', spec.id]); specs = [...specs.filter((s) => s.id !== spec.id), spec]; rebuild(); },
-        unregisterClip: (id) => { calls.push(['unregister', id]); specs = specs.filter((s) => s.id !== id); rebuild(); },
-      };
-      return new Proxy({}, {
-        get: (_t, k) => { if (k in extra) return extra[k]; const v = inner[k]; return typeof v === 'function' ? v.bind(inner) : v; },
-        has: (_t, k) => k in extra || k in inner,
-      });
-    },
-  };
+  const { registerClip, unregisterClip } = engine;
+  engine.registerClip = (spec) => { calls.push(['register', spec.id]); return registerClip(spec); };
+  engine.unregisterClip = (id) => { calls.push(['unregister', id]); return unregisterClip(id); };
+  return calls;
 }
 
 /** Spies on the page view's decoder hooks: onDecoderFrame passes through, onDecoderEnded is only recorded. */
@@ -330,22 +316,23 @@ function hookView(app) {
   return calls;
 }
 
-test('registerClip / unregisterClip: the adapter learns and forgets clips in place, never rebuilt', () => {
-  const eng = liveEngineApi();
+test('registerClip / unregisterClip: the engine learns and forgets clips in place', () => {
   withPage(({ app, send }) => {
+    const calls = spyOnClips(app.engine);
+    const { clips } = app.engine;
     send({ type: 'open' });
-    assert.strictEqual(eng.creates(), 1);
     send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', compare: true, clip: CLIPS[1] });
-    assert.deepStrictEqual(eng.calls, [['register', 'B']]);
+    assert.deepStrictEqual(calls, [['register', 'B']]);
     assert.strictEqual(app.engine.getClip('B').name, 'b.mp4');
     send({ type: 'replaceTile', oldId: 'B', newId: 'C', label: 'c.mp4' });
-    assert.deepStrictEqual(eng.calls.slice(1), [['register', 'C'], ['unregister', 'B']]);
-    assert.strictEqual(app.engine.getClip('B'), null, 'B is gone from the adapter');
+    assert.deepStrictEqual(calls.slice(1), [['register', 'C'], ['unregister', 'B']]);
+    assert.strictEqual(app.engine.getClip('B'), null, 'B is gone from the engine');
     // B back again: registered anew.
     send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', compare: true });
-    assert.deepStrictEqual(eng.calls.slice(3), [['register', 'B']]);
-    assert.strictEqual(eng.creates(), 1, 'never rebuilt');
-  }, { engineApi: eng });
+    assert.deepStrictEqual(calls.slice(3), [['register', 'B']]);
+    assert.strictEqual(app.engine.clips, clips, 'the same list throughout');
+    assert.deepStrictEqual(clips.map((c) => c.id), ['A', 'C', 'B']);
+  });
 });
 
 test('the clock tile and the enlarged Spotlight tile ask for priority GPU encoder sessions, other tiles do not', () => {
@@ -840,7 +827,7 @@ test('decoder metadata: the clip learns fps and length, and the clock follows wi
     assert.strictEqual(t.fps, 30);
     assert.strictEqual(t.maxFrame, 299);
     assert.strictEqual(app.engine.getClip('A').frames, 300);
-  }, { cfg: { clips: [{ id: 'A', name: 'a.mp4' }] }, engineApi: liveEngineApi() });
+  }, { cfg: { clips: [{ id: 'A', name: 'a.mp4' }] } });
 });
 
 test('decoder metadata: the measured rate and length win over a lying container header (AVI 600 fps, 1800 frames)', () => {
@@ -862,7 +849,7 @@ test('decoder metadata: the measured rate and length win over a lying container 
     assert.strictEqual(t.maxFrame, 89, 'the seek bar counts the decoder\'s frames');
     assert.strictEqual(app.engine.getClip('A').fps, 30);
     assert.strictEqual(app.engine.getClip('A').frames, 90);
-  }, { cfg: { clips: [{ id: 'A', name: 'h264_aac.avi', fps: 600, frames: 1800 }] }, engineApi: liveEngineApi() });
+  }, { cfg: { clips: [{ id: 'A', name: 'h264_aac.avi', fps: 600, frames: 1800 }] } });
 });
 
 test('decoder log lines beside others carry the tile\'s letter, as media/compare.js wrote them', () => {
@@ -987,7 +974,7 @@ test('the full clip descriptor (size, native ...) reaches the decoder and the ad
     assert.strictEqual(byId('D').clip.native, true);
     assert.strictEqual(byId('D').clip.name, 'd.avi');
     assert.strictEqual(app.engine.getClip('D').size, 99);
-  }, { engineApi: liveEngineApi() });
+  });
 });
 
 test('decoder showMessage / toast: on the overlay and the toast; a startup error shows on the overlay', () => {
@@ -1041,7 +1028,7 @@ test('production decoder wrapper stamps page on outbound nd messages & new/repla
     const res = U.boot({
       doc: dom.doc, win: Object.assign(dom.win, { createEngine: win.createEngine, VpePlatform: require('../../media/dist/platform-core') }),
       vscode: { postMessage: (m) => rawPosts.push(m), getState: () => null, setState() {} },
-      widgets: { VpeSvelteUi: fakeSvelteUi(), ...widgets() }, engineApi: EngineAdapter,
+      widgets: { VpeSvelteUi: fakeSvelteUi(), ...widgets() },
     });
     dom.win.fire('message', { data: { type: 'open', page: 7, boot: 'b1' } });
     const ndMsg = rawPosts.find((m) => m.type === 'nd');
@@ -1233,8 +1220,7 @@ test("debug seek in Compare: the time is the clock video's own, its sync offset 
     // B (the clock, -500 ms) at its own 0.5 s: the shared timeline, and A (no offset), at about 1.0 s (frame 25 at
     // 25 fps), not at 0.5 s with B before its start.
     assert.ok(Math.abs(t.frame - 25) <= 1, `shared frame ${t.frame}, expected about 25`);
-    const EA = require('../../media/player-engine-adapter');
-    assert.strictEqual(EA.tileFrameAt(t.frame, 25, t.fps, S.getOffset(t, 'B')), 12, 'B shows its frame at 0.5 s');
+    assert.strictEqual(app.engine.shownFrame('B', t.frame, S.getOffset(t, 'B'), t.fps).frame, 12, 'B shows its frame at 0.5 s');
     // No offset on the clock: plain seconds, as before.
     send({ type: 'debug', action: 'offset', tile: 1, v: 0, unit: 'ms' });
     send({ type: 'debug', action: 'seek', t: 1.0 });
@@ -1647,8 +1633,8 @@ function exactFixture({ hdr = false } = {}) {
   const livePlayer = (clip, host, hooks) => Object.assign(trackPlayer(clip, host, hooks), {
     remoteStream: true,
     info: { tracks: true, transcode: { lossy: true, hdrTonemap: hdr }, video: hdr ? { colorTrc: 16 } : {} },
-    // The decoded (transcoded) picture as the adapter's still: what Copy / Save took before.
-    snapshot: () => ({ data: DECODED, width: 320, height: 180 }),
+    // The decoded (transcoded) picture on the clip's canvas.
+    snapshotSource: () => pngCanvas(clip, DECODED),
   });
   return { grabs, PNG, DECODED, exact, scopeEnvs, livePlayer, widgets: { VpeExact, VpeScopes } };
 }
@@ -1707,7 +1693,7 @@ testAsync('Live transcode of HDR: no exact frames (tone-mapped), the stills read
   }, { createPlayer: fx.livePlayer, raf: true, extraWidgets: fx.widgets });
 });
 
-test('engine adapter: a seek-bar thumbnail (thumbs.js { bmp, w, h, rot }) fills the hover canvas; zoomed tiles draw nearest-neighbour', () => {
+test('page engine: a seek-bar thumbnail (thumbs.js { bmp, w, h, rot }) fills the hover canvas; zoomed tiles draw nearest-neighbour', () => {
   /** A canvas whose 2D context records what is drawn and the smoothing it was drawn with. */
   const canvas = (w = 300, h = 150) => {
     const ops = [];
@@ -1721,32 +1707,37 @@ test('engine adapter: a seek-bar thumbnail (thumbs.js { bmp, w, h, rot }) fills 
     return { width: w, height: h, style: {}, clientWidth: 0, clientHeight: 0, ops, getContext: () => ctx };
   };
   const bmp = { id: 'bitmap' };
+  const stage = { width: 320, height: 180 };
+  let thumb = null;
+  const player = { thumbnail: (_t, cb) => { cb(thumb); return true; }, snapshotSource: () => stage };
+  const A = U.EngineApi.create({
+    clips: [{ id: 'A', fps: 25, frames: 250, width: 320, height: 180 }],
+    players: new Map([['A', player]]),
+    exact: { usable: () => false, grab: () => null },
+    quality: () => null, stats: () => null, tools: () => null, selectSubtitleStream() {}, disposed: () => false,
+  });
   // The seek preview's 456 x 256 canvas keeps its size; the picture is fitted inside it, centred and turned.
   for (const [w, h, rot, drawn, why] of [
     [320, 180, 0, [455, 256], '16:9'], [240, 134, 90, [256, 143], 'turned portrait'], [320, 212, 0, [386, 256], '3:2'],
   ]) {
     const cv = canvas(456, 256);
-    assert.strictEqual(EngineAdapter.drawThumbPicture(cv, { bmp, w, h, rot }), true);
+    thumb = { bmp, w, h, rot };
+    A.thumbnail('A', 2, cv, false);
     assert.deepStrictEqual([cv.width, cv.height], [456, 256], `${why}: the backing canvas is kept`);
     const d = cv.ops.find((o) => o[0] === 'drawImage');
-    assert.strictEqual(d[1], bmp);
+    assert.strictEqual(d[1], bmp, 'the hover canvas shows the thumbnail, not the shown frame');
     assert.deepStrictEqual(d.slice(5).map(Math.round), drawn, `${why}: fitted`);
     assert.deepStrictEqual([d[3], d[4]].map((v, i) => Math.round(v * -2)), drawn, `${why}: centred`);
     assert.deepStrictEqual(cv.ops.find((o) => o[0] === 'translate'), ['translate', 228, 128]);
     assert.deepStrictEqual(cv.ops.find((o) => o[0] === 'rotate'), ['rotate', (rot * Math.PI) / 180]);
   }
-  assert.strictEqual(EngineAdapter.drawThumbPicture(canvas(), null), false);
-  assert.strictEqual(EngineAdapter.drawThumbPicture(canvas(), { bmp }), false, 'no size: nothing drawn');
-  // Through the adapter: the player's thumbnail service answers with such a picture.
-  const player = {
-    thumbnail: (_t, cb) => { cb({ bmp, w: 64, h: 36, rot: 0 }); return true; },
-    snapshotSource: () => ({ width: 320, height: 180 }),
-  };
-  const A = EngineAdapter.create({ clips: [{ id: 'A', fps: 25, frames: 250, width: 320, height: 180 }], getPlayer: () => player });
-  const hover = canvas();
-  A.thumbnail('A', 2, hover, false);
-  assert.deepStrictEqual([hover.width, hover.height], [300, 150], 'the hover canvas keeps its size');
-  assert.strictEqual(hover.ops.find((o) => o[0] === 'drawImage')[1], bmp, 'the hover canvas shows the thumbnail, not the shown frame');
+  for (const [none, why] of [[null, 'no thumbnail'], [{ bmp }, 'a thumbnail without a size']]) {
+    const cv = canvas();
+    thumb = none;
+    A.thumbnail('A', 2, cv, false);
+    assert.strictEqual(cv.ops.find((o) => o[0] === 'drawImage')[1], stage, `${why}: the shown picture instead`);
+    assert.deepStrictEqual([cv.width, cv.height], [300, 150], `${why}: the hover canvas keeps its size`);
+  }
   // A tile at 100 % of a 320 px picture is smoothed; zoomed past 200 % it is drawn nearest-neighbour.
   const tile = canvas(640, 360);
   A.draw(tile, 'A', 0, { width: 640, height: 360, picMode: 'fit', zoom: 1 });
@@ -2545,7 +2536,7 @@ test('session: a frame rate learnt late for a tile that is not the clock reaches
     pageAct(app, 'nudge', 'B', 2);
     pageAct(app, 'offsetUnit', 'B', 'ms');
     assert.deepStrictEqual(S.getOffset(S.getTab(app.ui.getState()), 'B'), { unit: 'ms', v: 40 }, '2 frames at 50 fps');
-  }, { cfg: { clips: [MIXED[0], { id: 'B', name: 'b.mp4' }], tiles: ['A', 'B'] }, engineApi: liveEngineApi() });
+  }, { cfg: { clips: [MIXED[0], { id: 'B', name: 'b.mp4' }], tiles: ['A', 'B'] } });
 });
 
 test('the headless session owns Compare and the position (ADR 0005): each change reaches the host once', () => {

@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const { finish } = require('../lib/finish');
 const { createPage } = require('./page');
+const { pngCanvas } = require('../lib/stub-port');
 const { SUPERSEDED_GRAB } = require('../../media/dist/webview-ui');
 
 after(() => finish('export binding sim: all tests ran'));
@@ -18,7 +19,7 @@ const tools = (env) => ({
   ...env,
   createPlayer: (spec, host, hooks) => {
     const p = env.createPlayer(spec, host, hooks);
-    p.snapshot = () => Uint8Array.from([...PNG, p.shownK >> 8, p.shownK & 255]);
+    p.snapshotSource = () => pngCanvas(spec, [...PNG, p.shownK >> 8, p.shownK & 255]);
     return p;
   },
 });

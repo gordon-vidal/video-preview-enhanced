@@ -11,14 +11,14 @@ const { watchTeardown } = require('../lib/teardown');
 const { withPage, stubPlayer, fakeSvelteUi } = require('./unified-page-fixture');
 
 /** Surfaces over a tile list the test changes. */
-function surfacesOver(tiles, preview = null) {
+function surfacesOver(tiles, engine) {
   const scope = new AbortController();
   const state = { tiles: [...tiles] };
   const surfaces = new U.ClipSurfaces({
     canvasOf: () => null,
     tiles: () => state.tiles,
     feed: new U.PlaybackClockFeed(),
-    preview,
+    engine,
   }, scope.signal);
   return { surfaces, state, scope };
 }
@@ -118,14 +118,15 @@ test('the page: the clock of a one-frame clip has one frame, and shows frame 0',
 
 test('the seek preview goes to the engine for a clip shown, and nowhere once the mount ended', () => {
   const calls = [];
-  const preview = {
-    show: (clipId, seconds, target) => { calls.push(['show', clipId, seconds, target]); return true; },
-    leave: (immediate) => { calls.push(['leave', immediate]); },
+  const engine = {
+    thumbnail: (...a) => { calls.push(['show', ...a]); },
+    thumbnailLeave: (immediate) => { calls.push(['leave', immediate]); },
   };
-  const { surfaces, state, scope } = surfacesOver(['A'], preview);
+  const shown = () => {};
+  const { surfaces, state, scope } = surfacesOver(['A'], engine);
   const canvas = { width: 228, height: 128 };
-  assert.equal(surfaces.drawPreview(canvas, 'A', -1), true);
-  assert.deepEqual(calls, [['show', 'A', 0, canvas]], 'a time before the start is the first frame');
+  assert.equal(surfaces.drawPreview(canvas, 'A', -1, shown), true);
+  assert.deepEqual(calls, [['show', 'A', 0, canvas, false, shown]], 'a time before the start is the first frame');
   assert.equal(surfaces.drawPreview(canvas, 'B', 1), false, 'a clip not shown');
   assert.equal(surfaces.drawPreview(canvas, 'A', Infinity), false);
   surfaces.leavePreview(false);
@@ -138,12 +139,4 @@ test('the seek preview goes to the engine for a clip shown, and nowhere once the
   assert.equal(surfaces.drawPreview(canvas, 'A', 1), false);
   surfaces.leavePreview(true);
   assert.equal(calls.length, n, 'nothing reaches the engine after the mount ended');
-});
-
-test('without engine thumbnails there is no seek preview', () => {
-  const { surfaces } = surfacesOver(['A']);
-  assert.equal(surfaces.drawPreview({ width: 1, height: 1 }, 'A', 1), false);
-  assert.doesNotThrow(() => surfaces.leavePreview(true));
-  const none = surfacesOver(['A'], { show: () => false, leave: () => {} }).surfaces;
-  assert.equal(none.drawPreview({ width: 1, height: 1 }, 'A', 1), false, 'an engine without thumbnails says so');
 });

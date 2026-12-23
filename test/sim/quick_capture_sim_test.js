@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const { finish } = require('../lib/finish');
 const { createPage } = require('./page');
+const { pngCanvas } = require('../lib/stub-port');
 const VpeExact = require('../../media/exactframe');
 
 after(() => finish('quick capture sim: all tests ran'));
@@ -27,9 +28,9 @@ function liveTranscode(copied) {
       createPlayer: (spec, host, hooks) => {
         const p = env.createPlayer(spec, host, hooks);
         p.remoteStream = true;
-        p.snapshot = () => {
+        p.snapshotSource = () => {
           const c = p.committedPicture();
-          return Uint8Array.from([...PNG, QUALITIES.indexOf(c.quality), c.frame >> 8, c.frame & 255]);
+          return pngCanvas(spec, [...PNG, QUALITIES.indexOf(c.quality), c.frame >> 8, c.frame & 255]);
         };
         return p;
       },

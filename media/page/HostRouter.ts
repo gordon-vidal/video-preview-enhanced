@@ -1,5 +1,6 @@
 import type { Player } from '../playback/index';
 import type { IPagePlatform } from '../session/contracts';
+import type { StreamQualityView } from '../session/HostPorts';
 import type { PageSession } from '../session/PageSession';
 import type { StartTarget } from '../session/StartTarget';
 import type { PageRootMessage, WireClip } from '../session/VsCodePageWire';
@@ -129,7 +130,8 @@ export class HostRouter {
       const p = typeof id === 'string' ? players.get(id) : undefined;
       if (m.type === 'stream' && typeof id === 'string' && deps.catalog.specs.has(id)) {
         const quality = m['quality'];
-        if (isRec(quality) && Array.isArray(quality['variants'])) deps.catalog.streams.set(id, quality);
+        if (isRec(quality) && Array.isArray(quality['variants']))
+          deps.catalog.streams.set(id, quality as unknown as StreamQualityView);
         else deps.catalog.streams.delete(id);
         if (scope.view) {
           scope.view.render();

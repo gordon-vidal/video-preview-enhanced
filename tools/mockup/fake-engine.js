@@ -179,11 +179,11 @@
         return {
           id: c.id, title: c.name, sub: video.join(' · '),
           width, height, fps, frames, duration: frames / fps, hasAudio: c.hasAudio !== false, codec: c.codec || '',
-          rows: [
+          rows: /** @type {[string, string][]} */ ([
             ['Video', video.join(', ')],
             ['Duration', `${(frames / fps).toFixed(3)} s (${frames} frames)`],
             ['Audio', c.hasAudio !== false ? 'Yes' : 'None'],
-          ],
+          ]),
         };
       },
 
@@ -244,7 +244,7 @@
           fake.thumbnails++;
           if (typeof p.cb === 'function') p.cb({ clipId: c.id, seconds: frame / fps, frame, ...sizeOf(c) });
           else if (p.cb && typeof p.cb.getContext === 'function') {
-            // Like media/player-engine-adapter.js: a thumbnail-sized picture, unstamped, fitted into the canvas as it is.
+            // Like media/page/PageEngine.ts: a thumbnail-sized picture, unstamped, fitted into the canvas as it is.
             const { width, height } = sizeOf(c);
             const s = Math.min(320 / width, 240 / height);
             const pic = p.cb.ownerDocument && p.cb.ownerDocument.createElement('canvas');

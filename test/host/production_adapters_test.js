@@ -1,13 +1,13 @@
 'use strict';
-// The production adapters (media/player-engine-adapter.js, media/session/VsCodeWebviewPort.ts) against the same contract
+// The production adapters (media/page/PageEngine.ts, media/session/VsCodeWebviewPort.ts) against the same contract
 // the mockup's fakes pass (test/host/adapter_contract_test.js), plus what only the production side does: player
 // metadata, the sound routing over N players, the page / boot envelope and the webview state. No video is decoded: the players are in-memory stubs, the host is FakeHost behind a vscode bridge.
 const { finish } = require('../lib/finish');
 const assert = require('assert');
 const { runEngineAdapterContract, runHostAdapterContract, fakeCanvas } = require('./adapter_contract_test');
-const VpeEngineAdapter = require('../../media/player-engine-adapter.js');
+const { EngineApi } = require('../../media/dist/page-entry');
+const { sync, timeline } = require('../../media/dist/playback-core');
 const { VsCodeWebviewPort } = require('../../media/dist/session-core');
-const VpePicture = require('../../media/picture.js');
 const { createFakeEngine } = require('../../tools/mockup/fake-engine');
 const { createFakeHost } = require('../../tools/mockup/fake-host');
 
@@ -55,10 +55,30 @@ function stubPlayer(/** @type {any} */ o) {
     thumbnailLeave() { p.leaves++; },
     setVolume(/** @type {number} */ v, /** @type {boolean} */ m) { p.volume = { v, m }; },
     bufferedRanges() { return [[0, 1]]; },
-    statsText() { return `stats ${o.id}`; },
   };
   return p;
 }
+
+/** The page engine over `players` (by clip id, read at each call), with the page's hooks as `extra` gives them. */
+function engineOver(/** @type {any[]} */ clips, /** @type {Record<string, any>} */ players, /** @type {any} */ extra = {}) {
+  return /** @type {any} */ (EngineApi.create({
+    clips,
+    players: { get: (id) => players[id], values: () => Object.values(players).values() },
+    exact: { usable: () => false, grab: () => Promise.resolve(null) },
+    quality: () => null,
+    stats: () => null,
+    tools: () => { throw new Error('no tool hosts yet'); },
+    selectSubtitleStream() {},
+    disposed: () => false,
+    ...extra,
+  }));
+}
+
+/** A clock frame as a tile's own frame, and back, as shownFrame and clockFrameFromDecoder map them. */
+const tileFrameAt = (/** @type {number} */ g, /** @type {number} */ tileFps, /** @type {any} */ clockFps, /** @type {any} */ off) =>
+  timeline.clockToTile(g, { fps: Number(clockFps) }, { fps: tileFps }, off, timeline.presentation).frame;
+const sharedFrameAt = (/** @type {number} */ x, /** @type {number} */ tileFps, /** @type {any} */ clockFps, /** @type {any} */ off) =>
+  timeline.tileToClock(x, { fps: tileFps }, { fps: Number(clockFps) }, off, timeline.presentation);
 
 function makeEngine(/** @type {any} */ extra = {}) {
   const specs = [
@@ -67,12 +87,7 @@ function makeEngine(/** @type {any} */ extra = {}) {
     { id: 'C', fps: 30, frames: 300, width: 1080, height: 1920, audio: false },
   ];
   const players = Object.fromEntries(specs.map((s) => [s.id, stubPlayer(s)]));
-  const engine = VpeEngineAdapter.create({
-    clips: specs.map((s) => ({ id: s.id, name: `${s.id.toLowerCase()}.mp4` })),
-    getPlayer: (id) => players[id] || null,
-    pictureApi: VpePicture,
-    ...extra,
-  });
+  const engine = engineOver(specs.map((s) => ({ id: s.id, name: `${s.id.toLowerCase()}.mp4` })), players, extra);
   return { engine, players };
 }
 
@@ -105,7 +120,6 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
 (async () => {
   // ---- the shared contracts ----
   await runEngineAdapterContract('production EngineAdapter', () => makeEngine().engine);
-  await runEngineAdapterContract('production EngineAdapter (no pictureApi)', () => makeEngine({ pictureApi: undefined }).engine);
   await runHostAdapterContract('production HostAdapter', () => {
     const b = makeBridge();
     // The fake's own record of what reached the host, so the contract checks the round trip too.
@@ -123,9 +137,61 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     players.A.n = 480; // a player that learns more (an index read) is followed without telling the adapter
     assert.strictEqual(engine.getClip('A').frames, 480);
     assert.deepStrictEqual(engine.shownFrame('B', 25, { unit: 'ms', v: 1000 }), { frame: 50, outOfRange: false }, 'ms at the clip\'s own fps');
-    assert.deepStrictEqual(engine.statsText('A'), 'stats A');
     assert.deepStrictEqual(engine.bufferedRanges('A'), [[0, 1]]);
-    assert.deepStrictEqual(engine.chapters('A'), [], 'a missing pass-through gives its fallback');
+    players.A.bufferedRanges = () => { throw new Error('x'); };
+    assert.deepStrictEqual(engine.bufferedRanges('A'), [], 'a throwing decoder has no ranges');
+  }
+
+  // ---- engine: the view and the tools take members off the object and call them unbound ----
+  {
+    const chapters = [{ start: 0, title: 'One' }];
+    /** @type {any} */
+    let tools = null;
+    const { engine, players } = makeEngine({ tools: () => tools, stats: (/** @type {any} */ p) => ({ text: `n ${p.n}`, mark: 1 }) });
+    tools = {
+      chaptersOf: () => chapters, pictureClientRect: () => ({ left: 1 }),
+      xrayHost: { packetIndex: () => 'index', indexKeys: () => 'keys' },
+    };
+    Object.assign(players.A, { currentTime: () => 2.5, portFacts: () => ({ gen: 4, presented: true }) });
+    const { getClip, pixelAt, shownFrame, subtitleFrame, statsText, hasPicture, exactFrames } = engine;
+    assert.strictEqual(getClip('A').frames, 240);
+    assert.strictEqual(pixelAt('nope', 0, 0), null);
+    assert.deepStrictEqual(shownFrame('A', 3), { frame: 3, outOfRange: false });
+    assert.deepStrictEqual(subtitleFrame('A'), { seconds: 2.5, gen: 4 });
+    assert.ok(Number.isNaN(subtitleFrame('nope').seconds), 'no decoder: no time');
+    assert.strictEqual(statsText('A'), 'n 240');
+    assert.strictEqual(hasPicture('A'), true);
+    assert.strictEqual(exactFrames('A', 'save'), false);
+    const { chapters: chaptersOf, packetIndex, indexKeys, subtitlePicture } = engine;
+    assert.strictEqual(chaptersOf('A'), chapters, 'the tool hosts are read at the call: they come after the engine');
+    assert.deepStrictEqual([packetIndex('A'), indexKeys('A', 1), subtitlePicture()], ['index', 'keys', { left: 1 }]);
+  }
+
+  // ---- engine: `clips` stays one array, changed in place ----
+  {
+    const { engine } = makeEngine();
+    const { clips } = engine;
+    engine.registerClip({ id: 'D', name: 'd.mp4' });
+    engine.registerClip({ id: 'B', name: 'b2.mp4' });
+    engine.unregisterClip('A');
+    assert.strictEqual(engine.clips, clips);
+    assert.deepStrictEqual(clips.map((/** @type {any} */ c) => c.name), ['b2.mp4', 'c.mp4', 'd.mp4'], 'a known clip keeps its place');
+  }
+
+  // ---- engine: a press that may start sound unlocks every decoder's audio, and each stats read starts at the last ----
+  {
+    /** @type {any[]} */
+    const marks = [];
+    const { engine, players } = makeEngine({ stats: (/** @type {any} */ _p, /** @type {any} */ mark) => { marks.push(mark); return { text: 't', mark: marks.length }; } });
+    let unlocked = 0;
+    players.A.unlockAudio = players.C.unlockAudio = () => { unlocked++; };
+    engine.unlockAudio();
+    assert.strictEqual(unlocked, 2);
+    engine.statsText('A');
+    engine.statsText('A');
+    engine.statsText('B');
+    assert.deepStrictEqual(marks, [null, 1, null], 'one mark per clip');
+    assert.strictEqual(engine.statsText('nope'), '');
   }
 
   // ---- engine: facts through the given factsApi ----
@@ -173,7 +239,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.deepStrictEqual([players.B.wants, players.C.wants], [true, true], 'the sound tile closed: the others keep theirs');
   }
 
-  // ---- engine: draw goes to the compositor, then the player's draw ----
+  // ---- engine: draw goes to the compositor, else the shown picture is drawn ----
   {
     /** @type {any[]} */
     const presented = [];
@@ -181,12 +247,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     const cv = fakeCanvas();
     makeEngine({ compositor }).engine.draw(cv, 'A', 3, { splitClipRatio: 0.5 });
     assert.deepStrictEqual(presented, [[cv, 'A', 3, { splitClipRatio: 0.5 }]]);
-    const { engine, players } = makeEngine();
-    /** @type {any[]} */
-    const drawn = [];
-    players.B.draw = (/** @type {any[]} */ ...a) => drawn.push(a);
-    engine.draw(cv, 'B', 9);
-    assert.strictEqual(drawn.length, 1);
+    const { engine } = makeEngine();
     assert.doesNotThrow(() => makeEngine({ compositor: { present() { throw new Error('lost context'); } } }).engine.draw(cv, 'A', 0));
     // Split Wipe: drawing B clears the full canvas (including left of the divider, where A shows through)
     // and clips at splitClipX (CSS px) when given so pillarboxing matches the divider line.
@@ -253,16 +314,15 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.deepStrictEqual(flags, [false, true], 'hover: not a scrub; drag: a scrub');
   }
 
-  // ---- engine: snapshot from an exact-frame grabber, else the shown picture ----
+  // ---- engine: snapshot takes the shown picture, labelled with the frame asked for ----
   {
     const { engine, players } = makeEngine();
     players.A.shown = 33;
     assert.strictEqual(engine.snapshot('A').frame, 33, 'no frame: the shown one');
-    /** @type {number[]} */
-    const asked = [];
-    players.B.snapshot = (/** @type {number} */ f) => { asked.push(f); return { data: pngSource.snapshot('clip-1', f).data, width: 1280, height: 720 }; };
     const s = engine.snapshot('B', 12);
-    assert.deepStrictEqual([asked, s.frame, s.width, s.mimeType], [[12], 12, 1280, 'image/png']);
+    assert.deepStrictEqual([s.frame, s.width, s.mimeType], [12, 1280, 'image/png']);
+    players.B.snapshotSource = () => ({ width: 1280, height: 720, toDataURL: () => 'data:,' });
+    assert.strictEqual(engine.snapshot('B', 12), null, 'a canvas that gives no PNG: null');
     players.C.snapshotSource = () => null;
     assert.strictEqual(engine.snapshot('C', 1), null, 'no picture yet: null');
   }
@@ -347,8 +407,8 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
 
   // ---- engine: an exact export frame lands through the playback core: the adapter seeks no decoder of its own ----
   {
-    const engine = VpeEngineAdapter.create({ clips: [{ id: 'S' }], getPlayer: () => null });
-    assert.strictEqual(/** @type {any} */ (engine).showFrame, undefined, 'no seek behind the playback core');
+    const engine = engineOver([{ id: 'S' }], {});
+    assert.strictEqual(engine.showFrame, undefined, 'no seek behind the playback core');
   }
 
   // ---- engine: mixed-fps Compare: a 24 fps clock on a 60 fps tile ----
@@ -373,7 +433,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
 
   // ---- engine: one timeline mapping, forward and back, for every rate pair and offset (no 1-frame drift) ----
   {
-    const { tileFrameAt, sharedFrameAt, offsetSeconds } = VpeEngineAdapter;
+    const { offsetSeconds } = timeline;
     assert.strictEqual(offsetSeconds({ unit: 'ms', v: 250 }, 24), 0.25);
     assert.strictEqual(offsetSeconds({ unit: 'frames', v: 12 }, 24), 0.5);
     assert.strictEqual(offsetSeconds(6, 24), 0.25);
@@ -402,8 +462,8 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
 
   // ---- engine: a paused seek / step lands where playback shows the tile (media/playback/sync.ts followerTime) ----
   {
-    const { tileFrameAt, offsetSeconds } = VpeEngineAdapter;
-    const { followerTime } = require('../../media/dist/playback-core').sync;
+    const { offsetSeconds } = timeline;
+    const { followerTime } = sync;
     const pairs = [[25, 25], [24, 60], [60, 24], [30, 25], [25, 30], [23.976, 29.97], [29.97, 23.976], [50, 59.94], [24, 24]];
     const offsets = [0, 3, -7, 1.5, { unit: 'ms', v: 24 }, { unit: 'ms', v: -24 }, { unit: 'ms', v: 62.5 }, { unit: 'ms', v: 1000 }];
     for (const [tileFps, clockFps] of pairs) {
@@ -451,43 +511,22 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     assert.strictEqual(engine.sound().soundSource, null, 'and is no longer the sound source');
   }
 
-  // ---- engine: pixelAt through the player's pixelAt or readPixels ----
-  {
-    const { engine, players } = makeEngine();
-    assert.strictEqual(engine.pixelAt('A', 1, 2), null, 'no pixel reader: null');
-    /** @type {any} */ (players.A).readPixels = () => [10, 20, 30, 255];
-    assert.deepStrictEqual(engine.pixelAt('A', 1, 2), { r: 10, g: 20, b: 30, a: 255, text: 'x=1 y=2 rgb=(10,20,30) #0a141e' });
-    /** @type {any} */ (players.A).readPixels = () => new Uint8Array([255, 0, 128]);
-    assert.strictEqual(engine.pixelAt('A', 3, 4).text, 'x=3 y=4 rgb=(255,0,128) #ff0080', 'a typed array, no alpha');
-    /** @type {any} */ (players.A).readPixels = () => ({ r: 1, g: 2, b: 3 });
-    assert.deepStrictEqual(engine.pixelAt('A', 0, 0), { r: 1, g: 2, b: 3, a: 255, text: 'x=0 y=0 rgb=(1,2,3) #010203' });
-    /** @type {any} */ (players.A).readPixels = () => ({ text: 'frame 3 x=0 y=0 rgb=(1,2,3)' });
-    assert.strictEqual(engine.pixelAt('A', 0, 0).text, 'frame 3 x=0 y=0 rgb=(1,2,3)', 'a player\'s own text is kept');
-    /** @type {any} */ (players.A).readPixels = () => null;
-    assert.strictEqual(engine.pixelAt('A', 0, 0), null, 'outside the picture: null');
-    /** @type {any} */ (players.A).readPixels = () => { throw new Error('lost context'); };
-    assert.strictEqual(engine.pixelAt('A', 0, 0), null, 'a throwing reader: null');
-    /** @type {any} */ (players.B).pixelAt = (/** @type {number} */ x, /** @type {number} */ y) => `B ${x},${y}`;
-    /** @type {any} */ (players.B).readPixels = () => { throw new Error('not used'); };
-    assert.deepStrictEqual(engine.pixelAt('B', 5, 6), { text: 'B 5,6' }, 'the player\'s pixelAt wins');
-    assert.strictEqual(engine.pixelAt('nope', 0, 0), null, 'an unknown clip: null');
-  }
-
-  // ---- engine: pixelAt on a production-shaped player (engine.js): no pixelAt / readPixels, only its picture ----
+  // ---- engine: pixelAt on a production-shaped player (engine.js): read from its picture ----
   {
     /** A 4×2 2D canvas whose pixel (x, y) is (x*10, y*20, 7, 255). */
     const reads = /** @type {any[]} */ ([]);
     const px = (/** @type {number} */ x, /** @type {number} */ y) => new Uint8ClampedArray([x * 10, y * 20, 7, 255]);
     const ctx2d = { getImageData: (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ w, /** @type {number} */ h) => { reads.push([x, y, w, h]); return { data: px(x, y) }; } };
     const canvas = { width: 4, height: 2, getContext: (/** @type {string} */ k) => (k === '2d' ? ctx2d : null) };
-    const players = /** @type {any} */ ({ A: { snapshotSource: () => canvas } });
-    const engine = VpeEngineAdapter.create({ clips: [{ id: 'A' }, { id: 'G' }, { id: 'W' }], getPlayer: (id) => players[id] || null, doc: null });
+    const portFacts = () => ({ presented: true });
+    const players = /** @type {any} */ ({ A: { portFacts, snapshotSource: () => canvas } });
+    const engine = engineOver([{ id: 'A' }, { id: 'G' }, { id: 'W' }], players);
     assert.deepStrictEqual(engine.pixelAt('A', 3, 1), { r: 30, g: 20, b: 7, a: 255, text: 'x=3 y=1 rgb=(30,20,7) #1e1407' },
       'the presented canvas, read 1×1 as media/inspect.js does');
     assert.deepStrictEqual(reads.pop(), [3, 1, 1, 1]);
     assert.strictEqual(engine.pixelAt('A', 4, 0), null, 'right of the picture: null');
     assert.strictEqual(engine.pixelAt('A', -1, 0), null, 'left of the picture: null');
-    players.A = { canvas };
+    players.A = { portFacts, canvas };
     assert.strictEqual(engine.pixelAt('A', 1, 0).text, 'x=1 y=0 rgb=(10,0,7) #0a0007', 'a player with only a canvas');
     // engine.js's WebGL renderer (p.gl.gl): one pixel from the default framebuffer, rows from the bottom.
     const glCalls = /** @type {any[]} */ ([]);
@@ -499,7 +538,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
         buf.set([1, 2, 3, 255]);
       },
     };
-    players.G = { gl: { gl }, snapshotSource: () => ({ width: 4, height: 2, getContext: () => null }) };
+    players.G = { portFacts, gl: { gl }, snapshotSource: () => ({ width: 4, height: 2, getContext: () => null }) };
     assert.strictEqual(engine.pixelAt('G', 2, 0).text, 'x=2 y=0 rgb=(1,2,3) #010203', 'the WebGL picture');
     assert.deepStrictEqual(glCalls, [['bind', null], ['read', 2, 1], ['bind', 'fb']], 'GL row 1 is picture row 0; the framebuffer is restored');
     // A WebGL canvas without the renderer at hand: drawn into a 1×1 2D canvas from opts.doc.
@@ -507,10 +546,13 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     const doc = { createElement: () => ({ width: 0, height: 0, getContext: () => ({
       drawImage: (/** @type {any[]} */ ...a) => drawn.push(a.slice(1)), getImageData: () => ({ data: new Uint8ClampedArray([9, 8, 7, 255]) }),
     }) }) };
-    const engine2 = VpeEngineAdapter.create({ clips: [{ id: 'W' }], getPlayer: () => ({ snapshotSource: () => ({ width: 4, height: 2, getContext: () => null }) }), doc });
+    const engine2 = engineOver([{ id: 'W' }], { W: { portFacts, snapshotSource: () => ({ width: 4, height: 2, getContext: () => null }) } }, { doc });
     assert.strictEqual(engine2.pixelAt('W', 1, 1).text, 'x=1 y=1 rgb=(9,8,7) #090807', 'a source with no 2D context: via a 1×1 canvas');
     assert.deepStrictEqual(drawn, [[1, 1, 1, 1, 0, 0, 1, 1]]);
     assert.strictEqual(engine.pixelAt('W', 0, 0), null, 'no player picture: null');
+    assert.strictEqual(engine.pixelAt('nope', 0, 0), null, 'an unknown clip: null');
+    players.W = { portFacts, snapshotSource: () => { throw new Error('lost context'); } };
+    assert.strictEqual(engine.pixelAt('W', 0, 0), null, 'a throwing canvas: null');
     // A replacement's fresh canvas before its first frame is blank: no pixel, never black.
     let presented = false;
     players.A = { canvas, portFacts: () => ({ presented }) };
@@ -530,9 +572,7 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
       L: { shownT: 3, fps: 30, rel: (/** @type {number} */ t) => t, remoteStream: true },
       E: { shownT: null, rel: (/** @type {number} */ t) => t },
     };
-    const e = /** @type {any} */ (VpeEngineAdapter.create({
-      clips: ['N', 'S', 'L', 'E'].map((id) => ({ id, fps: 25 })), getPlayer: (/** @type {string} */ id) => players[id] || null,
-    }));
+    const e = engineOver(['N', 'S', 'L', 'E'].map((id) => ({ id, fps: 25 })), players);
     assert.deepStrictEqual(e.markOf('N'), { shownRel: 1, markRel: 0.96, fps: 25, synthetic: false });
     assert.deepStrictEqual(e.markOf('S'), { shownRel: 2, markRel: 2, fps: 25, synthetic: true });
     assert.deepStrictEqual(e.markOf('L'), { shownRel: 3, markRel: 3, fps: 30, synthetic: true }, 'Live transcode re-times pictures');
@@ -545,8 +585,8 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     /** @type {any[]} */
     const grabs = [];
     const { engine, players } = makeEngine({
-      streamInfo: (/** @type {string} */ id) => (id === 'C' ? quality : null),
-      grabExact: (/** @type {string} */ id, /** @type {any} */ p) => { grabs.push([id, p]); return Promise.resolve({ w: 1, h: 1 }); },
+      quality: (/** @type {string} */ id) => (id === 'C' ? quality : null),
+      exact: { usable: () => false, grab: (/** @type {string} */ id, /** @type {any} */ p) => { grabs.push([id, p]); return Promise.resolve({ w: 1, h: 1 }); } },
     });
     const e = /** @type {any} */ (engine);
     assert.deepStrictEqual(e.pictureInfo('A'), {
@@ -571,11 +611,9 @@ function makeBridge(/** @type {{ page?: string, boot?: string }} */ env = { page
     // A spec the host marks transcoded counts before its decoder knows.
     e.registerClip({ id: 'C', name: 'c.mp4', transcoded: true });
     assert.strictEqual(e.transcodeInfo('C').clipId, 'C', 'spec.transcoded');
-    // exactFrame: the player's own wins, else the page's grabExact; no player, null.
+    // exactFrame: the page's exact frames; no player, null.
     assert.deepStrictEqual(await e.exactFrame('A'), { w: 1, h: 1 });
-    assert.ok(grabs.length === 1 && grabs[0][0] === 'A' && grabs[0][1] === players.A, 'grabExact gets the clip and its player');
-    /** @type {any} */ (players.B).exactFrame = () => ({ own: true });
-    assert.deepStrictEqual(await e.exactFrame('B'), { own: true }, 'the player\'s exactFrame wins');
+    assert.ok(grabs.length === 1 && grabs[0][0] === 'A' && grabs[0][1] === players.A, 'the grab gets the clip and its player');
     assert.strictEqual(await e.exactFrame('Z'), null, 'unknown clip');
     assert.strictEqual(grabs.length, 1);
   }

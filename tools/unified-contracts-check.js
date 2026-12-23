@@ -1,7 +1,6 @@
 'use strict';
 // Never run or loaded: `npm run typecheck` compiles it to hold each module to media/unified-contracts.d.ts.
 
-const ProdEngine = require('../media/player-engine-adapter.js');
 const Session = require('../src/ts/unified-session');
 const FakeEngine = require('./mockup/fake-engine.js');
 const FakeHost = require('./mockup/fake-host.js');
@@ -21,7 +20,7 @@ const FakePlatform = require('./mockup/fake-platform.js');
 const value = /** @type {any} */ (null);
 
 /** @type {EngineAdapter} */
-const prodEngine = /** @type {ReturnType<typeof ProdEngine.create>} */ (value);
+const prodEngine = /** @type {import('../media/page/types').PageEngine} */ (value);
 /** @type {EngineAdapter} */
 const fakeEngine = /** @type {ReturnType<typeof FakeEngine.createFakeEngine>} */ (value);
 

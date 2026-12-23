@@ -15,7 +15,7 @@ import type { PageDecoder, PageEngine } from './types';
 import { isRec } from '../wire/schema';
 
 export interface PageEngineCapabilitiesDeps {
-  /** The page's engine facade: its adapter reads the decoder of each clip. */
+  /** The page's engine: it reads the decoder of each clip. */
   readonly engine: PageEngine;
   readonly players: ReadonlyMap<string, PageDecoder>;
   post(message: { type: string; [k: string]: unknown }): void;
@@ -42,7 +42,7 @@ export class PageEngineCapabilities implements Capabilities {
     this.thumbnails = { request: (clipId, seconds, signal) => this.thumbnail(clipId, seconds, signal) };
     this.inspector = {
       pixelAt: (clipId, at) => this.pixelAt(clipId, at),
-      facts: (clipId) => this.facts(clipId),
+      facts: (clipId) => d.engine.facts(clipId).rows,
     };
     this.subtitles = {
       tracks: (clipId) => this.subtitleTracks(clipId),
@@ -51,26 +51,15 @@ export class PageEngineCapabilities implements Capabilities {
   }
 
   private transcodeStatus(clipId: ClipId): TranscodeStatus | null {
-    const read = this.d.engine['transcodeInfo'];
-    const info =
-      typeof read === 'function'
-        ? (read(clipId) as { lossy?: boolean; transcode?: { h?: unknown } | null } | null)
-        : null;
+    const info = this.d.engine.transcodeInfo(clipId);
     if (!info) return null;
-    return { active: true, lossy: !!info.lossy, height: Number(info.transcode?.h) || null };
+    return { active: true, lossy: info.lossy, height: Number(info.transcode?.h) || null };
   }
 
   /** The decoder's own hover thumbnail of the clip at `seconds`; null when it has none (or the ask was dropped). */
   private thumbnail(clipId: ClipId, seconds: number, signal?: AbortSignalLike): Promise<ThumbnailImage | null> {
     const { engine } = this.d;
-    if (
-      typeof engine.thumbnail !== 'function' ||
-      !this.d.players.has(clipId) ||
-      !Number.isFinite(seconds) ||
-      signal?.aborted
-    ) {
-      return Promise.resolve(null);
-    }
+    if (!this.d.players.has(clipId) || !Number.isFinite(seconds) || signal?.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
       let done = false;
       const finish = (v: ThumbnailImage | null): void => {
@@ -92,7 +81,7 @@ export class PageEngineCapabilities implements Capabilities {
         finish(width && height ? { width, height, image: picture as never } : null);
       };
       try {
-        engine.thumbnail?.(clipId, Math.max(0, seconds), give as never, false);
+        engine.thumbnail(clipId, Math.max(0, seconds), give, false);
       } catch {
         finish(null);
       }
@@ -100,32 +89,8 @@ export class PageEngineCapabilities implements Capabilities {
   }
 
   private pixelAt(clipId: ClipId, at: Point): PixelSample | null {
-    const read = this.d.engine['pixelAt'];
-    if (typeof read !== 'function') return null;
-    let v: unknown = null;
-    try {
-      v = read(clipId, at.x, at.y);
-    } catch {
-      return null;
-    }
-    if (!isRec(v)) return null;
-    const [r, g, b] = [v['r'], v['g'], v['b']].map(Number) as [number, number, number];
-    if (![r, g, b].every(Number.isFinite)) return null;
-    return { r, g, b, text: typeof v['text'] === 'string' ? v['text'] : `rgb=(${r},${g},${b})` };
-  }
-
-  private facts(clipId: ClipId): readonly (readonly [string, string])[] {
-    const read = this.d.engine['facts'];
-    if (typeof read !== 'function') return [];
-    try {
-      const f: unknown = read(clipId);
-      const rows = isRec(f) && Array.isArray(f['rows']) ? (f['rows'] as unknown[]) : [];
-      return rows
-        .filter((r): r is [unknown, unknown] => Array.isArray(r) && r.length === 2)
-        .map(([k, v]) => [String(k), String(v)] as const);
-    } catch {
-      return [];
-    }
+    const px = this.d.engine.pixelAt(clipId, at.x, at.y);
+    return px && { r: px.r, g: px.g, b: px.b, text: px.text };
   }
 
   private subtitleTracks(clipId: ClipId): readonly SubtitleTrack[] {

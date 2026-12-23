@@ -1,5 +1,5 @@
 // media/dist/webview-ui.js (VpeWebviewUi): what the page (media/page/SveltePageView.ts) and its classic helper scripts
-// (player-tool-hosts.js, player-probe.js, player-engine-adapter.js) read from the bundle.
+// (player-tool-hosts.js, player-probe.js) read from the bundle.
 
 /** Set once the bundle has run: page scripts check it before using the rest. */
 export const ready = true;

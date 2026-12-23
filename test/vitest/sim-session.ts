@@ -41,7 +41,7 @@ interface FakeDecoder {
   readonly disposed: boolean;
   readonly firstShown: boolean;
   readonly timing: { readonly startT: number; readonly pics: readonly { i: number; t: number }[] };
-  snapshot?: () => Uint8Array;
+  snapshotSource?: () => unknown;
   committedPicture(): Receipt | null;
   onPort(event: 'ack', listener: (e: AckEvent) => void): () => void;
   loseSeek(): void;
@@ -96,8 +96,12 @@ interface PageOptions {
   readonly bootEnv: (env: BootEnv) => BootEnv;
 }
 
-const { createPage } = createRequire(import.meta.url)('../sim/page.js') as {
+const require = createRequire(import.meta.url);
+const { createPage } = require('../sim/page.js') as {
   createPage(o: PageOptions): Page;
+};
+const { pngCanvas } = require('../lib/stub-port.js') as {
+  pngCanvas(clip: ClipSpec, bytes: readonly number[]): unknown;
 };
 
 /** The longest a settled interaction may take, in virtual ms: the bound every wait is held to. */
@@ -144,7 +148,7 @@ export class SimSession {
         createPlayer: (spec, host, hooks) => {
           const p = env.createPlayer(spec, host, hooks);
           // The saved bytes name the picture the decoder had on stage when capture read it.
-          p.snapshot = () => Uint8Array.from([...PNG, p.shownK >> 8, p.shownK & 255]);
+          p.snapshotSource = () => pngCanvas(spec, [...PNG, p.shownK >> 8, p.shownK & 255]);
           const acks = new Map<number, number>();
           const off = p.onPort('ack', (e) => {
             if (e.operation !== 'position') return;

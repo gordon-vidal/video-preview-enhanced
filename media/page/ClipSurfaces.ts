@@ -1,6 +1,7 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals-core';
 import type { ClipId } from '../session/contracts';
 import type { ClipSurfacePort, PlaybackClockSnapshot } from '../ui/view-mount';
+import type { PageEngine } from './types';
 
 export const STOPPED_CLOCK: PlaybackClockSnapshot = Object.freeze({
   time: 0,
@@ -34,18 +35,11 @@ export class PlaybackClockFeed {
   }
 }
 
-/** The engine's seek thumbnails (media/player-engine-adapter.js thumbnail / thumbnailLeave). */
-export interface PreviewPainter {
-  /** False when the engine has no thumbnails; `shown` hears the frame of each decoded picture drawn. */
-  show(clipId: ClipId, seconds: number, target: HTMLCanvasElement, shown: (frame: number) => void): boolean;
-  leave(immediate: boolean): void;
-}
-
 export interface ClipSurfacesDeps {
   canvasOf(clipId: ClipId): HTMLCanvasElement | null;
   tiles(): readonly ClipId[];
   readonly feed: PlaybackClockFeed;
-  readonly preview?: PreviewPainter | null;
+  readonly engine: Pick<PageEngine, 'thumbnail' | 'thumbnailLeave'>;
 }
 
 /** One mount's surfaces: its seek previews end with its scope. */
@@ -64,13 +58,12 @@ export class ClipSurfaces implements ClipSurfacePort {
   }
 
   drawPreview(target: HTMLCanvasElement, clipId: ClipId, seconds: number, shown: (frame: number) => void): boolean {
-    const painter = this.deps.preview;
-    if (!painter || this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId))
-      return false;
-    return painter.show(clipId, Math.max(0, seconds), target, shown);
+    if (this.mountSignal.aborted || !Number.isFinite(seconds) || !this.deps.tiles().includes(clipId)) return false;
+    this.deps.engine.thumbnail(clipId, Math.max(0, seconds), target, false, shown);
+    return true;
   }
 
   leavePreview(immediate: boolean): void {
-    if (!this.mountSignal.aborted) this.deps.preview?.leave(immediate);
+    if (!this.mountSignal.aborted) this.deps.engine.thumbnailLeave(immediate);
   }
 }

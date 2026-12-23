@@ -7,7 +7,6 @@
 const fs = require('fs');
 const assert = require('assert');
 const path = require('path');
-const EngineAdapter = require('../../media/player-engine-adapter');
 const U = require('../../media/dist/page-entry');
 const { fakeSvelteUi } = require('../host/unified-page-fixture');
 const { unifiedHtml } = require('../../src/unified-html');
@@ -110,7 +109,6 @@ function createPage(o) {
   const boot = () => U.boot((o.bootEnv || ((env) => env))({
     doc: dom.doc, win, vscode, createPlayer: o.realFrames ? undefined : factory,
     widgets: { VpeSvelteUi: fakeSvelteUi(), ...WIDGETS },
-    engineApi: EngineAdapter,
   }));
   /** Every toast the page raised, in order, across reboots. */
   const toasts = [];
