@@ -5,6 +5,15 @@ import type { PageEngine, Session } from './types';
 /** What the pictures on screen said when a frame was marked, minus the clock's offset. */
 type Provenance = Pick<AbCapturedMark, 'pts' | 'synthetic' | 'tiles'>;
 
+/** `time`: the marked frame's, at the rate the clock had then. */
+type Captured = Provenance & { readonly time: number };
+
+/** A clock at another rate renumbers the marks: the same number can be another moment, over half a frame away. */
+function sameMoment(seen: Captured, mark: AbMarkView): boolean {
+  const fps = mark.time > 0 ? mark.frame / mark.time : 0;
+  return Math.abs(seen.time - mark.time) * fps <= 0.5;
+}
+
 export type AbExportRange = {
   readonly fa: number;
   readonly fb: number;
@@ -33,12 +42,12 @@ export interface AbProvenanceDeps {
  * pin, a retimed clock) counts at its frame's time.
  */
 export class AbProvenance {
-  private readonly byFrame = new Map<number, Provenance>();
+  private readonly byFrame = new Map<number, Captured>();
 
   constructor(private readonly deps: AbProvenanceDeps) {}
 
   /** Call before the session marks `frame`, while its pictures are still on screen. */
-  capture(frame: number): void {
+  capture(frame: number, fps: number): void {
     const { clockId, tiles } = this.deps.group();
     const seen =
       clockId === undefined
@@ -47,7 +56,7 @@ export class AbProvenance {
             clockId,
             tiles: tiles.map((x) => ({ ...x, mark: this.deps.engine.markOf(x.clipId) })),
           });
-    if (seen) this.byFrame.set(frame, seen);
+    if (seen) this.byFrame.set(frame, { ...seen, time: frame / fps });
     else this.byFrame.delete(frame);
   }
 
@@ -99,6 +108,7 @@ export class AbProvenance {
   }
 
   private of(mark: AbMarkView): Provenance {
-    return this.byFrame.get(mark.frame) ?? { pts: mark.time, synthetic: false, tiles: {} };
+    const seen = this.byFrame.get(mark.frame);
+    return seen && sameMoment(seen, mark) ? seen : { pts: mark.time, synthetic: false, tiles: {} };
   }
 }

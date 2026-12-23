@@ -36,7 +36,7 @@ class Bench {
   press(end: AbEnd, frame: number, pictures: Readonly<Record<ClipId, AbMarkInfo>> = {}): void {
     this.shown.clear();
     for (const [id, p] of Object.entries(pictures)) this.shown.set(id, p);
-    this.ab.capture(frame);
+    this.ab.capture(frame, this.fps);
     this.change(() => this.marks.toggle(end, frame, this.fps));
   }
 
@@ -208,15 +208,14 @@ describe('a clock at another frame rate', () => {
     expect(p.ab.presentationRange()).toEqual({ a: 1.001, b: 2.002, early: 0 });
   });
 
-  // As in 0.16.0: B lands on the frame number A had, and takes A's timestamp.
-  it('gives a renumbered mark the picture captured at its new number', () => {
+  it('never gives a mark the picture of the other one, whose old frame number it now has', () => {
     const p = new Bench();
     p.fps = 50;
     p.press('a', 50, { A: picture(1, 1.003) });
     p.press('b', 100, { A: picture(2, 1.996) });
     p.retime(25);
     expect(p.frames()).toMatchObject({ fa: 25, fb: 50, a: 1, b: 2 });
-    expect(p.ab.presentationRange()).toEqual({ a: 1, b: 1.003, early: 0 });
+    expect(p.ab.presentationRange()).toEqual({ a: 1, b: 2, early: 0 });
   });
 });
 
