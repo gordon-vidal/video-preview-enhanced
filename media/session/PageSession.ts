@@ -71,6 +71,7 @@ export class PageSession implements ISessionController {
   private readonly engine: PageMediaEngineAdapter;
   private readonly host: IMessageHost;
   private playbackListener: ((command: PlaybackCommand) => void) | null = null;
+  private markListener: ((frame: number, fps: number) => void) | null = null;
   private disposed = false;
 
   constructor(deps: PageSessionDeps) {
@@ -81,7 +82,12 @@ export class PageSession implements ISessionController {
       playback: (command) => this.playbackListener?.(command),
       ...deps.capabilities,
     });
-    this.controller = new SessionController({ engine: this.engine, host: deps.host, scheduler: deps.scheduler });
+    this.controller = new SessionController({
+      engine: this.engine,
+      host: deps.host,
+      scheduler: deps.scheduler,
+      onMarkPicture: (frame, fps) => this.markListener?.(frame, fps),
+    });
   }
 
   get capabilities(): Readonly<PlatformCapabilities> {
@@ -128,10 +134,21 @@ export class PageSession implements ISessionController {
     };
   }
 
+  /** The view that watches playback hears each A–B mark of the picture on screen, before the session sets it. */
+  watchMarks(listener: (frame: number, fps: number) => void): () => void {
+    if (this.disposed) return () => undefined;
+    if (this.markListener) throw new Error('PageSession: a view already watches the marks');
+    this.markListener = listener;
+    return () => {
+      if (this.markListener === listener) this.markListener = null;
+    };
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.playbackListener = null;
+    this.markListener = null;
     try {
       this.controller.dispose();
     } finally {

@@ -108,7 +108,10 @@ export class WorkspaceBridge {
         };
       },
     });
-    this.stops.push(session.watchPlayback((command) => this.onCommand(command)));
+    this.stops.push(
+      session.watchPlayback((command) => this.onCommand(command)),
+      session.watchMarks((frame, fps) => this.ab.capture(frame, fps)),
+    );
     const later = (): void => {
       if (!this.depth) this.land();
     };
@@ -266,12 +269,6 @@ export class WorkspaceBridge {
     this.inSession(() => {
       this.d.session.handleHostEvent(msg.event);
     });
-  }
-
-  /** A or B at the pictures on screen (their own timestamps), not at the clock's slot. */
-  markAb(end: 'a' | 'b'): void {
-    this.ab.capture(this.tab().frame, this.fps());
-    this.run([{ type: 'toggleAbMark', end }]);
   }
 
   private clip(id: string): ClipFacts {

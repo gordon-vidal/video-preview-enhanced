@@ -997,8 +997,8 @@ export class SveltePageView implements PageViewApi {
       ]),
     loop: (): void => this.bridge.run([{ type: 'toggleLoop' }]),
     fullscreen: (): void => this.bridge.run([{ type: 'toggleFullscreen' }]),
-    setA: (): void => this.bridge.markAb('a'),
-    setB: (): void => this.bridge.markAb('b'),
+    setA: (): void => this.bridge.run([{ type: 'toggleAbMark', end: 'a' }]),
+    setB: (): void => this.bridge.run([{ type: 'toggleAbMark', end: 'b' }]),
     clearAB: (): void => {
       const { a, b } = this.d.session.transport.peek().ab;
       if (a || b) this.bridge.run([{ type: 'clearAb' }]);
