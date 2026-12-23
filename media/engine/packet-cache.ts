@@ -149,6 +149,7 @@ interface SoundChunk {
 
 const MAX_RUNS = 4;
 const SAME_T = 1e-6;
+const SAME_KEY_S = 1e-4;
 
 export class PacketCache {
   readonly cap: number;
@@ -207,7 +208,7 @@ export class PacketCache {
         if (params && g.params && g.params !== params) this.drop(g);
         // Keep the older copy until the new read reaches as far: the next seek often cuts that read off part way.
         // An unsealed Direct Stream copy no longer appended to can never serve: it goes, rather than chain on.
-        else if (Math.abs(g.keyT - t) < 1e-4) {
+        else if (Math.abs(g.keyT - t) < SAME_KEY_S) {
           if (g.covered || this.appending(g)) older.push(g);
           else this.drop(g);
         }
@@ -250,8 +251,11 @@ export class PacketCache {
   /**
    * The replay that lands on the last picture at or before `target`, or null: the host is asked. The GOP copy with
    * the closest keyframe that covers `target` wins (of two copies of one GOP, the newer).
+   *
+   * `decided`: told each picture's time in order until it says the landing needs no later one. The continuation then
+   * goes on into the GOPs that follow, up to that picture; when the packets held end before it, the host is asked.
    */
-  find(target: number, eps = 1e-4): ReplayPlan | null {
+  find(target: number, eps = SAME_KEY_S, decided?: (t: number) => boolean): ReplayPlan | null {
     let best: { g: Gop; land: number } | null = null;
     for (const g of this.gops) {
       if (!g.covered || g.keyT > target + eps) continue;
@@ -261,7 +265,8 @@ export class PacketCache {
       if (land >= 0) best = { g, land };
     }
     const frame = best ? best.g.packets[best.land] : undefined;
-    if (!best || !frame) {
+    const following = best && decided ? this.following(best.g, decided) : [];
+    if (!best || !frame || !following) {
       this.misses++;
       return null;
     }
@@ -273,7 +278,7 @@ export class PacketCache {
       frameT: frame.t,
       enc: g.enc,
       prefix: g.packets.slice(0, land + 1),
-      continuation: g.packets.slice(land + 1),
+      continuation: g.packets.slice(land + 1).concat(following),
     };
   }
 
@@ -360,6 +365,31 @@ export class PacketCache {
       }
     });
     return land;
+  }
+
+  /** The packets after `g` up to the picture `decided` stops at (none when it is in `g`); null: not held that far. */
+  private following(g: Gop, decided: (t: number) => boolean): LivePacket[] | null {
+    const ends = (p: LivePacket): boolean => !p.discard && decided(p.t);
+    if (g.packets.some(ends)) return [];
+    const packets: LivePacket[] = [];
+    for (let next = this.gopAfter(g); next; next = this.gopAfter(next)) {
+      next.used = ++this.clock;
+      const end = next.packets.findIndex(ends);
+      if (end >= 0) return packets.concat(next.packets.slice(0, end + 1));
+      packets.push(...next.packets);
+    }
+    return null;
+  }
+
+  /** The GOP that starts where `g` is known to end; of several copies, the one that reaches furthest. */
+  private gopAfter({ keyT, endT }: Gop): Gop | null {
+    if (endT === undefined) return null;
+    let best: Gop | null = null;
+    for (const g of this.gops) {
+      if (!g.covered || !(g.keyT > keyT) || Math.abs(g.keyT - endT) >= SAME_KEY_S) continue;
+      if (!best || g.lastT >= best.lastT) best = g;
+    }
+    return best;
   }
 
   private stopRun(run: RunKey, cur: Gop | null): void {

@@ -134,7 +134,7 @@ export { FrameCopier } from './frame-copier';
 export type { CopiedPlanes, CopyableFrame, FrameCopierOptions, PlaneLayout, QueuedPicture } from './frame-copier';
 export { StepHistory } from './step-history';
 export type { HistoryPicture, ShownPictures, StepBackWant, StepHistoryOptions } from './step-history';
-export { WebCodecsStage } from './webcodecs-stage';
+export { decodedTime, WebCodecsStage } from './webcodecs-stage';
 export type {
   AudioChoice,
   AudioPacket,

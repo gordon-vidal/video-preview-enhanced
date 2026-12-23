@@ -268,4 +268,16 @@ describe('PTS landing (media/playback/pts-landing.ts)', () => {
     expect([at(0), at(9)]).toEqual([10, 15]);
     expect(pictureCovering([], 1)).toBeUndefined();
   });
+
+  it.each([
+    ['a step back', -1, 13],
+    ['a longer step back than the pictures given', -20, 13],
+    ['a step forward', 3, 16],
+  ])('tells the picture that decides %s before it is decoded', (_name, steps, decidedBy) => {
+    const landing = PtsLanding.step(DENSE[13] ?? 0, steps, 0);
+    const decided = landing.rehearsal();
+    expect(DENSE.slice(5).findIndex(decided) + 5).toBe(decidedBy);
+    const verdicts = DENSE.slice(5, decidedBy + 1).map((t) => landing.offer(t).kind);
+    expect(verdicts.findIndex((kind) => kind !== 'wait') + 5).toBe(decidedBy);
+  });
 });

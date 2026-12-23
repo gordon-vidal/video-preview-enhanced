@@ -359,7 +359,8 @@ boundary while keeping the real engine and decoder worker. `frames_webcodecs_err
 next keyframe, uninterrupted sound, and the logged software fallback after three decode errors.
 `frames_webcodecs.js` checks the fake's codec lifecycle, the software path and host notice when support is
 declined, a decode error during playback, delayed output at EOF, a seek that supersedes a pending flush,
-and closure of all output frames and clones on disposal. Layer 4 covers real WebCodecs decoding,
+and closure of all output frames and clones on disposal. `frames_remote_step.js` steps a paused Live transcode across
+keyframes from the packets the page holds, on the oracle's scripted remote host and virtual clock. Layer 4 covers real WebCodecs decoding,
 browser presentation, and webview input.
 
 Layer 4's `playback` exercises H.264 and VP8 WebCodecs, device-dependent High 10 and 4:4:4 H.264 decoding,
