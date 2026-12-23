@@ -2,7 +2,7 @@
 // node tools/flake-report.js [--dir <out dir>]... [--min-runs N] [--json] [--scenarios]
 // Flake detection over saved run reports: layers 1-2 (test/out/{unit,engine}-*.json, one entry per test file)
 // and layer 4 (test/vscode/out/scenarios-*.json, one entry per `scenario/case/result`). A test is flaky when
-// the same clean commit has both a pass and a fail; the report also gives fail rates and quarantine candidates.
+// the same clean commit has both a pass and a fail; the report also gives fail rates and the flakes to fix first.
 // --scenarios prints the per-check fail rates of the saved layer-4 runs instead (the nightly history report).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +11,7 @@ const { spawnSync } = require('node:child_process');
 const ROOT = path.join(__dirname, '..');
 const SCENARIO_DIR = path.join(ROOT, 'test', 'vscode', 'out');
 const DEFAULT_DIRS = [path.join(ROOT, 'test', 'out'), SCENARIO_DIR];
-const QUARANTINE = { minRuns: 5, minRate: 0.1 };
+const FIX_FIRST = { minRuns: 5, minRate: 0.1 };
 
 /** @param {string} [cwd] @returns {{ commit: string | null, branch: string | null, dirty: boolean }} */
 function gitInfo(cwd = ROOT) {
@@ -79,8 +79,8 @@ function loadRuns(dirs) {
  * @param {{ minRuns?: number, minRate?: number }} [opts]
  */
 function analyze(runs, opts = {}) {
-  const minRuns = opts.minRuns ?? QUARANTINE.minRuns;
-  const minRate = opts.minRate ?? QUARANTINE.minRate;
+  const minRuns = opts.minRuns ?? FIX_FIRST.minRuns;
+  const minRate = opts.minRate ?? FIX_FIRST.minRate;
   const stats = new Map();
   for (const run of runs) {
     for (const o of run.outcomes) {
@@ -104,9 +104,9 @@ function analyze(runs, opts = {}) {
     const rate = s.failed / s.total;
     const mixedRuns = s.failed > 0 && s.failed < s.total;
     const flaky = mixedCommits.length > 0;
-    const quarantine = (flaky && (mixedCommits.length >= 2 || s.total >= minRuns))
+    const fixFirst = (flaky && (mixedCommits.length >= 2 || s.total >= minRuns))
       || (mixedRuns && s.total >= minRuns && rate >= minRate && s.failed >= 2);
-    return { suite: s.suite, name: s.name, total: s.total, failed: s.failed, rate, flaky, mixedCommits, quarantine, alwaysFails: s.failed === s.total, lastFailed: s.lastFailed };
+    return { suite: s.suite, name: s.name, total: s.total, failed: s.failed, rate, flaky, mixedCommits, fixFirst, alwaysFails: s.failed === s.total, lastFailed: s.lastFailed };
   });
   rows.sort((a, b) => Number(b.flaky) - Number(a.flaky) || b.rate - a.rate || b.total - a.total || a.name.localeCompare(b.name));
   return { runs: runs.length, rows };
@@ -118,12 +118,12 @@ function format(report) {
   const flaky = report.rows.filter((r) => r.flaky);
   const broken = report.rows.filter((r) => r.alwaysFails && r.total >= 2 && !r.flaky);
   const noisy = report.rows.filter((r) => !r.flaky && !r.alwaysFails && r.failed > 0);
-  const line = (r) => `- ${r.failed}/${r.total} (${(100 * r.rate).toFixed(1)}%) \`${r.name}\` [${r.suite}]${r.flaky ? `, mixed on ${r.mixedCommits.length} commit${r.mixedCommits.length > 1 ? 's' : ''}` : ''}${r.quarantine ? ' **quarantine candidate**' : ''}`;
+  const line = (r) => `- ${r.failed}/${r.total} (${(100 * r.rate).toFixed(1)}%) \`${r.name}\` [${r.suite}]${r.flaky ? `, mixed on ${r.mixedCommits.length} commit${r.mixedCommits.length > 1 ? 's' : ''}` : ''}${r.fixFirst ? ' **fix first**' : ''}`;
   out.push(`## Flaky: pass and fail on the same clean commit (${flaky.length})`, ...(flaky.length ? flaky.map(line) : ['none']), '');
   out.push(`## Intermittent across commits (${noisy.length})`, ...(noisy.length ? noisy.map(line) : ['none']), '');
   out.push(`## Failing every run, not flaky (${broken.length})`, ...(broken.length ? broken.map(line) : ['none']), '');
-  const q = report.rows.filter((r) => r.quarantine);
-  out.push(`Quarantine candidates: ${q.length ? q.map((r) => `\`${r.name}\``).join(', ') : 'none'}`);
+  const q = report.rows.filter((r) => r.fixFirst);
+  out.push(`Fix first: ${q.length ? q.map((r) => `\`${r.name}\``).join(', ') : 'none'}`);
   return out.join('\n');
 }
 

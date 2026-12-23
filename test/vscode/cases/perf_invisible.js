@@ -92,6 +92,19 @@ function statusOf(vs, name, from) {
   return { t, n: q ? Number(q[1]) : null, ahead: q && q[3] ? Number(q[3]) - t : 0, ac: (/ ac=(\w+)/.exec(l) || [])[1], line: l };
 }
 
+/**
+ * Waits until the loop rested after `since` and then ran no tick for a second. One 'rest' reading is not quiet: it says
+ * no tick is due now, while packets still in the decoder wake the loop once per picture (settled() in media/engine.js).
+ */
+function quietLoop(P, since, what) {
+  let frames = -1;
+  let at = 0;
+  return P.waitState((s) => {
+    if (s.loop.frames !== frames) { frames = s.loop.frames; at = Date.now(); }
+    return !s.playing && s.loop.rests > since.loop.rests && s.loop.busy === 'rest' && Date.now() - at >= 1000;
+  }, { timeout: 30000, what });
+}
+
 const functional = {
   name: 'perf-invisible',
   ffmpeg: true,
@@ -204,20 +217,18 @@ const functional = {
       try {
         await P.waitFirstFrame(30000);
         P.play();
-        await P.waitState((s) => s.playing, { timeout: 5000, what: 'playing' });
+        const playing = await P.waitState((s) => s.playing, { timeout: 5000, what: 'playing' });
         P.pause();
-        const resting = await P.waitState((s) => !s.playing && s.loop.rests > 0 && s.loop.busy === 'rest',
-          { timeout: 60000, what: 'the paused loop at rest' });
-        await h.sleep(1000);
-        const idle = await P.state();
-        x.idleTicks = idle.loop.frames - resting.loop.frames;
-        ok(idle.loop.busy === 'rest' && x.idleTicks <= 2,
-          `the paused loop ran ${x.idleTicks} ticks during the idle observation`);
-        x.rests = resting.loop.rests;
+        const idle = await quietLoop(P, playing, 'the paused loop to go quiet');
+        await h.sleep(2000);
+        const later = await P.state();
+        x.idleTicks = later.loop.frames - idle.loop.frames;
+        ok.expect(x.idleTicks, 0, 'ticks of the quiet paused loop over 2 s');
         P.step(1);
-        await P.waitState((s) => s.frame === idle.frame + 1 && s.timeText !== idle.timeText,
+        const stepped = await P.waitState((s) => s.frame === idle.frame + 1 && s.timeText !== idle.timeText,
           { timeout: 60000, what: 'picture and time label after a step while resting' });
-        await P.waitState((s) => s.loop.busy === 'rest', { timeout: 60000, what: 'the loop rests after the step' });
+        ok(stepped.loop.frames > later.loop.frames, 'the step did not wake the loop');
+        await quietLoop(P, later, 'the loop to go quiet after the step');
         P.play();
         await P.waitState((s) => s.playing && s.frame > idle.frame + 2,
           { timeout: 60000, what: 'pictures advance after waking the loop' });

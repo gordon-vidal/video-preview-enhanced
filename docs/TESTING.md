@@ -196,7 +196,7 @@ clock monotonicity, A/V drift and frame ownership in Node.
 - A failure first runs alone; the full layer runs once when everything is believed fixed.
 - A VS Code instance without WebGL2 is a broken instance, not a failed test: it is named and retried.
 - A page error ends a wait at once; no test waits out a timeout after an error was reported.
-- Flaky scenarios are fixed or quarantined (listed, skipped, tracked), never retried silently.
+- A flaky scenario is fixed at its root cause: a failing check always fails the run, and is never retried silently.
 - Host tests that load the extension (`test/host/mock_vscode.js`) see an empty machine: `VPE_FFMPEG_SEARCH=off`
   keeps the usual ffmpeg folders (absolute ones like `/usr/bin` too) and a remote login shell out of the search. A
   test of the search deletes it and sets the folders' variables itself (`ffmpeg_found_test.js`).
