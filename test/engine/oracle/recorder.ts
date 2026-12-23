@@ -16,7 +16,8 @@ interface Opened {
   readonly fps: number;
   readonly n: number;
   readonly shown: { readonly y: Uint8Array | null } | null;
-  readonly ab: { a: number | null; b: number | null };
+  /** Replaced, never changed in place: the harness's own marks take no written time. */
+  ab: { readonly a: number | null; readonly b: number | null };
   setMuted(muted: boolean): void;
   onEnded?: (info: { natural?: boolean; stopped?: boolean }) => void;
   onTick?: () => void;
@@ -419,13 +420,13 @@ class Session {
         this.muted = !this.muted;
         return this.live.setMuted(this.muted);
       case 'markA':
-        this.live.ab.a = op.frame / this.live.fps;
+        this.live.ab = { a: op.frame / this.live.fps, b: this.live.ab.b };
         return;
       case 'markB':
-        this.live.ab.b = op.frame / this.live.fps;
+        this.live.ab = { a: this.live.ab.a, b: op.frame / this.live.fps };
         return;
       case 'clearAb':
-        this.live.ab.a = this.live.ab.b = null;
+        this.live.ab = { a: null, b: null };
         return;
       case 'replaceDecoder':
         return this.replaceDecoder();
@@ -455,7 +456,7 @@ class Session {
     const old = this.live;
     const fresh = this.opened[this.next++];
     if (!fresh) throw new Error('no decoder left to replace with');
-    Object.assign(fresh.ab, { a: old.ab.a, b: old.ab.b });
+    fresh.ab = { a: old.ab.a, b: old.ab.b };
     this.live = fresh;
     this.core.restartTile('A', fresh.player);
     old.close();

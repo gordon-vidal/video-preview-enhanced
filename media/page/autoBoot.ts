@@ -1,7 +1,6 @@
 import type { BootEnv, PageWidgets } from './types';
 import type { UnifiedApp } from './UnifiedPage';
 
-declare const VpeAbLoop: unknown;
 declare const VpeScopes: unknown;
 declare const VpeInspect: unknown;
 declare const createXray: unknown;
@@ -21,7 +20,6 @@ interface PageGlobals {
 /** Every shell's page reads them here: classic <script> top-level `const` widgets live in the global lexical scope, not on `window`. */
 export function browserWidgets(): PageWidgets {
   return {
-    VpeAbLoop: typeof VpeAbLoop !== 'undefined' ? VpeAbLoop : undefined,
     VpeScopes: typeof VpeScopes !== 'undefined' ? VpeScopes : undefined,
     VpeInspect: typeof VpeInspect !== 'undefined' ? VpeInspect : undefined,
     createXray: typeof createXray !== 'undefined' ? createXray : undefined,

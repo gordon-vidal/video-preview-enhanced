@@ -6,13 +6,13 @@
 const assert = require('node:assert');
 const { runJobs, J } = require('./frames_lib');
 const Autoplay = require('../../media/dist/playback-core').autoplay;
-const AbLoop = require('../../media/abloop');
+const { createAbMarks } = require('../lib/ab-marks');
 const { decideEnd } = require('../../media/dist/session-core');
 const { transport } = require('../../media/dist/playback-core');
 const frames = require('../lib/frames');
 
 /** The page: the decoder loops only for Loop without a range; at an end the decision runs (and A–B plays on). */
-function page(P, mode, ab = AbLoop.create()) {
+function page(P, mode, ab = createAbMarks()) {
   const acts = [];
   P.player.setLoop(Autoplay.engineLoops(mode, ab.isSet()));
   P.onEnded = (info) => {
@@ -167,8 +167,8 @@ runJobs('engine frames: Autoplay at the end of the file', [
   ['onend/range-from-memory', CLIP, (P) => playsOnFromMemory(P, 20), { virtualClock: true }],
   ['onend/ab-wins', CLIP, async (P) => {
     // A set (no B): the range is A..end; at the end it goes back to A, whatever Autoplay says.
-    const ab = AbLoop.create();
-    ab.set('a', 1, Math.round(1 * P.fps));
+    const ab = createAbMarks();
+    ab.toggle('a', Math.round(1 * P.fps), P.fps);
     const acts = page(P, 'next', ab);
     J.assert(P.player.loop === false, 'the decoder does not loop while a range is set');
     P.setRate(RATE);

@@ -15,7 +15,6 @@
     "scopes.js",
     "exactframe.js",
     "xray.js",
-    "abloop.js",
     "dist/session-core.js",
     "dist/webview-ui.js",
     "compare-grid.js",
@@ -27,7 +26,7 @@
     "dist/vpe-ui.js"
   ],
   "debugScripts": {
-    "abloop.js": "debug-probe.js",
+    "xray.js": "debug-probe.js",
     "compare-metrics.js": "compare-debug.js",
     "player-tool-hosts.js": "player-probe.js"
   },

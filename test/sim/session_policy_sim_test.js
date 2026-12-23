@@ -22,17 +22,47 @@ test('tabs: A–B marks belong to the tab on screen; another tab starts without 
     page.act('setMarkAt', 'a', 30);
     page.act('setMarkAt', 'b', 60);
     page.settle();
-    assert.strictEqual(page.ui.getPrefs().abSet, true);
+    assert.strictEqual(page.abSet(), true);
     page.send({ type: 'openVideo', clipId: 'B', label: 'b.mp4', forceNewTab: true, clip: B });
     page.settle();
     assert.deepStrictEqual(page.tab().tiles, ['B'], 'B opened in tab 2');
-    assert.strictEqual(page.ui.getPrefs().abSet, false, 'no marks on tab 2');
+    assert.strictEqual(page.abSet(), false, 'no marks on tab 2');
     page.act('seek', 200);
     page.settle();
     assert.strictEqual(page.tab().frame, 200);
     page.act('playPause');
     page.advance(1000);
     assert.ok(page.tab().frame > 200, `plays on past tab 1's B: ${page.tab().frame}`);
+  });
+});
+
+// ---- A–B exports: the pictures' own timestamps, the frames by number ----
+
+test('A–B exports: the clip is cut at the timestamps of the pictures marked, the frames at their numbers', () => {
+  const vfr = (c) => ({ pictures: Array.from({ length: c.frames }, (_, i) => ({ i, t: i / c.fps + (i % 3) * 0.003 })) });
+  withPage('ab-exports', { clips: [clip('A', 30, 300), clip('B', 30, 300)], tiles: ['A', 'B'], model: vfr }, (page) => {
+    page.open().settle();
+    const ask = (then, type) => {
+      const n = page.posted.length;
+      page.send({ type: 'abQuery', then });
+      const got = sentSince(page, n, type);
+      assert.strictEqual(got.length, 1, `one ${type}`);
+      return got[0];
+    };
+    const markAt = (frame, key) => { page.act('seek', frame); page.settle(); page.act(key); };
+    page.act('setOffset', 'B', 4);
+    page.settle();
+    markAt(71, 'setA');
+    assert.strictEqual(ask('clip', 'clipRange').range, null, 'one mark is no range');
+    markAt(41, 'setB');
+    const near = (got, a, b) => assert.ok(Math.abs(got.a - a) < 1e-9 && Math.abs(got.b - b) < 1e-9, `${JSON.stringify(got)}, wanted ${a} to ${b}`);
+    const { range, ranges } = ask('clip', 'clipRange');
+    near(range, 41 / 30 + 0.006, 71 / 30 + 0.006);
+    assert.deepStrictEqual(ranges.map((r) => [r.clipId, r.range.early]), [['A', 0], ['B', 0]]);
+    near(ranges[1].range, 45 / 30, 75 / 30);
+    assert.deepStrictEqual(ask('frames', 'exportRange').range, { fa: 41, fb: 71, fps: 30, n: 300, a: 41 / 30, b: 71 / 30 });
+    page.act('clearAB');
+    assert.strictEqual(ask('clip', 'clipRange').range, null, 'cleared');
   });
 });
 

@@ -347,8 +347,8 @@ it checks the first picture, an advancing playback picture and a seek against ff
 audio. The `frames_*.js` suites cover WASM seek and step sequences, rounded timestamps and the last picture
 when audio outlasts video. Since playback-core S1, the harness uses the page's `WorkspaceModel` to compute step targets
 and a single-decoder copy of unified's deferred seek rule to dispatch directional frame seeks. The A–B
-journeys use `abloop.js` on presented frame numbers and restart with a frame seek and play. These tests cover
-the WASM decoder behavior. The harness can also install a strict TypeScript fake at the WebCodecs video
+journeys use the session's `AbRangeManager` on presented frame numbers (`test/lib/ab-marks.js`), and the decoder wraps
+itself. These tests cover the WASM decoder behavior. The harness can also install a strict TypeScript fake at the WebCodecs video
 boundary while keeping the real engine and decoder worker. `frames_webcodecs_error.js` checks recovery at the
 next keyframe, uninterrupted sound, and the logged software fallback after three decode errors.
 `frames_webcodecs.js` checks the fake's codec lifecycle, the software path and host notice when support is

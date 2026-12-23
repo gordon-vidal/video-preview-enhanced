@@ -7,7 +7,7 @@
   function create(env) {
     const {
       S, W, win, doc, cfg, host, engine, players, specs, streams, timeline, fallbackFps, playerSession,
-      clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, sharedContexts, prefsNow, loopPref,
+      clockIdOf, sharedFrameOf, targetOf, playbackState, loadOrder, sharedContexts, prefsNow, abTimes, loopPref,
       log, scheduleTick, loopStats, tickPending, debugRestored, getUi, getAdapter, isDisposed,
       exactHost, scopesHost, pictureClientRect, visibleCellCanvas, realCanvas, elOf,
     } = env;
@@ -232,7 +232,7 @@
             debugPixels: H && typeof H.debugPixels === 'function' ? H.debugPixels : () => Promise.reject(new Error('no VpeHdr on this page')),
             probe: H && typeof H.probe === 'function' ? H.probe : () => Promise.reject(new Error('no VpeHdr on this page')),
           },
-          ab: { presentationRange: () => ((prefsNow() || {}).abRange || null) },
+          ab: { presentationRange: () => abTimes() },
           frameText: (/** @type {number} */ f, /** @type {number} */ n) => `#${f + 1}/${n || '?'}`,
           step: stepBy,
           setRate: setRateTo,

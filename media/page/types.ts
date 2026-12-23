@@ -39,8 +39,6 @@ export interface ViewPrefs {
   readonly rate?: unknown;
   readonly onEnd?: string;
   readonly loop?: unknown;
-  readonly abSet?: unknown;
-  readonly abRange?: { readonly a?: number | null; readonly b?: number | null } | null;
   readonly muted?: unknown;
   readonly volume?: unknown;
 }
@@ -378,26 +376,6 @@ export interface PlatformContext {
   readonly cfg: PageConfig;
 }
 
-/** The classic scripts' globals the root and its parts read; a test passes its own in `BootEnv.widgets`. */
-/** media/abloop.js: the A-B range in the clock's own times, mirrored from the session. */
-export interface AbLoop {
-  readonly a: number | null;
-  readonly b: number | null;
-  readonly aPts: number | null;
-  readonly bPts: number | null;
-  reset(end: 'a' | 'b', time: number, frame: number, pts?: number, native?: boolean): void;
-  clear(): void;
-  isSet(): boolean;
-  exportRange(fps: number, n: number): { readonly [k: string]: number | boolean | null } | null;
-  presentationRange(): {
-    readonly a: number;
-    readonly b: number;
-    readonly early: number;
-    readonly native?: boolean;
-  } | null;
-  marks(duration: number): unknown;
-}
-
 export interface GotoBoxApi {
   createGotoBox(o: {
     doc: Document;
@@ -426,6 +404,7 @@ export interface VisibilityApi extends Partial<GotoBoxApi> {
   };
 }
 
+/** The classic scripts' globals the root and its parts read; a test passes its own in `BootEnv.widgets`. */
 export interface KnownWidgets {
   VpeSession: Session;
   VpePlayback: Playback;
@@ -435,7 +414,6 @@ export interface KnownWidgets {
   VpeExact: ExactModule;
   VpeInspect: InspectModule;
   VpeWebviewUi: { readonly PlayerPanels?: unknown; facts?(o: FactsInput): Facts };
-  VpeAbLoop: { create(): AbLoop };
   VpePlayerUiInput: VisibilityApi;
   VpeSvelteUi: SvelteUiApi;
   VpeCompareCompositor: CompositorApi;

@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const frames = require('../lib/frames');
-const AB = require('../../media/abloop');
+const { createAbMarks } = require('../lib/ab-marks');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MEDIA = path.join(ROOT, 'media');
@@ -127,7 +127,7 @@ async function open(file, o = {}) {
   const fd = fs.openSync(file, 'r');
   const logs = [];
   const messages = [];
-  const P = { file, name: path.basename(file), logs, messages, hostMessages: [], shown: null, uploads: 0, ab: AB.create() };
+  const P = { file, name: path.basename(file), logs, messages, hostMessages: [], shown: null, uploads: 0, ab: createAbMarks() };
   // The page's A–B range for the clock decoder (media/playback/tab-time.ts abRangeOf): the decoder wraps itself.
   P.range = () => { const { a, b } = P.ab; return b !== null && b > (a ?? 0) ? { start: a ?? 0, end: b } : null; };
   const gl = fakeGl((y, w, h, deep) => { P.shown = { y, w, h, deep }; P.uploads++; });

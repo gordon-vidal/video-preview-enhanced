@@ -11,7 +11,8 @@ import type {
 } from '../session/contracts';
 import type { PageSession } from '../session/PageSession';
 import { fpsOr } from '../playback/frameRate';
-import type { AbLoop, EndInfo, PageEngine, Playback, Session, WorkspaceState } from './types';
+import { AbProvenance } from './AbProvenance';
+import type { EndInfo, PageEngine, Playback, Session, WorkspaceState } from './types';
 import { WorkspaceModel as S, type Offset, type WorkTab } from './WorkspaceModel';
 
 export type { WorkTab } from './WorkspaceModel';
@@ -44,7 +45,6 @@ export interface WorkspaceBridgeDeps {
   readonly sessionApi: Session;
   readonly transport: Playback['transport'];
   readonly engine: PageEngine;
-  readonly ab: AbLoop;
   readonly initial: WorkspaceState;
   /** The tab's prefs the session adopts at the first seed. */
   readonly prefs: { readonly rate: number; readonly volume: number; readonly muted: boolean; readonly onEnd: string };
@@ -88,8 +88,7 @@ export class WorkspaceBridge {
   private mirroredKey = '';
   private fedClock = '';
   private readonly fedClips = new Map<string, string>();
-  private readonly abPts = new Map<number, { pts: number; synthetic: boolean }>();
-  readonly abTileMarks = new Map<number, Record<string, { rel: number; synthetic: boolean } | null>>();
+  readonly ab: AbProvenance;
   private commitNumber = 0;
   private disposed = false;
   private readonly stops: (() => void)[] = [];
@@ -97,6 +96,18 @@ export class WorkspaceBridge {
   constructor(private readonly d: WorkspaceBridgeDeps) {
     this.ws = d.initial;
     const { session } = d;
+    this.ab = new AbProvenance({
+      sessionApi: d.sessionApi,
+      engine: d.engine,
+      marks: () => session.transport.peek().ab,
+      group: () => {
+        const t = this.tab();
+        return {
+          clockId: this.clockOf(t),
+          tiles: t.tiles.map((id) => ({ clipId: id, offset: this.offsetSecOf(t, id), fps: this.clipFps(id) })),
+        };
+      },
+    });
     this.stops.push(session.watchPlayback((command) => this.onCommand(command)));
     const later = (): void => {
       if (!this.depth) this.land();
@@ -257,69 +268,14 @@ export class WorkspaceBridge {
     });
   }
 
-  /** A or B at the pictures on screen (their own timestamps), not at the clock's slot; null toggles the next. */
-  markAb(which: 'a' | 'b' | null, reset = false): void {
-    const t = this.tab();
-    const cap = this.captureMark(t);
-    const pts = cap ? cap.pts : t.frame / this.fps();
-    this.abPts.set(t.frame, { pts, synthetic: cap ? cap.synthetic : false });
-    if (cap) this.abTileMarks.set(pts, cap.tiles);
-    const v = this.d.session.transport.peek().ab;
-    const end = which || (!v.a ? 'a' : !v.b ? 'b' : null);
-    this.run([
-      end ? (which && reset ? { type: 'setAbMark', end } : { type: 'toggleAbMark', end }) : { type: 'clearAb' },
-    ]);
-  }
-
-  setMarkAt(which: 'a' | 'b', frame: number): void {
-    this.abPts.set(frame, { pts: frame / this.fps(), synthetic: false });
-    this.run([{ type: 'setAbMark', end: which, frame }]);
-  }
-
-  /** One range per Compare tile, or null outside Compare. */
-  clipRanges(): ReturnType<Session['compareClipRanges']> | null {
-    const t = this.tab();
-    const { ab } = this.d;
-    const span = ab.presentationRange();
-    if (t.tiles.length < 2 || !span || ab.aPts === null || ab.bPts === null) return null;
-    const atA = this.abTileMarks.get(ab.aPts) || {};
-    const atB = this.abTileMarks.get(ab.bPts) || {};
-    const lo = ab.aPts <= ab.bPts;
-    return this.d.sessionApi.compareClipRanges({
-      a: span.a,
-      b: span.b,
-      synthetic: !!span.native,
-      clockId: this.clockOf(t),
-      tiles: t.tiles.map((id) => {
-        const m = this.d.engine.markOf(id);
-        return {
-          clipId: id,
-          offset: this.offsetSecOf(t, id),
-          fps: this.clipFps(id),
-          synthetic: !!m?.synthetic,
-          atA: (lo ? atA : atB)[id] || null,
-          atB: (lo ? atB : atA)[id] || null,
-        };
-      }),
-    });
+  /** A or B at the pictures on screen (their own timestamps), not at the clock's slot. */
+  markAb(end: 'a' | 'b'): void {
+    this.ab.capture(this.tab().frame);
+    this.run([{ type: 'toggleAbMark', end }]);
   }
 
   private clip(id: string): ClipFacts {
     return this.d.engine.getClip(id) ?? {};
-  }
-
-  private captureMark(t: WorkTab) {
-    const clockId = this.clockOf(t);
-    if (!clockId) return null;
-    return this.d.sessionApi.captureAbMark({
-      clockId,
-      tiles: t.tiles.map((id) => ({
-        clipId: id,
-        offset: this.offsetSecOf(t, id),
-        fps: this.clipFps(id),
-        mark: this.d.engine.markOf(id),
-      })),
-    });
   }
 
   /** 0 = not known yet. */
@@ -418,20 +374,7 @@ export class WorkspaceBridge {
     }
   }
 
-  private mirrorAb(v: ReturnType<PageSession['transport']['peek']>['ab']): void {
-    const { ab } = this.d;
-    const set = (end: 'a' | 'b', m: { frame: number; time: number }): void => {
-      const p = this.abPts.get(m.frame);
-      ab.reset(end, m.time, m.frame, p ? p.pts : m.time, p ? p.synthetic : false);
-    };
-    ab.clear();
-    if (v.a) set('a', v.a);
-    if (v.b) set('b', v.b);
-    for (const f of [...this.abPts.keys()]) if (f !== v.a?.frame && f !== v.b?.frame) this.abPts.delete(f);
-    for (const k of [...this.abTileMarks.keys()]) if (k !== ab.aPts && k !== ab.bPts) this.abTileMarks.delete(k);
-  }
-
-  /** The session's clock, play state, picture and range into the tab; the Svelte stage pans the picture itself. */
+  /** The session's clock, play state and picture into the tab; the Svelte stage pans the picture itself. */
   private mirror(): boolean {
     const { session } = this.d;
     const T = session.transport.peek();
@@ -460,7 +403,7 @@ export class WorkspaceBridge {
     const pan = this.panOf(P, vp);
     if (this.tab().zoom !== P.zoom || this.tab().panX !== pan.x || this.tab().panY !== pan.y)
       this.ws = S.setZoom(this.ws, P.zoom, pan.x, pan.y);
-    this.mirrorAb(T.ab);
+    this.ab.prune();
     return true;
   }
 

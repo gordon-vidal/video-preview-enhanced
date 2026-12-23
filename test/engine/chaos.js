@@ -75,11 +75,11 @@ async function fuzz(file, vfr, { step = true, loop = true } = {}) {
       if (loop && burst % 3 === 0) {
         const p = P.player;
         const a = P.frame();
-        ab.set('a', a / P.fps, a, p.rel(p.shownT));
+        ab.toggle('a', a, P.fps);
         await jump(index + 4, 'seek B');
         const b = P.frame();
         assert.ok(b > a, 'A-B marks must span distinct timeline frames');
-        ab.set('b', b / P.fps, b, p.rel(p.shownT));
+        ab.toggle('b', b, P.fps);
         await jump(index + 2, 'inside A-B range');
         const before = wraps;
         P.play();
@@ -90,8 +90,8 @@ async function fuzz(file, vfr, { step = true, loop = true } = {}) {
         const pts = p.rel(p.shownT);
         const landed = refs.findIndex((ref) => Math.abs(ref.t - pts) < 0.00025);
         await expectPicture(P, refs, landed, 'A-B restart picture');
-        ab.set('b', b / P.fps, b);
-        ab.set('a', a / P.fps, a);
+        ab.toggle('b', b, P.fps);
+        ab.toggle('a', a, P.fps);
         P.play();
         assert.ok(await P.until(() => P.player.shownT > refs[index + 4].t, 'cleared A-B range', 4000));
         P.pause();

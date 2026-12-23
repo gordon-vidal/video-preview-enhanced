@@ -4,11 +4,11 @@ module.exports = {
   forbidden: [
     {
       name: 'playback-core-pure-imports',
-      comment: 'media/playback/ is below the session and the page: it imports only its own modules and the pure '
-        + 'module abloop.js; the session and the page import its leaves, never the reverse.',
+      comment: 'media/playback/ is below the session and the page: it imports only its own modules; '
+        + 'the session and the page import its leaves, never the reverse.',
       severity: 'error',
       from: { path: '^media/playback/' },
-      to: { pathNot: '^media/(?:playback/|abloop\\.js$)' },
+      to: { pathNot: '^media/playback/' },
     },
     {
       name: 'session-core-pure-imports',
@@ -179,7 +179,7 @@ module.exports = {
       name: 'pure-logic-dependencies',
       severity: 'error',
       from: {
-        path: '^(src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)|media/abloop)\\.(js|ts)$',
+        path: '^src/(?:ts/)?(decide|comparepick|hwaccel|rangecmd)\\.(js|ts)$',
       },
       // The only current imports are path manipulation and the pure GPU selection helpers.
       to: { pathNot: '^(?:(?:node:)?path(?:/(?:posix|win32))?|src/(?:ts/)?hwaccel\\.(?:js|ts))$' },

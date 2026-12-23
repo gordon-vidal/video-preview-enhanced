@@ -90,9 +90,9 @@ async function eof(P, last) {
 async function abloop(P) {
   const { ab } = P;
   P.seek(30.5 / P.fps); await P.expectFrame(30, 'seek A');
-  ab.set('a', P.frame() / P.fps, P.frame());
+  ab.toggle('a', P.frame(), P.fps);
   P.seek(60.5 / P.fps); await P.expectFrame(60, 'seek B');
-  ab.set('b', P.frame() / P.fps, P.frame());
+  ab.toggle('b', P.frame(), P.fps);
   assert(ab.isRange(), 'A and B set');
   const r = ab.exportRange(P.fps, P.n);
   assert(r && r.fa === 30 && r.fb === 60, `export range ${JSON.stringify(r)}`);
@@ -113,7 +113,7 @@ async function abloop(P) {
   const outside = [...new Set(shown.slice(5).filter((f) => f < 30 || f > 60))];
   assert(outside.length === 0, `pictures outside 30..60: ${outside.join(', ')}`);
   assert(shown.includes(60), 'B was never shown');
-  ab.set('a', P.time(), P.frame()); ab.set('b', P.time(), P.frame());
+  ab.toggle('a', P.frame(), P.fps); ab.toggle('b', P.frame(), P.fps);
   assert(!ab.isRange() && ab.a === null && ab.b === null, 'pressing A and B again clears the loop');
 }
 

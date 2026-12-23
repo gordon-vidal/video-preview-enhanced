@@ -6,7 +6,6 @@ const { createDom, Element: FakeElement, Node: FakeNode } = require('./fake-dom'
 const { asPort } = require('../lib/stub-port');
 
 const widgets = () => ({
-  VpeAbLoop: require('../../media/abloop'),
   VpePlayerUiInput: require('../../media/player-ui-input'),
   CompareGrid: require('../../media/compare-grid'),
   VpeWebviewUi: require('../../media/dist/webview-ui'),

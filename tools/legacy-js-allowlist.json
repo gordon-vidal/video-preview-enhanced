@@ -1,7 +1,6 @@
 {
   "src": [],
   "js": [
-    "media/abloop.js",
     "media/compare-compositor.js",
     "media/compare-debug.js",
     "media/compare-grid.js",

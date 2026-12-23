@@ -10,7 +10,7 @@
 // The unified viewer (replaces the old player.js / compare.js pair and their host files).
 const UNIFIED_MEDIA = ['media/page', 'ui/src', 'media/player-ui-input.js'];
 const UNIFIED_SRC = ['src/ts/unified-viewer.ts', 'src/ts/viewer', 'src/ts/unified-session.ts', 'src/ts/clip-roster.ts', 'src/ts/tile-sizes.ts', 'src/ts/unified-html.ts'];
-const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/abloop.js', 'media/playback/autoplay.ts', 'media/player.css'];
+const PLAYER = [...UNIFIED_MEDIA, 'media/debug-probe.js', 'media/ui', 'media/playback/autoplay.ts', 'media/player.css'];
 const RAIL = ['ui/src/features/FolderRail.svelte', 'media/session/FolderRail.ts', 'media/session/FolderRailWire.ts', 'media/session/FolderRailFormat.ts', 'media/folder-rail.css', 'src/ts/folder-rail.ts', ...UNIFIED_SRC];
 const ENGINE_CORE = [
   'media/engine.js', 'media/playback/codec-utils.ts', 'media/decoder-boot.js', 'media/platform', 'media/engine', 'media/gl-renderer.js',

@@ -387,6 +387,7 @@ test('A-B: set, swap when B is before A, B shown while playing (the decoder wrap
   run({ type: 'seekFrame', frame: 100 }, { type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.chrome.value.toast.text, 'Range start 0:04.000 (B sets the end)');
   run({ type: 'seekFrame', frame: 50 }, { type: 'toggleAbMark', end: 'b' });
+  assert.strictEqual(s.chrome.value.toast.text, 'A–B range 0:02.000 – 0:04.000 (loop and export)');
   const ab = s.transport.value.ab;
   assert.deepStrictEqual([ab.a.frame, ab.b.frame, ab.isRange], [50, 100, true]);
   assert.deepStrictEqual(told(engine).pop(), { type: 'settings' }, 'the engine reads the range anew');
@@ -398,6 +399,7 @@ test('A-B: set, swap when B is before A, B shown while playing (the decoder wrap
 
   run({ type: 'toggleAbMark', end: 'a' });
   assert.strictEqual(s.transport.value.ab.a, null);
+  assert.strictEqual(s.chrome.value.toast.text, 'Range end 0:04.000 (A sets the start)');
   run({ type: 'clearAb' });
   assert.deepStrictEqual(s.transport.value.ab, { a: null, b: null, isRange: false, endTarget: null });
   assert.strictEqual(s.chrome.value.toast.text, 'A–B range cleared');
