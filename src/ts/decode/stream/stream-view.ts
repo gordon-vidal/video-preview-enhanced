@@ -238,7 +238,7 @@ export interface StreamView {
   readonly hostClock: HostClock;
   readonly host: TranscodeHostState;
   readonly gpu: GpuSessionArbiter;
-  readonly link: LinkAdaptController;
+  link: LinkAdaptController;
   readonly buf: SeekHistoryBuffer;
   readonly tools: StreamTools;
   readonly file: string;
@@ -264,8 +264,8 @@ export interface StreamView {
   readonly allowOverlap: boolean;
   readonly allowLinkAdapt: boolean;
   readonly pipe: PipePort | null;
-  readonly group: CompareGroup | null;
-  readonly playhead: GroupPlayhead;
+  group: CompareGroup | null;
+  playhead: GroupPlayhead;
   linkHeight: number;
   /** The seek whose first batch went out. */
   sentGen: number;

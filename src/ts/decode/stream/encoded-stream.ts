@@ -72,7 +72,7 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   readonly file: string;
   readonly gpu: GpuSessionArbiter;
   readonly pr: StreamProbe;
-  readonly link: LinkAdaptController;
+  link: LinkAdaptController;
   readonly gpuProcs = new Map<GpuToken, Set<FfmpegProc>>();
   readonly badTonemap: Set<string>;
   readonly hdr: boolean;
@@ -84,8 +84,8 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   readonly allowLinkAdapt: boolean;
   readonly onLinkUpdate: ((snapshot: LinkSnapshot) => void) | undefined;
   readonly pipe: PipePort | null;
-  readonly group: CompareGroup | null;
-  readonly playhead: GroupPlayhead;
+  group: CompareGroup | null;
+  playhead: GroupPlayhead;
   linkHeight: number;
   sentGen = -1;
   turnSince: number | null = null;
@@ -567,6 +567,12 @@ export class EncodedStream implements StreamView, HostDecoder<StreamRequest, Str
   }
   setCompareOutput(height: number, kbps: unknown, opts: size.CompareOutputOptions = {}): boolean {
     return size.setCompareOutput(this, height, kbps, opts);
+  }
+  joinGroup(group: CompareGroup): void {
+    size.joinGroup(this, group);
+  }
+  leaveGroup(own: size.OwnOutput): void {
+    size.leaveGroup(this, own);
   }
   setView(view: { readonly w?: unknown; readonly h?: unknown } | null | undefined, playing = false): void {
     size.setView(this, view, playing);

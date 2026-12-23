@@ -98,6 +98,7 @@ class FakeDecoder {
   readonly hidden: boolean[] = [];
   readonly resolutions: number[] = [];
   readonly outputs: Array<{ height: number; kbps: unknown }> = [];
+  readonly groups: unknown[] = [];
   disposed = 0;
   constructor(
     readonly kind: 'native' | 'stream' | 'source',
@@ -116,6 +117,12 @@ class FakeDecoder {
   }
   lossy(): boolean {
     return this.isLossy;
+  }
+  joinGroup(group: unknown): void {
+    this.groups.push(group);
+  }
+  leaveGroup(own: unknown): void {
+    this.groups.push(own);
   }
   setCompareOutput(height: number, kbps: unknown): boolean {
     this.outputs.push({ height, kbps });
@@ -914,6 +921,44 @@ describe('a measured remote link', () => {
     pipe.measured(2500);
     await vi.waitFor(() => expect(h.viewer.session.clips[0]?.transcode).toBe(true));
     expect(links).toEqual([2000]);
+    h.page.close();
+  });
+
+  async function compare(pipe: FakePipe, prefs: { transcodeMaxBitrate: number; transcodeSplitBitrate: boolean }) {
+    const file = path.join(dir, 'second.mp4');
+    fs.writeFileSync(file, Buffer.from([1]));
+    pipe.rate = 5000;
+    const h = await open(
+      remoteDecision,
+      over(pipe, { nativeFor: async () => remoteDecision, transcodePrefs: () => prefs }),
+    );
+    await ask(h);
+    const alone = (h.made[0]?.opts as StreamStartOptions).group;
+    expect(await h.viewer.addUri(Uri.file(file))).toBe(true);
+    await settle();
+    const second = h.viewer.session.clips[1]?.id;
+    await h.page.send({ type: 'nd', page: 1, clipId: second, m: { type: 'open' } });
+    return { h, alone, second };
+  }
+
+  it('puts a video into the budget when a second one joins it, and lets it go when it is the last', async () => {
+    const pipe = new FakePipe();
+    const { h, alone, second } = await compare(pipe, { transcodeMaxBitrate: 0, transcodeSplitBitrate: true });
+    expect(alone).toBeNull();
+    const [first, other] = h.made;
+    const joined = (other?.opts as StreamStartOptions).group;
+    expect(joined).toBeTruthy();
+    expect(first?.groups).toEqual([joined]);
+    h.viewer.session.removeClip(String(second));
+    expect(first?.groups).toEqual([joined, { height: 1080, kbps: 8000, fitView: true }]);
+    h.page.close();
+  });
+
+  it('with the split off, every tile adapts on its own', async () => {
+    const pipe = new FakePipe();
+    const { h } = await compare(pipe, { transcodeMaxBitrate: 0, transcodeSplitBitrate: false });
+    expect(h.made.map((d) => (d.opts as StreamStartOptions).group)).toEqual([null, null]);
+    expect(h.made.flatMap((d) => d.groups)).toEqual([]);
     h.page.close();
   });
 

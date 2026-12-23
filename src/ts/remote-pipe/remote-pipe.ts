@@ -20,8 +20,8 @@ export interface PipePort {
   admit(sender: object, need: () => PipeNeed, turn: () => void): boolean;
   /** The sender has nothing to post any more. */
   leave(sender: object): void;
-  /** The largest reply that does not hold the next one up for long. */
-  batchBytes(): number;
+  /** The largest reply that does not hold another sender's up for long. */
+  batchBytes(sender: object): number;
   /** What the link carries; null: not measured yet. */
   kbps(): number | null;
 }
@@ -38,6 +38,8 @@ const MIN_WINDOW = 24 * 1024;
 const FIRST_WINDOW = 128 * 1024;
 const MIN_BATCH = 16 * 1024;
 const MAX_BATCH = 128 * 1024;
+/** A sender that asked this recently still shares the link: a tile with a full buffer asks about once a second. */
+const SHARES_MS = 3000;
 /** A message to a page that went away is never confirmed. */
 const OVERDUE_MS = 6000;
 const RANKS: Readonly<Record<PipeRank, number>> = { first: 0, play: 1, extra: 2, later: 3 };
@@ -52,6 +54,8 @@ const before = (a: PipeNeed, b: PipeNeed): boolean =>
 export class RemotePipe implements PipePort {
   private readonly meter = new PipeMeter();
   private readonly waiting = new Map<object, Waiting>();
+  /** When each sender last asked. */
+  private readonly senders = new Map<object, number>();
   private readonly watchers = new Set<() => void>();
   private readonly panels = new Set<object>();
   private timer: TimerHandle | null = null;
@@ -64,7 +68,9 @@ export class RemotePipe implements PipePort {
     return this.meter.kbps(this.clock.now());
   }
 
-  batchBytes(): number {
+  batchBytes(sender: object): number {
+    // One reply is on the way at a time, so with a small one a lone stream spends the round trips on an idle link.
+    if (this.alone(sender)) return MAX_BATCH;
     const kbps = this.kbps();
     if (kbps === null) return MIN_BATCH;
     return Math.round(Math.max(MIN_BATCH, Math.min(MAX_BATCH, (kbps / 8) * BATCH_MS)));
@@ -83,6 +89,7 @@ export class RemotePipe implements PipePort {
   admit(sender: object, need: () => PipeNeed, turn: () => void): boolean {
     this.waiting.delete(sender);
     if (this.disposed) return true;
+    this.senders.set(sender, this.clock.now());
     if (this.hasRoom()) {
       const own = need();
       if (![...this.waiting.values()].some((w) => before(w.need(), own))) return true;
@@ -94,6 +101,7 @@ export class RemotePipe implements PipePort {
 
   leave(sender: object): void {
     this.waiting.delete(sender);
+    this.senders.delete(sender);
   }
 
   /** A panel on screen takes an equal part of the link; a hidden one sends nothing. */
@@ -118,8 +126,15 @@ export class RemotePipe implements PipePort {
     this.clock.clear(this.timer);
     this.timer = null;
     this.waiting.clear();
+    this.senders.clear();
     this.watchers.clear();
     this.panels.clear();
+  }
+
+  private alone(sender: object): boolean {
+    // One-shot jobs do not say that they are done, and each holds its pictures.
+    for (const [other, at] of this.senders) if (at < this.clock.now() - SHARES_MS) this.senders.delete(other);
+    return ![...this.senders.keys()].some((other) => other !== sender);
   }
 
   private hasRoom(): boolean {

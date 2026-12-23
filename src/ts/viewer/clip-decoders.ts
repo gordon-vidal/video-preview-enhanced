@@ -212,6 +212,7 @@ export class ClipDecoders implements SizingState {
     const multi = core.session.clips.length >= 2;
     // Compare only: one video's height and cap stay for its whole run, so the opening view must not limit them.
     const out = streamOutput(core, c, multi ? opening : null);
+    const budgeted = out?.linkHeight !== undefined;
     core.clipLog(c, `live transcode (${d.stream?.encoder || 'stream'})`);
     let stream: ViewerDecoder | undefined;
     const current = (): boolean => !core.disposed && this.running.get(c.id)?.decoder === stream;
@@ -226,7 +227,8 @@ export class ClipDecoders implements SizingState {
       hidden: core.panel.visible === false,
       warm: !multi,
       linkHeight: out?.linkHeight,
-      group: multi ? core.budget : null,
+      group: budgeted ? core.budget : null,
+      pipe: core.deps.pipe,
       post: (msg) => {
         if (!current()) return;
         if (msg.type === 'remoteNotice') core.toast(String(msg['text'] || ''), 6000);
@@ -240,7 +242,7 @@ export class ClipDecoders implements SizingState {
       },
     });
     stream = created;
-    return this.add(c, { kind: 'stream', decoder: created });
+    return this.add(c, { kind: 'stream', decoder: created, budgeted });
   }
 
   private startSource(c: ViewerClip): DecoderEntry | null {
@@ -289,9 +291,30 @@ export class ClipDecoders implements SizingState {
     return done;
   }
 
+  /**
+   * One budget and one ladder never both cut a video: it follows the Compare's budget while there is one, and its own
+   * measurements when it is the only one left. The page's next tile sizes bring a joined video its share.
+   */
+  regroup(): void {
+    const { core } = this;
+    if (core.disposed) return;
+    const single = core.session.clips.length < 2;
+    for (const c of core.clips()) {
+      const e = this.running.get(c.id);
+      if (e?.kind !== 'stream') continue;
+      const out = streamOutput(core, c, null, single);
+      const budgeted = out?.linkHeight !== undefined;
+      if (!out || budgeted === e.budgeted) continue;
+      if (budgeted && core.budget) e.decoder.joinGroup?.(core.budget);
+      else e.decoder.leaveGroup?.({ height: out.height, kbps: out.kbps, fitView: single && core.fitTiles() });
+      this.running.set(c.id, { ...e, budgeted });
+    }
+  }
+
   /** Applies the page's tile sizes; the tiles whose decoder restarts at a new size are told to seek ('resize'). */
   resize(): void {
     if (this.core.disposed) return;
+    this.regroup();
     for (const id of resizeDecoders(this.core, this))
       this.core.postAny({ type: 'resize', clipId: id, key: id, tiles: [id] });
   }

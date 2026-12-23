@@ -40,7 +40,7 @@ const hostWaitMs = (s: StreamView): number => (s.turnSince ?? s.hostClock.now())
 
 function batchLimit(s: StreamView, asked: number): number {
   if (s.pipe) {
-    const batch = s.pipe.batchBytes();
+    const batch = s.pipe.batchBytes(s);
     return Math.min(asked, s.sentGen === s.gen ? batch : Math.max(FIRST_BATCH_BYTES, batch / 2));
   }
   return Math.min(asked, s.tier || s.remote ? REMOTE_BATCH_BYTES : Infinity);

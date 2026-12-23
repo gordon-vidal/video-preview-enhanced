@@ -26,7 +26,8 @@ running for the video (in Compare, for the video that sets the clock) and feeds 
 so the jump skips ffmpeg's start-up (opening the file and the GPU), about 0.1-0.3 s per jump on a 4K HEVC source. It
 lands on the same frame as before. It applies to H.264 and HEVC sources with a constant frame rate, encoded with x264
 or NVENC; it stops after 60 s unused, when the video is hidden or reaches its end, and it counts as one of the
-`gpuEncoderSessions` (with none free, jumps start ffmpeg as before). A seek while playing starts ffmpeg as before.
+`gpuEncoderSessions` (with none free, jumps start ffmpeg as before). A seek while playing starts ffmpeg as before,
+except in a Compare whose tiles share the bitrate: there every tile's ffmpeg stays ready while playing too.
 
 Before the first Live transcode starts, the player sends three small messages (48 KB together) to measure the connection, and waits at most 0.6 s for the result. A Compare then shares the measured rate, up to 12 Mb/s, between its tiles by picture size: 80% of it is planned for, only the tile you hear sends sound, and a tile about to run out of picture is served first. The plan is lowered when a tile runs dry because the connection carries less than planned, for all tiles together, and raised after at least 10 s without trouble on a clearly faster connection. An H.264 video that plays directly switches to Live transcode when its file needs more than its part of the measured rate; it stays there until it is opened again.
 

@@ -269,7 +269,7 @@ export class DecoderChoice {
       resolution: o.resolution !== undefined ? o.resolution : config.transcodeResolution,
       stats: switches.debug,
       initialLink: d.stream.remote ? (this.sessionLink.read() ?? this.measuredLink(d)) : undefined,
-      pipe: d.stream.remote ? this.deps.pipe : null,
+      pipe: d.stream.remote ? o.pipe : null,
       linkHeight: o.linkHeight,
       group: d.stream.remote ? o.group : null,
       onLinkUpdate: (snapshot) => this.sessionLink.update(snapshot),

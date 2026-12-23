@@ -15,7 +15,7 @@ import {
   viewCapOf,
 } from '../../src/ts/decode/stream/output-size';
 import type { EncodedStreamOptions, StreamProbe, StreamTools } from '../../src/ts/decode/stream/stream-view';
-import { TranscodeHostState, transcodeHostState } from '../../src/ts/decode/stream/transcode-host-state';
+import { START_HOLD_MS, TranscodeHostState, transcodeHostState } from '../../src/ts/decode/stream/transcode-host-state';
 import { createGpuSessions } from '../../src/ts/gpu-session-arbiter';
 import type { GpuSessionArbiter } from '../../src/ts/gpu-session-arbiter';
 import type { HostClock, TimerHandle } from '../../src/ts/platform/clock';
@@ -809,6 +809,103 @@ describe('a Compare tile over a remote link', () => {
     b.s.dispose();
     expect(a.host.procs).toHaveLength(2);
     a.s.dispose();
+  });
+
+  const settled = (r: Rig, playing: boolean): Promise<unknown> => {
+    picture(r);
+    r.clock.advance(20000);
+    return r.s.handle({ type: 'playback', playing });
+  };
+  const shortLink = (r: Rig) =>
+    ({
+      type: 'remoteLink',
+      gen: r.s.gen,
+      kbps: 200,
+      videoKbps: 1000,
+      mediaRate: 0.4,
+      buffer: 0,
+      starved: true,
+      behind: false,
+      readMs: 900,
+    }) as const;
+
+  it('replaces its kept-running decoder on a new size and bitrate when it encodes on the processor', async () => {
+    const steady = { formatName: 'matroska,webm', codec: 'hevc', cfr: true, fileStart: 0, startTime: 0 };
+    const r = await tile({ encoder: 'libx264', probed: probe({}, steady) });
+    picture(r);
+    r.clock.advance(1000);
+    await r.s.handle({ type: 'seek', gen: 1, t: 20 });
+    r.clock.advance(1000);
+    const first = r.s.warm;
+    expect(first?.usable).toBe(true);
+    r.s.setCompareOutput(360, 400, { linkHeight: 360 });
+    expect(r.s.warm).not.toBe(first);
+    expect(r.s.warm?.key).toContain('400k');
+    expect(first?.usable).toBe(false);
+    r.s.dispose();
+  });
+
+  it('left alone, it adapts to the link on its own again and gives up its share of the Compare', async () => {
+    const g = group();
+    const r = await tile({ group: g, maxHeight: 360, linkHeight: 216, maxBitrateMbps: 0.3 });
+    await settled(r, true);
+    r.s.leaveGroup({ height: 1080, kbps: undefined, fitView: true });
+    expect(r.s.h).toBe(1080);
+    expect(r.s.activeCapKbps()).toBe(0);
+    await settled(r, true);
+    r.s.adapt(shortLink(r));
+    r.clock.advance(5000);
+    r.s.adapt(shortLink(r));
+    expect(g.report).not.toHaveBeenCalled();
+    expect(r.s.tier).toBeGreaterThan(0);
+    r.s.dispose();
+  });
+
+  it('left alone while paused, it asks the page for one seek to the larger picture', async () => {
+    const r = await tile({ maxHeight: 360, linkHeight: 216, maxBitrateMbps: 0.3 });
+    await settled(r, false);
+    const starts = r.host.procs.length;
+    r.s.leaveGroup({ height: 1080, kbps: undefined, fitView: true });
+    expect(r.host.procs).toHaveLength(starts);
+    expect(r.posted.filter((m) => m.type === 'refresh')).toHaveLength(1);
+    r.s.dispose();
+  });
+
+  it('joined by a second video, it follows the group instead of its own ladder', async () => {
+    const g = group();
+    const r = await tile({ group: null, maxHeight: 1080, maxBitrateMbps: 0, linkHeight: undefined });
+    await settled(r, true);
+    r.s.adapt(shortLink(r));
+    r.clock.advance(5000);
+    r.s.adapt(shortLink(r));
+    expect(r.s.tier).toBeGreaterThan(0);
+    r.s.joinGroup(g);
+    r.s.setCompareOutput(540, 900, { linkHeight: 432 });
+    expect([r.s.tier, r.s.h, r.s.activeCapKbps()]).toEqual([0, 432, 900]);
+    await settled(r, true);
+    r.s.adapt(shortLink(r));
+    expect(g.report).toHaveBeenCalledTimes(1);
+    r.s.dispose();
+  });
+
+  it('an encoder that never gives a picture holds the stills of the others back for a while only', async () => {
+    const clock = new FakeClock();
+    const host = new FakeHost();
+    const hostState = new TranscodeHostState(4, 3, clock);
+    const a = rig({ remote: true, hostState }, { host, clock });
+    const b = rig({ remote: true, hostState }, { host, clock });
+    await a.s.handle({ type: 'open' });
+    picture(a);
+    await b.s.handle({ type: 'open' });
+    await a.s.handle({ type: 'sharp', id: 1, t: 0 });
+    const before = host.procs.length;
+    clock.advance(START_HOLD_MS - 1);
+    expect(host.procs).toHaveLength(before);
+    clock.advance(1);
+    expect(host.procs).toHaveLength(before + 1);
+    a.s.dispose();
+    b.s.dispose();
+    expect(clock.pending()).toBe(0);
   });
 
   it('encodes a still on the CPU when every session is taken, and still decodes it on the GPU', async () => {
