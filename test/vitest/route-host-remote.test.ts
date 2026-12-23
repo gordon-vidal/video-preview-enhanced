@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EpochTracker, PacketCache, RemoteRoute } from '../../media/engine/index';
 import type { Sound } from '../../media/engine/packet-cache';
 import type { OpusWorker } from '../../media/engine/remote-opus';
@@ -84,11 +84,14 @@ class OpusThread implements OpusWorker {
   }
 }
 
+const trackers: EpochTracker[] = [];
+
 function setup(initial: Partial<RemotePlayer> = {}, stream: Partial<RemoteStream> = {}) {
   const state = { ...PAUSED, ...initial };
   const hooks: { -readonly [K in keyof RemoteHooks]: RemoteHooks[K] } = {};
   const clock = { ms: 0 };
   const epochs = new EpochTracker();
+  trackers.push(epochs);
   epochs.presentation = state.gen;
   const posted: RemoteCommand[] = [];
   const delivered: RemoteDelivery[] = [];
@@ -149,7 +152,11 @@ function setup(initial: Partial<RemotePlayer> = {}, stream: Partial<RemoteStream
 
 beforeEach(() => {
   vi.useFakeTimers();
-  return () => void vi.useRealTimers();
+});
+afterEach(() => {
+  for (const epochs of trackers.splice(0)) epochs.dispose();
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
 });
 
 describe('RemoteRoute batches', () => {
