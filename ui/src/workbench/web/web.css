@@ -1,0 +1,504 @@
+/* Plain classes, not utilities: this sheet loads after the library's, where a utility used here would outrank the
+   library's own container variants (tile-tight and friends) and change the scenarios beside it. */
+.web {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--vpe-bg);
+  color: var(--vpe-fg);
+  font-family: var(--vpe-font);
+  font-size: 13px;
+}
+
+.web-root,
+.web-scroll {
+  width: 100%;
+  height: 100%;
+}
+
+.web-scroll {
+  overflow: hidden auto;
+}
+
+.web-fold,
+.web-player {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.web:is(:not([data-touch]), [data-immersive]) .web-fold:has(.web-player) {
+  height: 100%;
+}
+
+.web-player {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.web-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.web-head span,
+.web-dim {
+  color: var(--vpe-dim);
+}
+
+.web-files {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.web[data-wide] .web-fold > .web-files {
+  flex-direction: row;
+}
+
+.web-slot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
+}
+
+.web-slot[data-file-slot="empty"] {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 160px;
+  padding-inline: 16px;
+}
+
+.web-slot + .web-slot {
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.web[data-wide] .web-fold > .web-files .web-slot + .web-slot {
+  border-top: 0;
+  border-left: 1px solid var(--vpe-divider);
+}
+
+.web-slot[data-over] {
+  outline: 2px dashed var(--vpe-focus);
+  outline-offset: -4px;
+}
+
+.web-slot-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--vpe-hover);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.web-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.web[data-touch]:not([data-immersive]) .web-stage {
+  flex: none;
+  aspect-ratio: 16 / 9;
+}
+
+.web-controls {
+  flex-shrink: 0;
+}
+
+.web[data-immersive] .web-controls {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: var(--vpe-z-messages);
+  background: var(--vpe-surface-float);
+  transition: opacity 200ms ease-out;
+}
+
+.web-controls[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.web-spacer {
+  flex: 1;
+}
+
+.web-mono {
+  font-family: var(--vpe-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.web-text-button {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--vpe-btn-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.web-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--vpe-divider);
+  font-size: 12px;
+}
+
+.web-toolbar [data-offset-readout] {
+  margin-left: 4px;
+}
+
+.web-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.web-align {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px;
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.web-align-text {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.web-align-slider {
+  flex: 1 1 240px;
+  padding: 0 8px;
+}
+
+.web-align-steps,
+.web-align-end {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.web-align-end {
+  justify-content: flex-end;
+}
+
+.web-align output {
+  min-width: 6ch;
+  text-align: center;
+}
+
+.web-bar {
+  position: relative;
+  padding: 0 8px 4px;
+  border-top: 1px solid var(--vpe-divider);
+}
+
+.web-bar-measure {
+  height: 0;
+}
+
+.web-bar-row,
+.web-bar-item,
+.web-volume {
+  display: flex;
+  align-items: center;
+}
+
+.web-bar-row {
+  gap: 2px;
+}
+
+.web-bar-item {
+  flex-shrink: 0;
+}
+
+.web-volume {
+  width: 220px;
+}
+
+.web-below {
+  max-width: 640px;
+  padding: 16px;
+  line-height: 1.45;
+}
+
+.web-below h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.web-sheet {
+  position: absolute;
+  z-index: var(--vpe-z-modal);
+  display: flex;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--vpe-menu-bg);
+  font-size: 13px;
+  transition: transform 160ms ease-out;
+  animation: web-sheet-in 200ms ease-out;
+}
+
+.web-sheet[data-sheet="bottom"] {
+  inset: auto 0 0;
+  flex-direction: column;
+  border-radius: var(--vpe-card-radius) var(--vpe-card-radius) 0 0;
+}
+
+.web-sheet[data-sheet="side"] {
+  inset: 0 0 0 auto;
+  width: min(380px, 60%);
+  border-radius: var(--vpe-card-radius) 0 0 var(--vpe-card-radius);
+}
+
+.web-sheet[data-dragging] {
+  transition: none;
+}
+
+@keyframes web-sheet-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-sheet,
+  .web[data-immersive] .web-controls {
+    transition: none;
+    animation: none;
+  }
+}
+
+.web-sheet-grip {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.web-sheet-grip span {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--vpe-bd-active);
+}
+
+[data-sheet="side"] .web-sheet-grip span {
+  width: 4px;
+  height: 40px;
+}
+
+.web-sheet-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-sheet="side"] .web-sheet-body {
+  padding: 8px 12px 12px 0;
+}
+
+.web-sheet-body > [role="group"] > button {
+  flex: 1;
+}
+
+.web-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.web-more-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--vpe-dim);
+  font-size: 11px;
+}
+
+/* The real panels, laid into the sheet: the sheet is the card. */
+.web-sheet [data-vpe-panel] {
+  position: static;
+  flex-shrink: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* The row is 100 % wide plus its padding: in a page that scrolls, that is 16 px of sideways scroll. */
+.web [data-precision-nav] {
+  box-sizing: border-box;
+}
+
+/* 44 px targets on the player's own controls. Unlayered, so these win over its utilities. */
+.web[data-touch] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.web[data-touch] button:not([role="switch"], [data-tile-pill] *, [data-tile-actions] *) {
+  box-sizing: border-box;
+  min-width: 44px;
+  height: auto;
+  min-height: 44px;
+}
+
+.web[data-touch] [role="group"]:not(.web-slot):has(> button),
+.web[data-touch] [role="menuitem"] {
+  height: auto;
+  min-height: 44px;
+}
+
+.web[data-touch] label:has([role="switch"]) {
+  min-height: 44px;
+}
+
+.web[data-touch] .web-sheet-grip {
+  min-width: 28px;
+}
+
+/* The bar has a step-size control of its own; the badges sit on the step buttons and only show on hover. */
+.web[data-touch] [data-step-badge] {
+  display: none;
+}
+
+.web[data-touch] [aria-label="Seek"] {
+  margin-block: 14px;
+}
+
+.web[data-touch] [aria-label="Seek"]::before {
+  position: absolute;
+  inset: -14px 0;
+  content: "";
+}
+
+.web[data-touch] [role="slider"]:not([aria-label="Seek"], [data-ruler-track], [data-seek-pin]) {
+  width: 20px;
+  height: 20px;
+}
+
+.web[data-touch] :has(> [role="slider"]:not([aria-label="Seek"], [data-ruler-track], [data-seek-pin])) {
+  height: 44px;
+}
+
+/* Up and down scrolls the page, sideways is the ruler's: the browser cancels the pointer once it takes the scroll. */
+.web[data-touch] [data-ruler-track],
+.web[data-touch]:not([data-immersive]) [data-stage] {
+  touch-action: pan-y;
+}
+
+.web[data-touch] [data-stage][data-pannable],
+.web[data-touch][data-immersive] [data-stage] {
+  touch-action: none;
+}
+
+.web[data-touch] [data-detail-ruler] {
+  flex-wrap: wrap;
+  height: auto !important;
+  padding-block: 0;
+}
+
+.web[data-touch] [data-ruler-resize] {
+  display: none;
+}
+
+.web[data-touch] [data-ruler-track] {
+  flex: 1 0 100%;
+  order: -1;
+  height: 56px;
+}
+
+.web[data-touch] [data-detail-ruler] > [role="group"] {
+  margin-right: auto;
+}
+
+.web[data-touch] [data-precision-nav] {
+  justify-content: space-between;
+  gap: 0;
+  height: auto;
+  padding-block: 4px;
+}
+
+.web[data-touch] [data-position-input] {
+  flex: 0 1 11ch;
+  height: 44px;
+}
+
+.web[data-touch][data-immersive] :is([data-detail-ruler] > :not([data-ruler-track]), [data-precision-nav]) {
+  display: none;
+}
+
+.web[data-touch] [data-split-divider]::before {
+  position: absolute;
+  inset: 0 -16px;
+  content: "";
+}
+
+.web[data-touch] [data-split-knob] {
+  width: 36px;
+  height: 36px;
+}
+
+.web[data-touch] [data-tile-pill] {
+  opacity: 1;
+}
+
+/* The file slots and the toolbar above hold these at finger size; the picture keeps the letter and the frame. */
+.web[data-touch] :is([data-tile-offset], [data-tile-actions], [data-tile-name] > :is(button, [title])) {
+  display: none;
+}

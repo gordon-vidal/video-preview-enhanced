@@ -89,6 +89,25 @@ describe('Workbench', () => {
     fallback.unmount();
   });
 
+  it('opens the web pages on a chosen device, on the web colours of the theme picked', async () => {
+    const screen = await render(Workbench);
+    const web = () => screen.container.querySelector<HTMLElement>('[data-web-page]');
+    const scenarios = screen.getByRole('navigation', { name: 'Scenarios' });
+    await scenarios.getByRole('button', { name: 'Web mobile' }).click();
+    await expect.poll(() => web()?.dataset['webPage']).toBe('player');
+    expect(web()!.closest('.vpe-theme-web-dark')).not.toBeNull();
+    await scenarios.getByRole('button', { name: 'Web compare' }).click();
+    await screen.getByRole('radio', { name: '812×375' }).click();
+    await expect
+      .poll(() => [web()?.dataset['webPage'], web()?.clientWidth, web()?.clientHeight])
+      .toEqual(['compare', 812, 375]);
+    await screen.getByRole('radio', { name: 'VS Code Light' }).click();
+    expect(web()!.closest('.vpe-theme-web-light')).not.toBeNull();
+    await scenarios.getByRole('button', { name: 'Single clip' }).click();
+    await expect.poll(web).toBeNull();
+    screen.unmount();
+  });
+
   it('keeps workbench-only utilities out of the library stylesheet', () => {
     expect(libraryCss).toContain('size-full');
     expect(libraryCss).not.toContain('620px');

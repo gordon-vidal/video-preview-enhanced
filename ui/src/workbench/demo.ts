@@ -17,6 +17,7 @@ import type {
   TileView,
   TransportView,
 } from '../lib/session';
+import { offsetSeconds } from '../lib/stageLayout';
 import type { SubtitleControls } from '../lib/subtitles';
 import type { TrackControls, TracksState } from '../lib/tracks';
 import type { TranscodeControls, TranscodeStatus } from '../lib/transcode';
@@ -36,7 +37,9 @@ export type ScenarioId =
   | 'compare'
   | 'shortcuts'
   | 'messages'
-  | 'error';
+  | 'error'
+  | 'web-mobile'
+  | 'web-compare';
 
 const FPS = 24;
 const DURATION = 12;
@@ -44,7 +47,7 @@ const MAX_VIDEOS = 16;
 const NAMES = ['harbour-dawn.mp4', 'harbour-dawn_x265.mkv', 'harbour-dawn_av1.webm', 'harbour-dawn_vp9.webm'];
 const HUES = [205, 25, 140, 285, 50, 330];
 
-const tileOf = (index: number, name: string): TileView => ({
+export const tileOf = (index: number, name: string): TileView => ({
   clipId: `clip-${index}`,
   index,
   letter: String.fromCharCode(65 + index),
@@ -421,6 +424,22 @@ export class DemoSession implements ISessionController {
     this.#patchTransport({ playing, frame: f, time: f / FPS });
   }
 
+  /** The time `clipId` shows: the clock's, moved by the clip's offset against the clock clip's. */
+  clipTime(clipId: ClipId): number {
+    const { tiles, clockId } = this.layoutState.peek();
+    const offset = (id: ClipId | null): number =>
+      offsetSeconds(
+        tiles.find((t) => t.clipId === id),
+        FPS,
+      );
+    return clamp(this.transportState.peek().time + offset(clipId) - offset(clockId), 0, DURATION);
+  }
+
+  /** How late the scene starts in `clipId`: two files of one take rarely start on the same picture. */
+  sceneDelay(_clipId: ClipId): number {
+    return 0;
+  }
+
   handleHostEvent(): void {}
   handlePlaybackEvent(): void {}
   adoptTab(): void {}
@@ -491,7 +510,7 @@ export class DemoSession implements ISessionController {
       soundId,
       spotlightId,
       layout,
-      canAdd: left.length < MAX_VIDEOS,
+      canAdd: left.length < this.capabilities.maxVideos,
     });
   }
 
@@ -509,7 +528,7 @@ export class DemoSession implements ISessionController {
         letter: String.fromCharCode(65 + l.tiles.length),
       },
     ];
-    this.#patchLayout({ tiles, mode: 'compare', canAdd: tiles.length < MAX_VIDEOS });
+    this.#patchLayout({ tiles, mode: 'compare', canAdd: tiles.length < this.capabilities.maxVideos });
   }
 
   #toast(text: string, ms = 1500): void {
@@ -586,11 +605,10 @@ export class DemoSurfaces implements ClipSurfacePort {
   }
 
   #paint(): void {
-    const time = this.#session.transportState.value.time;
     let i = 0;
     for (const [clipId, canvas] of this.#canvases) {
       const ctx = canvas.getContext('2d');
-      if (ctx) this.#paintFrame(ctx, canvas.width, canvas.height, clipId, time, i);
+      if (ctx) this.#paintFrame(ctx, canvas.width, canvas.height, clipId, this.#session.clipTime(clipId), i);
       i++;
     }
   }
@@ -611,10 +629,11 @@ export class DemoSurfaces implements ClipSurfacePort {
     sky.addColorStop(1, `hsl(${(hue + 40) % 360} 60% 48%)`);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
-    const x = (time / DURATION) * (w + 120 * k) - 60 * k;
+    const scene = time - this.#session.sceneDelay(clipId);
+    const x = (scene / DURATION) * (w + 120 * k) - 60 * k;
     ctx.fillStyle = `hsl(${(hue + 180) % 360} 80% 65%)`;
     ctx.beginPath();
-    ctx.arc(x, h * 0.45 + Math.sin(time * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
+    ctx.arc(x, h * 0.45 + Math.sin(scene * 2) * h * 0.15, 44 * k, 0, Math.PI * 2);
     ctx.fill();
     if (!stamp) return;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
