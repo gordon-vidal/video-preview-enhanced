@@ -32,9 +32,8 @@ afterEach(() => {
 
 /** Paused at 3 s of a stream that began at 0, with nothing kept behind. */
 function setup() {
-  const player: { cache: PacketCache | null; remote: boolean; playing: boolean; idle: boolean; shownT: number } = {
+  const player: { cache: PacketCache | null; playing: boolean; idle: boolean; shownT: number } = {
     cache: new PacketCache({ order: 'monotonic' }),
-    remote: true,
     playing: false,
     idle: true,
     shownT: 3,
@@ -44,7 +43,6 @@ function setup() {
   const fill = new PausedFill({
     epochs,
     cache: () => player.cache,
-    remote: () => player.remote,
     playing: () => player.playing,
     paused: () => (player.idle && !player.playing ? { shownT: player.shownT, startT: 0 } : null),
     fps: () => FPS,
@@ -84,7 +82,6 @@ describe('PausedFill', () => {
   });
 
   it.each([
-    ['a stream that is not remote', { remote: false }],
     ['no packet cache', { cache: null }],
     ['playing', { playing: true }],
     ['a player that seeks or is hidden', { idle: false }],

@@ -1,11 +1,15 @@
+import type { Sound } from './packet-cache';
 import type { RemoteAudioItem, WorkerEvent } from './worker-protocol';
+
+/** What a batch of the stream holds: Opus to decode, and samples, which come back as they are. */
+export type StreamSound = Sound | RemoteAudioItem;
 
 /** The part of a decoder worker the Opus decode talks to. */
 export interface OpusWorker {
   postMessage(message: {
     readonly type: 'remoteAudio';
     readonly id: number;
-    readonly audio: readonly RemoteAudioItem[];
+    readonly audio: readonly StreamSound[];
   }): void;
   onmessage: ((event: { readonly data: WorkerEvent }) => void) | null;
   onerror: ((event: { readonly message: string }) => void) | null;
@@ -39,7 +43,7 @@ export class RemoteOpusDecoder {
   constructor(private readonly options: RemoteOpusOptions) {}
 
   /** The items with their Opus packets decoded to samples; none once disposed. */
-  async decode(audio: readonly RemoteAudioItem[]): Promise<readonly unknown[]> {
+  async decode(audio: readonly StreamSound[]): Promise<readonly unknown[]> {
     if (this.disposed) return [];
     this.ready ??= this.start();
     const worker = await this.ready;

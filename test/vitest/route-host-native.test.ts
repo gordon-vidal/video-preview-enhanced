@@ -297,6 +297,7 @@ describe('PageRoute', () => {
     route.receive({ type: 'transport' });
     expect(deliver.mock.calls).toEqual([[{ type: 'batch', gen: 1 }]]);
     expect(route.seek()).toEqual({});
-    expect(route.traits).toMatchObject({ rendition: null, hosted: false, seekCost: 'decode' });
+    expect(route.traits).toMatchObject({ rendition: null, hosted: false });
+    expect(route.cost()).toBe('decode');
   });
 });
