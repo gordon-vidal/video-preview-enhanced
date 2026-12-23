@@ -110,7 +110,8 @@ const srcsOf = (html, nonce = 'NONCE123') => [...html.matchAll(new RegExp(`<scri
   const plain = srcsOf(unifiedHtml(input({ debug: false, entryScript: 'dist/page-entry.js' })));
   for (const f of probes) assert.ok(!plain.includes(f), `${f} is not loaded without debug`);
   assert.ok(!unifiedHtml(input()).includes('-probe.js') && !unifiedHtml(input()).includes('compare-debug.js'));
-  const dbg = srcsOf(unifiedHtml(input({ debug: true, entryScript: 'dist/page-entry.js' })));
+  const dbg = srcsOf(unifiedHtml(input({ debug: true, probes: true, entryScript: 'dist/page-entry.js' })));
+  assert.deepStrictEqual(srcsOf(unifiedHtml(input({ debug: true, entryScript: 'dist/page-entry.js' }))), plain, 'debug without probes loads none');
   assert.deepStrictEqual(dbg.filter((f) => !probes.includes(f)), plain, 'debug only adds the probes');
   for (const [after, probe] of Object.entries(DEBUG_SCRIPTS)) assert.strictEqual(dbg.indexOf(probe), dbg.indexOf(after) + 1, `${probe} right after ${after}`);
   assert.ok(dbg.indexOf('debug-probe.js') < dbg.indexOf('player-probe.js'), 'debug-probe.js before player-probe.js, which installs it');

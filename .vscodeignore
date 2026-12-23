@@ -21,6 +21,10 @@ CLAUDE.md
 .gitattributes
 package-lock.json
 config/**
+# Test probes (media/page-manifest.json debugScripts): a VPE_LOG page loads them from a checkout only
+media/debug-probe.js
+media/player-probe.js
+media/compare-debug.js
 # The extension host ships as one bundle, dist/extension.js (package.json main, npm run build:host)
 src/**
 # Type declarations for `npm run typecheck` only: no page or host loads them

@@ -30,6 +30,8 @@ export interface UnifiedHtmlInput {
   readonly framePort?: number | undefined;
   readonly transport?: string | undefined;
   readonly debug?: boolean | undefined;
+  /** Load the test probes; `debug` alone only widens the CSP. */
+  readonly probes?: boolean | undefined;
   readonly bodyClass?: string | undefined;
   readonly entryScript?: string | undefined;
   readonly inlineCss?: readonly string[] | undefined;
@@ -77,7 +79,7 @@ export function unifiedHtml(p: UnifiedHtmlInput): string {
   // Early decoder fetch: engine.js takes self.vpeEarly; image sequences have no decoder.
   const early = p.sequence ? [] : earlyFetchUrls(decoderUrls({ media: (f) => uri(f), base, loader: p.loader }));
   const earlyJs = early.length ? `${earlyFetchScript(early, nonce)}\n` : '';
-  const { cssFiles, scriptFiles } = unifiedAssets({ entry: p.entryScript, debug: !!p.debug });
+  const { cssFiles, scriptFiles } = unifiedAssets({ entry: p.entryScript, debug: !!p.probes });
   const { styles, scripts } = assetTags({
     uri,
     nonce,

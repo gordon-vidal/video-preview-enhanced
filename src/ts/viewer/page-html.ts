@@ -1,8 +1,10 @@
 // The page's HTML input for one render: its config (clips, tiles, prefs, rail) and asset URIs under the media root.
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as folderRail from '../folder-rail';
 import { inlineAssetsFor } from '../page-assets';
-import { ENTRY_SCRIPT, unifiedAssets, type UnifiedHtmlInput } from '../unified-html';
+import { DEBUG_SCRIPTS, ENTRY_SCRIPT, unifiedAssets, type UnifiedHtmlInput } from '../unified-html';
 import { clipDescriptor, sourceKindOf } from '../unified-session';
 import { isFileClip } from './clip-prepare';
 import type { ViewerSession, ViewerUri } from './ports';
@@ -34,7 +36,9 @@ export function renderHtml(core: ViewerCore, media: ViewerUri, s: ViewerSession)
   if (target && target.savedPos) cfg['savedPos'] = target.savedPos;
   if (target && target.railCarry) cfg['railCarry'] = target.railCarry;
   if (target && target.fromAutoNext) cfg['fromAutoNext'] = true;
-  const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT, debug: !!deps.debug });
+  // The VSIX ships without the test probes (.vscodeignore): all of them or none.
+  const probes = !!deps.debug && Object.values(DEBUG_SCRIPTS).every((f) => fs.existsSync(path.join(media.fsPath, f)));
+  const { cssFiles, scriptFiles } = unifiedAssets({ entry: ENTRY_SCRIPT, debug: probes });
   const { inlineCss, inlineScripts } = inlineAssetsFor(media.fsPath, {
     cssFiles,
     scriptFiles,
@@ -50,6 +54,7 @@ export function renderHtml(core: ViewerCore, media: ViewerUri, s: ViewerSession)
     framePort: deps.framePort,
     transport: deps.nativeTransport ? deps.nativeTransport() : 'message',
     debug: !!deps.debug,
+    probes,
     inlineCss,
     inlineScripts,
   };
