@@ -512,6 +512,31 @@ describe('EncodedStream GPU admission', () => {
     expect(r.host.last().spec.args).toContain('h264_nvenc');
   });
 
+  it.each<[string, Partial<EncodedStreamOptions>, (s: EncodedStream) => unknown]>([
+    ['a Compare output', { maxHeight: 540 }, (s) => s.setCompareOutput(1080, 0)],
+    ['its view', { fitView: true }, (s) => s.handle({ type: 'view', w: 1920, h: 1080 })],
+  ])('tells the page the new size when %s grows it while the first start waits', async (_what, options, grow) => {
+    const clock = new FakeClock();
+    const gpu = arbiter(clock, 1);
+    const job = heldByJob(gpu);
+    const r = gpuRig(clock, gpu, options);
+    await r.s.handle({ type: 'open', view: { w: 960, h: 540 } });
+    await grow(r.s);
+    gpu.release(job.token);
+    clock.advance(1000);
+    r.host.last().stdout.emit('data', units(keyUnit(), deltaUnit()));
+    expect(r.s.spawns).toBe(1);
+    const told = r.posted.filter((m) => m.type === 'transcodeInfo');
+    expect(told.at(-1)).toMatchObject({ transcode: { w: 1920, h: 1080 } });
+  });
+
+  it('says nothing more at the first picture of a start at the size the page already has', async () => {
+    const r = rig();
+    await r.s.handle({ type: 'open' });
+    r.host.last().stdout.emit('data', units(keyUnit(), deltaUnit()));
+    expect(r.posted.filter((m) => m.type === 'transcodeInfo')).toEqual([]);
+  });
+
   it('never starts or holds a session after dispose while waiting for admission', async () => {
     const clock = new FakeClock();
     const gpu = arbiter(clock, 1);

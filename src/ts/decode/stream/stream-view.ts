@@ -285,6 +285,8 @@ export interface StreamView {
   overlap: Overlap | null;
   seekStart: boolean;
   spawns: number;
+  /** `${w}x${h}` of the last transcodeInfo(). */
+  readonly postedSize: string;
   lastSpawnAt: number;
   lastSeekAt: number;
   deferredSince: number | null;
