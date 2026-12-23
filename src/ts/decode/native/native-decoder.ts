@@ -14,7 +14,6 @@ import type {
   DecoderLog,
   DecoderPost,
   DecoderRequest,
-  DecoderSink,
   DecoderTools,
   HostDecoder,
   NativeDecoderOptions,
@@ -79,7 +78,6 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
   gen = 0;
   frames: FrameEntry[] = [];
   credits = 0;
-  early: { w: number; h: number } | null = null;
   lossAt = -Infinity;
   lead: BackLead | null = null;
   disposed = false;
@@ -153,27 +151,6 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.clock = o.clock ?? systemClock;
   }
 
-  // Spawn and first decode (300-450 ms for 4K) overlap the page load; nothing reaches the webview before attach().
-  prestart(): void {
-    const v = this.pr?.video;
-    if (v) {
-      this.sizeVideo(this.transport === 'message' ? 'message' : 'stream');
-      this.fps = fpsOr(v.fps);
-    }
-    this.startAt(0);
-    this.early = { w: this.w, h: this.h };
-    this.log(
-      `native: ffmpeg started before the page (${v ? `${this.w}x${this.h}` : 'sound only'}, pid ${this.proc?.pid})`,
-    );
-  }
-
-  attach({ post, postRaw, onFail, origin }: DecoderSink): void {
-    this.post = post;
-    this.postRaw = postRaw;
-    this.onFail = onFail;
-    this.origin = origin;
-  }
-
   lossy(): boolean {
     return isLossy(this.pr?.video, this.w, this.h);
   }
@@ -237,6 +214,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.deep = !!m.hdr && isHdr(pr.video);
     const view = viewOf(m.view);
     if (view) this.view = view;
+    let reported = this.view;
     if (pr.video) {
       // The frame size depends on the transport, so the webview connects first (~15 ms).
       const link = await this.openChannel();
@@ -248,27 +226,16 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
         await settled;
       }
       if (this.disposed) return;
+      reported = this.view;
+      // A tile report while connecting may be measured on a canvas not sized yet: smaller frames wait, as in reSize().
+      if (view && viewCap(pr.video, view) > viewCap(pr.video, reported)) this.view = view;
       this.sizeVideo();
       this.fps = fpsOr(pr.video.fps);
       if (this.fitView && this.view)
         this.log(`native: picture ${this.view.w}x${this.view.h}: frames at ${this.w}x${this.h}`);
     }
     if (this.disposed || this.failed) return;
-    const early = this.early;
-    this.early = null;
-    if (early && this.proc && this.w === early.w && this.h === early.h && !this.deep) {
-      this.log(
-        `native: keeping the ffmpeg started before the page (${this.clock.now() - this.spawnedAt} ms ago, ${this.frames.length} frames waiting)`,
-      );
-    } else {
-      if (early) {
-        this.log(
-          `native: restarting ffmpeg at ${this.w}x${this.h}${this.deep ? ' 10-bit for HDR output' : ''} (started before the page at ${early.w}x${early.h})`,
-        );
-        this.takeStandby(NaN);
-      }
-      this.startAt(0);
-    }
+    this.startAt(0);
     this.post({
       type: 'streams',
       info: streamsInfo(pr, {
@@ -280,6 +247,7 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
         method: this.method,
       }),
     });
+    if (reported !== this.view) this.setView(reported);
   }
 
   videoSize(link: FrameLink = this.link): FrameSize {
@@ -631,6 +599,5 @@ export class NativeDecoder implements HostDecoder<DecoderRequest, DecoderDebugSt
     this.settled();
     this.dropRun();
     this.pending = Buffer.alloc(0);
-    this.early = null;
   }
 }
