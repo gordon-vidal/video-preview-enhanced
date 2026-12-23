@@ -140,6 +140,34 @@ const tests = {
     check(a2.length && a2[0].t <= 20.05 && a2[0].t > 17, `seek then switch: new track from ${a2.length ? a2[0].t.toFixed(3) : '-'} s`);
   },
 
+  // An MKV index lists the video only: over a slow link a seek must not read all of the file up to its target.
+  async farSeekReadsLittle() {
+    const far = 57;
+    const cost = async (prepare) => {
+      const s = await new Session(F('tracks_multi.mkv'), { log: LOG }).open();
+      await prepare(s);
+      const from = s.readBytes;
+      await s.seek(far);
+      const st = newState();
+      await pull(s, st, (x) => x.audio.some((a) => a.t >= far));
+      const got = { bytes: s.readBytes - from, cues: s.subs.flatMap((m) => m.cues) };
+      s.close();
+      return got;
+    };
+    const plain = await cost(async () => {});
+    const subs = await cost(async (s) => {
+      s.send({ type: 'selectSub', id: 4, t: 0 });
+      await s.wait((m) => m.type === 'subSelected');
+    });
+    const soundOnly = await cost(async (s) => s.send({ type: 'video', on: false }));
+    const size = fs.statSync(F('tracks_multi.mkv')).size;
+    const share = (x) => `${(100 * x.bytes / size).toFixed(0)}%`;
+    check(plain.bytes < size / 3, `picture and sound: a seek to ${far} of 60 s reads ${share(plain)} of the file`);
+    check(subs.bytes < size / 2, `with subtitles on: ${share(subs)}`);
+    check(subs.cues.some((c) => c.start <= far && c.end >= far - 10), `the cues before ${far} s are there (${subs.cues.length})`);
+    check(soundOnly.bytes < size / 3, `with the picture decoded elsewhere (video off): ${share(soundOnly)}`);
+  },
+
   async subtitles() {
     const want = expectedCues(60, 'EN');
     const s = await new Session(F('tracks_multi.mkv'), { log: LOG }).open();
