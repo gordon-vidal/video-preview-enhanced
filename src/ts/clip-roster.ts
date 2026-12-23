@@ -138,6 +138,6 @@ export class ClipRoster<TClip extends RosterClip> {
   private settle(c: Unsettled<TClip>): TClip {
     const id = isId(c.id) ? c.id : `clip${++this.nextId}`;
     const label = c.label || baseName(c.fsPath || (c.uri ? String(c.uri) : '')) || id;
-    return { ...c, id, label } as unknown as TClip;
+    return { ...c, id, label } as TClip;
   }
 }
