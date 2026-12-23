@@ -12,7 +12,7 @@ const { memFor, pictureArea, startupTimeline, mark } = VpeDecoderBoot;
 
 // eslint-disable-next-line no-unused-vars
 function createEngine(env) {
-  const { BackLeadPlanner, DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeLink, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
+  const { DecodePipeline, EpochTracker, FollowerHoldTracker, FrameCopier, FrameStream, NativeRoute, PageRoute, PausedFill, PausedStills, RemoteOpusDecoder, RendererVideoSink, SoundIntake,
     StepHistory, SubtitleCues, ThumbFeed, WebCodecsStage, WorkerWaits, contiguousAudioEnd, decodedTime, frameBytes } = VpeEngine;
   // The host belongs to whoever made it: a player closes only what it opened.
   const { host, canvas, log, showMessage, getState, setMuteUi, toast } = env;
@@ -117,7 +117,7 @@ function createEngine(env) {
           return;
         }
         this.cfg = { ...this.cfg, native: true };
-        this.worker = this.nativeLink().connect(native, (r) => this.onNativeReply(r));
+        this.worker = this.nativeRoute().connect(native);
         mark('engine');
         log('engine: native ffmpeg backend');
         const hdr = await this.hdrStart();
@@ -172,17 +172,14 @@ function createEngine(env) {
         case 'read': this.onWorkerRead(m.pos, m.len, m.rid); break;
         case 'readers': for (const rid of m.drop) this.dropBlockReader(rid); break;
         case 'streams': mark('streams'); await this.onStreams(m.info); break;
-        case 'link': this.openFrameStream(m); break;
-        case 'transport': this.recoverFrameStream(m); break;
-        case 'refresh': if (this.info && !this.hidden) this.refreshNativeFrame(); break;
-        case 'size':
-          if (this.info && this.info.video && Number.isFinite(m.width) && Number.isFinite(m.height)) {
-            Object.assign(this.info.video, { width: m.width, height: m.height });
-            this.updateNativeSize();
-            this.noteRendition();
-            env.onMeta(this);
-          }
+        case 'link': this.route.receive(m); break;
+        case 'transport':
+          this.route.receive(m);
+          this.onNativeSize(m);
+          this.refreshNativeFrame(true);
           break;
+        case 'refresh': if (this.info && !this.hidden) this.refreshNativeFrame(); break;
+        case 'size': this.onNativeSize(m); break;
         case 'transcodeInfo':
           if (this.info && m.transcode) {
             this.info.transcode = m.transcode;
@@ -198,7 +195,7 @@ function createEngine(env) {
         case 'quickFrame': if (this.remoteStream) this.pausedStills().onQuickFrame(m); break;
         case 'batch':
           if (this.remoteStream) this.receiveRemoteBatch(m);
-          else this.onBatch(m);
+          else this.route.receive(m);
           break;
         case 'seeked':
           if (m.gen === this.gen) {
@@ -254,24 +251,13 @@ function createEngine(env) {
         return;
       }
       if (info.native) {
-        video = v ? 'soft' : 'none';
-        audio = a ? 'soft' : 'none';
         this.meta.width = v ? v.sourceWidth : 0;
         this.meta.height = v ? v.sourceHeight : 0;
-        // Use the source size for untagged video even when ffmpeg scales it down for transport.
-        this.nativeColour = v ? { space: taggedMatrix(v.colorSpace) || matrixBySize(v.sourceWidth, v.sourceHeight), trc: v.colorTrc, prim: v.colorPrimaries } : {};
-        // HDR: 10-bit samples in 16-bit words.
-        if (v && v.depth > 8) this.nativeColour.depth = v.depth;
         this.setHdrPeak((v && v.hdrPeak) || 0);
         this.setupHdr(v);
         this.updateNativeSize();
         if (v && v.fps) { this.fps = v.fps; this.n = info.duration > 0 ? Math.max(1, Math.round(info.duration * v.fps)) : 0; this.meta.fps = v.fps; this.meta.frames = this.n; this.tsSeen = new Array(40); env.onMeta(this); }
-        this.worker.postMessage({ type: 'config', video, audio });
-        if (v && v.width > 0 && v.height > 0) {
-          mark('nativePrepareStart');
-          this.gl.prepareNative(v.width, v.height);
-          mark('nativePrepareEnd');
-        }
+        this.nativeRoute().adopt(info);
         return;
       }
       if (v) {
@@ -334,7 +320,7 @@ function createEngine(env) {
         onVideoOpened: () => { this.decodeRun = null; },
         onVideoRestarted: (from) => {
           this.loopCache = null;
-          if (from === null || this.cfg.native) return null;
+          if (from === null || this.route.traits.hosted) return null;
           const gen = this.pipeline().beginReread(); // blocks pump and EOF until 'videoReread'
           this.worker.postMessage({ type: 'rereadVideo', gen, t: from });
           return { readTo: this.readVT };
@@ -433,7 +419,7 @@ function createEngine(env) {
 
     checkAudioLag() {
       if (!this.ownWebCodecs) return;
-      const heard = this.amode === 'webcodecs' && this.playing && this.seekTarget === null && !this.cfg.native;
+      const heard = this.amode === 'webcodecs' && this.playing && this.seekTarget === null && !this.route.traits.hosted;
       this.ownWebCodecs.checkAudioLag(heard ? { now: this.now(), end: this.pcm.end(), rate: this.rate } : null);
     }
 
@@ -522,7 +508,7 @@ function createEngine(env) {
       // The page shares one AudioContext between its tiles (DecoderFactory); alone, the player owns one.
       if (env.audio) this.attachLease(env.audio());
       else this.attachAudio(new AudioContext({ latencyHint: 'playback' }));
-      if (this.cfg.native && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
+      if (this.route.traits.resamples && !this.remoteStream) this.worker.postMessage({ type: 'audioRate', rate: this.ac.sampleRate });
     }
 
     /** @param {any} ac a context this player owns: closed with it */
@@ -645,67 +631,68 @@ function createEngine(env) {
       });
     }
 
-    onNativeReply(r) {
-      if (this.disposed) return;
-      switch (r.type) {
-        case 'message': this.onWorker(r.message); break;
-        case 'video': this.onNativeVideo(r.frame); break;
-        case 'audio': this.onNativeAudio(r.audio); break;
-        case 'resize': this.refreshNativeFrame(false); break;
-      }
-    }
+    /** Where the pictures and the sound come from: the one place that tells the producers apart. */
+    get route() { return this.cfg?.native ? this.nativeRoute() : this.pageRoute(); }
 
-    onNativeVideo(m, recycle = false) {
-      wake();
-      this.nativeLink().count(m.data.byteLength);
-      if (m.gen !== this.gen) return;
-      if (!this.firstShown) mark('nativeFrameReceived');
-      this.pipeline().answered();
-      const k = this.nativeColour && this.nativeColour.depth > 8 ? 2 : 1;
-      const half = (m.w / 2) * k;
-      this.addFrame({
-        // srcT: ffmpeg's own timestamp; without it, t is only a slot count.
-        t: m.t, bytes: m.data.byteLength, srcT: Number.isFinite(m.src) ? m.src : undefined, nativeTimestamp: !Number.isFinite(m.src),
-        yuv: { width: m.w, height: m.h, data: m.data, fullRange: false, recycle, layout: [{ offset: 0, stride: m.w * k }, { offset: m.ys, stride: half }, { offset: m.ys + m.ys / 4, stride: half }], ...this.nativeColour },
-      });
-    }
+    pageRoute() { return (this.ownPageRoute ??= new PageRoute({ deliver: (m) => this.onBatch(m) })); }
 
-    nativeLink() {
-      return (this.ownNativeLink ??= new NativeLink({
+    nativeRoute() {
+      return (this.ownNativeRoute ??= new NativeRoute({
         openStream: (o) => FrameStream.open(o),
-        onFrame: (frame, owned) => this.onNativeVideo(frame, owned),
-        onEnd: (gen) => this.onWorker({ type: 'batch', gen, eof: true, video: [], audio: [] }),
-        onFailed: (failed) => this.worker.postMessage({ type: 'transport', failed }),
+        post: (m) => this.worker.postMessage(m),
+        gen: () => this.gen,
+        onMessage: (m) => this.onWorker(m),
+        onResize: () => this.refreshNativeFrame(false),
+        deliver: (m) => this.onBatch(m),
+        onAnswered: () => this.pipeline().answered(),
+        onPicture: (fr) => {
+          if (!this.firstShown) mark('nativeFrameReceived');
+          this.addFrame(fr);
+        },
+        takesSound: (m) => this.soundIn().take(m.gen, [m], undefined).length > 0,
+        onSound: (t, sampleRate, planes) => this.addAudio(t, sampleRate, planes),
+        // The source size for untagged video, even when ffmpeg scales it down for transport.
+        matrix: (v) => taggedMatrix(v.colorSpace) || matrixBySize(v.sourceWidth, v.sourceHeight),
+        prepare: (w, h) => {
+          mark('nativePrepareStart');
+          this.gl.prepareNative(w, h);
+          mark('nativePrepareEnd');
+        },
+        steps: () => ({
+          shown: this.shownT, fps: this.fps || FALLBACK_FPS, budgetBytes: this.stepHistory().budgetBytes, frameBytes: frameBytes(this.shownFrame ?? this.lastShown),
+          eligible: !this.remoteStream && !this.hidden && this.scrubHeldT === undefined && this.vmode !== 'none',
+        }),
+        wake,
         log,
       }));
     }
 
-    openFrameStream(at) { this.nativeLink().open(at); }
+    // Read by the debug probes.
+    get nativeColour() { return this.ownNativeRoute?.colour; }
 
-    get frameStream() { return this.ownNativeLink?.current ?? null; }
+    get frameStream() { return this.ownNativeRoute?.link.current ?? null; }
 
-    get ndvStats() { return this.ownNativeLink?.stats ?? null; }
+    get ndvStats() { return this.ownNativeRoute?.link.stats ?? null; }
 
-    set ndvStats(stats) { this.nativeLink().stats = stats; }
+    set ndvStats(stats) { this.nativeRoute().link.stats = stats; }
 
     postView(view) {
       this.nextView = null;
       this.worker.postMessage({ type: 'view', ...view, ...(this.remoteStream && this.playing ? { playing: true } : {}) });
     }
 
-    updateNativeSize() {
-      const { video: v, audio: a } = this.info;
-      this.meta.label = `${v ? `${v.codec} ${v.pixFmt}` : 'no video'}${a ? ` + ${a.codec}` : ''}${hdrLabel(v, this.hdrOutput)} · decoded by native ffmpeg${v && v.height !== v.sourceHeight ? ` · shown at ${v.width}×${v.height}` : ''}`;
-      this.nativeLossy = !!v && (v.height !== v.sourceHeight || v.width !== v.sourceWidth || !/^(yuv420p|yuvj420p|nv12)$/.test(v.pixFmt || ''));
-    }
-
-    recoverFrameStream({ width, height }) {
-      this.ownNativeLink?.close();
+    onNativeSize({ width, height }) {
+      if (!this.info?.video || !Number.isFinite(width) || !Number.isFinite(height)) return;
       Object.assign(this.info.video, { width, height });
       this.updateNativeSize();
       this.noteRendition();
       env.onMeta(this);
-      this.refreshNativeFrame(true);
+    }
+
+    updateNativeSize() {
+      const { label, lossy } = this.nativeRoute().describe(this.info, hdrLabel(this.info.video, this.hdrOutput));
+      this.meta.label = label;
+      this.nativeLossy = lossy;
     }
 
     refreshNativeFrame(recoverTransport = false, rel) {
@@ -719,19 +706,6 @@ function createEngine(env) {
       // A seek still in flight wins over the clock sample a resize brings: the resize must not cancel it.
       const t = this.seekTarget ?? Math.max(start, Math.min(target, end));
       this.seekAbs(t, this.playing, recoverTransport);
-    }
-
-    onNativeAudio(m) {
-      if (m.gen !== this.gen) return;
-      this.pipeline().answered();
-      if (!this.soundIn().take(m.gen, [m], undefined).length) return;
-      // Interleaved stereo f32 from the host.
-      const raw = m.data.byteOffset % 4 ? m.data.slice() : m.data;
-      const f = new Float32Array(raw.buffer, raw.byteOffset, m.n * 2);
-      const l = new Float32Array(m.n);
-      const r = new Float32Array(m.n);
-      for (let i = 0, j = 0; i < m.n; i++, j += 2) { l[i] = f[j]; r[i] = f[j + 1]; }
-      this.addAudio(m.t, m.rate || 48000, [l, r]);
     }
 
     trackTs(t) {
@@ -915,7 +889,7 @@ function createEngine(env) {
       }
     }
 
-    fastDecoder() { return !!this.cfg.native || this.vmode === 'webcodecs'; }
+    fastDecoder() { return this.route.traits.hosted || this.vmode === 'webcodecs'; }
 
     remoteReadAhead() { return this.remoteStream && this.info?.remoteStream?.linkAdaptive && !this.noSpill; }
 
@@ -939,7 +913,7 @@ function createEngine(env) {
       const dur = this.meta.duration;
       // Picture subtitles have their own bounded history and can need the worker to read them again.
       const bitmap = this.info?.tracks?.sub?.some((s) => s.id === this.subId && s.kind === 'bitmap');
-      if (this.loop && !this.hidden && !this.cfg.native && !this.remoteStream && this.vmode !== 'none'
+      if (this.loop && !this.hidden && !this.route.traits.hosted && !this.remoteStream && this.vmode !== 'none'
         && !bitmap && !this.fastUsed && !this.nonRef && !this.noSpill && !this.loopOverBudget && dur > 0 && dur <= 5) {
         this.loopCache = { video: [], audio: [], buffers: new Set(), bytes: 0 };
       }
@@ -989,8 +963,9 @@ function createEngine(env) {
       if (h) this.thumbnailLeave(true);
       if (h && this.ac && !this.playing) this.audioOutput.restLater(0);
       // A live stream (Open Video URL…) can't seek back to where it was: its ffmpeg keeps running.
-      const stopNative = this.cfg.native && !this.meta.live;
-      if (!this.cfg.native || stopNative) this.worker.postMessage({ type: 'hidden', on: h });
+      const { hosted } = this.route.traits;
+      const stopNative = hosted && !this.meta.live;
+      if (!hosted || stopNative) this.worker.postMessage({ type: 'hidden', on: h });
       if (h && stopNative) this.resyncOnShow = true;
       this.ownStepHistory?.sync();
       if (h && (this.queue.length || this.loopCache)) {
@@ -1001,7 +976,7 @@ function createEngine(env) {
       } else if (!h && this.resyncOnShow) {
         this.resyncOnShow = false;
         // Native: frames still in flight when the tab was hidden must not stand in for the seek that restarts ffmpeg.
-        if (this.cfg.native) { for (const f of this.queue) this.release(f); this.queue = []; }
+        if (hosted) { for (const f of this.queue) this.release(f); this.queue = []; }
         // Paused on a frame not shown yet (a seek or step under way): that frame, not the picture it was replacing.
         const due = !this.playing && (this.seekTarget !== null || this.shownStale);
         // A cold step under way decodes to its own picture again, not to the keyframe it seeks from.
@@ -1039,7 +1014,7 @@ function createEngine(env) {
     portInfo() {
       if (this.vmode === undefined || this.disposed) return null;
       const v = (this.info && this.info.video) || {};
-      const kind = this.remoteStream ? 'remote' : this.cfg.native ? 'native' : this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm';
+      const kind = this.renditionRoute();
       const duration = Number(this.meta.duration);
       return {
         kind, startT: this.startT || 0, duration: this.meta.live || !(duration > 0) ? null : duration, fps: this.fps || 0,
@@ -1095,9 +1070,10 @@ function createEngine(env) {
     noteRendition() {
       if (this.vmode === undefined || this.vmode === 'none' || this.disposed) return;
       const v = (this.info && this.info.video) || {};
-      const route = this.remoteStream ? 'remote' : this.cfg?.native ? 'native' : this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm';
-      this.pipeline().setRendition({ width: v.width || this.meta?.width || 0, height: v.height || this.meta?.height || 0, lossy: !!this.nativeLossy, route });
+      this.pipeline().setRendition({ width: v.width || this.meta?.width || 0, height: v.height || this.meta?.height || 0, lossy: !!this.nativeLossy, route: this.renditionRoute() });
     }
+
+    renditionRoute() { return this.remoteStream ? 'remote' : this.route.traits.rendition ?? (this.vmode === 'webcodecs' ? 'webcodecs' : 'wasm'); }
 
     ports() {
       return this.portEvents || (this.portEvents = decoderPort.createPortEvents({
@@ -1113,7 +1089,7 @@ function createEngine(env) {
       const kept = this.shownT !== null && at(this.ownStepHistory?.reachBack(this.shownT, mid));
       if (at(this.shownT) || this.queue.some((f) => at(f.t)) || kept) return { cost: 'cached', ms: 0 };
       if (this.packetsHeld((this.startT || 0) + this.frameSeekTime(frame))) return { cost: 'packets' };
-      return { cost: this.cfg.native && !this.remoteStream ? 'restart' : 'decode' };
+      return { cost: this.remoteStream ? 'decode' : this.route.traits.seekCost };
     }
 
     setOutputSize(width, height, o) {
@@ -1206,7 +1182,7 @@ function createEngine(env) {
       if (behind && !this.remoteStream) {
         const r = ratio !== null ? speedText(ratio) : 'slow';
         const mediaRatio = this.nonRef ? this.mediaRate : ratio;
-        const offerSetup = !this.cfg.native && this.ffmpeg?.offer;
+        const offerSetup = !this.route.traits.hosted && this.ffmpeg?.offer;
         if (offerSetup && mediaRatio !== null && mediaRatio < SETUP_NOTICE_RATIO) {
           return { text: `Decoding ${speedText(mediaRatio)} · Set up ffmpeg`, level: 'warn', slowNotice: 'setupFfmpeg' };
         }
@@ -1247,7 +1223,7 @@ function createEngine(env) {
       const sample = {
         type: 'decodeSpeed', codec: v.codec, depth: v.depth || 8, width: v.width, height: v.height, fps: this.fps, vmode: this.vmode,
         playing: !!this.playing, rate: this.rate, hidden: !!this.hidden, sinceEventMs: Math.round(nowMs - this.spSince),
-        ...(this.cfg.native ? { native: true } : {}), ...(this.remoteStream ? { remoteStream: true } : {}), ...s,
+        ...this.route.traits.report, ...(this.remoteStream ? { remoteStream: true } : {}), ...s,
       };
       host.report(sample);
       return sample;
@@ -1471,7 +1447,7 @@ function createEngine(env) {
           if (!this.slowWarned) {
             this.slowWarned = true;
             log(`decoding behind real time at ${this.rel(show.t).toFixed(2)} s (${this.whenSlow})`);
-            if (!this.cfg.native && !(this.ffmpeg && this.ffmpeg.installed)) toast('Slower than real time here. Optional ffmpeg decodes this on the GPU.');
+            if (!this.route.traits.hosted && !(this.ffmpeg && this.ffmpeg.installed)) toast('Slower than real time here. Optional ffmpeg decodes this on the GPU.');
           }
           if (decision.autoEvery) log('skipping does not keep up; showing every frame instead');
           if (decision.nonRef !== null) this.nonRefChanged(decision.nonRef);
@@ -1486,7 +1462,7 @@ function createEngine(env) {
           }
         }
         this.noteShown(show);
-        if (!this.firstShown && this.cfg.native) mark('nativeDraw');
+        if (!this.firstShown && this.route.traits.hosted) mark('nativeDraw');
         if (this.remoteStream) {
           const width = show.vf ? show.vf.displayWidth : show.yuv.width;
           const height = show.vf ? show.vf.displayHeight : show.yuv.height;
@@ -1640,7 +1616,7 @@ function createEngine(env) {
       this.cancelSharp();
       this.audioOutput.play();
       this.playing = true;
-      this.backLeads?.reset();
+      this.route.notify('play');
       if (this.remoteStream) this.worker.postMessage({ type: 'playback', playing: true });
       this.playStart = { t0: performance.now(), from: this.shownT ?? this.pauseT, sound: this.amode !== 'none' && !!this.ac };
       this.clearStepGoal();
@@ -1648,7 +1624,7 @@ function createEngine(env) {
       // No producer for a page-served read: seek the host, from the pending target (the shown frame predates it).
       if (this.epochs().marked('local')) { this.seekAbs(this.seekTarget ?? this.shownT ?? this.pauseT, true); return; }
       const refill = this.soundIn().plan(this.pauseT, this.gen, { sound: this.amode !== 'none' && !this.meta.live, heard: this.wantsAudio !== false,
-        heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.cfg.native ? 'native' : 'worker' });
+        heldEnd: this.pcm.contiguousEnd(this.pauseT), route: this.remoteStream ? 'remote' : this.route.traits.sound });
       if (refill === 'restart') { this.seekAbs(this.pauseT, true); return; }
       if (refill === 'reread') this.worker.postMessage({ type: 'rereadAudio', gen: this.gen, t: this.pauseT });
       this.runFromT = this.pauseT;
@@ -1680,7 +1656,7 @@ function createEngine(env) {
     beginScrub() {
       if (this.scrubHeldT !== undefined) return;
       this.scrubHeldT = this.shownT ?? this.now();
-      this.backLeads?.reset();
+      this.route.notify('scrub');
       this.jumpTo(this.scrubHeldT);
     }
 
@@ -1740,23 +1716,13 @@ function createEngine(env) {
       this.pendingHave = have ? { gen: this.gen, packets: have.packets, sound: sound ? sound.items : [], audioUntil: sound ? sound.end : undefined } : null;
       this.ownPausedFill?.reset();
       if (this.nextView) this.postView(this.nextView);
-      const back = this.backLead(t, wasPlaying, recoverTransport);
-      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...(back ? { back } : {}),
+      const seek = this.route.seek({ t, playing: wasPlaying, recover: recoverTransport });
+      this.worker.postMessage({ type: 'seek', gen: this.gen, t, ...seek,
         ...(have ? { have: { keyT: have.keyT, lastT: have.lastT, enc: have.enc, ...(have.audioUntil !== undefined ? { audioUntil: have.audioUntil } : {}) } } : {}),
         ...(this.remoteStream ? { playing: this.playing, clock: !!isClock(), priority: !!isPriority(), warm: this.warmHook !== undefined ? this.warmHook : !!isClock() } : {}),
         ...(this.remoteStream && this.fastFirstHook !== undefined ? { fastFirst: this.fastFirstHook } : {}),
         ...(this.remoteStream && this.quickHook !== undefined ? { quick: this.quickHook } : {}),
         ...(recoverTransport ? { recoverTransport: true } : {}) });
-    }
-
-    /** Native ffmpeg decodes this many pictures before a paused step back's target, for the steps after it. */
-    backLead(t, playing, recoverTransport) {
-      const planner = this.backLeads ??= new BackLeadPlanner();
-      const eligible = !!this.cfg?.native && !this.remoteStream && !playing && !recoverTransport && !this.hidden
-        && this.scrubHeldT === undefined && this.vmode !== 'none';
-      const kept = this.shownFrame ?? this.lastShown;
-      return planner.plan({ target: t, shown: this.shownT, fps: this.fps || FALLBACK_FPS, eligible,
-        budgetBytes: eligible ? this.stepHistory().budgetBytes : 0, frameBytes: frameBytes(kept) });
     }
 
     // The flush is needed: a hardware decoder can hold its last frames until more input comes, and none will.
@@ -2137,7 +2103,7 @@ function createEngine(env) {
       on = !!on;
       if ((this.wantsAudio !== false) === on) return;
       this.wantsAudio = on;
-      if (!this.cfg.native || !this.worker) return;
+      if (!this.route.traits.hosted || !this.worker) return;
       const now = this.now();
       const t = on && this.pcm.length ? contiguousAudioEnd(now, this.pcm.chunks) : now;
       this.worker.postMessage({ type: 'wantsAudio', on, ...(Number.isFinite(t) ? { t } : {}) });
@@ -2166,7 +2132,7 @@ function createEngine(env) {
       return this.workerWaits().run(async () => {
         const tr = this.info && this.info.tracks && this.info.tracks.audio.find((a) => a.id === id);
         if (!tr) throw new Error(`no audio track ${id}`);
-        if (this.cfg.native) throw new Error('switching the sound needs the built-in decoder');
+        if (this.route.traits.hosted) throw new Error('switching the sound needs the built-in decoder');
         if (id === this.audioId) return this.tracks();
         const { mode, conf } = await this.audioConfig(tr);
         this.workerWaits().assertLive();
@@ -2203,7 +2169,7 @@ function createEngine(env) {
         const want = id === null || id === undefined ? null : id;
         const tr = want === null ? null : this.info && this.info.tracks && this.info.tracks.sub.find((x) => x.id === want);
         if (want !== null && !tr) throw new Error(`no subtitle track ${id}`);
-        if (want !== null && this.cfg.native) throw new Error('embedded subtitles need the built-in decoder');
+        if (want !== null && this.route.traits.hosted) throw new Error('embedded subtitles need the built-in decoder');
         if (want === this.subId) return this.tracks();
         const prev = this.subId;
         this.loopCache = null;
@@ -2361,7 +2327,7 @@ function createEngine(env) {
       this.ownWorkerWaits?.dispose();
       this.ownThumbFeed?.dispose();
       if (this.worker) this.worker.terminate();
-      this.ownNativeLink?.dispose();
+      this.ownNativeRoute?.dispose();
       this.audioOutput.dispose();
       for (const f of this.queue) this.release(f);
       if (this.lastShown && this.lastShown.vf) this.lastShown.vf.close();

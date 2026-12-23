@@ -1205,11 +1205,18 @@ test('steps back are served from the frames decoded on the way to the target', (
   assert.strictEqual(seeksOf(p).length, n1, 'play keeps the kept frames');
 });
 
+/** The host's native decoder behind `p`: its replies reach the player as the real one's do. */
+function openNative(p) {
+  let reply;
+  p.nativeRoute().connect({ onReply: (listener) => { reply = listener; return noop; }, post: noop });
+  return { reply };
+}
+
 /** Sound the decoder read from `t` for `s` seconds, through the route the player's decoder answers on. */
 function readSound(p, t, s = 0.2) {
   if (p.cfg.native) {
     const n = Math.round(48000 * s);
-    P.onNativeReply.call(p, { type: 'audio', audio: { gen: p.gen, t, n, rate: 48000, data: new Uint8Array(n * 8) } });
+    openNative(p).reply({ type: 'audio', audio: { gen: p.gen, t, n, rate: 48000, data: new Uint8Array(n * 8) } });
   } else P.onBatch.call(p, { gen: p.gen, eof: false, video: [], audio: [pcmItem(t, s)] });
 }
 
@@ -3114,7 +3121,7 @@ test('the paused fill uses the packet cache the player has now, not the one it b
 test('dispose makes no collaborator that was never used', () => {
   const p = player();
   const made = [];
-  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed', 'nativeLink', 'pausedStills', 'frameCopier']) p[name] = () => { made.push(name); return {}; };
+  for (const name of ['remoteOpus', 'workerWaits', 'subtitleCues', 'pausedFill', 'thumbFeed', 'pageRoute', 'nativeRoute', 'pausedStills', 'frameCopier']) p[name] = () => { made.push(name); return {}; };
   p.dispose();
   assert.deepStrictEqual(made, []);
 });
